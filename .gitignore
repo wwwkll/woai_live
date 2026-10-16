@@ -1,0 +1,15 @@
+config/config.local.json
+config/*.private.json
+.env
+.env.*
+!.env.example
+data/
+logs/
+models/
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+dist/
+.pytest_cache/
+*.egg-info/

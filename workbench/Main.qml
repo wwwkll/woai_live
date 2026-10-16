@@ -1,0 +1,174 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQuick.Window
+import QtMultimedia
+
+ApplicationWindow {
+    id: root
+    visible: true
+    width: 1250; height: 820; minimumWidth: 980; minimumHeight: 680
+    title: "Woai Live · v0.5 工作台"
+    color: "#edf2f5"
+    property var state: JSON.parse(bridge.statusJson)
+    property bool closingAllowed: false
+    property var session: state.session
+    property var current: state.current
+    property var next: state.next
+    onClosing: function(close) { if (session && !closingAllowed) { close.accepted=false; exitDialog.open() } }
+    Connections { target: bridge; function onSent() { message.clear() } }
+    header: Rectangle {
+        color: "#142c3c"; height: 86
+        RowLayout { anchors.fill: parent; anchors.margins: 20
+            Column { spacing: 7
+                Label { text: "WOAI LIVE · 运行工作台"; font.pixelSize: 21; font.bold:true; color:"white" }
+                Label { textFormat:Text.PlainText; text: (root.state.avatar.name || "未配置人物") + " · 配置 v" + (root.state.avatar.version || 1) + " · " + (root.session ? root.session.status : "未开始"); color:"#aac4d3" }
+            }
+            Item { Layout.fillWidth:true }
+            Button { text:"打开后台 ↗"; onClicked: bridge.openAdmin() }
+            Button { text:"纯画面窗口"; onClicked: mirror.visible=true }
+            Button { text:"编排测试"; enabled:!root.session; onClicked:{bridge.enterTest();testDialog.open()} }
+        }
+    }
+    ColumnLayout { anchors.fill:parent; anchors.margins:20; spacing:14
+        Rectangle { Layout.fillWidth:true; height:48; color:"#fff4d8"; radius:5
+            Label { anchors.centerIn:parent; text:"模拟模式 · 测试音与合成画面，不代表真实语音、口型、设备精度或性能通过"; color:"#7c5b1d" }
+        }
+        RowLayout { Layout.fillWidth:true
+            Button { text:"开始会话"; enabled:!root.session && root.state.connected && !root.state.pending; onClicked:bridge.command("start") }
+            Button { text:root.session && root.session.status==="paused" ? "恢复" : "暂停"; enabled:root.session && ["running","paused","faulted"].indexOf(root.session.status)>=0 && !root.state.pending; onClicked:bridge.command(root.session.status==="paused" || root.session.status==="faulted" ? "resume" : "pause") }
+            Button { text:"结束会话"; enabled:root.session && root.session.status!=="ending"; onClicked:endDialog.open() }
+            Item { Layout.fillWidth:true }
+            CheckBox { text:"显示当前回复弹幕"; checked:root.state.avatar.overlay!==false; onToggled:bridge.overlay(checked) }
+        }
+        RowLayout { Layout.fillWidth:true; Layout.fillHeight:true; spacing:18
+            ColumnLayout { Layout.fillWidth:true; Layout.fillHeight:true
+                Rectangle { Layout.fillWidth:true; Layout.fillHeight:true; color:"#152d3c"; radius:8
+                    Image { anchors.fill:parent; fillMode:Image.PreserveAspectFit; cache:false; source:"image://frames/"+root.state.frame_id }
+                }
+                Label { text:"最终画布 · 原片声音不混入输出 · 镜像不重复出声"; color:"#6d8291"; font.pixelSize:12 }
+                TextArea { id:message; Layout.fillWidth:true; Layout.preferredHeight:105; placeholderText:"输入手动弹幕，Ctrl+Enter 发送；Enter 换行"; wrapMode:TextEdit.Wrap; enabled:root.session && root.session.status==="running" && root.state.connected; onTextChanged:if(text.length>500)text=text.slice(0,500)
+                    Keys.onPressed: function(event) { if ((event.modifiers & Qt.ControlModifier) && (event.key===Qt.Key_Return || event.key===Qt.Key_Enter)) { if(message.text.trim().length)bridge.send(message.text);event.accepted=true } }
+                }
+                RowLayout { Layout.fillWidth:true
+                    Label { text:message.text.length+" / 500"; color:"#6d8291" }
+                    Item { Layout.fillWidth:true }
+                    Button { text:root.state.pending ? "提交中" : "发送弹幕"; enabled:message.enabled && message.text.trim().length>0 && !root.state.pending; onClicked:bridge.send(message.text) }
+                }
+            }
+            ColumnLayout { Layout.preferredWidth:320; Layout.fillHeight:true; spacing:14
+                GroupBox { title:"当前回复"; Layout.fillWidth:true
+                    ColumnLayout { width:parent.width
+                        Label { textFormat:Text.PlainText; text:root.current ? root.current.text : "等待互动"; wrapMode:Text.Wrap; Layout.fillWidth:true }
+                        Label { text:root.current ? "配置 v"+root.current.snapshot.config_version+" · "+root.current.status : "静音待机"; color:"#6b8290" }
+                        Label { textFormat:Text.PlainText; text:root.current && root.current.decision ? root.current.decision.segments.map(s=>s.text).join("\n") : ""; wrapMode:Text.Wrap; Layout.fillWidth:true }
+                    }
+                }
+                GroupBox { title:"下一条任务"; Layout.fillWidth:true
+                    ColumnLayout { width:parent.width
+                        Label { textFormat:Text.PlainText; text:root.next ? root.next.text : "准备位空闲"; wrapMode:Text.Wrap; Layout.fillWidth:true }
+                        Label { text:root.next ? root.next.status+" · 配置 v"+root.next.snapshot.config_version : "最多提前准备一条"; color:"#6b8290" }
+                    }
+                }
+                Label { textFormat:Text.PlainText; text:root.state.error || root.state.runtime_error || (root.state.connected ? "控制服务已连接" : "控制服务断开，禁止提交和重新开始"); wrapMode:Text.Wrap; color:root.state.error ? "#b23d3d":"#587184"; Layout.fillWidth:true }
+                GroupBox { title:"最近弹幕 · 点击查看详情"; Layout.fillWidth:true; Layout.fillHeight:true
+                    ScrollView { anchors.fill:parent
+                        ListView { model:root.state.messages || []; clip:true
+                            delegate:ItemDelegate {
+                                required property var modelData
+                                width:ListView.view.width
+                                text:modelData.status+" · "+modelData.text.slice(0,35)
+                                onClicked:{bridge.openMessage(modelData.id);messageDetail.open()}
+                                contentItem:Text { textFormat:Text.PlainText; text:parent.text; elide:Text.ElideRight; color:"#315065" }
+                            }
+                        }
+                    }
+                }
+                Label { text:"模拟指令：\n/skip 验证跳过\n/fail 验证有限重试与失败\n/long 验证约20秒测试音"; color:"#698191"; lineHeight:1.5 }
+            }
+        }
+    }
+    Window { id:mirror; visible:false; width:960; height:540; title:"Woai Live · 纯画面"; color:"black"
+        Image { anchors.fill:parent; fillMode:Image.PreserveAspectFit; cache:false; source:mirror.visible ? "image://frames/"+root.state.frame_id : "" }
+    }
+    Dialog { id:endDialog; title:"结束会话"; anchors.centerIn:parent; modal:true; standardButtons:Dialog.Ok|Dialog.Cancel
+        Label { text:"当前回复播完后结束，未播放任务取消。" }
+        onAccepted:bridge.command("end")
+    }
+    Dialog { id:exitDialog; title:"结束会话后退出"; anchors.centerIn:parent; modal:true; standardButtons:Dialog.Ok|Dialog.Cancel
+        Label { text:"当前回复自然结束后关闭工作台。" }
+        onAccepted:bridge.endAndClose()
+    }
+    Dialog { id:messageDetail; title:"消息与任务详情"; modal:true; anchors.centerIn:parent; width:850;height:650
+        ColumnLayout { anchors.fill:parent
+            ScrollView { Layout.fillWidth:true;Layout.fillHeight:true
+                TextArea { readOnly:true; text:bridge.detailJson; wrapMode:TextEdit.Wrap; font.pixelSize:12 }
+            }
+            Button { text:"关闭";onClicked:messageDetail.close() }
+        }
+    }
+    Dialog {
+        id:testDialog; title:"编排测试 · 独立游标，不调用模型"; modal:true; anchors.centerIn:parent
+        width:900; height:700
+        property var options: JSON.parse(bridge.testOptions)
+        property var plan: JSON.parse(bridge.testJson)
+        property int index:0
+        property bool stale:true
+        property bool playing:false
+        onClosed:{testPlayer.stop();playing=false;bridge.leaveTest()}
+        function loadClip() {
+            if(!plan.segments || index>=plan.segments.length){playing=false;testPlayer.stop();return}
+            let segment=plan.segments[index]
+            testPlayer.source=plan.sources[segment.asset_id].url
+            testPlayer.playbackRate=segment.speed
+        }
+        ColumnLayout { anchors.fill:parent; spacing:10
+            RowLayout { Layout.fillWidth:true
+                Label { text:"起始姿态" }
+                ComboBox { id:testStart; model:testDialog.options.poses; textRole:"name"; valueRole:"id"; onActivated:testDialog.stale=true }
+                Label { text:"结束姿态" }
+                ComboBox { id:testEnd; model:testDialog.options.poses; textRole:"name"; valueRole:"id"; onActivated:testDialog.stale=true }
+                Label { text:"目标秒数" }
+                SpinBox { id:testDuration; from:1; to:60; value:10; onValueModified:testDialog.stale=true }
+            }
+            RowLayout { Layout.fillWidth:true
+                ComboBox { id:testMode; model:["按类别","指定素材"]; onActivated:testDialog.stale=true }
+                TextField { id:testCategory; text:"普通说话"; visible:testMode.currentIndex===0; onTextEdited:testDialog.stale=true }
+                ComboBox { id:testAsset; model:testDialog.options.assets; textRole:"name"; valueRole:"id"; visible:testMode.currentIndex===1; onActivated:testDialog.stale=true }
+                Button { text:"生成编排"; onClicked:{testPlayer.stop();testDialog.playing=false;testDialog.stale=false;bridge.generateTest(JSON.stringify({start:testStart.currentValue||"",end:testEnd.currentValue||"",duration:testDuration.value,seed:1,category:testMode.currentIndex===0?testCategory.text:null,asset_id:testMode.currentIndex===1?testAsset.currentValue:null}))} }
+            }
+            Label { text:testDialog.stale?"参数已变更，请重新编排":(testDialog.plan.segments?"预计总时长 "+testDialog.plan.duration.toFixed(2)+" 秒 · "+testDialog.plan.segments.length+" 段":"请选择已绑定的姿态，生成后再播放"); color:"#567384" }
+            Rectangle { Layout.fillWidth:true; Layout.preferredHeight:280; color:"black"
+                VideoOutput { id:testVideo; anchors.fill:parent; fillMode:VideoOutput.PreserveAspectFit }
+            }
+            RowLayout {
+                Button { text:"播放 / 重新播放"; enabled:!testDialog.stale && !!testDialog.plan.segments; onClicked:{testDialog.index=0;testDialog.playing=true;testDialog.loadClip()} }
+                Button { text:testDialog.playing?"暂停":"继续"; enabled:!!testDialog.plan.segments&&!testDialog.stale; onClicked:{testDialog.playing=!testDialog.playing;if(testDialog.playing)testPlayer.play();else testPlayer.pause()} }
+                Label { text:"原片静音；没有假语音；不改变正式会话与记忆"; color:"#718593" }
+            }
+            ScrollView { Layout.fillWidth:true; Layout.fillHeight:true
+                TextArea { readOnly:true; text:JSON.stringify(testDialog.plan,null,2); wrapMode:TextEdit.Wrap; font.pixelSize:11 }
+            }
+            Label { text:root.state.error||""; color:"#b23d3d"; wrapMode:Text.Wrap; Layout.fillWidth:true }
+            Button { text:"退出测试"; onClicked:testDialog.close() }
+        }
+        MediaPlayer {
+            id:testPlayer; videoOutput:testVideo; audioOutput:AudioOutput { muted:true }
+            onMediaStatusChanged: {
+                if(mediaStatus===MediaPlayer.LoadedMedia && testDialog.playing) {
+                    let segment=testDialog.plan.segments[testDialog.index]
+                    position=testDialog.plan.sources[segment.asset_id].trim_start*1000
+                    play()
+                }
+            }
+            onPositionChanged: {
+                if(testDialog.playing && testDialog.plan.segments) {
+                    let segment=testDialog.plan.segments[testDialog.index]
+                    if(segment && position>=testDialog.plan.sources[segment.asset_id].trim_end*1000-20) {
+                        pause();testDialog.index++;testDialog.loadClip()
+                    }
+                }
+            }
+        }
+    }
+}
