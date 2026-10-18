@@ -8,9 +8,18 @@
 
 ## 入口、处理与约束
 
-PerformanceRequest包含配置版本、音色、句段、起止状态与随机种子；PerformanceEngine.generate调用注入的speech后端、写音频对象，按真实样本数调用同一编排器，返回segments/plan/sample_count。
+PerformanceRequest包含配置版本、音色、句段、起止状态与随机种子；PerformanceEngine.generate调用注入的speech后端、写音频对象，按真实样本数调用同一编排器，返回segments/plan/lip_jobs/sample_count。lip_jobs按TTS句段切分，每句帧数与音频样本严格对齐，供逐句送口型与逐句缓冲。
 
 ## 验证与限制
 
-取消在句段边界及规划前检查，迟到结果由业务层再校验。独立调用测试不创建会话/任务或记忆。当前编排使用首段动作请求覆盖全部音频；逐句动作与真实口型帧输出尚未接入。
+取消在句段边界及规划前检查，迟到结果由业务层再校验。独立调用测试不创建会话/任务或记忆。PerformanceEngine按一次请求内的首段动作/情绪和recent调用编排器；多段请求的逐段动作由runtime_media逐句调用plan完成，不能在完整表演兼容路径中声称每段都采用各自动作。逐句lip_jobs的帧数与音频对齐；真实口型通过runtime_media在完整时间线上生成后播放。
 
+## 编排输入与近期片段（2026-10-17）
+
+PerformanceRequest 新增 recent（最近3个主体片段），并把当前句段的 emotion 与 action 一起传给plan。start/end由Service按会话游标和冻结结束姿态提供；previous_asset_id继续阻止逐句直接重复不允许自循环的素材。独立调用默认仍返回完整表演结果，不推断已经完成句内流式。
+
+`generate`新增可选 `precomputed`：调用方传入已合成并写入BlobStore的音频对象与样本数时，不再调用TTS或重复存储，只按同一句段顺序完成编排。runtime_media的云端TTS并发预取使用该入口；未传入时保持原逐句合成行为。
+
+## 逐句提前开播与阶段诊断（2026-10-17）
+
+PerformanceRequest 增加 previous_asset_id，跨句保护禁止自行回绕的素材；generate支持minimize_tail、fit_speed_max和report可选参数，编排阶段以单调时钟记录耗时。fit_speed_max透传给plan，只影响语音结束后底片尾段的本地加速上限，口型段保持原速。独立调用默认仍返回完整表演结果；真实逐句发布由runtime_media和Service负责，不能由lip_jobs存在推断已经句内流式。

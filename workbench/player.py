@@ -1,5 +1,6 @@
 """唯一音频设备；有界提交，消费估算与纯模拟时钟明确区分。"""
 import math
+import os
 import struct
 import time
 from PySide6.QtCore import QObject, QTimer, Signal
@@ -24,6 +25,13 @@ class Player(QObject):
         self.started = time.monotonic()
         self.audio_start = 0
         self.running = False
+        self.availability = None
+        self.buffering = False
+        self.pause_started = None
+        self.paused_total = 0
+        self.max_buffer_wait = 30
+        self.processed_us = None
+        self.video_limit = None
         self.timer = QTimer(self)
         self.timer.setInterval(20)
         self.timer.timeout.connect(self.tick)
@@ -54,6 +62,12 @@ class Player(QObject):
         self.timer.start()
 
     def offer(self, task, pcm):
+        if self.buffering and self.sink:
+            self.sink.resume()
+        self.buffering = False
+        self.pause_started = None
+        self.paused_total = 0
+        self.availability = None
         self.task = task
         self.audio = pcm
         # 已提交窗口不可撤回；任务从下一可写位置开始，不覆盖旧PCM。
@@ -65,24 +79,53 @@ class Player(QObject):
     def tick(self):
         if not self.running:
             return
+        limit = self.availability() if self.task and self.availability else None
+        self.video_limit = limit
+        if limit is not None:
+            limit = min(self.task['plan']['end_pts'], limit)
+            # 音频提交不超过已解码视频，欠载时共同暂停，而非音频先跑、动作被丢。
+            ahead = limit - self.played
+            needs_pause = ahead <= 4800 and limit < self.task['plan']['end_pts']
+            can_resume = ahead >= 9600 or limit == self.task['plan']['end_pts']
+            if needs_pause and not self.buffering:
+                self.buffering = True
+                self.pause_started = time.monotonic()
+                if self.sink:
+                    self.sink.suspend()
+            elif self.buffering and can_resume:
+                self.buffering = False
+                self.paused_total += time.monotonic() - self.pause_started
+                self.pause_started = None
+                self.last_advance = time.monotonic()
+                if self.sink:
+                    self.sink.resume()
         if self.software_clock:
-            consumed = round((time.monotonic() - self.started) * 48000)
+            paused = self.paused_total + (time.monotonic() - self.pause_started if self.pause_started is not None else 0)
+            consumed = round((time.monotonic() - self.started - paused) * 48000)
             quality = 'simulation'
         else:
             if self.sink.error() not in (QtAudio.NoError, QtAudio.UnderrunError):
                 self.failure.emit('音频设备故障')
                 self.stop()
                 return
-            if self.task and self.sink.error() == QtAudio.UnderrunError:
+            if self.task and self.sink.error() == QtAudio.UnderrunError and limit is None:
                 self.failure.emit('音频持续供给不足')
                 self.stop()
                 return
             # Qt processedUSecs不是扬声器硬件时间戳；标为估算并保守扣50ms设备延迟。
-            consumed = max(0, int(self.sink.processedUSecs() * 48000 / 1_000_000) - 2400)
+            self.processed_us = self.sink.processedUSecs()
+            consumed = max(0, self.processed_us * 48000 // 1_000_000 - 2400)
             quality = 'estimated'
             queued = max(0, self.submitted - consumed)
             capacity = max(0, min(self.sink.bytesFree() // 2, 4800 - queued))
             count = min(960, capacity)
+            if self.buffering:
+                count = 0
+            elif limit is not None:
+                # 视频完整就绪后补设备延迟所需的静音，消费确认仍按设备时钟计算。
+                # 微秒时钟向下取整最多损失一个采样，额外一个零采样保证钟能越过出口。
+                drain = 2401 if limit == self.task['plan']['end_pts'] else 0
+                count = min(count, max(0, self.base + limit + drain - self.submitted))
             if count:
                 block = bytearray(count * 2)
                 if self.task:
@@ -99,17 +142,29 @@ class Player(QObject):
                 self.submitted += written // 2
         if self.task:
             local = max(0, min(self.task['plan']['end_pts'], consumed - self.base))
+            if limit is not None:
+                local = min(local, limit)
             if local > self.played:
                 self.last_advance = time.monotonic()
-            elif time.monotonic() - self.last_advance > 2:
-                self.failure.emit('设备消费时钟停滞')
+            elif time.monotonic() - self.last_advance > (self.max_buffer_wait if self.availability else 2):
+                self.failure.emit('流式口型缓冲超时' if self.availability else '设备消费时钟停滞')
                 self.stop()
                 return
             self.played = local
             self.progress.emit(local, quality)
-            if local >= self.task['plan']['end_pts']:
+            if self.task and local >= self.task['plan']['end_pts']:
                 self.task = None
                 self.audio = b''
+
+    def diagnostic_state(self):
+        """仅数值状态与固定实现标识，不含原文、路径或凭据。"""
+        return {'revision': 'stream-drain-2', 'pid': os.getpid(),
+                'submitted_samples': self.submitted, 'base_samples': self.base,
+                'processed_us': self.processed_us, 'available_pts': self.video_limit,
+                'local_pts': self.played, 'buffering': self.buffering,
+                'stalled_ms': round((time.monotonic() - self.last_advance) * 1000),
+                'sink_state': self.sink.state().value if self.sink else None,
+                'sink_error': self.sink.error().value if self.sink else None}
 
     def stop(self):
         self.timer.stop()
@@ -120,3 +175,5 @@ class Player(QObject):
         self.task = None
         self.audio = b''
         self.running = False
+        self.availability = None
+        self.buffering = False

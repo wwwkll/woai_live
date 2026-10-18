@@ -10,7 +10,8 @@ from pathlib import Path
 
 ALLOWED = {'event_id','event_seq','time_utc','monotonic_ns','level','service','instance_id','event_type',
            'trace_id','session_id','message_id','task_id','segment_id','asset_version','config_version',
-           'attempt','duration_ms','error_code','count','simulation'}
+           'attempt','duration_ms','error_code','count','simulation','stage','chunk_index','status',
+           'player_state','played_pts','end_pts','ack_age_ms'}
 
 
 class Diagnostics:

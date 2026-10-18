@@ -14,3 +14,6 @@ Entity按kind保存人物、服务、姿态、素材、任务等JSON数据；Eve
 
 物理schema采用三个通用表，业务引用与状态规则在Service中校验；并未实现方案中逐实体外键表。只有显式迁移建表。SQLite测试和迁移通过；MySQL迁移待独立库验证。
 
+## 逐句提前开播与阶段诊断（2026-10-17）
+
+时间列使用 Float(precision=53)，MySQL对应双精度，现有库须显式升级0002。Database.event同时在JSON写入精确 recorded_at；API读取新事件优先使用此值。旧FLOAT已舍入时间无法恢复。SQLite开发库使用NullPool，事务结束关闭物理连接；MySQL保留连接池。

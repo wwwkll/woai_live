@@ -16,3 +16,8 @@ Diagnostics.emit只接受关联编号、耗时等白名单，不写原文和凭�
 
 备用spool同样使用字段白名单，首条写入也按UTF-8字节数检查上限；队列容量为1时，排空后可恢复。测试通过注入stream.write的OSError验证记录进入备用文件、写入恢复和回放；不等于真实磁盘填满/断电演练。
 
+## 逐句提前开播与阶段诊断（2026-10-17）
+
+阶段日志白名单增加stage、chunk_index、status，保留duration_ms与segment_id；后台将数据库阶段事件的这些字段复制到脱敏JSONL。记录句段及阶段，不记录逐帧事件、原文、音频或凭据。
+
+日志字段白名单增加player_state、played_pts、end_pts、ack_age_ms，保留有界的强类型设备状态快照与看门狗证据；不输出逐帧日志或内容凭据。

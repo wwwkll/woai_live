@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 import imageio_ffmpeg
+import av
 from PIL import Image
 
 
@@ -12,21 +13,84 @@ def ffmpeg():
     return imageio_ffmpeg.get_ffmpeg_exe()
 
 
-def probe(path):
-    frames = imageio_ffmpeg.read_frames(str(path), pix_fmt='rgb24')
+VIDEO_SUFFIXES = {'.mp4', '.m4v', '.mov', '.mkv', '.webm', '.avi', '.wmv', '.flv',
+                  '.mpeg', '.mpg', '.mts', '.m2ts', '.3gp', '.ogv'}
+
+# 统一分辨率预设：原始不缩放；其余按横屏基准尺寸等比缩放，不拉伸。
+RESOLUTIONS = {
+    'original': None,
+    '1080p': (1920, 1080),
+    '720p': (1280, 720),
+    '540p': (960, 540),
+}
+RESOLUTION_LABELS = {
+    'original': '原始分辨率（不缩放）',
+    '1080p': '1080p（适配1920×1080）',
+    '720p': '720p（适配1280×720）',
+    '540p': '540p（适配960×540）',
+}
+
+
+def resolution_box(value):
+    """预设或 custom:宽x高 转成等比适配框；original 返回 None。"""
+    if value in RESOLUTIONS:
+        return RESOLUTIONS[value]
+    if isinstance(value, str) and value.startswith('custom:'):
+        try:
+            width, height = value[7:].split('x', 1)
+            width, height = int(width), int(height)
+        except (TypeError, ValueError) as exc:
+            raise ValueError('自定义分辨率格式非法') from exc
+        if not (2 <= width <= 99999 and 2 <= height <= 99999):
+            raise ValueError('自定义分辨率超出允许范围')
+        return width, height
+    raise ValueError('不支持的分辨率：' + str(value))
+
+
+def resolution_label(value):
+    if value in RESOLUTION_LABELS:
+        return RESOLUTION_LABELS[value]
+    if isinstance(value, str) and value.startswith('custom:'):
+        return value[7:].replace('x', '×')
+    return str(value)
+
+
+def normalize(source, target, timeout=900, resolution='1080p'):
+    """把任意可解码视频转成项目统一的25fps CFR H.264代理（无音轨）。"""
+    box = resolution_box(resolution)
+    if box:
+        scale = (f"scale='min({box[0]},iw)':'min({box[1]},ih)':force_original_aspect_ratio=decrease,")
+    else:
+        scale = ''
+    filters = f"fps=25,{scale}scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1"
+    command = [ffmpeg(), '-y', '-v', 'error', '-i', str(source), '-map', '0:v:0',
+               '-vf', filters, '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20',
+               '-pix_fmt', 'yuv420p', '-fps_mode', 'cfr', '-movflags', '+faststart', str(target)]
     try:
-        metadata = next(frames)
-        # 解码首帧，拒绝仅有伪容器头的文件。
-        next(frames)
-        width, height = metadata['size']
-        fps = metadata['fps']
-        duration = metadata['duration']
+        result = subprocess.run(command, capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise ValueError('视频规范化超时，请缩短素材或提高导入超时配置') from exc
+    if result.returncode:
+        lines = result.stderr.decode('utf-8', 'replace').strip().splitlines()
+        raise ValueError('视频规范化失败：' + (lines[-1][:200] if lines else '未知错误'))
+    return probe(target)
+
+
+def probe(path):
+    with av.open(str(path)) as container:
+        stream = container.streams.video[0]
+        stream.thread_count = 1
+        width, height = stream.codec_context.width, stream.codec_context.height
+        fps = float(stream.average_rate or 0)
+        decoder = container.decode(stream)
+        # 以视频轨帧数计算时长，不能用包含原音轨的容器时长推算帧数。
+        next(decoder)
+        count = stream.frames or (1 + sum(1 for _ in decoder))
+        duration = count / fps if fps else 0
         if not 0 < fps <= 240 or not 0 < duration <= 3600 or width * height > 3840 * 2160:
             raise ValueError('素材超出MVP媒体限制')
         return {'width': width, 'height': height, 'fps': fps, 'source_duration': duration,
-                'duration': duration, 'frame_count': max(1, round(duration * fps))}
-    finally:
-        frames.close()
+                'duration': duration, 'frame_count': count}
 
 
 def endpoint(path, seconds, store):

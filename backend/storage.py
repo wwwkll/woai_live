@@ -39,14 +39,22 @@ class LocalStore:
             key = 'sha256/' + checksum
             dest = self.path(key)
             dest.parent.mkdir(parents=True, exist_ok=True)
-            if dest.exists():
+            def verify_existing():
                 # 不替换正在预览的同内容对象；Windows打开句柄可能禁止替换。
                 with dest.open('rb') as existing:
-                    if dest.stat().st_size!=size or hashlib.file_digest(existing,'sha256').hexdigest()!=checksum:
+                    if dest.stat().st_size != size or hashlib.file_digest(existing, 'sha256').hexdigest() != checksum:
                         raise ValueError('已存在对象校验失败，请检查受管素材库')
-                os.utime(dest,None)
+                os.utime(dest, None)
+            if dest.exists():
+                verify_existing()
             else:
-                os.replace(name, dest)
+                try:
+                    os.replace(name, dest)
+                except (PermissionError, FileExistsError):
+                    # 并发写入同一内容时，另一个线程可能已先完成 replace。
+                    if not dest.exists():
+                        raise
+                    verify_existing()
             return {'key': key, 'checksum': checksum, 'size': size}
         finally:
             Path(name).unlink(missing_ok=True)

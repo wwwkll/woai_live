@@ -11,6 +11,7 @@ ApplicationWindow {
     title: "Woai Live · v0.5 工作台"
     color: "#edf2f5"
     property var state: JSON.parse(bridge.statusJson)
+    property var avatarList: JSON.parse(bridge.avatarsJson)
     property bool closingAllowed: false
     property var session: state.session
     property var current: state.current
@@ -27,16 +28,18 @@ ApplicationWindow {
             Item { Layout.fillWidth:true }
             Button { text:"打开后台 ↗"; onClicked: bridge.openAdmin() }
             Button { text:"纯画面窗口"; onClicked: mirror.visible=true }
-            Button { text:"编排测试"; enabled:!root.session; onClicked:{bridge.enterTest();testDialog.open()} }
+            Button { text:"编排测试"; enabled:!root.session; onClicked:{bridge.enterTest(startAvatar.currentValue||"");testDialog.open()} }
         }
     }
     ColumnLayout { anchors.fill:parent; anchors.margins:20; spacing:14
         Rectangle { Layout.fillWidth:true; height:48; color:"#fff4d8"; radius:5
-            Label { anchors.centerIn:parent; text:"模拟模式 · 测试音与合成画面，不代表真实语音、口型、设备精度或性能通过"; color:"#7c5b1d" }
+            Label { anchors.centerIn:parent; text:root.state.simulation===false ? "真实服务模式 · 流式口型缓冲后开播 · 缓冲时音画同步暂停，完整播放动作收尾" : "模拟模式 · 测试音与合成画面，不代表真实语音、口型、设备精度或性能通过"; color:"#7c5b1d" }
         }
         RowLayout { Layout.fillWidth:true
-            Button { text:"开始会话"; enabled:!root.session && root.state.connected && !root.state.pending; onClicked:bridge.command("start") }
-            Button { text:root.session && root.session.status==="paused" ? "恢复" : "暂停"; enabled:root.session && ["running","paused","faulted"].indexOf(root.session.status)>=0 && !root.state.pending; onClicked:bridge.command(root.session.status==="paused" || root.session.status==="faulted" ? "resume" : "pause") }
+            Label { text:"开播数字人" }
+            ComboBox { id:startAvatar; Layout.preferredWidth:170; model:root.avatarList; textRole:"name"; valueRole:"id"; enabled:!root.session && root.state.connected && !root.state.pending }
+            Button { text:"开始会话"; enabled:!root.session && root.state.connected && !root.state.pending && !!startAvatar.currentValue; onClicked:bridge.startSession(startAvatar.currentValue) }
+            Button { text:root.session && ["paused","faulted"].indexOf(root.session.status)>=0 ? "恢复" : "暂停"; enabled:root.session && ["running","paused","faulted"].indexOf(root.session.status)>=0 && !root.state.pending; onClicked:bridge.command(root.session.status==="paused" || root.session.status==="faulted" ? "resume" : "pause") }
             Button { text:"结束会话"; enabled:root.session && root.session.status!=="ending"; onClicked:endDialog.open() }
             Item { Layout.fillWidth:true }
             CheckBox { text:"显示当前回复弹幕"; checked:root.state.avatar.overlay!==false; onToggled:bridge.overlay(checked) }
@@ -67,10 +70,41 @@ ApplicationWindow {
                 GroupBox { title:"下一条任务"; Layout.fillWidth:true
                     ColumnLayout { width:parent.width
                         Label { textFormat:Text.PlainText; text:root.next ? root.next.text : "准备位空闲"; wrapMode:Text.Wrap; Layout.fillWidth:true }
-                        Label { text:root.next ? root.next.status+" · 配置 v"+root.next.snapshot.config_version : "最多提前准备一条"; color:"#6b8290" }
+                        Label { text:root.next ? root.next.status+" · 配置 v"+root.next.snapshot.config_version : "准备位空闲 · 最多提前准备3条"; color:"#6b8290" }
+                    }
+                }
+                GroupBox { title:"队列"; Layout.fillWidth:true
+                    RowLayout { width:parent.width
+                        Label { text:"回答 " + (((root.state.queues||{}).reply||{}).count||0); font.pixelSize:12 }
+                        Item { Layout.fillWidth:true }
+                        Label { text:"等待 " + (((root.state.queues||{}).waiting||{}).count||0); font.pixelSize:12; color:"#587184" }
+                        Item { Layout.fillWidth:true }
+                        Label { text:"语音 " + (((root.state.queues||{}).speech||{}).count||0); font.pixelSize:12; color:"#6b8290" }
+                        Item { Layout.fillWidth:true }
+                        Label { text:"渲染 " + (((root.state.queues||{}).render||{}).count||0); font.pixelSize:12; color:"#a8792a" }
+                    }
+                }
+                GroupBox { title:"播放队列"; Layout.fillWidth:true
+                    ColumnLayout { width:parent.width; spacing:4
+                        Label { visible:!(root.state.playback_queue||[]).length; text:"当前没有待播放视频"; color:"#6b8290"; font.pixelSize:12 }
+                        Repeater { model:root.state.playback_queue || []
+                            delegate:RowLayout { required property var modelData; Layout.fillWidth:true; spacing:6
+                                Rectangle { Layout.preferredWidth:40; Layout.preferredHeight:20; radius:3
+                                    color:modelData.kind==="idle" ? "#5d7285" : (modelData.kind==="silent" ? "#a8792a" : "#2f7d6e")
+                                    Label { anchors.centerIn:parent; text:modelData.tag; color:"white"; font.pixelSize:11 }
+                                }
+                                ColumnLayout { Layout.fillWidth:true; spacing:0
+                                    Label { textFormat:Text.PlainText; text:modelData.state+" · "+modelData.title; elide:Text.ElideRight; Layout.fillWidth:true; font.pixelSize:12 }
+                                    Label { textFormat:Text.PlainText; text:modelData.detail; color:"#6b8290"; font.pixelSize:11; elide:Text.ElideRight; Layout.fillWidth:true }
+                                }
+                            }
+                        }
                     }
                 }
                 Label { textFormat:Text.PlainText; text:root.state.error || root.state.runtime_error || (root.state.connected ? "控制服务已连接" : "控制服务断开，禁止提交和重新开始"); wrapMode:Text.Wrap; color:root.state.error ? "#b23d3d":"#587184"; Layout.fillWidth:true }
+                Label { visible:!!root.state.task_error; textFormat:Text.PlainText; text:root.state.task_error ? "最近回复失败："+root.state.task_error : ""; wrapMode:Text.Wrap; color:"#b23d3d"; Layout.fillWidth:true }
+                Label { visible:!!root.state.media_warning; textFormat:Text.PlainText; text:root.state.media_warning || ""; wrapMode:Text.Wrap; color:"#8a641b"; Layout.fillWidth:true }
+                Label { visible:root.session && (root.session.warnings || []).length > 0; textFormat:Text.PlainText; text:root.session ? "配置预警：" + (root.session.warnings || []).join("；") : ""; wrapMode:Text.Wrap; color:"#8a641b"; Layout.fillWidth:true }
                 GroupBox { title:"最近弹幕 · 点击查看详情"; Layout.fillWidth:true; Layout.fillHeight:true
                     ScrollView { anchors.fill:parent
                         ListView { model:root.state.messages || []; clip:true
@@ -84,7 +118,7 @@ ApplicationWindow {
                         }
                     }
                 }
-                Label { text:"模拟指令：\n/skip 验证跳过\n/fail 验证有限重试与失败\n/long 验证约20秒测试音"; color:"#698191"; lineHeight:1.5 }
+                Label { visible:root.state.simulation!==false; text:"模拟指令：\n/skip 验证跳过\n/fail 验证有限重试与失败\n/long 验证约20秒测试音"; color:"#698191"; lineHeight:1.5 }
             }
         }
     }

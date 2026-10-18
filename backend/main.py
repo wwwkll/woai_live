@@ -7,14 +7,14 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI, Request, UploadFile, File, Header, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
 from .config import ROOT, load, project_path
 from .database import Entity, Event, dump, uid
-from .schemas import Avatar, Service as ServiceSchema, AssetEdit, Message, TestPlan, PlaybackAck, VoicePreview
+from .schemas import Avatar, AvatarCreate, StartSession, ResolutionSetting, Service as ServiceSchema, AssetEdit, Message, TestPlan, PlaybackAck, PlaybackMetric, IdleSelection, VoicePreview, VoiceRoll, VoiceDesignPreview, PlaybackSettings
 from .service import Service
-from .choreography import plan
+from .choreography import plan, media_ready
 from . import media
 from .diagnostics import Diagnostics
 from .maintenance import maintain
@@ -85,7 +85,8 @@ def create_app(config=None, background=True):
                         rows = list(db.scalars(select(Event).where(Event.seq > last_seq).order_by(Event.seq).limit(100)))
                         for row in rows:
                             diagnostics.emit(row.kind, event_seq=row.seq, event_id=row.event_id,
-                                             task_id=row.task_id, session_id=row.session_id)
+                                             task_id=row.task_id, session_id=row.session_id,
+                                             **{k:v for k,v in row.data.items() if k in ('stage','duration_ms','segment_id','chunk_index','status','player_state','played_pts','end_pts','ack_age_ms')})
                             last_seq = row.seq
                 except Exception:
                     # 不输出连接串或完整第三方错误，向前端暴露记录故障。
@@ -106,7 +107,7 @@ def create_app(config=None, background=True):
                     await task
                 except asyncio.CancelledError:
                     pass
-            service.closed = True
+            await asyncio.to_thread(service.shutdown)
             diagnostics.emit('control.stopped')
             diagnostics.close()
             service.db.engine.dispose()
@@ -129,7 +130,7 @@ def create_app(config=None, background=True):
             origin = request.headers.get('origin')
             if origin and origin not in (allowed_origin, allowed_origin.replace('127.0.0.1', 'localhost')):
                 return JSONResponse({'detail': '来源不允许'}, status_code=403)
-            if request.method not in ('GET', 'HEAD'):
+            if request.method not in ('GET', 'HEAD') or request.url.path.startswith('/api/live-media/'):
                 if not secrets.compare_digest(request.headers.get('x-control-token', ''), token):
                     return JSONResponse({'detail': '缺少本地控制令牌'}, status_code=403)
                 if app.state.runtime_error and request.url.path not in ('/api/sessions/end','/api/playback/ack'):
@@ -137,6 +138,13 @@ def create_app(config=None, background=True):
         response = await call_next(request)
         response.headers['X-Content-Type-Options'] = 'nosniff'
         response.headers['Referrer-Policy'] = 'no-referrer'
+        if (request.url.path.startswith('/api')
+                and not request.url.path.startswith(('/api/objects/', '/api/live-media/'))):
+            # 元数据禁止浏览器缓存，避免新建/切换数字人后仍读到旧列表。
+            response.headers['Cache-Control'] = 'no-store'
+        elif request.url.path == '/' or request.url.path.endswith('.html'):
+            # 管理页面每次重新验证，确保重建后能加载新的哈希脚本。
+            response.headers['Cache-Control'] = 'no-cache'
         return response
 
     def key(value):
@@ -156,14 +164,46 @@ def create_app(config=None, background=True):
                 'warning': '模拟后端：测试音与合成画面，不是真实TTS或口型' if service.simulation else '真实模式尚需模型准备',
                 'runtime_error': app.state.runtime_error}
 
-    @app.get('/api/avatar')
-    def get_avatar():
+    @app.get('/api/avatars')
+    def avatars():
         with service.db.transaction() as db:
-            return dump(service.avatar(db))
+            return [{'id': row.id, 'name': row.data.get('name') or '未命名数字人', 'created': row.created}
+                    for row in service.avatars(db)]
+
+    @app.post('/api/avatars')
+    def create_avatar(values: AvatarCreate):
+        return service.create_avatar(values.model_dump())
+
+    @app.delete('/api/avatars/{id}')
+    def delete_avatar(id: str):
+        return service.delete_avatar(id)
+
+    @app.get('/api/avatars/{id}/resolutions')
+    def available_resolutions(id: str):
+        with service.db.transaction() as db:
+            return service.available_resolutions(db, id)
+
+    @app.post('/api/avatars/{id}/resolution')
+    def set_resolution(id: str, values: ResolutionSetting):
+        return service.set_resolution(id, values.resolution)
+
+    @app.get('/api/avatar')
+    def get_avatar(avatar_id: str | None = None):
+        with service.db.transaction() as db:
+            return dump(service.avatar(db, avatar_id))
 
     @app.put('/api/avatar')
-    def save_avatar(values: Avatar):
-        return service.save_avatar(values.model_dump())
+    def save_avatar(values: Avatar, avatar_id: str | None = None):
+        return service.save_avatar(values.model_dump(), avatar_id)
+
+    @app.get('/api/playback-settings')
+    def playback_settings():
+        with service.db.transaction() as db:
+            return service.playback_settings(db)
+
+    @app.put('/api/playback-settings')
+    def save_playback_settings(values: PlaybackSettings):
+        return service.save_playback_settings(values.model_dump())
 
     @app.get('/api/model-services')
     def services():
@@ -186,40 +226,87 @@ def create_app(config=None, background=True):
             row = entity(db, id, 'service')
             return service.mock.capabilities if row.data['provider'] == 'mock' else {'provider': row.data['provider'], 'interface_version': '1.0'}
 
+    @app.get('/api/voices')
+    def voices():
+        with service.db.transaction() as db:
+            return service.voice_catalog(db)
+
+    @app.post('/api/voices/roll')
+    def roll_voice(values: VoiceRoll | None = None):
+        return service.roll_voice(values)
+
+    @app.post('/api/voices/preview')
+    def preview_design(values: VoiceDesignPreview):
+        with service.lock, service.db.transaction() as db:
+            service.unlocked(db)
+            if service.preview_active:
+                raise ValueError('已有试听生成中')
+            client = service.design_client(db)
+            service.preview_active = True
+        try:
+            wav, meta = service.preview_design(client, values.text, values.params)
+        finally:
+            service.preview_active = False
+        response = Response(wav, media_type='audio/wav')
+        response.headers['X-Simulation'] = str(service.simulation).lower()
+        for key, header in {'voice': 'X-Voice', 'voice_gender': 'X-Voice-Gender', 'voice_age': 'X-Voice-Age',
+                            'voice_accent': 'X-Voice-Accent', 'seed': 'X-Seed',
+                            'audio_seconds': 'X-Audio-Seconds', 'rtf': 'X-RTF'}.items():
+            if meta.get(key):
+                from urllib.parse import quote
+                value = str(meta[key])
+                response.headers[header] = value if value.isascii() else quote(value, safe='')
+        return response
+
     @app.post('/api/voice-preview')
     def preview(values: VoicePreview):
         with service.lock, service.db.transaction() as db:
             service.unlocked(db)
             if service.preview_active:raise ValueError('已有试听生成中')
-            if not service.simulation:
-                raise ValueError('真实TTS尚未部署')
-            if values.voice not in service.mock.capabilities['voices']:raise ValueError('此服务不支持所选音色')
+            if service.simulation and values.voice not in service.mock.capabilities['voices']:
+                raise ValueError('此服务不支持所选音色')
+            client = service.design_client(db) if not service.simulation else None
+            snapshot = {**service.avatar(db).data, 'voice_mode': 'preset', 'voice': values.voice}
+            if values.voice_params is not None:
+                snapshot['voice_params'] = values.voice_params
             service.preview_active=True
         try:
-            wav, samples = service.mock.speech(values.text, values.voice, values.emotion)
+            if service.simulation:
+                wav, samples = service.mock.speech(values.text, values.voice, values.emotion)
+            else:
+                if client is None:raise ValueError('真实TTS服务未配置，无法试听')
+                from .runtime_media import SpeechModels
+                wav, samples = SpeechModels(client, snapshot).speech(values.text, values.voice, values.emotion)
         finally:
             service.preview_active=False
-        return Response(wav, media_type='audio/wav', headers={'X-Simulation': 'true'})
+        return Response(wav, media_type='audio/wav', headers={'X-Simulation': str(service.simulation).lower()})
 
     @app.get('/api/pose-states')
-    def poses():
+    def poses(avatar_id: str | None = None):
         with service.db.transaction() as db:
-            return [dump(r) for r in service.db.list(db, 'pose')]
+            avatar = service.avatar(db, avatar_id)
+            return [dump(r) for r in service.db.list(db, 'pose')
+                    if service.owner_id(db, r.data) == avatar.id]
 
     @app.post('/api/pose-states')
     def create_pose(values: dict):
         with service.lock, service.db.transaction() as db:
             service.unlocked(db)
+            avatar = service.avatar(db, values.get('avatar_id'))
             name = str(values.get('name', '')).strip()
-            if not 1 <= len(name) <= 30 or any(p.data['name'] == name for p in service.db.list(db, 'pose')):
+            if not 1 <= len(name) <= 30 or any(
+                    service.owner_id(db, p.data) == avatar.id and p.data['name'] == name
+                    for p in service.db.list(db, 'pose')):
                 raise ValueError('姿态名必填、≤30字且不能重名')
             reference = None
             if values.get('asset_id'):
                 asset = entity(db, values['asset_id'], 'asset')
+                if service.owner_id(db, asset.data) != avatar.id:
+                    raise ValueError('素材不属于当前数字人')
                 reference = asset.data['head' if values.get('side') == 'start' else 'tail']
             row = service.db.add(db, 'pose', {'name': name, 'description': str(values.get('description', ''))[:500],
-                                            'reference': reference}, id='P' + uid()[:12])
-            service.db.event(db, 'pose.created', {'pose_id': row.id})
+                                            'reference': reference, 'avatar_id': avatar.id}, id='P' + uid()[:12])
+            service.db.event(db, 'pose.created', {'pose_id': row.id, 'avatar_id': avatar.id})
             return dump(row)
 
     @app.post('/api/pose-states/{id}/reference')
@@ -255,7 +342,12 @@ def create_app(config=None, background=True):
             purpose = values.get('purpose', 'interaction')
             if purpose not in ('idle', 'interaction', 'transition'):
                 raise ValueError('用途非法')
-            return dump(service.db.add(db, 'batch', {'defaults': {'purpose': purpose},'auto_enable':False}, 'open'))
+            avatar = service.avatar(db, values.get('avatar_id'))
+            row = service.db.add(db, 'batch', {'defaults': {'purpose': purpose}, 'auto_enable': False,
+                                               'avatar_id': avatar.id}, 'open')
+            service.db.event(db, 'import.batch_created', {'batch_id': row.id, 'avatar_id': avatar.id,
+                                                          'purpose': purpose})
+            return dump(row)
 
     @app.put('/api/import-batches/{id}')
     def update_batch(id:str,values:dict):
@@ -269,6 +361,12 @@ def create_app(config=None, background=True):
             defaults={k:valid[k] for k in defaults}
             overwrite=values.get('overwrite',False)
             if not isinstance(overwrite,bool):raise ValueError('覆盖标记须为布尔值')
+            refs={}
+            for side in ('start','end'):
+                pose=db.get(Entity,defaults.get(side)) if defaults.get(side) else None
+                if pose and (pose.kind != 'pose' or service.owner_id(db, pose.data) != service.owner_id(db, batch.data)):
+                    raise ValueError('批量姿态必须属于当前数字人')
+                refs[side]=pose.data.get('reference') if pose and pose.kind=='pose' else None
             for row in service.db.list(db,'asset',id):
                 if row.status in ('removed','failed'):continue
                 data=row.data.copy();overrides=set(data.get('overrides',[]))
@@ -276,6 +374,10 @@ def create_app(config=None, background=True):
                     if overwrite or field not in overrides:
                         data[field]=value
                         if overwrite:overrides.discard(field)
+                if ('start' in defaults or 'end' in defaults) and data.get('endpoint_source')!='manual':
+                    if 'start' in defaults:data['head']=refs['start']
+                    if 'end' in defaults:data['tail']=refs['end']
+                    data['endpoint_source']='batch_pose' if (data.get('head') or data.get('tail')) else None
                 if 'purpose' in defaults and 'allow_speech' not in overrides:data['allow_speech']=data['purpose']!='transition'
                 data['overrides']=sorted(overrides)
                 if data!=row.data:
@@ -283,20 +385,23 @@ def create_app(config=None, background=True):
                     service.db.change(row,data,'incomplete')
             auto=values.get('auto_enable',batch.data.get('auto_enable',False))
             if not isinstance(auto,bool):raise ValueError('自动启用须为布尔值')
-            service.db.change(batch,{'defaults':{**batch.data['defaults'],**defaults},'auto_enable':auto})
-            service.db.event(db,'import.defaults_changed',{'batch_id':id,'fields':list(defaults),'overwrite':overwrite,'auto_enable':auto})
+            # 保留批次已有的 avatar_id 等归属字段；只合并默认值和自动启用标记。
+            service.db.change(batch,{**batch.data,'defaults':{**batch.data['defaults'],**defaults},'auto_enable':auto})
+            service.db.event(db,'import.defaults_changed',{'batch_id':id,'avatar_id':batch.data.get('avatar_id'),
+                                                           'fields':list(defaults),'overwrite':overwrite,'auto_enable':auto})
             return dump(batch)
 
     @app.post('/api/import-batches/{batch_id}/items/{item_id}')
     def upload(batch_id: str, item_id: str, file: UploadFile = File(...)):
-        if not item_id.isalnum() or len(item_id) > 64:
-            raise ValueError('上传编号非法')
+        if not item_id.isascii() or not item_id.isalnum() or len(item_id) > 64:
+            raise ValueError('上传编号必须为英文或数字')
         return service.import_item(batch_id, item_id, file.file, Path(file.filename or 'video.mp4').name)
 
     @app.get('/api/assets')
-    def assets(q: str = '', purpose: str = '', status: str = '', page: int = 1,emotion:str='',enabled:bool|None=None):
+    def assets(q: str = '', purpose: str = '', status: str = '', page: int = 1,emotion:str='',enabled:bool|None=None,
+               avatar_id: str | None = None):
         with service.db.transaction() as db:
-            rows = [r for r in service.assets(db) if (q.lower() in (r.get('name', '') + r['id']).lower())
+            rows = [r for r in service.assets(db, avatar_id) if (q.lower() in (r.get('name', '') + r['id']).lower())
                     and (not purpose or r.get('purpose') == purpose) and (not status or r['status'] == status)
                     and (not emotion or emotion in r.get('emotions',[])) and (enabled is None or r.get('enabled')==enabled)]
             rows.sort(key=lambda r: r['updated'], reverse=True)
@@ -304,18 +409,28 @@ def create_app(config=None, background=True):
             return {'total': len(rows), 'items': rows[offset:offset + 20]}
 
     @app.get('/api/pool-options')
-    def pool_options():
+    def pool_options(avatar_id: str | None = None):
         with service.db.transaction() as db:
-            return [{k:a.get(k) for k in ('id','name','start','end','duration','enabled','status','lip_ready')}
-                    for a in service.assets(db) if a.get('enabled') and a['status']=='available']
+            return [{k:a.get(k) for k in ('id','name','purpose','start','end','duration','enabled','status',
+                                          'allow_speech','media_state','lip_cache_state')}
+                    for a in service.assets(db, avatar_id) if a.get('enabled') and a['status'] not in ('failed','removed')
+                    and media_ready(a)]
 
     @app.put('/api/assets/{id}')
     def edit_asset(id: str, values: AssetEdit):
         return service.edit_asset(id, values)
 
+    @app.post('/api/assets/{id}/endpoints/{side}')
+    def upload_endpoint(id: str, side: str, file: UploadFile = File(...)):
+        return service.upload_endpoint(id, side, file.file)
+
     @app.post('/api/assets/{id}/check')
     def check_asset(id: str):
         return service.check_asset(id)
+
+    @app.post('/api/assets/{id}/cache')
+    def cache_asset(id: str):
+        return service.retry_media(id)
 
     @app.post('/api/assets/{id}/enabled')
     def enabled(id: str, values: dict):
@@ -325,8 +440,10 @@ def create_app(config=None, background=True):
             flag = values.get('enabled')
             if not isinstance(flag, bool):
                 raise ValueError('enabled必须为布尔值')
-            if flag and row.status != 'available':
-                raise ValueError('检查通过后才可启用')
+            if flag and row.status == 'failed':
+                raise ValueError('导入失败的素材不能启用')
+            if flag and not media_ready(row.data):
+                raise ValueError('素材转码或口型缓存尚未完成，暂不能启用')
             service.db.change(row, {**row.data, 'enabled': flag})
             service.db.event(db, 'asset.enabled', {'asset_id': id, 'enabled': flag})
             return dump(row)
@@ -336,17 +453,18 @@ def create_app(config=None, background=True):
         with service.lock, service.db.transaction() as db:
             service.unlocked(db)
             row = entity(db, id, 'asset')
-            avatar = service.avatar(db)
+            avatar = service.avatar(db, row.data.get('avatar_id'))
             data = avatar.data.copy()
-            used = id in data['idle_pool'] + data['speaking_pool']
-            data['idle_pool'] = [a for a in data['idle_pool'] if a != id]
-            data['speaking_pool'] = [a for a in data['speaking_pool'] if a != id]
+            previous = service.auto_pools(db, avatar)
+            used = id in previous[0] + previous[1]
+            remaining = [a for a in service.assets(db, avatar.id) if a['id'] != id]
+            data['idle_pool'], data['speaking_pool'] = service.auto_pools(db, avatar, exclude=id)
             if used:
                 from .choreography import inspect_pools
-                result = inspect_pools([a for a in service.assets(db) if a['id'] != id], data['idle_pool'], data['speaking_pool'])
+                result = inspect_pools(remaining, data['idle_pool'], data['speaking_pool'])
                 if not result['ok']:
-                    raise ValueError('移除破坏兜底回路，请先补充或调整池')
-                service.db.change(avatar, data)
+                    raise ValueError('移除破坏兜底回路，请先补充或调整素材')
+            service.db.change(avatar, data)
             service.db.change(row, {**row.data, 'enabled': False}, 'removed')
             service.db.event(db, 'asset.removed', {'asset_id': id})
             return {'ok': True}
@@ -362,7 +480,8 @@ def create_app(config=None, background=True):
                     or (row.kind=='task' and row.status in ('preparing','ready','playing'))]
             if not any(checksum in json.dumps(r.data) for r in rows):
                 raise ValueError('对象未被当前记录引用')
-            types = {'reference': 'image/png', 'head': 'image/png', 'tail': 'image/png', 'object': 'video/mp4'}
+            types = {'reference': 'image/png', 'head': 'image/png', 'tail': 'image/png',
+                     'object': 'video/mp4', 'proxy': 'video/mp4', 'video': 'video/mp4'}
             mime = 'audio/wav'
             for r in rows:
                 for field, kind in types.items():
@@ -371,17 +490,17 @@ def create_app(config=None, background=True):
         return FileResponse(service.store.path(key), media_type=mime)
 
     @app.get('/api/sessions/check')
-    def check():
+    def check(avatar_id: str | None = None):
         with service.lock, service.db.transaction() as db:
-            return service.readiness(db)
+            return service.readiness(db, avatar_id)
 
     @app.get('/api/sessions/current')
     def current():
         return {**service.status(), 'runtime_error': app.state.runtime_error}
 
     @app.post('/api/sessions/start')
-    def start(idempotency_key: str | None = Header(None)):
-        return service.start(key(idempotency_key))
+    def start(values: StartSession | None = None, idempotency_key: str | None = Header(None)):
+        return service.start(key(idempotency_key), values.avatar_id if values else None)
 
     @app.post('/api/sessions/{action}')
     def command(action: str):
@@ -398,13 +517,63 @@ def create_app(config=None, background=True):
             task=next((t for t in service.db.list(db,'task',row.parent) if t.data['message_id']==id),None)
             result={'message':dump(row),'task':dump(task) if task else None}
             if task:
-                result['events']=[{'seq':e.seq,'time':e.time,'kind':e.kind,'data':e.data} for e in db.scalars(
+                result['events']=[{'seq':e.seq,'time':e.data.get('recorded_at', e.time),'kind':e.kind,'data':e.data} for e in db.scalars(
                     select(Event).where(Event.task_id==task.id).order_by(Event.seq).limit(500))]
+                result['model_calls'] = [dump(r) for r in service.db.list(db, 'model_call', task.id)]
             return result
 
     @app.post('/api/playback/ack')
     def ack(values: PlaybackAck):
         return service.acknowledge(values)
+
+    @app.get('/api/live-media/{task_id}/{index}')
+    def live_media(task_id: str, index: int, epoch: str):
+        with service.lock, service.db.transaction() as db:
+            session = service.active(db)
+            if (not session or session.data['epoch'] != epoch or session.status == 'faulted'
+                    or task_id not in (session.data.get('current'), session.data.get('next'))):
+                raise ValueError('旧代次或未接纳媒体流')
+            task = db.get(Entity, task_id)
+            chunks = task.data.get('media_chunks', [])
+            if not 0 <= index < len(chunks) or not chunks[index].get('lip_job'):
+                raise ValueError('流式句段不存在')
+            info = db.get(Entity, 'lip_sync').data
+            from .adapters import LocalLipSync
+            key = service.vault.get(info['key_ref']) if info.get('key_ref') else None
+            client = LocalLipSync(info['endpoint'], key)
+            job = chunks[index]['lip_job']
+        # 首块可能撞上MuseTalk冷启动（模型/素材加载），必须使用与工作台一致的
+        # 冷启动宽限；后续块仍用句内首块期限，避免异常任务无限占线程。
+        timeout = (service.config['timeouts'].get('model_cold_start_seconds', 90)
+                   if index == 0 else service.config['timeouts']['model_first_chunk_seconds'])
+        return StreamingResponse(client.stream_bytes(job, timeout=timeout),
+                                 media_type='video/mp4', headers={'Cache-Control': 'no-store'})
+
+    @app.post('/api/playback/idle')
+    def playback_idle(values: IdleSelection):
+        return service.idle_selected(values)
+
+    @app.post('/api/playback/metrics')
+    def playback_metrics(values: PlaybackMetric):
+        with service.lock, service.db.transaction() as db:
+            session = service.active(db)
+            # 预取/预解码可能发生在任务尚未成为 current 时；允许 current 或 next 的诊断指标。
+            if (not session or session.data['epoch'] != values.epoch
+                    or values.task_id not in (session.data.get('current'), session.data.get('next'))):
+                return {'recorded': False}
+            task = db.get(Entity, values.task_id)
+            if values.chunk_index >= len(task.data.get('media_chunks', [])):
+                raise ValueError('句段尚未发布')
+            key = values.stage + ':' + str(values.chunk_index)
+            metrics = task.data.get('playback_metrics', {})
+            if key not in metrics:
+                metric = values.model_dump(exclude={'epoch', 'task_id'})
+                data = {**task.data, 'playback_metrics': {**metrics, key: metric}}
+                if values.stage == 'playback.decode_startup':
+                    data['buffer_ready_at'] = data.get('buffer_ready_at', time.time())
+                service.db.change(task, data)
+                service.db.event(db, 'playback.stage', metric, task_id=task.id, session_id=session.id)
+            return {'recorded': True}
 
     @app.post('/api/choreography-tests/enter')
     def enter_test():
@@ -417,14 +586,19 @@ def create_app(config=None, background=True):
     def test(values: TestPlan):
         with service.lock, service.db.transaction() as db:
             service.unlocked(db)
-            pools = service.check_library(db)
+            avatar = service.avatar(db, values.avatar_id)
+            assets = service.assets(db, avatar.id)
+            pools = service.check_library(db, avatar.id)
             pose = db.get(Entity, values.start)
-            if not pose or not pose.data.get('reference'):
-                raise ValueError('请选择已绑定参考图的起始姿态')
-            result = plan(service.assets(db), pools, **values.model_dump())
-            result['sources'] = {a['id']: {'url': 'http://127.0.0.1:8765/api/objects/' + a['object']['checksum'],
+            if not pose or pose.kind != 'pose' or service.owner_id(db, pose.data) != avatar.id or not pose.data.get('reference'):
+                raise ValueError('请选择当前数字人已绑定参考图的起始姿态')
+            parameters = values.model_dump()
+            parameters.pop('avatar_id', None)
+            result = plan(assets, pools, **parameters)
+            result['sources'] = {a['id']: {'url': 'http://127.0.0.1:8765/api/objects/'
+                                         + (a.get('proxy') or a['object'])['checksum'],
                                          'trim_start': a.get('trim_start', 0), 'trim_end': a.get('trim_end', a['duration'])}
-                                 for a in service.assets(db) if a.get('object')}
+                                 for a in assets if a.get('object')}
             service.test_active = True
             return result
 
@@ -458,7 +632,7 @@ def create_app(config=None, background=True):
                 query = query.where(Event.task_id == task_id)
             if session_id:query=query.where(Event.session_id==session_id)
             if kind:query=query.where(Event.kind.startswith(kind))
-            return [{'seq': e.seq, 'event_id': e.event_id, 'time': e.time, 'kind': e.kind,
+        return [{'seq': e.seq, 'event_id': e.event_id, 'time': e.data.get('recorded_at', e.time), 'kind': e.kind,
                      'session_id': e.session_id, 'task_id': e.task_id, 'data': e.data} for e in db.scalars(query)]
 
     @app.get('/api/diagnostics')
@@ -467,7 +641,8 @@ def create_app(config=None, background=True):
         rows = events(task_id=task_id,since=since,until=until)
         safe = [{k: e[k] for k in ('seq', 'event_id', 'time', 'kind', 'session_id', 'task_id')} for e in rows]
         fields={'seed','graph_version','choices','excluded','degraded','asset_id','asset_version','config_version',
-                'attempt','error_code','samples','simulation','speech_start','speech_end','end_pts'}
+                'attempt','error_code','samples','simulation','speech_start','speech_end','end_pts',
+                'stage','duration_ms','segment_id','chunk_index','status','recorded_at','final','player_state','played_pts','ack_age_ms'}
         for e,source in zip(safe,rows):e['data']={k:v for k,v in source['data'].items() if k in fields}
         result={'version': '0.5', 'simulation': service.simulation, 'events': safe,'truncated':len(rows)==500}
         if full_content:

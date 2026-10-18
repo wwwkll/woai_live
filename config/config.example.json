@@ -1,5 +1,5 @@
 {
-  "app": {"host": "127.0.0.1", "port": 8765, "timezone": "Asia/Shanghai", "mode": "development"},
+  "app": {"host": "127.0.0.1", "port": 8765, "timezone": "Asia/Shanghai", "mode": "development", "allow_unready_assets": false},
   "database": {
     "driver": "mysql+pymysql", "host": "127.0.0.1", "port": 3306,
     "database": "woai_live", "username_env": "WOAI_DB_USER", "password_env": "WOAI_DB_PASSWORD",
@@ -15,27 +15,27 @@
     }
   },
   "cache": {"root": "./data/cache", "disk_limit_gb": 20, "frame_memory_limit_mb": 1024},
-  "imports": {"max_batch_files": 100, "max_file_mb": 500, "concurrency": 2, "auto_enable": false},
-  "scheduler": {"candidate_limit": 100, "message_ttl_seconds": 60, "prepare_slots": 1},
-  "choreography": {"recent_primary_clips": 3, "speed_min": 0.9, "speed_max": 1.1, "seed_mode": "per_plan", "idle_max_source_seconds": 3, "idle_default_self_loop_below_seconds": 3},
+  "imports": {"max_batch_files": 100, "max_file_mb": 500, "concurrency": 2, "auto_enable": false, "normalize_timeout_seconds": 900},
+  "scheduler": {"candidate_limit": 5, "message_ttl_seconds": 60, "prepare_slots": 3, "render_ahead": 3},
+  "choreography": {"recent_primary_clips": 3, "speed_min": 0.9, "speed_max": 1.1, "fit_speed_max": 1.3, "seed_mode": "per_plan", "idle_max_source_seconds": 3, "idle_default_self_loop_below_seconds": 3},
   "media": {
     "protocol_version": "1.0", "width": 1280, "height": 720, "fps_num": 25, "fps_den": 1,
     "pixel_format": "BGRA8", "stride_alignment": 64,
     "audio_format": "PCM_S16LE", "sample_rate": 48000, "channels": 1, "audio_block_ms": 20,
     "video_slots": 50, "audio_slots": 100, "pixel_budget_mb": 512,
-    "startup_buffer_ms": 800, "low_watermark_ms": 400, "device_submit_window_ms": 100,
+    "startup_buffer_ms": 1000, "low_watermark_ms": 400, "device_submit_window_ms": 100,
     "video_stall_ms": 120, "control_frame_max_bytes": 1048576
   },
   "timeouts": {
     "control_handshake_seconds": 5, "control_frame_read_seconds": 5,
     "llm_first_response_seconds": 10, "llm_total_seconds": 30,
-    "model_first_chunk_seconds": 30, "model_request_total_seconds": 120,
+    "model_first_chunk_seconds": 30, "model_cold_start_seconds": 90, "model_request_total_seconds": 120,
     "cancel_ack_seconds": 5, "end_grace_seconds": 5, "end_hard_limit_seconds": 120,
     "playback_no_progress_seconds": 2
   },
   "models": {
     "llm": {"provider": "deepseek", "base_url": "https://api.deepseek.com", "model": "", "api_key_env": "WOAI_LLM_API_KEY", "thinking": false, "max_output_tokens": 1024, "max_segments": 8, "max_reply_chars": 800},
-    "tts": {"provider": "qwen3_tts", "endpoint": "http://127.0.0.1:8766", "model_path": "./models/Qwen3-TTS-12Hz-1.7B-CustomVoice", "voice": "", "device": "cuda:0"},
+    "tts": {"provider": "qwen3_tts", "endpoint": "http://127.0.0.1:8771", "model_path": "./models/Qwen3-TTS-12Hz-1.7B-CustomVoice", "voice": "", "device": "cuda:0"},
     "lip_sync": {"provider": "musetalk", "endpoint": "http://127.0.0.1:8767", "model_path": "./models/MuseTalk-1.5", "device": "cuda:0", "fps": 25, "batch_size": 4}
   },
   "logging": {

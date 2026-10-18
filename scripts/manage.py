@@ -67,12 +67,16 @@ def _backup(args,config,db):
             for sub in value.values():scan(sub)
         elif isinstance(value,list):
             for sub in value:scan(sub)
-    manifest={'version':'0.5','schema':'0001','objects':objects,'simulation':True}
+    manifest={'version':'0.5','schema':None,'objects':objects,'simulation':True}
     with zipfile.ZipFile(pending,'x',compression=zipfile.ZIP_DEFLATED) as archive:
         with tempfile.TemporaryDirectory(dir=ROOT/'data',prefix='backup-') as directory:
             snapshot=Path(directory)/'database.sqlite3'
             with closing(sqlite3.connect(project_path(config['database']['path']))) as source,closing(sqlite3.connect(snapshot)) as target:
                 source.backup(target)
+                version = target.execute('SELECT version_num FROM alembic_version').fetchall()
+                if len(version) != 1 or version[0][0] not in ('0001', '0002'):
+                    raise ValueError('schema不兼容')
+                manifest['schema'] = version[0][0]
                 # 媒体清单与会话状态必须取自同一一致性快照，不能先查活动库再复制另一时刻。
                 for kind,status,data in target.execute('SELECT kind,status,data FROM entities'):
                     if kind=='session' and status in ('running','paused','pausing','ending','faulted'):
@@ -96,7 +100,7 @@ def validate_archive(archive):
         names=archive.namelist()
         if len(names)!=len(set(names)):raise ValueError('备份包含重复文件名')
         manifest=json.loads(archive.read('清单.json'))
-        if not isinstance(manifest,dict) or manifest.get('schema')!='0001':raise ValueError('schema不兼容')
+        if not isinstance(manifest,dict) or manifest.get('schema') not in ('0001','0002'):raise ValueError('schema不兼容')
         objects=manifest.get('objects')
         if not isinstance(objects,dict):raise ValueError('备份对象清单格式错误')
         from backend.storage import safe_key
@@ -119,7 +123,7 @@ def validate_archive(archive):
             if 'database_size' in manifest and snapshot.stat().st_size!=manifest['database_size']:raise ValueError('数据库大小不匹配')
             with closing(sqlite3.connect(snapshot.as_uri()+'?mode=ro',uri=True)) as connection:
                 version=connection.execute('SELECT version_num FROM alembic_version').fetchall()
-                if version!=[('0001',)]:raise ValueError('数据库schema与清单不一致')
+                if version!=[(manifest['schema'],)]:raise ValueError('数据库schema与清单不一致')
                 if connection.execute('PRAGMA quick_check').fetchone()!=('ok',):raise ValueError('数据库完整性校验失败')
                 def scan(value):
                     if isinstance(value,dict):
@@ -162,7 +166,7 @@ def restore(args):
         # 恢复后不重播；Service.initialize也会再次保证异常终态。
         with closing(sqlite3.connect(destination/'database.sqlite3')) as db:
             version=db.execute('select version_num from alembic_version').fetchone()
-            if version is None or version[0]!='0001':raise ValueError('数据库schema与清单不一致')
+            if version is None or version[0]!=manifest['schema']:raise ValueError('数据库schema与清单不一致')
         config=load(development=True)
         config['database']['path']=str((destination/'database.sqlite3').relative_to(ROOT))
         config['storage']['local_root']=str((destination/'objects').relative_to(ROOT))

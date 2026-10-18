@@ -8,9 +8,18 @@
 
 ## 入口、处理与约束
 
-48kHz单声道S16；会话期间持续零PCM，任务按局部偏移混入测试音；提交窗口≤100ms，每次最多20ms。processedUSecs扣保守50ms延迟后标estimated，不称硬件实测；software-clock标simulation。
+48kHz单声道S16；会话期间持续零PCM，任务按局部偏移混入生成语音或模拟测试音；提交窗口≤100ms，每次最多20ms。processedUSecs扣保守50ms延迟后标estimated，不称硬件实测；software-clock标simulation。
 
 ## 验证与限制
 
 音频设备/欠载/时钟停滞触发failure，停止输出；不以累计提交量直接确认已播。目标机须校准延迟及设备格式映射。当前持续设备输出未在音频硬件验证。
 
+
+
+## 流式与动作完整性修正（2026-10-17）
+
+新增availability回调和buffering。提交PCM不超过已解码视频供给；接近供给边界时suspend唯一QAudioSink，软件时钟也扣除暂停区间；至少恢复200ms供给或完整尾部就绪时resume。缓冲上限来自stream_settings.stall_seconds，默认30秒，超时明确失败。消费PTS不因缓冲等待增长，不重复语音，不以静音替代未生成内容。任务只在完整end_pts完成，语音长度结束不终止动作。物理设备暂停恢复尚需现场验证。
+
+流式视频完整就绪后，允许额外提交2401采样（50ms加1采样取整余量）的零PCM，供扣除设备延迟后的消费钟到达end_pts；确认仍取设备时钟且上限为end_pts。未完整就绪不放宽供给。避免最后50ms永远无法消费的死锁。
+
+微秒转换使用整数运算；Qt微秒钟向下取整后，2400采样恰好排空可能使消费停在end_pts-1。额外的1采样是静音余量，不增加任务PTS或伪造已播。diagnostic_state输出固定revision=stream-drain-2、pid、提交/基准采样、processed_us、局部PTS、视频供给、buffering、停滞毫秒与设备状态/错误码。

@@ -18,3 +18,6 @@ migrate委托Alembic；sample生成2秒合成MP4；backup使用SQLite backup API
 
 validate_archive在创建恢复目录前验证重复成员名、内容寻址key/大小/校验和、实际数据库schema、quick_check和数据库引用对象齐备；恢复对同一已打开zip验证后提取，避免二次打开替换。旧版缺少数据库hash的备份继续核对实际schema/对象/完整性，并提示该校验边界。备份恢复往返、损坏、越界、schema不一致、既有目录保护和旧备份兼容测试通过。
 
+## 逐句提前开播与阶段诊断（2026-10-17）
+
+新增0002时间精度迁移后，备份从一致性SQLite快照读取实际revision；备份和恢复接受0001与0002，清单必须与库中实际revision一致。不会把新库假写成0001，不覆盖旧库；MySQL仍按既有专用备份流程处理。

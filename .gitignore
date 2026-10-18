@@ -13,3 +13,6 @@ node_modules/
 dist/
 .pytest_cache/
 *.egg-info/
+start.bat
+stop.bat
+start-workbench.bat

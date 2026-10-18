@@ -1,18 +1,25 @@
 """单所有者业务服务；事务只覆盖状态，模型计算在事务外。"""
 import copy
+import hashlib
 import io
+import queue
+import random
+import tempfile
 import time
 import threading
+from pathlib import Path
 from sqlalchemy import select
 from .database import Database, Entity, Event, Receipt, dump, uid
-from .schemas import Avatar, AssetEdit
-from .choreography import inspect_pools, path, plan, usable, PlanError
+from .schemas import Avatar, AvatarCreate, AssetEdit, PlaybackSettings
+from .choreography import inspect_pools, path, plan, usable, PlanError, media_ready
 from .storage import create_store
 from .credentials import Vault
 from .config import project_path
-from .adapters import MockModels, DeepSeek, PROMPT_VERSION
+from .adapters import MockModels, DeepSeek, LocalLipSync, LocalTTS, PROMPT_VERSION, QWEN_VOICES, VOICE_INSTRUCTS, resample_wav
 from . import media
 from .generation import PerformanceEngine, PerformanceRequest
+from .runtime_media import prepare_speech, render_performance, stream_performance
+from .mimo_tts import MiMoTTS, MIMO_MODELS, MIMO_VOICES, validate_endpoint, validate_voice
 
 ACTIVE = {'running', 'pausing', 'paused', 'ending', 'faulted'}
 TERMINAL = {'completed', 'failed', 'cancelled', 'skipped'}
@@ -33,18 +40,63 @@ class Service:
         self.closed = False
         self.suspended = False
         self.error_sink=lambda task_id:None
+        self.workers = set()
+        # 已看完LLM/语音、正在等待上一条回复完成句段规划的任务；等待队列不计入模型超时。
+        self.dependency_waits = set()
+        # 多条回复同时预合成语音时串行进入TTS，避免把云端并发或本地显存打满。
+        self.speech_lock = threading.Lock()
+        # 上传后的转码/口型缓存串行执行；MuseTalk单卡不能并发准备素材。
+        self.pipeline = queue.Queue()
+        self.pipeline_thread = threading.Thread(target=self._pipeline_loop, daemon=True)
+        self.pipeline_thread.start()
+
+    def _pipeline_loop(self):
+        while not self.closed:
+            job = self.pipeline.get()
+            if job is None:
+                break
+            asset_id, resolution = job if isinstance(job, tuple) else (job, None)
+            try:
+                self.process_media(asset_id, resolution)
+            except Exception:
+                # 单个素材失败不能终止后续队列；process_media会写失败状态。
+                pass
+
+    def shutdown(self):
+        self.closed = True
+        self.pipeline.put(None)
+        if self.pipeline_thread.is_alive():
+            self.pipeline_thread.join(timeout=2)
+        with self.lock:
+            workers = list(self.workers)
+        for worker in workers:
+            worker.join(timeout=1)
 
     def initialize(self):
+        queued = []
         with self.db.transaction() as db:
             # 强制schema已迁移，启动不隐式建表。
             list(db.scalars(select(Entity).limit(1)))
-            if not db.get(Entity, 'avatar'):
-                self.db.add(db, 'avatar', Avatar().model_dump(), id='avatar')
-                self.db.add(db, 'pose', {'name': '自然正面', 'reference': None}, id='A')
+            avatars = self.db.list(db, 'avatar')
+            if not avatars:
+                default = self.db.add(db, 'avatar', Avatar().model_dump(), id='avatar')
+                avatars = [default]
+                self.db.add(db, 'pose', {'name': '自然正面', 'reference': None, 'avatar_id': default.id}, id='A')
+            # 单人物升级：历史素材、姿态和导入批次没有归属字段时，
+            # 统一归到最早创建的数字人（即升级前的当前人物）。
+            for kind in ('asset', 'pose', 'batch'):
+                for row in self.db.list(db, kind):
+                    if not row.data.get('avatar_id'):
+                        self.db.change(row, {**row.data, 'avatar_id': avatars[0].id})
+            if not db.get(Entity, 'llm'):
                 for kind in ('llm', 'tts', 'lip_sync'):
                     self.db.add(db, 'service', {'provider': 'mock' if self.simulation else self.config['models'][kind]['provider'],
                                               'endpoint': '', 'model': '', 'key_ref': None, 'checked': False,
                                               'summary': '未检查', 'checked_at': None}, id=kind)
+            if not db.get(Entity, 'playback_settings'):
+                self.db.add(db, 'settings', PlaybackSettings(
+                    fit_speed_max=self.config['choreography'].get('fit_speed_max', 1.3)).model_dump(),
+                             id='playback_settings')
             for session in self.db.list(db, 'session'):
                 if session.status in ACTIVE:
                     self.db.change(session, {**session.data, 'ended_at': time.time(), 'error': '控制服务重启，未自动重播'}, 'ended')
@@ -56,63 +108,243 @@ class Service:
             for message in self.db.list(db, 'message'):
                 if message.status == 'candidate':
                     self.db.change(message, status='cancelled')
+            if not self.simulation:
+                # 旧素材首次升级时补转码/缓存；模拟模式不触发真实模型。
+                avatar_resolution = {a.id: a.data.get('render_resolution', '1080p')
+                                     for a in self.db.list(db, 'avatar')}
+                variant_fields = ('proxy', 'width', 'height', 'fps', 'duration', 'frame_count',
+                                  'media_state', 'media_error', 'lip_cache_state', 'lip_cache_key',
+                                  'lip_cache_error', 'lip_cache_frames', 'lip_cache_fps',
+                                  'lip_cache_seconds', 'lip_cache_service_version')
+                for asset in self.db.list(db, 'asset'):
+                    if asset.status == 'removed' or not asset.data.get('object'):
+                        continue
+                    owner = asset.data.get('avatar_id') or avatars[0].id
+                    resolution = asset.data.get('resolution') or avatar_resolution.get(owner, '1080p')
+                    variants = dict(asset.data.get('variants') or {})
+                    if (asset.data.get('proxy') and asset.data.get('media_state') == 'ready'
+                            and resolution not in variants):
+                        variants[resolution] = {k: asset.data.get(k) for k in variant_fields}
+                    data = {**asset.data, 'resolution': resolution, 'variants': variants}
+                    state = asset.data.get('media_state')
+                    if (data.get('restore_enabled') and state == 'ready'
+                            and (not asset.data.get('allow_speech')
+                                 or data.get('lip_cache_state') in ('ready', 'skipped'))):
+                        data['enabled'] = True
+                        data.pop('restore_enabled', None)
+                    if not state or state in ('queued', 'transcoding', 'caching'):
+                        data.update(media_state='queued', media_error=None,
+                                    lip_cache_state='pending' if asset.data.get('allow_speech') else 'skipped',
+                                    lip_cache_error=None)
+                        queued.append((asset.id, resolution))
+                        self.db.event(db, 'asset.media_queued', {'asset_id': asset.id,
+                                                                 'resolution': resolution})
+                    if data != asset.data:
+                        self.db.change(asset, data)
+        for job in queued:
+            self.pipeline.put(job)
 
     def active(self, db):
         return next((s for s in self.db.list(db, 'session') if s.status in ACTIVE), None)
+
+    @staticmethod
+    def queued(data):
+        """返回等待播放的任务编号；兼容只有next的旧会话数据。"""
+        queue = data.get('queue')
+        if queue is None:
+            queue = [data['next']] if data.get('next') else []
+        return list(queue)
+
+    @staticmethod
+    def set_queue(data, queue):
+        """同步等待队列与next别名，保持旧接口和界面字段可用。"""
+        data['queue'] = list(queue)
+        data['next'] = queue[0] if queue else None
+
+    def drop_queued(self, db, session_row, task_id):
+        """任务跳过/失败后从等待队列移除，后续任务仍按顺序前进。"""
+        data = session_row.data.copy()
+        self.set_queue(data, [id for id in self.queued(data) if id != task_id])
+        self.db.change(session_row, data)
 
     def unlocked(self, db):
         if self.active(db):
             raise ValueError('请结束会话后修改')
 
-    def avatar(self, db):
-        return db.get(Entity, 'avatar')
+    def avatars(self, db):
+        return self.db.list(db, 'avatar')
 
-    def assets(self, db):
-        return [dump(a) for a in self.db.list(db, 'asset') if a.status != 'removed']
+    def avatar(self, db, avatar_id=None):
+        """按显式编号取数字人；未指定时优先活动会话，其次最早创建的默认数字人。"""
+        if avatar_id:
+            row = db.get(Entity, avatar_id)
+            if row is None or row.kind != 'avatar':
+                raise ValueError('数字人不存在')
+            return row
+        session = self.active(db)
+        if session and session.data.get('avatar_id'):
+            row = db.get(Entity, session.data['avatar_id'])
+            if row is not None and row.kind == 'avatar':
+                return row
+        rows = self.db.list(db, 'avatar')
+        if not rows:
+            raise ValueError('请先新建数字人')
+        return rows[0]
 
-    def save_avatar(self, values):
+    def create_avatar(self, values):
         with self.lock, self.db.transaction() as db:
-            row = self.avatar(db)
-            values = Avatar.model_validate(values).model_dump()
-            if self.active(db) and any(values[k] != row.data[k] for k in ('name', 'idle_pool', 'speaking_pool')):
-                raise ValueError('会话期间名称及素材池只读')
+            self.unlocked(db)
+            name = AvatarCreate.model_validate(values).name
+            if any(row.data.get('name') == name for row in self.db.list(db, 'avatar')):
+                raise ValueError('数字人名称不能重复')
             tts = db.get(Entity, 'tts')
-            if values['voice'] and values['voice_service_version'] != tts.version:
-                raise ValueError('TTS配置已变化，请重新选择音色')
-            self.db.add(db, 'config_version', {'config_version': row.version + 1, **values}, parent='avatar')
-            self.db.change(row, values)
-            self.db.event(db, 'avatar.saved', {'config_version': row.version})
+            data = Avatar(name=name, voice_service_version=tts.version if tts else 1).model_dump()
+            row = self.db.add(db, 'avatar', data, id='avatar-' + uid()[:12])
+            # 新数字人有自己的姿态命名空间，避免与其他人物的 A 状态混用。
+            self.db.add(db, 'pose', {'name': '自然正面', 'reference': None, 'avatar_id': row.id},
+                        id='P' + uid()[:12])
+            self.db.event(db, 'avatar.created', {'avatar_id': row.id, 'name': name})
             return dump(row)
 
-    def check_library(self, db):
-        avatar = self.avatar(db).data
-        return inspect_pools(self.assets(db), avatar['idle_pool'], avatar['speaking_pool'])
+    def delete_avatar(self, id):
+        with self.lock, self.db.transaction() as db:
+            self.unlocked(db)
+            row = self.avatar(db, id)
+            if len(self.db.list(db, 'avatar')) <= 1:
+                raise ValueError('至少保留一个数字人')
+            # 只移除平台引用和派生数据，原始视频与历史任务快照保留。
+            for asset in self.db.list(db, 'asset'):
+                if self.owner_id(db, asset.data) == id and asset.status != 'removed':
+                    self.db.change(asset, {**asset.data, 'enabled': False}, 'removed')
+            for pose in self.db.list(db, 'pose'):
+                if self.owner_id(db, pose.data) == id:
+                    db.delete(pose)
+            self.db.event(db, 'avatar.deleted', {'avatar_id': id, 'name': row.data.get('name', '')})
+            db.delete(row)
+            return {'ok': True}
 
-    def readiness(self, db):
-        avatar = self.avatar(db)
+    def playback_settings(self, db):
+        row = db.get(Entity, 'playback_settings')
+        if row is None:
+            return PlaybackSettings(fit_speed_max=self.config['choreography'].get('fit_speed_max', 1.3)).model_dump()
+        try:
+            return PlaybackSettings.model_validate(row.data).model_dump()
+        except Exception:
+            return PlaybackSettings(fit_speed_max=self.config['choreography'].get('fit_speed_max', 1.3)).model_dump()
+
+    def save_playback_settings(self, values):
+        data = PlaybackSettings.model_validate(values).model_dump()
+        with self.lock, self.db.transaction() as db:
+            row = db.get(Entity, 'playback_settings')
+            if row is None:
+                row = self.db.add(db, 'settings', data, id='playback_settings')
+            else:
+                self.db.change(row, data)
+            self.db.event(db, 'playback_settings.saved', data)
+            return dump(row)
+
+    def owner_id(self, db, data):
+        """历史或直接写入的数据缺少归属时归到默认（最早创建）数字人。"""
+        return data.get('avatar_id') or self.db.list(db, 'avatar')[0].id
+
+    @staticmethod
+    def asset_code(id):
+        """内部英文编码：与中文显示名解耦，供日志、记录和跨系统引用。"""
+        return 'VID-' + hashlib.sha256(str(id).encode('utf-8')).hexdigest()[:12].upper()
+
+    @staticmethod
+    def public_asset(item):
+        """列表只暴露变体摘要，避免多分辨率代理对象把响应放大。"""
+        variants = item.pop('variants', None) or {}
+        item['variant_states'] = {
+            key: {'media_state': value.get('media_state'), 'lip_cache_state': value.get('lip_cache_state'),
+                  'width': value.get('width'), 'height': value.get('height')}
+            for key, value in variants.items()
+        }
+        return item
+
+    def assets(self, db, avatar_id=None):
+        avatar_id = self.avatar(db, avatar_id).id
+        default_id = self.db.list(db, 'avatar')[0].id
+        result = []
+        for row in self.db.list(db, 'asset'):
+            if row.status == 'removed' or (row.data.get('avatar_id') or default_id) != avatar_id:
+                continue
+            item = dump(row)
+            item.setdefault('code', self.asset_code(row.id))
+            result.append(self.public_asset(item))
+        return result
+
+    def auto_pools(self, db, avatar, exclude=None):
+        """自动候选：待机=已启用的待机/衔接素材，说话=已启用且允许说话的素材。"""
+        assets = [a for a in self.assets(db, avatar.id) if a['id'] != exclude]
+        idle = [a['id'] for a in usable(assets) if a.get('purpose') in ('idle', 'transition')]
+        speaking = [a['id'] for a in usable(assets, True)]
+        return idle, speaking
+
+    def save_avatar(self, values, avatar_id=None):
+        with self.lock, self.db.transaction() as db:
+            row = self.avatar(db, avatar_id)
+            values = Avatar.model_validate(values).model_dump()
+            session = self.active(db)
+            def changed(key):
+                default = '1080p' if key == 'render_resolution' else ''
+                return (values.get(key) or default) != (row.data.get(key) or default)
+            if session and session.data.get('avatar_id') == row.id and any(
+                    changed(k) for k in ('name', 'initial_idle', 'render_resolution')):
+                raise ValueError('会话期间名称、初始待机动作及统一分辨率只读')
+            tts = db.get(Entity, 'tts')
+            if (values['voice'] or tts.data['provider'] == 'mimo_tts') and values['voice_service_version'] != tts.version:
+                raise ValueError('TTS配置已变化，请重新选择音色')
+            if tts.data['provider'] == 'mimo_tts':
+                validate_voice(tts.data['model'], values['voice_mode'], values['voice'], values['voice_params'])
+            if values.get('initial_idle'):
+                candidates = [a for a in usable(self.assets(db, row.id))
+                              if a['id'] == values['initial_idle'] and a.get('purpose') in ('idle', 'transition')]
+                if not candidates:
+                    raise ValueError('初始待机动作必须是已启用、媒体就绪的待机或衔接素材')
+            # 池成员不再由后台手动维护，保存时按当前素材自动生成。
+            values['idle_pool'], values['speaking_pool'] = self.auto_pools(db, row)
+            self.db.add(db, 'config_version', {'config_version': row.version + 1, **values}, parent=row.id)
+            self.db.change(row, values)
+            self.db.event(db, 'avatar.saved', {'config_version': row.version, 'avatar_id': row.id,
+                                               'initial_idle': values.get('initial_idle', '')})
+            return dump(row)
+
+    def check_library(self, db, avatar_id=None):
+        avatar = self.avatar(db, avatar_id)
+        idle, speaking = self.auto_pools(db, avatar)
+        return inspect_pools(self.assets(db, avatar.id), idle, speaking)
+
+    def readiness(self, db, avatar_id=None):
+        avatar = self.avatar(db, avatar_id)
         errors = []
-        if not all(avatar.data[k] for k in ('name', 'persona', 'voice')):
-            errors.append('请填写名称、人设和音色')
-        if self.simulation and avatar.data['voice'] not in self.mock.capabilities['voices']:
+        if not all(avatar.data[k] for k in ('name', 'persona')):
+            errors.append('请填写名称和人设')
+        if avatar.data['voice'] and self.simulation and avatar.data.get('voice_mode', 'preset') == 'preset' and avatar.data['voice'] not in self.mock.capabilities['voices']:
             errors.append('请选择当前模拟服务支持的音色')
         for id in ('llm', 'tts', 'lip_sync'):
             s = db.get(Entity, id)
             if not s.data['checked']:
-                errors.append(id + ' 服务尚未检查')
+                errors.append(id + ' 服务未检查或最近检查未通过，调用时可能失败')
             if self.simulation and s.data['provider'] != 'mock':
                 errors.append('模拟模式只使用明确的mock服务')
-        if avatar.data['voice_service_version'] != db.get(Entity, 'tts').version:
+        if (avatar.data['voice'] or avatar.data.get('voice_mode') == 'design') and avatar.data['voice_service_version'] != db.get(Entity, 'tts').version:
             errors.append('服务变化后须重新选择音色')
         # 重新核对本地/远程对象存在，不沿用失效检查。
+        default_id = self.db.list(db, 'avatar')[0].id
         for a in self.db.list(db, 'asset'):
-            if a.data.get('enabled'):
+            if (a.data.get('avatar_id') or default_id) == avatar.id and a.data.get('enabled'):
                 try:
                     self.store.stat(a.data['object']['key'])
+                    if a.data.get('proxy'):
+                        self.store.stat(a.data['proxy']['key'])
                 except Exception:
                     self.db.change(a, {**a.data, 'error': '源文件缺失', 'lip_ready': False}, 'unavailable')
-        library = self.check_library(db)
+        library = self.check_library(db, avatar.id)
         errors.extend(library['errors'])
-        return {'ok': not errors, 'errors': errors, 'library': library, 'simulation': self.simulation}
+        return {'ok': not errors and not library['warnings'], 'can_start': True,
+                'errors': [], 'warnings': errors, 'library': library, 'simulation': self.simulation}
 
     def check_service(self, id):
         with self.lock, self.db.transaction() as db:
@@ -130,6 +362,28 @@ class Service:
                 ok, summary = True, '结构化非思考请求通过'
             except Exception:
                 ok, summary = False, '请求失败，请检查地址、模型和凭据'
+        elif info['provider'] == 'musetalk' and id == 'lip_sync':
+            try:
+                key = self.vault.get(info['key_ref']) if info.get('key_ref') else None
+                result = LocalLipSync(info['endpoint'], key).check()
+                ok, summary = result['ok'], result['summary']
+            except Exception:
+                ok, summary = False, '本地对口型服务不可达，请确认已在 8770 端口启动'
+        elif info['provider'] == 'mimo_tts' and id == 'tts':
+            try:
+                result = self.tts_client(info).check()
+                ok, summary = result['ok'], result['summary']
+            except ValueError as exc:
+                ok, summary = False, str(exc)
+            except Exception:
+                ok, summary = False, 'MiMo检查失败，请核对模型、密钥和网络'
+        elif info['provider'] == 'qwen3_tts' and id == 'tts':
+            try:
+                key = self.vault.get(info['key_ref']) if info.get('key_ref') else None
+                result = LocalTTS(info['endpoint'], key).check()
+                ok, summary = result['ok'], result['summary']
+            except Exception:
+                ok, summary = False, '本地TTS服务不可达，请确认已在 8771 端口启动'
         else:
             ok, summary = False, '真实本地适配尚未完成部署验收，不可开始会话'
         with self.lock, self.db.transaction() as db:
@@ -147,21 +401,37 @@ class Service:
             row = db.get(Entity, id)
             if row is None or row.kind != 'service':
                 raise ValueError('服务不存在')
-            allowed = {'llm': {'mock', 'deepseek'}, 'tts': {'mock'}, 'lip_sync': {'mock'}}
+            if values.gfpgan is not None and id != 'lip_sync':
+                raise ValueError('GFPGAN仅适用于本地口型服务')
+            if values.render_fps is not None and id != 'lip_sync':
+                raise ValueError('口型渲染帧率仅适用于本地口型服务')
+            allowed = {'llm': {'mock', 'deepseek'}, 'tts': {'mock', 'qwen3_tts', 'mimo_tts'}, 'lip_sync': {'mock', 'musetalk'}}
             if values.provider not in allowed[id] or (values.provider == 'mock' and not self.simulation):
                 raise ValueError('该适配器尚未实现或当前模式不支持')
-            if values.provider != 'mock':
+            if values.provider in ('musetalk', 'qwen3_tts'):
+                from urllib.parse import urlparse
+                url = urlparse(values.endpoint)
+                if url.scheme not in ('http', 'https') or not url.hostname:
+                    raise ValueError('请填写有效的本地服务地址，例如 http://127.0.0.1:8770')
+            elif values.provider != 'mock':
                 from urllib.parse import urlparse
                 url = urlparse(values.endpoint)
                 if url.scheme != 'https' or not url.hostname or not values.model:
                     raise ValueError('第三方服务要求有效HTTPS地址及模型名')
-            ref = row.data.get('key_ref')
+            if values.provider == 'mimo_tts':
+                validate_endpoint(values.endpoint, values.model)
+            ref = row.data.get('key_ref') if row.data['provider'] == values.provider else None
             if values.clear_key:
                 ref = None
-            elif values.api_key is not None:
+            elif values.api_key:
                 ref = self.vault.put(values.api_key)
-            self.db.change(row, {'provider': values.provider, 'endpoint': values.endpoint, 'model': values.model,
-                                 'key_ref': ref, 'checked': False, 'summary': '未检查', 'checked_at': None})
+            data = {'provider': values.provider, 'endpoint': values.endpoint, 'model': values.model,
+                    'key_ref': ref, 'checked': False, 'summary': '未检查', 'checked_at': None}
+            if id == 'lip_sync':
+                data['gfpgan'] = values.gfpgan if values.gfpgan is not None else row.data.get('gfpgan', False)
+                data['render_fps'] = (values.render_fps if values.render_fps is not None
+                                      else row.data.get('render_fps', 25))
+            self.db.change(row, data)
             self.db.event(db, 'service.saved', {'service': id, 'version': row.version})
             return self.public_service(row)
 
@@ -169,7 +439,84 @@ class Service:
     def public_service(row):
         result = dump(row)
         result['has_key'] = bool(result.pop('key_ref', None))
+        if row.id == 'lip_sync':
+            result.setdefault('gfpgan', False)
+            result.setdefault('render_fps', 25)
         return result
+
+    def voice_catalog(self, db):
+        """音色来源与抽卡参数；CustomVoice抽的是表演，不是全新音色身份。"""
+        info = db.get(Entity, 'tts').data
+        if info['provider'] == 'mimo_tts':
+            design = info['model'] == MIMO_MODELS[1]
+            return {'provider': 'mimo_tts', 'model': info['model'], 'modes': ['design' if design else 'preset'],
+                    'default_voice': '' if design else '冰糖',
+                    'preset': {'source': 'mimo_tts', 'items': [] if design else MIMO_VOICES},
+                    'design': {'available': design, 'parameters': {},
+                               'note': '填写音色描述；不使用本地TTS抽卡参数'}}
+        voices = ([{'id': '模拟音色', 'name': '模拟音色', 'description': '测试音，不是真人声', 'language': '中文'}]
+                  if self.simulation else [dict(item) for item in QWEN_VOICES])
+        return {'modes': ['preset', 'design'],
+                'preset': {'source': 'mock' if self.simulation else info['provider'], 'items': voices},
+                'design': {'parameters': {'voice': [item['id'] for item in voices],
+                                          'gender': ['female', 'male'], 'age': ['young', 'middle'],
+                                          'language': ['Auto', 'Chinese', 'English', 'Japanese', 'Korean'],
+                                          'instruct': VOICE_INSTRUCTS, 'seed': [0, 2 ** 31 - 1],
+                                          'temperature': [0.7, 1.3], 'top_k': [20, 80], 'top_p': [0.85, 1.0]},
+                           'available': info['provider'] == 'qwen3_tts',
+                           'note': 'CustomVoice抽的是表演（语气/节奏/细节），不是全新音色身份；全新音色需VoiceDesign模型'}}
+
+    def roll_voice(self, values=None):
+        """随机生成一组TTS参数；同seed可复现同一次抽卡。"""
+        with self.db.transaction() as db:
+            if db.get(Entity, 'tts').data['provider'] == 'mimo_tts':
+                raise ValueError('MiMo请选预置音色或填写音色描述，不使用本地抽卡')
+        seed = values.seed if values and values.seed is not None else random.SystemRandom().randrange(2 ** 31)
+        rng = random.Random(seed)
+        item = (None if self.simulation else rng.choice(QWEN_VOICES))
+        params = {'voice': (item['id'] if item else '模拟音色'),
+                  'gender': (item.get('gender', '') if item else ''),
+                  'age': (item.get('age', '') if item else ''),
+                  'accent': (item.get('accent', '') if item else ''),
+                  'language': 'Chinese', 'instruct': rng.choice(VOICE_INSTRUCTS), 'seed': seed,
+                  'temperature': round(rng.uniform(0.7, 1.3), 2), 'top_k': rng.randint(20, 80),
+                  'top_p': round(rng.uniform(0.85, 1.0), 2), 'do_sample': True}
+        return {'seed': seed, 'mode': 'design', 'params': params, 'instruct': params['instruct']}
+
+    def design_client(self, db):
+        info = db.get(Entity, 'tts').data
+        return self.tts_client(info)
+
+    def tts_client(self, info):
+        key = self.vault.get(info['key_ref']) if info.get('key_ref') else None
+        if info['provider'] == 'mimo_tts':
+            return MiMoTTS(info['endpoint'], info['model'], key)
+        if info['provider'] == 'qwen3_tts':
+            return LocalTTS(info['endpoint'], key)
+        return None
+
+    def preview_design(self, client, text, params):
+        """按抽卡参数试听，返回(音频, 服务实际使用的音色标签)。"""
+        if getattr(client, 'provider', None) == 'mimo_tts':
+            validate_voice(client.model, 'design', '', params)
+            return client.synthesize(text, description=params.get('description'), instruct=params.get('instruct'))[0], {}
+        if client is not None:
+            data, headers = client.synthesize(
+                text, voice=params.get('voice') or None, gender=params.get('gender') or None,
+                age=params.get('age') or None, language=params.get('language') or 'Auto',
+                instruct=params.get('instruct') or None, seed=params.get('seed'),
+                temperature=params.get('temperature'), top_k=params.get('top_k'),
+                top_p=params.get('top_p'), repetition_penalty=params.get('repetition_penalty'),
+                do_sample=params.get('do_sample'))
+            meta = {'voice': headers.get('X-Voice'), 'voice_gender': headers.get('X-Voice-Gender'),
+                    'voice_age': headers.get('X-Voice-Age'), 'voice_accent': headers.get('X-Voice-Accent'),
+                    'seed': headers.get('X-Seed'), 'audio_seconds': headers.get('X-Audio-Seconds'),
+                    'rtf': headers.get('X-RTF')}
+            return resample_wav(data, 48000), {key: value for key, value in meta.items() if value}
+        if not self.simulation:
+            raise ValueError('真实TTS服务未配置，无法试听')
+        wav, _ = self.mock.speech(text, '设计音色', '平静')
+        return wav, {}
 
     def import_item(self, batch_id, item_id, stream, filename):
         with self.lock:
@@ -185,26 +532,65 @@ class Service:
                     return dump(old)
                 if not old and len(self.db.list(db, 'asset', batch_id)) >= self.config['imports']['max_batch_files']:
                     raise ValueError('批次文件数超限')
+                avatar_id = batch.data.get('avatar_id') or self.avatar(db).id
+                owner = db.get(Entity, avatar_id)
+                render_resolution = owner.data.get('render_resolution', '1080p') if owner and owner.kind == 'avatar' else '1080p'
                 defaults = batch.data.get('defaults', {})
+                # 批量选择的起/终姿态参考图直接作为本批素材的首/尾帧。
+                references = {}
+                for side in ('start', 'end'):
+                    pose = db.get(Entity, defaults.get(side)) if defaults.get(side) else None
+                    references[side] = pose.data.get('reference') if pose and pose.kind == 'pose' else None
+            purpose = defaults.get('purpose', 'interaction')
+            values = AssetEdit(name=filename.rsplit('.', 1)[0][:50], purpose=purpose,
+                               allow_speech=purpose != 'transition').model_dump()
+            for field in ('category','emotions','start','end'):
+                if field in defaults:values[field]=defaults[field]
+            values.pop('manual_overrides',None)
+            values['avatar_id'] = avatar_id
+            queued = False
             try:
-                if not filename.lower().endswith('.mp4'):
-                    raise ValueError('仅支持MP4视频')
+                if Path(filename).suffix.lower() not in media.VIDEO_SUFFIXES:
+                    raise ValueError('不支持的视频格式：' + Path(filename).suffix.lower())
                 obj = self.store.put(stream, self.config['imports']['max_file_mb'] * 1024**2)
-                metadata = media.probe(self.store.path(obj['key']))
-                head = media.endpoint(self.store.path(obj['key']), 0, self.store)
-                tail = media.endpoint(self.store.path(obj['key']), max(0, metadata['duration'] - 1 / metadata['fps']), self.store)
-                purpose = defaults.get('purpose', 'interaction')
-                values = AssetEdit(name=filename.rsplit('.', 1)[0][:50], purpose=purpose,
-                                   allow_speech=purpose != 'transition').model_dump()
-                for field in ('category','emotions','start','end'):
-                    if field in defaults:values[field]=defaults[field]
-                values.pop('manual_overrides',None)
-                data = {**values, **metadata, 'trim_end': metadata['duration'], 'object': obj,
-                        'head': head, 'tail': tail, 'enabled': False, 'lip_ready': False,
+                source_metadata = media.probe(self.store.path(obj['key']))
+                # 端点全手动：优先用批量姿态参考图，不再自动截帧。转码与缓存交给后台流水线。
+                data = {**values, 'code': self.asset_code(item_id), 'resolution': render_resolution,
+                        'variants': {}, **source_metadata,
+                        'source_fps': source_metadata['fps'],
+                        'source_width': source_metadata['width'],
+                        'source_height': source_metadata['height'],
+                        'source_frame_count': source_metadata['frame_count'],
+                        'original_duration': source_metadata['duration'],
+                        'trim_end': source_metadata['duration'], 'object': obj, 'proxy': None,
+                        'media_state': 'queued', 'media_error': None,
+                        'lip_cache_state': 'pending' if values['allow_speech'] else 'skipped',
+                        'lip_cache_key': None, 'lip_cache_error': None, 'lip_cache_frames': None,
+                        'lip_cache_fps': None, 'lip_cache_seconds': None, 'lip_cache_service_version': None,
+                        'head': references['start'], 'tail': references['end'],
+                        'endpoint_source': 'batch_pose' if references['start'] or references['end'] else None,
+                        'enabled': False, 'lip_ready': False,
                         'simulation': self.simulation, 'filename': filename, 'overrides': []}
                 status = 'incomplete'
+                queued = True
             except Exception as exc:
-                data, status = {'filename': filename, 'error': str(exc)[:200], 'enabled': False}, 'failed'
+                # 保留已上传对象、元数据和批次默认值，允许用户手动补首尾帧后继续编辑。
+                data = {**values, 'code': self.asset_code(item_id), 'resolution': render_resolution,
+                        'variants': {}, 'error': str(exc)[:200], 'enabled': False,
+                        'media_state': 'failed', 'media_error': str(exc)[:200],
+                        'lip_cache_state': 'failed' if values.get('allow_speech') else 'skipped',
+                        'lip_cache_error': None}
+                if 'obj' in locals():
+                    data['object'] = obj
+                if 'source_metadata' in locals():
+                    data.update(source_metadata)
+                    data.update(source_fps=source_metadata['fps'],
+                                source_width=source_metadata['width'],
+                                source_height=source_metadata['height'],
+                                source_frame_count=source_metadata['frame_count'],
+                                original_duration=source_metadata['duration'],
+                                trim_end=source_metadata['duration'])
+                status = 'failed'
             with self.db.transaction() as db:
                 old = db.get(Entity, item_id)
                 if old:
@@ -212,8 +598,273 @@ class Service:
                     row = old
                 else:
                     row = self.db.add(db, 'asset', data, status, parent=batch_id, id=item_id)
-                self.db.event(db, 'import.item_' + status, {'batch_id': batch_id, 'asset_id': item_id})
+                self.db.event(db, 'import.item_' + status, {'batch_id': batch_id, 'asset_id': item_id,
+                                                            'avatar_id': avatar_id})
+                result = dump(row)
+            if queued:
+                self.pipeline.put((item_id, render_resolution))
+            return result
+
+    def process_media(self, id, resolution=None):
+        """后台串行：原片→指定分辨率25fps代理→MuseTalk素材缓存；旧分辨率变体保留。"""
+        with self.lock, self.db.transaction() as db:
+            row = db.get(Entity, id)
+            if row is None or row.kind != 'asset' or row.status == 'removed':
+                return
+            requested = resolution or row.data.get('resolution') or '1080p'
+            try:
+                media.resolution_box(requested)
+            except ValueError:
+                requested = '1080p'
+            original = copy.deepcopy(row.data.get('object'))
+            variants = dict(row.data.get('variants') or {})
+            variant = dict(variants.get(requested) or {})
+            variant.update(media_state='transcoding', media_error=None)
+            variants[requested] = variant
+            data = {**row.data, 'resolution': row.data.get('resolution') or requested, 'variants': variants}
+            active = data['resolution'] == requested
+            if not original:
+                variant.update(media_state='failed', media_error='缺少源文件')
+                variants[requested] = variant
+                data = {**row.data, 'resolution': row.data.get('resolution') or requested, 'variants': variants}
+                if active:
+                    data.update(media_state='failed', media_error='缺少源文件')
+                self.db.change(row, data, 'failed' if active else row.status)
+                self.db.event(db, 'asset.media_failed', {'asset_id': id, 'resolution': requested,
+                                                         'error': '缺少源文件'})
+                return
+            if active:
+                data.update(media_state='transcoding', media_error=None)
+            self.db.change(row, data)
+            self.db.event(db, 'asset.media_transcoding', {'asset_id': id, 'resolution': requested})
+        cache_root = project_path(self.config['cache']['root'])
+        cache_root.mkdir(parents=True, exist_ok=True)
+        proxy_path = None
+        try:
+            with tempfile.NamedTemporaryFile(suffix='.mp4', dir=cache_root, delete=False) as temp:
+                proxy_path = Path(temp.name)
+            metadata = media.normalize(self.store.path(original['key']), proxy_path,
+                                       timeout=self.config['imports'].get('normalize_timeout_seconds', 900),
+                                       resolution=requested)
+            with proxy_path.open('rb') as handle:
+                proxy = self.store.put(handle, self.config['imports']['max_file_mb'] * 1024**2)
+        except Exception as exc:
+            with self.lock, self.db.transaction() as db:
+                row = db.get(Entity, id)
+                if row and row.status != 'removed':
+                    message = str(exc)[:200]
+                    variants = dict(row.data.get('variants') or {})
+                    variant = dict(variants.get(requested) or {})
+                    variant.update(media_state='failed', media_error=message)
+                    variants[requested] = variant
+                    data = {**row.data, 'variants': variants}
+                    active = row.data.get('resolution') == requested
+                    if active:
+                        data.update(media_state='failed', media_error=message, enabled=False,
+                                    error='转码失败：' + message)
+                    self.db.change(row, data, 'failed' if active else row.status)
+                    self.db.event(db, 'asset.media_failed', {'asset_id': id, 'resolution': requested,
+                                                             'error': message})
+            return
+        finally:
+            if proxy_path:
+                proxy_path.unlink(missing_ok=True)
+        with self.lock, self.db.transaction() as db:
+            row = db.get(Entity, id)
+            if row is None or row.status == 'removed':
+                return
+            variants = dict(row.data.get('variants') or {})
+            variant = dict(variants.get(requested) or {})
+            trim_end = row.data.get('trim_end')
+            if not trim_end or trim_end > metadata['duration']:
+                trim_end = metadata['duration']
+            source = {'source_fps': row.data.get('source_fps', row.data.get('fps')),
+                      'source_width': row.data.get('source_width', row.data.get('width')),
+                      'source_height': row.data.get('source_height', row.data.get('height')),
+                      'source_frame_count': row.data.get('source_frame_count', row.data.get('frame_count')),
+                      'original_duration': row.data.get('original_duration', row.data.get('duration'))}
+            variant.update(proxy=proxy, **metadata, media_state='caching', media_error=None,
+                           lip_cache_state='pending' if row.data.get('allow_speech') else 'skipped',
+                           lip_cache_key=None, lip_cache_error=None, lip_cache_frames=None,
+                           lip_cache_fps=None, lip_cache_seconds=None, lip_cache_service_version=None)
+            variants[requested] = variant
+            data = {**row.data, **source, 'variants': variants, 'trim_end': trim_end}
+            active = row.data.get('resolution') == requested
+            if active:
+                data.update({k: variant.get(k) for k in
+                             ('proxy', 'width', 'height', 'fps', 'duration', 'frame_count',
+                              'media_state', 'media_error', 'lip_cache_state', 'lip_cache_key',
+                              'lip_cache_error', 'lip_cache_frames', 'lip_cache_fps',
+                              'lip_cache_seconds', 'lip_cache_service_version')})
+                data['error'] = None
+            status = ('incomplete' if row.status == 'failed' else row.status) if active else row.status
+            self.db.change(row, data, status)
+            self.db.event(db, 'asset.media_transcoded', {'asset_id': id, 'resolution': requested})
+            allow_speech = row.data.get('allow_speech', False)
+            lip = db.get(Entity, 'lip_sync')
+            lip_data, lip_version = copy.deepcopy(lip.data), lip.version
+        if not allow_speech or self.simulation or lip_data.get('provider') != 'musetalk':
+            with self.lock, self.db.transaction() as db:
+                row = db.get(Entity, id)
+                if row and row.status != 'removed':
+                    variants = dict(row.data.get('variants') or {})
+                    variant = dict(variants.get(requested) or {})
+                    variant.update(lip_cache_state='skipped', media_state='ready', lip_cache_error=None)
+                    variants[requested] = variant
+                    data = {**row.data, 'variants': variants}
+                    if row.data.get('resolution') == requested:
+                        data.update(lip_cache_state='skipped', media_state='ready', lip_cache_error=None)
+                        if row.data.get('restore_enabled'):
+                            data['enabled'] = True
+                        data.pop('restore_enabled', None)
+                    self.db.change(row, data)
+                    self.db.event(db, 'asset.media_ready', {'asset_id': id, 'resolution': requested,
+                                                            'lip_cache': 'skipped'})
+            return
+        try:
+            key = self.vault.get(lip_data['key_ref']) if lip_data.get('key_ref') else None
+            client = LocalLipSync(lip_data.get('endpoint'), key)
+            result = client.prepare_avatar(self.store.path(proxy['key']))
+            with self.lock, self.db.transaction() as db:
+                row = db.get(Entity, id)
+                if row and row.status != 'removed':
+                    variants = dict(row.data.get('variants') or {})
+                    variant = dict(variants.get(requested) or {})
+                    variant.update(media_state='ready', lip_cache_state='ready',
+                                   lip_cache_key=str(result.get('key') or ''),
+                                   lip_cache_frames=result.get('frames'), lip_cache_fps=result.get('fps'),
+                                   lip_cache_seconds=result.get('seconds'),
+                                   lip_cache_service_version=lip_version,
+                                   lip_cache_error=None, media_error=None)
+                    variants[requested] = variant
+                    data = {**row.data, 'variants': variants}
+                    if row.data.get('resolution') == requested:
+                        data.update({k: variant.get(k) for k in
+                                     ('media_state', 'lip_cache_state', 'lip_cache_key', 'lip_cache_frames',
+                                      'lip_cache_fps', 'lip_cache_seconds', 'lip_cache_service_version',
+                                      'lip_cache_error', 'media_error')})
+                        if row.data.get('restore_enabled'):
+                            data['enabled'] = True
+                        data.pop('restore_enabled', None)
+                    self.db.change(row, data)
+                    self.db.event(db, 'asset.media_ready', {'asset_id': id, 'resolution': requested,
+                                                            'lip_cache': 'ready',
+                                                            'cached': bool(result.get('cached'))})
+        except Exception as exc:
+            with self.lock, self.db.transaction() as db:
+                row = db.get(Entity, id)
+                if row and row.status != 'removed':
+                    message = str(exc)[:200]
+                    variants = dict(row.data.get('variants') or {})
+                    variant = dict(variants.get(requested) or {})
+                    variant.update(media_state='ready', lip_cache_state='failed',
+                                   lip_cache_error=message)
+                    variants[requested] = variant
+                    data = {**row.data, 'variants': variants}
+                    if row.data.get('resolution') == requested:
+                        data.update(media_state='ready', lip_cache_state='failed',
+                                    lip_cache_error=message, enabled=False,
+                                    error='口型素材缓存失败：' + message)
+                    self.db.change(row, data, 'failed' if row.data.get('resolution') == requested else row.status)
+                    self.db.event(db, 'asset.cache_failed', {'asset_id': id, 'resolution': requested,
+                                                             'error': message})
+
+    def retry_media(self, id):
+        with self.lock, self.db.transaction() as db:
+            self.unlocked(db)
+            row = db.get(Entity, id)
+            if row is None or row.kind != 'asset' or row.status == 'removed':
+                raise ValueError('素材不存在')
+            if row.data.get('media_state') in ('queued', 'transcoding', 'caching'):
                 return dump(row)
+            owner = self.avatar(db, row.data.get('avatar_id'))
+            resolution = row.data.get('resolution') or owner.data.get('render_resolution', '1080p')
+            allow_speech = row.data.get('allow_speech', False)
+            data = {**row.data, 'resolution': resolution, 'media_state': 'queued', 'media_error': None,
+                    'lip_cache_state': 'pending' if allow_speech else 'skipped',
+                    'lip_cache_error': None, 'enabled': False}
+            status = 'incomplete' if row.status == 'failed' else row.status
+            self.db.change(row, data, status)
+            self.db.event(db, 'asset.media_retry', {'asset_id': id, 'resolution': resolution})
+            result = dump(row)
+        self.pipeline.put((id, resolution))
+        return result
+
+    def available_resolutions(self, db, avatar_id):
+        """返回默认预设和当前数字人源视频中出现过的去重分辨率。"""
+        avatar = self.avatar(db, avatar_id)
+        counts = {}
+        for asset in self.assets(db, avatar.id):
+            width = asset.get('source_width') or asset.get('width')
+            height = asset.get('source_height') or asset.get('height')
+            if width and height:
+                counts[(int(width), int(height))] = counts.get((int(width), int(height)), 0) + 1
+        custom = [{'value': f'custom:{width}x{height}', 'width': width, 'height': height,
+                   'label': f'{width}×{height}', 'count': count}
+                  for (width, height), count in counts.items()]
+        custom.sort(key=lambda item: (item['width'] * item['height'], item['width']), reverse=True)
+        current = avatar.data.get('render_resolution', '1080p')
+        if (isinstance(current, str) and current.startswith('custom:')
+                and not any(item['value'] == current for item in custom)):
+            width, height = media.resolution_box(current)
+            custom.insert(0, {'value': current, 'width': width, 'height': height,
+                              'label': f'{width}×{height}（当前，源素材已移除）', 'count': 0})
+        presets = [{'value': key, 'label': media.RESOLUTION_LABELS[key]}
+                   for key in ('original', '1080p', '720p', '540p')]
+        return {'presets': presets, 'custom': custom, 'current': current}
+
+    def set_resolution(self, avatar_id, resolution):
+        """按数字人统一切换转码分辨率；已准备过的变体直接复用，旧变体保留。"""
+        box = media.resolution_box(resolution)
+        jobs = []
+        with self.lock, self.db.transaction() as db:
+            self.unlocked(db)
+            avatar = self.avatar(db, avatar_id)
+            if resolution.startswith('custom:'):
+                sources = {(a.get('source_width') or a.get('width'),
+                            a.get('source_height') or a.get('height'))
+                           for a in self.assets(db, avatar.id)}
+                if box not in sources:
+                    raise ValueError('自定义分辨率必须来自该数字人已上传视频')
+            self.db.change(avatar, {**avatar.data, 'render_resolution': resolution})
+            variant_fields = ('proxy', 'width', 'height', 'fps', 'duration', 'frame_count',
+                              'media_state', 'media_error', 'lip_cache_state', 'lip_cache_key',
+                              'lip_cache_error', 'lip_cache_frames', 'lip_cache_fps',
+                              'lip_cache_seconds', 'lip_cache_service_version')
+            for asset in self.db.list(db, 'asset'):
+                if asset.status == 'removed' or self.owner_id(db, asset.data) != avatar.id:
+                    continue
+                if not asset.data.get('object'):
+                    continue
+                variants = dict(asset.data.get('variants') or {})
+                variant = dict(variants.get(resolution) or {})
+                ready = (variant.get('media_state') == 'ready'
+                         and (not asset.data.get('allow_speech')
+                              or variant.get('lip_cache_state') in ('ready', 'skipped')))
+                restore_enabled = bool(asset.data.get('restore_enabled') or asset.data.get('enabled'))
+                data = {**asset.data, 'resolution': resolution, 'variants': variants}
+                if ready:
+                    data.update({k: variant.get(k) for k in variant_fields})
+                    data.update(media_state='ready', media_error=None, error=None,
+                                enabled=restore_enabled)
+                    data.pop('restore_enabled', None)
+                else:
+                    data.update(media_state='queued', media_error=None,
+                                lip_cache_state='pending' if asset.data.get('allow_speech') else 'skipped',
+                                lip_cache_error=None, enabled=False, error=None,
+                                restore_enabled=restore_enabled)
+                    if variant.get('media_state') not in ('queued', 'transcoding', 'caching'):
+                        jobs.append((asset.id, resolution))
+                status = 'incomplete' if asset.status == 'failed' else asset.status
+                self.db.change(asset, data, status)
+                self.db.event(db, 'asset.resolution_changed',
+                              {'asset_id': asset.id, 'resolution': resolution, 'ready': ready})
+            self.db.event(db, 'avatar.resolution_changed', {'avatar_id': avatar.id,
+                                                           'resolution': resolution,
+                                                           'queued': len(jobs)})
+        for job in jobs:
+            self.pipeline.put(job)
+        return {'ok': True, 'render_resolution': resolution, 'queued': len(jobs)}
 
     def edit_asset(self, id, values):
         with self.lock, self.db.transaction() as db:
@@ -226,26 +877,47 @@ class Service:
             old = row.data
             for field in ('name','purpose','category','emotions','description','start','end','allow_speech'):
                 if v[field]!=old.get(field):manual.add(field)
+            for field, default in (('loop_start',0),('loop_end',None),('safe_ends',[]),('advanced_confirmed',False)):
+                if v[field]!=old.get(field,default):manual.add(field)
             if v['purpose']!=old['purpose'] and 'allow_speech' not in set(old.get('overrides',[]))|manual:
                 v['allow_speech']=v['purpose']!='transition'
-            end = v['trim_end'] or old['source_duration']
-            if not v['trim_start'] < end <= old['source_duration'] or v['speed_min'] > v['speed_max']:
+            end = v['trim_end'] or old.get('source_duration')
+            duration = old.get('source_duration')
+            if not duration:
+                raise ValueError('缺少视频元数据，请重新导入标准MP4后再编辑')
+            if not v['trim_start'] < end <= duration or v['speed_min'] > v['speed_max']:
                 raise ValueError('裁剪或速度范围非法')
             if v['allow_self_loop'] and not (v['natural_loop_confirmed'] and v['start'] == v['end']):
                 raise ValueError('单片段循环必须独立确认自然回绕与端点姿态')
+            changed_trim = v['trim_start'] != old.get('trim_start', 0) or end != old.get('trim_end')
+            if changed_trim:
+                # 裁剪改变实际帧位置，内部切点与安全结束点必须按新帧重新标记确认。
+                v['loop_start'], v['loop_end'], v['safe_ends'] = 0, None, []
+                v['advanced_confirmed'] = False
+            effective = end - v['trim_start']
+            loop_end = v['loop_end'] if v['loop_end'] is not None else effective
+            if not 0 <= v['loop_start'] < loop_end <= effective + 1e-9:
+                raise ValueError('循环区间必须满足0≤起点＜终点≤有效片段时长')
+            internal = v['loop_start'] > 1e-9 or loop_end < effective - 1e-9
+            safe_ends = sorted({round(x, 6) for x in v['safe_ends']})
+            if any(not 0 < x <= effective + 1e-9 for x in safe_ends):
+                raise ValueError('安全结束位置必须位于有效片段内')
+            if (internal or safe_ends) and not v['advanced_confirmed']:
+                raise ValueError('内部循环区间或安全结束位置必须对照实际帧独立确认')
+            if internal and (loop_end - v['loop_start']) * old.get('fps', 25) < 1 - 1e-9:
+                raise ValueError('循环区间至少包含一帧')
+            v['loop_start'] = 0 if not internal else round(v['loop_start'], 6)
+            v['loop_end'] = None if not internal else round(loop_end, 6)
+            v['safe_ends'] = safe_ends
             references = {}
             for side in ('start', 'end'):
                 p = db.get(Entity, v[side]) if v[side] else None
-                if v['confirmed'] and (p is None or p.kind != 'pose' or not p.data.get('reference')):
-                    raise ValueError('确认端点前须绑定有效姿态参考图')
                 if p:
+                    if p.kind != 'pose' or self.owner_id(db, p.data) != self.owner_id(db, old):
+                        raise ValueError('首尾姿态必须属于当前数字人')
                     references[side] = p.version
-            changed_trim = v['trim_start'] != old.get('trim_start', 0) or end != old.get('trim_end')
-            head, tail = old['head'], old['tail']
+            head, tail = old.get('head'), old.get('tail')
             if changed_trim:
-                source = self.store.path(old['object']['key'])
-                head = media.endpoint(source, v['trim_start'], self.store)
-                tail = media.endpoint(source, max(v['trim_start'], end - 1 / old['fps']), self.store)
                 v['confirmed'] = False
             data = {**old, **v, 'trim_end': end, 'duration': end - v['trim_start'], 'head': head, 'tail': tail,
                     'pose_versions': references, 'enabled': False, 'lip_ready': False,
@@ -255,6 +927,28 @@ class Service:
             self.db.event(db, 'asset.endpoint_confirmed' if v['confirmed'] else 'asset.edited', {'asset_id': id, 'version': row.version})
             return dump(row)
 
+    def upload_endpoint(self, id, side, stream):
+        """手动上传素材首/尾帧，替代自动提取失败的端点。"""
+        if side not in ('start', 'end'):
+            raise ValueError('端点类型无效')
+        with self.lock, self.db.transaction() as db:
+            self.unlocked(db)
+            row = db.get(Entity, id)
+            if row is None or row.kind != 'asset' or not row.data.get('object'):
+                raise ValueError('素材不存在或导入失败')
+        ref = media.image(stream, self.store)
+        key = 'head' if side == 'start' else 'tail'
+        with self.lock, self.db.transaction() as db:
+            self.unlocked(db)
+            row = db.get(Entity, id)
+            data = {**row.data, key: ref, 'endpoint_source': 'manual', 'confirmed': False,
+                    'enabled': False, 'lip_ready': False}
+            complete = bool(data.get('head') and data.get('tail'))
+            data['error'] = None if complete else '请补齐首尾帧后再检查'
+            self.db.change(row, data, 'incomplete' if complete else 'failed')
+            self.db.event(db, 'asset.endpoint_uploaded', {'asset_id': id, 'side': side})
+            return dump(row)
+
     def check_asset(self, id):
         with self.lock, self.db.transaction() as db:
             self.unlocked(db)
@@ -262,26 +956,36 @@ class Service:
             if row is None or row.kind != 'asset' or not row.data.get('object'):
                 raise ValueError('素材不存在')
             errors = []
-            try:
-                self.store.stat(row.data['object']['key'])
-            except Exception:
-                errors.append('源文件缺失，请重新导入')
+            warnings = []
+            for field in ('object', 'proxy'):
+                reference = row.data.get(field)
+                if not reference:
+                    continue
+                try:
+                    self.store.stat(reference['key'])
+                except Exception:
+                    errors.append('源文件缺失，请重新导入' if field == 'object'
+                                  else '运行时代理缺失，请重新导入或重建代理')
             if not row.data.get('confirmed'):
-                errors.append('请确认实际首尾与姿态参考图')
-            if row.data['purpose'] == 'idle' and row.data['duration'] > 3:
-                errors.append('需裁剪至3秒以内')
-            if not self.simulation and row.data['allow_speech']:
-                errors.append('真实口型尚未准备')
+                warnings.append('实际首尾与姿态参考图尚未确认')
+            if row.data.get('purpose') == 'idle' and row.data.get('duration', 0) > 3:
+                warnings.append('待机片段超过3秒，建议裁剪以减少回复切入等待')
+            if not media_ready(row.data):
+                if row.data.get('media_state') not in (None, 'ready'):
+                    errors.append('媒体仍在校验/转码/缓存，完成后才能启用')
+                elif row.data.get('allow_speech') and row.data.get('lip_cache_state') not in (None, 'ready', 'skipped'):
+                    errors.append('口型素材尚未完成缓存，请稍后重试')
             batch=db.get(Entity,row.parent) if row.parent else None
             auto_enable=bool(batch and batch.data.get('auto_enable'))
-            data = {**row.data, 'error': '；'.join(errors), 'lip_ready': not errors and self.simulation and row.data['allow_speech'],
-                    'enabled':not errors and auto_enable,
+            data = {**row.data, 'error': '；'.join(errors), 'warnings': warnings,
+                    'lip_ready': not errors and self.simulation and row.data.get('allow_speech', False),
+                    'enabled':not errors and (row.data.get('enabled', False) or auto_enable),
                     'simulation': self.simulation, 'cache_key': f'{id}-{row.version}-mock-1' if self.simulation else None}
             self.db.change(row, data, 'unavailable' if errors else 'available')
             self.db.event(db, 'asset.checked', {'asset_id': id, 'errors': errors, 'simulation': self.simulation})
             return dump(row)
 
-    def start(self, key):
+    def start(self, key, avatar_id=None):
         with self.lock, self.db.transaction() as db:
             receipt = db.scalar(select(Receipt).where(Receipt.scope == 'start', Receipt.key == key))
             if receipt:
@@ -290,13 +994,25 @@ class Service:
                 raise ValueError('请先退出编排测试')
             if self.active(db):
                 raise ValueError('已有活动会话')
-            ready = self.readiness(db)
-            if not ready['ok']:
-                raise ValueError('；'.join(ready['errors']))
+            avatar = self.avatar(db, avatar_id)
+            ready = self.readiness(db, avatar.id)
+            idle_pool, speaking_pool = self.auto_pools(db, avatar)
+            entry = ready['library']['entry']
+            initial = avatar.data.get('initial_idle') or ''
+            warnings = ready['warnings'] + [w['reason'] for w in ready['library']['warnings']]
+            if initial:
+                if initial in ready['library']['idle']:
+                    asset = next(a for a in self.assets(db, avatar.id) if a['id'] == initial)
+                    entry = asset['start']
+                else:
+                    warnings.append('初始待机动作当前不可达，已改用自动待机入口')
+                    initial = ''
             now = time.time()
-            row = self.db.add(db, 'session', {'epoch': uid(), 'entry': ready['library']['entry'], 'cursor': ready['library']['entry'],
-                             'memory': [], 'current': None, 'next': None, 'end_deadline': None,
-                             'simulation': self.simulation, 'started_at': now}, 'running')
+            row = self.db.add(db, 'session', {'epoch': uid(), 'entry': entry, 'cursor': entry,
+                             'avatar_id': avatar.id, 'avatar_name': avatar.data.get('name', ''),
+                             'idle_pool': idle_pool, 'speaking_pool': speaking_pool, 'initial_idle': initial,
+                             'memory': [], 'recent': [], 'usage': {}, 'current': None, 'next': None, 'queue': [], 'end_deadline': None,
+                             'simulation': self.simulation, 'started_at': now, 'warnings': warnings}, 'running')
             self.heartbeat = time.monotonic()
             self.db.event(db, 'session.started', {'simulation': self.simulation}, session_id=row.id)
             result = dump(row)
@@ -310,21 +1026,24 @@ class Service:
                 raise ValueError('没有活动会话')
             data = s.data.copy()
             if action == 'pause' and s.status == 'running':
-                state = 'pausing' if data.get('current') or data.get('next') else 'paused'
+                state = 'pausing' if data.get('current') or self.queued(data) else 'paused'
             elif action == 'resume' and s.status in ('paused', 'faulted'):
                 readiness = self.readiness(db)
-                if not readiness['ok']:
-                    raise ValueError('；'.join(readiness['errors']))
+                data['warnings'] = readiness['warnings'] + [w['reason'] for w in readiness['library']['warnings']]
                 self.heartbeat = time.monotonic()
                 state = 'running'
             elif action == 'end':
-                if data.get('next'):
-                    task = db.get(Entity, data['next'])
-                    self.finish_task(db, task, 'cancelled', '结束会话取消未播任务')
-                    data['next'] = None
+                for id in self.queued(data):
+                    task = db.get(Entity, id)
+                    if task:
+                        self.finish_task(db, task, 'cancelled', '结束会话取消未播任务')
+                self.set_queue(data, [])
                 state = 'ending' if data.get('current') else 'ended'
                 current = db.get(Entity, data['current']) if data.get('current') else None
                 remaining = (current.data.get('plan', {}).get('end_pts', 0) - current.data.get('played_pts', 0)) / 48000 if current else 0
+                if current and current.data.get('streaming') and not current.data.get('generation_complete'):
+                    # 后段尚未确定，不能用首句长度把正在排空的回复提前终止。
+                    remaining = self.config['timeouts']['end_hard_limit_seconds']
                 data['end_deadline'] = time.monotonic() + min(self.config['timeouts']['end_hard_limit_seconds'],
                                                max(0, remaining) + self.config['timeouts']['end_grace_seconds'])
                 if state == 'ended':
@@ -356,6 +1075,7 @@ class Service:
             if session.status!='running':raise ValueError('仅运行中可提交新弹幕')
             row = self.db.add(db, 'message', {'text': text, 'received_at': time.time()}, 'candidate', session.id)
             candidates = [m for m in self.db.list(db, 'message', session.id) if m.status == 'candidate']
+            candidates.sort(key=lambda m: (m.data.get('received_at', m.created), m.id))
             for old in candidates[:-self.config['scheduler']['candidate_limit']]:
                 self.db.change(old, status='evicted')
             self.db.event(db, 'message.received', {'message_id': row.id}, session_id=session.id)
@@ -372,55 +1092,167 @@ class Service:
                 return
             data = s.data.copy()
             if s.status == 'ending' and (time.monotonic() >= data['end_deadline']):
-                for id in (data.get('current'), data.get('next')):
-                    if id:
-                        self.finish_task(db, db.get(Entity, id), 'failed', '结束超时')
-                self.db.change(s, {**data, 'current': None, 'next': None, 'ended_at': time.time(), 'error': '结束超时，异常终止'}, 'ended')
+                for id in ([data.get('current')] if data.get('current') else []) + self.queued(data):
+                    task = db.get(Entity, id)
+                    if task:
+                        self.finish_task(db, task, 'failed', '结束超时')
+                self.set_queue(data, [])
+                self.db.change(s, {**data, 'current': None, 'ended_at': time.time(), 'error': '结束超时，异常终止'}, 'ended')
                 self.db.event(db, 'session.end_timeout', session_id=s.id)
                 return
-            if s.status in ('running','pausing','ending') and data.get('current') and time.monotonic() - self.heartbeat > self.config['timeouts']['playback_no_progress_seconds']:
+            playback_timeout = self.config['timeouts']['playback_no_progress_seconds']
+            idle_ids = set(self.auto_pools(db, self.avatar(db))[0])
+            if not self.simulation and data.get('current'):
+                playing = db.get(Entity, data['current'])
+                if playing and playing.data.get('streaming'):
+                    chunks = playing.data.get('media_chunks', [])
+                    index = playing.data.get('playing_chunk_index', 0)
+                    boundary = chunks and playing.data.get('played_pts', 0) == chunks[index]['offset'] + chunks[index]['plan']['end_pts']
+                    if boundary or playing.data.get('buffering_since') is not None:
+                        idle_wait = max((a['duration'] for a in self.assets(db)
+                                         if a['id'] in idle_ids), default=0)
+                        playback_timeout = max(playback_timeout, self.config['timeouts']['model_first_chunk_seconds'], min(60, idle_wait + 10))
+                        if boundary and index + 1 < len(chunks):
+                            # 后句刚发布时从它的就绪时刻开始等待切入，不把生成等待算成播放器停滞。
+                            age = max(0, time.time() - chunks[index + 1].get('submitted_at', playing.data['ready_at']))
+                            playback_timeout += max(0, time.monotonic() - self.heartbeat - age)
+                if playing and not playing.data.get('started_at'):
+                    # 文件下载/待机边界切入有独立且有界的宽限；开播后恢复消费停滞阈值。
+                    idle_wait = max((a['duration'] for a in self.assets(db)
+                                     if a['id'] in idle_ids), default=0)
+                    playback_timeout = max(playback_timeout, min(60, idle_wait + 10))
+                    if any(c.get('lip_job') for c in playing.data.get('media_chunks', [])):
+                        # 口型服务冷启动含模型加载和首帧预处理，首块宽限独立于句内缓冲。
+                        playback_timeout = max(playback_timeout,
+                                               self.config['timeouts'].get('model_cold_start_seconds', 90))
+            progress_age = time.monotonic() - self.heartbeat
+            if data.get('current'):
+                current = db.get(Entity, data['current'])
+                if current and current.data.get('playback_phase_started') is not None:
+                    progress_age = min(progress_age, time.monotonic() - current.data['playback_phase_started'])
+            if s.status in ('running','pausing','ending') and data.get('current') and progress_age > playback_timeout:
+                current = db.get(Entity, data['current'])
+                self.db.event(db, 'playback.watchdog', {
+                    'stage': 'playback.watchdog', 'duration_ms': round(progress_age * 1000),
+                    'played_pts': current.data.get('played_pts', 0), 'end_pts': current.data.get('plan', {}).get('end_pts'),
+                    'player_state': current.data.get('player_state'),
+                    'ack_age_ms': round((time.time() - current.data['player_state_received_at']) * 1000)
+                                  if current.data.get('player_state_received_at') else None,
+                    'chunk_index': current.data.get('playing_chunk_index', 0)}, task_id=current.id, session_id=s.id)
                 self.fault(db, s, '播放器消费无进展或连接中断')
                 if data.get('end_deadline'):
                     self.db.change(s, {**s.data, 'ended_at':time.time()}, 'ended')
                 return
-            if data.get('next'):
-                waiting = db.get(Entity, data['next'])
-                if waiting.status in ('deciding','preparing') and time.time() - waiting.data['accepted_at'] > self.config['timeouts']['model_request_total_seconds']:
-                    self.finish_task(db, waiting, 'failed', '模型完整请求超时，迟到结果将被拒绝')
-                    data['next'] = None
+            queue = self.queued(data)
+            for task_id in list(queue):
+                waiting = db.get(Entity, task_id)
+                if waiting is None or waiting.status in TERMINAL:
+                    queue.remove(task_id)
+                    continue
+                overdue = (waiting.status in ('deciding', 'preparing')
+                           and time.time() - waiting.data['accepted_at'] > self.config['timeouts']['model_request_total_seconds'])
+                if overdue:
+                    dependency = (db.get(Entity, waiting.data['depends_on'])
+                                  if waiting.data.get('depends_on') else None)
+                    # 已完成语音、正在等上一条规划的任务属于队列等待，不计入模型请求超时。
+                    if (waiting.id not in self.dependency_waits
+                            and (dependency is None or dependency.status in TERMINAL)):
+                        self.finish_task(db, waiting, 'failed', '模型完整请求超时，迟到结果将被拒绝')
+                        queue.remove(task_id)
+            self.set_queue(data, queue)
             for m in self.db.list(db, 'message', s.id):
-                if m.status == 'candidate' and time.time() - m.created >= self.config['scheduler']['message_ttl_seconds']:
+                if m.status == 'candidate' and time.time() - m.data.get('received_at', m.created) >= self.config['scheduler']['message_ttl_seconds']:
                     self.db.change(m, status='expired')
                     self.db.event(db, 'message.expired', {'message_id': m.id}, session_id=s.id)
-            if not data.get('current') and data.get('next'):
-                task = db.get(Entity, data['next'])
-                if task.status == 'ready' and s.status in ('running', 'pausing'):
+            queue = self.queued(data)
+            if not data.get('current') and queue:
+                task = db.get(Entity, queue[0])
+                if task and task.status == 'ready' and s.status in ('running', 'pausing'):
                     # 开播请求只在当前空位；实际started时间由消费确认写入。
-                    data['current'], data['next'] = task.id, None
+                    data['current'] = task.id
+                    queue.pop(0)
+                    self.set_queue(data, queue)
                     self.db.change(task, {**task.data, 'played_pts': 0, 'offered_at':time.time()})
                     self.heartbeat = time.monotonic()
                     self.db.event(db, 'playback.offered', task_id=task.id, session_id=s.id)
-            if s.status == 'pausing' and not data.get('current') and not data.get('next'):
+            if s.status == 'pausing' and not data.get('current') and not self.queued(data):
                 self.db.change(s, data, 'paused')
                 self.db.event(db, 'session.paused', session_id=s.id)
                 return
-            if s.status == 'running' and not data.get('next'):
+            queue = self.queued(data)
+            if s.status == 'running' and len(queue) < self.config['scheduler']['prepare_slots']:
                 candidates = [m for m in self.db.list(db, 'message', s.id) if m.status == 'candidate']
+                candidates.sort(key=lambda m: (m.data.get('received_at', m.created), m.id))
                 if candidates:
-                    m = candidates[-1]
+                    # 按接收时间先进先出：最早的有效弹幕先回复。
+                    m = candidates[0]
                     avatar = self.avatar(db)
                     snapshot = {**copy.deepcopy(avatar.data), 'config_version': avatar.version}
+                    pooled = set(self.auto_pools(db, avatar)[1])
+                    all_assets = self.assets(db)
+                    usable_ids = {a['id'] for a in usable(all_assets, True)}
+                    catalog = []
+                    for a in all_assets:
+                        if a['id'] not in usable_ids or a.get('purpose') == 'transition':
+                            continue
+                        if a['id'] not in pooled and a.get('purpose') != 'interaction':
+                            continue
+                        item = {'id': a['id'], 'category': a.get('category'), 'emotions': a.get('emotions', []),
+                                'purpose': a.get('purpose')}
+                        description = (a.get('description') or '').strip()
+                        if description:
+                            item['description'] = description[:80]
+                        catalog.append(item)
+                    catalog.sort(key=lambda item: (item['id'] not in pooled, item['id']))
+                    snapshot['actions'] = catalog[:24]
+                    lip = db.get(Entity, 'lip_sync')
+                    snapshot['lip_sync_options'] = {'gfpgan': lip.data.get('gfpgan', False),
+                                                    'render_fps': lip.data.get('render_fps', 25)}
+                    snapshot['lip_sync_service_version'] = lip.version
+                    snapshot['fit_speed_max'] = self.playback_settings(db)['fit_speed_max']
                     task = self.db.add(db, 'task', {'message_id': m.id, 'text': m.data['text'], 'snapshot': snapshot,
                                                   'accepted_at': time.time(), 'prompt_version': PROMPT_VERSION,
-                                                  'depends_on': data.get('current'), 'played_pts': 0, 'played_segments': []}, 'deciding', s.id)
+                                                  'depends_on': (queue[-1] if queue else data.get('current')),
+                                                  'played_pts': 0, 'played_segments': []}, 'deciding', s.id)
                     self.db.change(m, status='deciding')
-                    data['next'] = task.id
+                    queue.append(task.id)
+                    self.set_queue(data, queue)
                     selected = task.id
                     self.db.event(db, 'message.accepted', {'message_id': m.id, 'config_version': avatar.version}, task_id=task.id, session_id=s.id)
             self.db.change(s, data)
         if selected:
             # 单独线程；准备位不会随较新候选替换。
-            threading.Thread(target=self.prepare, args=(selected,), daemon=True).start()
+            def run():
+                try:
+                    self.prepare(selected)
+                finally:
+                    with self.lock:
+                        self.workers.discard(threading.current_thread())
+            worker = threading.Thread(target=run, daemon=True)
+            with self.lock:
+                self.workers.add(worker)
+                worker.start()
+
+    def wait_generation(self, task_id, cancelled):
+        """等待依赖任务完成全部句段提交；只等提交，不等渲染或播放。
+
+        语音可以提前合成，但向 MuseTalk 提交渲染必须保持回复顺序，否则后一条
+        回复会插到前一条前面，播放端仍按旧顺序消费，GPU 队列反而更乱。上一条的
+        最后一句一旦已提交（planning_complete），后续回复即可入队；无需等待其
+        口型渲染完成，否则回复边界会让 MuseTalk 空转数秒。
+        """
+        while True:
+            if cancelled():
+                raise InterruptedError('等待上一条回复规划时任务已取消')
+            with self.db.transaction() as db:
+                row = db.get(Entity, task_id)
+                if row is None or row.status in TERMINAL:
+                    return
+                if row.data.get('planning_complete') or row.data.get('generation_complete'):
+                    return
+                if not row.data.get('streaming') and row.status in ('ready', 'playing', 'completed'):
+                    return
+            time.sleep(.05)
 
     def prepare(self, task_id):
         try:
@@ -430,21 +1262,28 @@ class Service:
                 values, memory = copy.deepcopy(task.data), copy.deepcopy(s.data['memory'])
                 rounds=values['snapshot']['memory_rounds']
                 memory=memory[-rounds:] if rounds else []
-                if not self.simulation:
-                    raise ValueError('真实模型媒体桥尚未完成，禁止以模拟生成冒充真实模式')
+                info = {id: copy.deepcopy(db.get(Entity, id).data) for id in ('llm', 'tts', 'lip_sync')}
+            if self.simulation:
+                model, provider, model_name = self.mock, 'mock', 'simulation-1'
+            else:
+                if (info['llm']['provider'] != 'deepseek' or info['tts']['provider'] not in ('qwen3_tts', 'mimo_tts')
+                        or info['lip_sync']['provider'] != 'musetalk'):
+                    raise ValueError('真实模式需要配置DeepSeek、TTS和MuseTalk服务')
+                model = DeepSeek(info['llm']['endpoint'], info['llm']['model'], self.vault.get(info['llm']['key_ref']))
+                provider, model_name = 'deepseek', info['llm']['model']
             decision = None
             for attempt in range(2):
                 started=time.monotonic()
                 try:
-                    decision = self.mock.decide(values['text'], values['snapshot'], memory)
+                    decision = model.decide(values['text'], values['snapshot'], memory)
                     with self.db.transaction() as db:
-                        self.db.add(db,'model_call',{'provider':'mock','model':'simulation-1','config_version':values['snapshot']['config_version'],
+                        self.db.add(db,'model_call',{'provider':provider,'model':model_name,'config_version':values['snapshot']['config_version'],
                                       'attempt':attempt+1,'duration_ms':round((time.monotonic()-started)*1000),'prompt_version':PROMPT_VERSION,
                                       'usage':None,'cache_usage':None},'completed',task_id)
                     break
                 except ValueError:
                     with self.db.transaction() as db:
-                        self.db.add(db,'model_call',{'provider':'mock','attempt':attempt+1,'duration_ms':round((time.monotonic()-started)*1000),
+                        self.db.add(db,'model_call',{'provider':provider,'attempt':attempt+1,'duration_ms':round((time.monotonic()-started)*1000),
                                      'error_code':'MODEL_RESULT_INVALID'},'failed',task_id)
                         self.db.event(db,'llm.retrying' if attempt==0 else 'llm.failed',{'attempt':attempt+1},task_id=task_id,session_id=task.parent)
                     if attempt:
@@ -457,20 +1296,126 @@ class Service:
                     self.db.change(task, {**task.data, 'decision': decision})
                     self.finish_task(db, task, 'skipped')
                     s = db.get(Entity, task.parent)
-                    self.db.change(s, {**s.data, 'next': None})
+                    self.drop_queued(db, s, task.id)
                     return
                 self.db.change(task, {**task.data, 'decision': decision}, 'preparing')
-                self.db.event(db, 'llm.completed', {'attempt': attempt + 1, 'provider': 'mock'}, task_id=task.id, session_id=task.parent)
+                self.db.event(db, 'llm.completed', {'attempt': attempt + 1, 'provider': provider,
+                              'duration_ms': round((time.monotonic()-started)*1000, 3)}, task_id=task.id, session_id=task.parent)
             with self.db.transaction() as db:
                 task = db.get(Entity, task_id)
                 s = db.get(Entity, task.parent)
-                assets, pools, entry = self.assets(db), self.check_library(db), s.data['entry']
+                avatar_id = s.data.get('avatar_id')
+                assets, pools, entry = self.assets(db, avatar_id), self.check_library(db, avatar_id), s.data['entry']
+                cursor = s.data.get('cursor') or entry
+                recent = tuple(s.data.get('recent', ()))
+                usage = tuple(sorted(s.data.get('usage', {}).items()))
+            generation_deadline = None
             def cancelled():
+                if self.closed or self.suspended:
+                    return True
                 with self.db.transaction() as db:
-                    return self.closed or self.suspended or db.get(Entity,task_id).status != 'preparing'
-            performance = PerformanceEngine(self.mock,self.store).generate(
-                PerformanceRequest(task_id,values['snapshot']['config_version'],values['snapshot']['voice'],
-                                   decision['segments'],entry,entry,int(task_id[:8],16)),assets,pools,cancelled)
+                    row = db.get(Entity, task_id)
+                    return (self.closed or self.suspended or row.status in TERMINAL
+                            or row.status not in ('preparing', 'ready', 'playing')
+                            or (generation_deadline is not None and time.monotonic() > generation_deadline))
+            request = PerformanceRequest(task_id,values['snapshot']['config_version'],values['snapshot']['voice'],
+                                         decision['segments'],cursor,entry,int(task_id[:8],16),
+                                         previous_asset_id=(recent[-1] if recent else None), recent=recent, usage=usage)
+            if self.simulation:
+                performance = PerformanceEngine(self.mock,self.store).generate(request,assets,pools,cancelled)
+            else:
+                def secret(id):
+                    return self.vault.get(info[id]['key_ref']) if info[id].get('key_ref') else None
+                def report(stage, metrics):
+                    if self.closed:
+                        return
+                    with self.lock, self.db.transaction() as db:
+                        row = db.get(Entity, task_id)
+                        if row.status in TERMINAL:
+                            return
+                        self.db.event(db, 'generation.stage', {'stage': stage, **metrics},
+                                      task_id=task_id, session_id=row.parent)
+                # 云端语音支持并发时，整条回复可提前合成；本地单线程TTS仍逐句合成，
+                # 避免首句被后句的语音合成拖住。
+                tts = self.tts_client(info['tts'])
+                prepared = None
+                if getattr(tts, 'parallel', False) and values.get('depends_on'):
+                    speech_started = time.monotonic()
+                    with self.speech_lock:
+                        if cancelled():
+                            raise InterruptedError('语音预合成排队时任务已取消')
+                        prepared = prepare_speech(request, values['snapshot'], tts, self.store, cancelled, report)
+                    with self.lock, self.db.transaction() as db:
+                        row = db.get(Entity, task_id)
+                        if row.status not in ('preparing', 'ready', 'playing'):
+                            raise InterruptedError('语音预合成后任务已取消')
+                        self.db.change(row, {**row.data, 'prepared_audio': [
+                            {'audio': obj, 'sample_count': samples} for obj, samples in prepared]})
+                        self.db.event(db, 'generation.stage', {
+                            'stage': 'speech.prepare', 'duration_ms': round((time.monotonic() - speech_started) * 1000, 3),
+                            'segments': len(prepared)}, task_id=task_id, session_id=row.parent)
+                # 等上一条回复完成句段规划，确保向 MuseTalk 的提交顺序与播放顺序一致。
+                if values.get('depends_on'):
+                    with self.lock:
+                        self.dependency_waits.add(task_id)
+                    try:
+                        self.wait_generation(values['depends_on'], cancelled)
+                    finally:
+                        with self.lock:
+                            self.dependency_waits.discard(task_id)
+                prepared_audio = prepared
+                lips = LocalLipSync(info['lip_sync']['endpoint'], secret('lip_sync'))
+                lips.gfpgan = values['snapshot'].get('lip_sync_options', {}).get('gfpgan', info['lip_sync'].get('gfpgan', False))
+                lips.render_fps = values['snapshot'].get('lip_sync_options', {}).get(
+                    'render_fps', info['lip_sync'].get('render_fps', 25))
+                lips.stream_preset = info['lip_sync'].get('stream_preset', 'veryfast')
+                lips.stream_crf = info['lip_sync'].get('stream_crf', 20)
+                iterator = iter(stream_performance(request, values['snapshot'], assets, pools,
+                    tts, lips,
+                    self.store, project_path(self.config['cache']['root']), cancelled, report,
+                    prepared_audio=prepared_audio,
+                    fit_speed_max=values['snapshot'].get(
+                        'fit_speed_max', self.config['choreography'].get('fit_speed_max', 1.3))))
+                published = 0
+                render_ahead = self.config['scheduler'].get('render_ahead', 3)
+                try:
+                    while True:
+                        if published < len(request.segments):
+                            wait = time.monotonic()
+                            # 按配置预取若干句：既不让播放端饿死，也不无限预生成。
+                            while True:
+                                if cancelled():
+                                    raise InterruptedError('逐句任务已取消')
+                                with self.db.transaction() as db:
+                                    row = db.get(Entity, task_id)
+                                    outstanding = sum(c['offset'] + c['plan']['end_pts'] > row.data.get('played_pts', 0)
+                                                      for c in row.data.get('media_chunks', []))
+                                if outstanding < render_ahead:
+                                    break
+                                if time.monotonic() - wait > self.config['timeouts']['model_request_total_seconds']:
+                                    raise TimeoutError('逐句消费背压等待超时')
+                                time.sleep(.05)
+                            if outstanding:
+                                report('generation.backpressure', {'duration_ms': round((time.monotonic()-wait)*1000, 3)})
+                        generation_deadline = time.monotonic() + self.config['timeouts']['model_request_total_seconds']
+                        try:
+                            chunk = next(iterator)
+                        except StopIteration:
+                            if published < len(request.segments):
+                                raise ValueError('句段生成提前结束')
+                            break
+                        generation_deadline = None
+                        if chunk.get('kind') == 'render_complete':
+                            # 全部句段发布后按序收取口型完成事件，不阻塞已发布句段的播放。
+                            self.complete_chunk(task_id, chunk['index'])
+                            continue
+                        self.publish_chunk(task_id, chunk)
+                        published += 1
+                finally:
+                    close = getattr(iterator, 'close', None)
+                    if close:
+                        close()
+                return
             segments, count, timeline = performance['segments'], performance['sample_count'], performance['plan']
             with self.lock, self.db.transaction() as db:
                 task = db.get(Entity, task_id)
@@ -478,26 +1423,94 @@ class Service:
                     return
                 s = db.get(Entity, task.parent)
                 self.db.change(task, {**task.data, 'segments': segments, 'plan': timeline,
-                                     'ready_at': time.time(), 'simulation': True}, 'ready')
+                                     'video': performance.get('video'),
+                                     'ready_at': time.time(), 'simulation': self.simulation}, 'ready')
                 message = db.get(Entity, task.data['message_id'])
                 self.db.change(message, status='ready')
                 self.db.event(db, 'plan.created', timeline, task_id=task.id, session_id=s.id)
-                self.db.event(db, 'speech.segment_ready', {'samples': count, 'simulation': True}, task_id=task.id, session_id=s.id)
+                self.db.event(db, 'speech.segment_ready', {'samples': count, 'simulation': self.simulation}, task_id=task.id, session_id=s.id)
         except Exception as exc:
+            if self.closed:
+                return
             try:
                 with self.lock, self.db.transaction() as db:
                     task = db.get(Entity, task_id)
                     if task and task.status not in TERMINAL:
                         self.db.change(task,{**task.data,'error_stage':'plan' if isinstance(exc,PlanError) else task.status})
-                        self.finish_task(db, task, 'failed', str(exc)[:200])
                         s = db.get(Entity, task.parent)
-                        if s.data.get('next') == task.id:
-                            self.db.change(s, {**s.data, 'next': None})
+                        if s.data.get('current') == task.id:
+                            self.fault(db, s, '回复后段生成失败：' + str(exc)[:160])
+                            return
+                        self.finish_task(db, task, 'failed', str(exc)[:200])
+                        if task.id in self.queued(s.data):
+                            self.drop_queued(db, s, task.id)
                         if isinstance(exc, PlanError):
                             self.fault(db, s, '默认说话路径不可用，请检查素材库')
             except Exception:
                 self.suspended=True
                 self.error_sink(task_id)
+
+    def publish_chunk(self, task_id, chunk):
+        """原子发布一条可播放自然句；末句以同一事务封口，消费不会提前完成任务。"""
+        with self.lock, self.db.transaction() as db:
+            task = db.get(Entity, task_id)
+            if task.status in TERMINAL:
+                raise InterruptedError('拒绝发布迟到句段')
+            data = copy.deepcopy(task.data)
+            chunks = data.get('media_chunks', [])
+            if chunk['index'] != len(chunks):
+                raise ValueError('句段发布顺序错误')
+            offset, local = chunk['offset'], chunk['plan']
+            chunks.append({k: chunk[k] for k in ('index', 'offset', 'final', 'plan', 'segments', 'video')})
+            chunks[-1].update({k: chunk[k] for k in ('lip_job','lip_first_frame','lip_last_frame','render_complete') if k in chunk})
+            chunks[-1]['submitted_at'] = time.time()
+            timeline = copy.deepcopy(data.get('plan', local))
+            if offset:
+                timeline['segments'] += [{**p, 'pts': p['pts'] + offset} for p in local['segments']]
+                timeline['choices'] += local['choices']
+                timeline['degraded'] += local['degraded']
+            timeline.update(end_pts=offset + local['end_pts'], speech_end=offset + local['speech_end'],
+                            end=local['end'], duration=(offset + local['end_pts']) / 48000)
+            segments = data.get('segments', []) + [
+                {**seg, 'audio_start': offset + local['speech_start'] + seg['audio_start'] - timeline['speech_start']}
+                for seg in chunk['segments']]
+            now = time.time()
+            data.update(streaming=True, generation_complete=chunk['final'] and chunk.get('render_complete', True), media_chunks=chunks,
+                        segments=segments, plan=timeline, video=data.get('video', chunk['video']), simulation=False,
+                        ready_at=data.get('ready_at', now), last_chunk_ready_at=now)
+            if chunk['final']:
+                # 全部句段已按顺序提交；后续回复可以入队，不必等本回复渲染完成。
+                data['planning_complete'] = True
+            self.db.change(task, data, 'ready' if task.status == 'preparing' else task.status)
+            message = db.get(Entity, data['message_id'])
+            if message.status == 'preparing' or message.status == 'deciding':
+                self.db.change(message, status='ready')
+            event = 'speech.stream_submitted' if chunk.get('lip_job') else 'speech.segment_ready'
+            self.db.event(db, event, {'segment_id': segments[-1]['id'], 'chunk_index': chunk['index'],
+                          'samples': chunk['sample_count'], 'final': chunk['final'], 'simulation': False},
+                          task_id=task_id, session_id=task.parent)
+            self.db.event(db, 'plan.created', local, task_id=task_id, session_id=task.parent)
+
+    def complete_chunk(self, task_id, index):
+        with self.lock, self.db.transaction() as db:
+            task = db.get(Entity, task_id)
+            if task.status in TERMINAL:
+                return
+            data = copy.deepcopy(task.data)
+            chunk = data['media_chunks'][index]
+            chunk['render_complete'] = True
+            if chunk['final']:
+                data['generation_complete'] = True
+            self.db.change(task, data)
+            self.db.event(db, 'speech.render_completed', {'chunk_index': index}, task_id=task_id, session_id=task.parent)
+            s = db.get(Entity, task.parent)
+            finished = data['generation_complete'] and data.get('played_pts', 0) == data['plan']['end_pts'] and s.data.get('current') == task_id
+            epoch = s.data['epoch']
+        if finished:
+            # 重用已持久化消费确认，仅补齐渲染完成条件，不增加已播范围。
+            from .schemas import PlaybackAck
+            self.acknowledge(PlaybackAck(epoch=epoch, task_id=task_id, played_pts=data['played_pts'],
+                                        clock_quality=data.get('clock_quality', 'estimated'), chunk_index=index))
 
     def fault(self, db, session, reason):
         data = session.data.copy()
@@ -506,12 +1519,40 @@ class Service:
             spoken = [seg['text'] for seg in current.data.get('segments',[]) if seg['id'] in current.data.get('played_segments',[])]
             if spoken:
                 data['memory'] = (data['memory'] + [{'message':current.data['text'],'reply':spoken,'complete':False}])[-20:]
-        for slot in ('current', 'next'):
-            if data.get(slot):
-                self.finish_task(db, db.get(Entity, data[slot]), 'failed', reason)
-                data[slot] = None
+            played = current.data.get('played_pts', 0)
+            played_assets = [seg['asset_id'] for seg in current.data.get('plan', {}).get('segments', [])
+                             if seg.get('mode') == 'lip' and seg.get('pts', 0) < played]
+            if played_assets:
+                data['recent'] = (list(data.get('recent', [])) + played_assets)[-3:]
+                usage = dict(data.get('usage', {}))
+                for asset_id in played_assets:
+                    usage[asset_id] = usage.get(asset_id, 0) + 1
+                data['usage'] = usage
+        for id in ([data.get('current')] if data.get('current') else []) + self.queued(data):
+            task = db.get(Entity, id)
+            if task:
+                self.finish_task(db, task, 'failed', reason)
+        data['current'] = None
+        self.set_queue(data, [])
         self.db.change(session, {**data, 'error': reason}, 'faulted')
         self.db.event(db, 'session.faulted', {'reason': reason}, session_id=session.id)
+
+    def idle_selected(self, values):
+        """记录工作台实际选择的待机片段，便于复盘边界等待与避重结果。"""
+        with self.lock, self.db.transaction() as db:
+            s = self.active(db)
+            if not s or s.data['epoch'] != values.epoch:
+                raise ValueError('旧代次待机选择已拒绝')
+            asset = db.get(Entity, values.asset_id)
+            idle_pool = s.data.get('idle_pool') or []
+            if (asset is None or asset.kind != 'asset' or asset.status != 'available'
+                    or not asset.data.get('enabled')
+                    or (asset.data.get('purpose') != 'idle' and values.asset_id not in idle_pool)):
+                raise ValueError('待机片段不存在或不可用')
+            self.db.event(db, 'playback.idle_selected', {
+                'asset_id': values.asset_id, 'start': values.start, 'end': values.end,
+                'duration': values.duration}, session_id=s.id)
+            return {'ok': True}
 
     def acknowledge(self, ack):
         with self.lock, self.db.transaction() as db:
@@ -523,9 +1564,40 @@ class Service:
                 raise ValueError('任务尚未播放')
             if ack.played_pts < task.data.get('played_pts', 0) or ack.played_pts > task.data['plan']['end_pts']:
                 raise ValueError('消费位置倒退或越界')
+            if task.data.get('streaming') and ack.chunk_index is not None:
+                chunks = task.data['media_chunks']
+                if ack.chunk_index >= len(chunks):
+                    raise ValueError('句段尚未发布')
+                chunk = chunks[ack.chunk_index]
+                if not chunk['offset'] <= ack.played_pts <= chunk['offset'] + chunk['plan']['end_pts']:
+                    raise ValueError('句段消费位置越界')
+                if task.data.get('played_pts', 0) < chunk['offset']:
+                    raise ValueError('前句尚未消费完成')
+                if ack.chunk_index < task.data.get('playing_chunk_index', 0):
+                    return {'ok': True, 'stale': True}  # 相同PTS的旧句迟到确认，不回退阶段。
             if ack.played_pts > task.data.get('played_pts', 0):
                 self.heartbeat = time.monotonic()
             data = {**task.data, 'played_pts': ack.played_pts, 'clock_quality': ack.clock_quality}
+            if ack.player_state is not None:
+                state = ack.player_state.model_dump()
+                data['player_state'] = state
+                data['player_state_received_at'] = time.time()
+                if time.time() - data.get('player_state_logged_at', 0) >= 1 or ack.fault:
+                    data['player_state_logged_at'] = time.time()
+                    self.db.event(db, 'playback.device_state', {'player_state': state,
+                                  'played_pts': ack.played_pts, 'end_pts': data['plan']['end_pts'],
+                                  'chunk_index': ack.chunk_index}, task_id=task.id, session_id=s.id)
+            if ack.buffering:
+                data['buffering_since'] = data.get('buffering_since') or time.monotonic()
+            else:
+                data.pop('buffering_since', None)
+            if ack.chunk_index is not None and task.data.get('streaming'):
+                if ack.chunk_index != task.data.get('playing_chunk_index', 0):
+                    # 前句完整消费后首次进入后句：阶段计时重置一次，不增加消费PTS。
+                    data['playback_phase_started'] = time.monotonic()
+                    self.db.event(db, 'playback.chunk_started', {'chunk_index': ack.chunk_index,
+                                  'played_pts': ack.played_pts}, task_id=task.id, session_id=s.id)
+                data['playing_chunk_index'] = ack.chunk_index
             if ack.played_pts > 0 and not data.get('started_at'):
                 data['started_at'] = time.time()
                 self.db.event(db, 'playback.started', {'clock_quality': ack.clock_quality}, task_id=task.id, session_id=s.id)
@@ -539,10 +1611,16 @@ class Service:
             if ack.played_pts>0:
                 message=db.get(Entity,task.data['message_id'])
                 if message.status!='playing':self.db.change(message,status='playing')
-            if ack.played_pts == data['plan']['end_pts']:
+            if ack.played_pts == data['plan']['end_pts'] and data.get('generation_complete', True):
                 self.finish_task(db, task, 'completed')
                 memory = s.data['memory'] + [{'message': data['text'], 'reply': [seg['text'] for seg in data['segments']], 'complete': True}]
-                sdata = {**s.data, 'current': None, 'memory': memory[-20:], 'cursor': data['plan']['end']}
+                spoken = [seg['asset_id'] for seg in data['plan']['segments'] if seg.get('mode') == 'lip']
+                recent = (list(s.data.get('recent', [])) + spoken)[-3:]
+                usage = dict(s.data.get('usage', {}))
+                for asset_id in spoken:
+                    usage[asset_id] = usage.get(asset_id, 0) + 1
+                sdata = {**s.data, 'current': None, 'memory': memory[-20:], 'cursor': data['plan']['end'],
+                         'recent': recent, 'usage': usage}
                 if s.status=='ending':sdata['ended_at']=time.time()
                 self.db.change(s, sdata, 'ended' if s.status == 'ending' else s.status)
                 self.db.event(db, 'playback.ended', task_id=task.id, session_id=s.id)
@@ -553,12 +1631,63 @@ class Service:
             s = self.active(db)
             data = dump(s) if s else None
             current = db.get(Entity, s.data.get('current')) if s and s.data.get('current') else None
-            next_task = db.get(Entity, s.data.get('next')) if s and s.data.get('next') else None
+            queue_tasks = [db.get(Entity, id) for id in (self.queued(s.data) if s else [])]
+            next_task = queue_tasks[0] if queue_tasks else None
             overlay = ''
             if current and self.avatar(db).data['overlay']:
                 p = current.data['plan']
-                if p['speech_start'] <= current.data.get('played_pts', 0) < p['speech_end'] and current.data.get('started_at'):
+                pts = current.data.get('played_pts', 0)
+                voiced = any(p['speech_start'] + seg['audio_start'] <= pts < p['speech_start'] + seg['audio_start'] + seg['sample_count']
+                             for seg in current.data.get('segments', []))
+                if current.data.get('streaming'):
+                    index = current.data.get('playing_chunk_index', 0)
+                    chunk = current.data['media_chunks'][index]
+                    local = pts - chunk['offset']
+                    voiced = chunk['plan']['speech_start'] <= local < chunk['plan']['speech_end']
+                if voiced and current.data.get('started_at'):
                     overlay = current.data['text'][:80] + ('…' if len(current.data['text']) > 80 else '')
+            idle_ids = self.check_library(db)['idle'] if s and not self.simulation else []
+            failures = [t for t in self.db.list(db, 'task', s.id) if t.status == 'failed'] if s else []
+            latest_failure = max(failures, key=lambda t: t.data.get('ended_at', 0), default=None)
+            candidates = [m for m in self.db.list(db, 'message', s.id) if m.status == 'candidate'] if s else []
+            candidates.sort(key=lambda m: (m.data.get('received_at', m.created), m.id))
+            reply_items = [{'id': m.id, 'text': m.data.get('text', ''),
+                            'received_at': m.data.get('received_at', m.created)} for m in candidates]
+            speech_items, render_items = [], []
+            waiting_items = [{'id': t.id, 'text': t.data.get('text', ''), 'status': t.status}
+                             for t in queue_tasks if t]
+            for task in ([current] if current else []) + [t for t in queue_tasks if t]:
+                if not task.data.get('streaming'):
+                    continue
+                chunks = task.data.get('media_chunks') or []
+                prepared = task.data.get('prepared_audio') or []
+                decided = (task.data.get('decision') or {}).get('segments') or []
+                for index, segment in enumerate(decided):
+                    if index >= len(chunks):
+                        speech_items.append({'task_id': task.id, 'index': index, 'text': segment.get('text', ''),
+                                             'state': 'synthesized' if index < len(prepared) else 'synthesizing'})
+                for chunk in chunks:
+                    if chunk.get('lip_job') and not chunk.get('render_complete'):
+                        render_items.append({'task_id': task.id, 'index': chunk['index'],
+                                             'job': chunk['lip_job'], 'state': 'rendering'})
+            queues = {
+                'reply': {'count': len(reply_items), 'items': reply_items},
+                'waiting': {'count': len(waiting_items), 'items': waiting_items},
+                'speech': {'count': len(speech_items), 'items': speech_items},
+                'render': {'count': len(render_items), 'items': render_items}}
+            all_assets = self.assets(db)
+            # 工作台只拿到素材编号；附带中文显示名和英文编码，界面不显示裸编号。
+            asset_labels = {a['id']: {'name': a.get('name') or a.get('filename') or a['id'],
+                                      'code': a.get('code') or self.asset_code(a['id'])} for a in all_assets}
             return {'simulation': self.simulation, 'session': data, 'current': dump(current) if current else None,
+                    'stream_settings': {'startup_ms': self.config['media']['startup_buffer_ms'],
+                                        'stall_seconds': self.config['timeouts']['model_first_chunk_seconds'],
+                                        'cold_start_seconds': self.config['timeouts'].get('model_cold_start_seconds', 90)},
+                    'task_error': latest_failure.data.get('error') if latest_failure else None,
                     'next': dump(next_task) if next_task else None, 'overlay': overlay, 'test_active': self.test_active,
-                    'avatar': dump(self.avatar(db))}
+                    'queues': queues, 'asset_labels': asset_labels,
+                    'initial_idle': s.data.get('initial_idle', '') if s else '',
+                    'avatar': dump(self.avatar(db)),
+                    'idle_clips': [{k: a.get(k) for k in ('id','object','proxy','start','end','trim_start',
+                                                          'duration','allow_self_loop','purpose')}
+                                   for a in all_assets if a['id'] in idle_ids]}

@@ -18,8 +18,11 @@ class QwenBackend:
                 raise ValueError('Qwen权重目录缺失；不会自动下载')
             import torch
             from qwen_tts import Qwen3TTSModel
-            model = Qwen3TTSModel.from_pretrained(str(Path(model_path).resolve()),device_map=device,
+            # 直接传device_map上GPU在本机会崩溃（0xC0000005）；改为先加载到CPU，再搬移到目标设备。
+            model = Qwen3TTSModel.from_pretrained(str(Path(model_path).resolve()),
                                                  dtype=torch.bfloat16,attn_implementation='sdpa')
+            model.model.to(device)
+            model.device = torch.device(device)
         self.model = model
         self.lock = threading.Lock()
 

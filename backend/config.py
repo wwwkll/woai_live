@@ -24,7 +24,7 @@ def load(path=None, development=False):
 
 
 def validate(config):
-    counts={'imports':('max_batch_files','concurrency'),'scheduler':('candidate_limit','prepare_slots'),
+    counts={'imports':('max_batch_files','concurrency'),'scheduler':('candidate_limit','prepare_slots','render_ahead'),
             'logging':('queue_capacity',),'app':('port',),
             'media':('width','height','video_slots','audio_slots','fps_num','fps_den','sample_rate','channels',
                      'stride_alignment','control_frame_max_bytes','audio_block_ms','startup_buffer_ms',
@@ -46,9 +46,12 @@ def validate(config):
     for key,value in config['timeouts'].items():
         if type(value) not in (int,float) or not math.isfinite(value) or value<=0:raise ValueError('超时须为有限正数：'+key)
     c=config['choreography']
-    for key in ('speed_min','speed_max'):
+    c.setdefault('fit_speed_max',1.3)
+    for key in ('speed_min','speed_max','fit_speed_max'):
         if type(c[key]) not in (int,float) or not math.isfinite(c[key]):raise ValueError('编排速度须为有限数值')
     if not .9<=c['speed_min']<=c['speed_max']<=1.1:raise ValueError('编排速度范围必须位于0.9～1.1且起止有序')
+    if not 1.0<=c['fit_speed_max']<=2.0:raise ValueError('编排加速上限必须位于1.0～2.0')
+    if c['fit_speed_max']<c['speed_max']:raise ValueError('编排加速上限不能低于常规速度上限')
     m = config['media']
     if m['stride_alignment']!=64 or m['control_frame_max_bytes']!=1048576:raise ValueError('v1固定64字节stride对齐与1MiB控制帧上限')
     if m['protocol_version'] != '1.0' or (m['fps_num'], m['fps_den']) != (25, 1):
@@ -65,8 +68,10 @@ def validate(config):
         raise ValueError('像素预算不足以容纳主环、静音预备和显示副本')
     if not 0 < m['low_watermark_ms'] < m['startup_buffer_ms'] <= min(m['video_slots'] * 40, m['audio_slots'] * 20):
         raise ValueError('启动门槛与媒体容量不一致')
-    if config['scheduler']['prepare_slots'] != 1:
-        raise ValueError('MVP 只允许一个准备位')
+    if not 1 <= config['scheduler']['prepare_slots'] <= 5:
+        raise ValueError('准备位数量必须在1～5之间')
+    if not 1 <= config['scheduler']['render_ahead'] <= 8:
+        raise ValueError('渲染预取深度必须在1～8之间')
     db = config['database']
     if db['driver'] == 'sqlite':
         target = project_path(db['path'])

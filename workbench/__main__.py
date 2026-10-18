@@ -1,25 +1,31 @@
 import argparse
 import io
 import json
+import random
 import sys
 import time
 import uuid
 import wave
+import hashlib
+import tempfile
 from pathlib import Path
+from urllib.parse import quote
 from PySide6.QtCore import QObject, Property, Signal, Slot, QTimer, QUrl, QByteArray
 from PySide6.QtGui import QGuiApplication, QDesktopServices, QImage, QPainter, QColor, QFont
-from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest
+from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest, QNetworkReply
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickImageProvider
 from backend.config import ROOT
 from backend.protocol import SharedRing
 from .player import Player
+from .video import VideoFrames
+from .ownership import PlayerOwner, PlayerBusy
 
 
 class Frames(QQuickImageProvider):
     def __init__(self):
         super().__init__(QQuickImageProvider.Image)
-        self.image = QImage(640, 360, QImage.Format_ARGB32)
+        self.image = QImage(1280, 720, QImage.Format_ARGB32)
         self.image.fill(QColor('#172c3b'))
 
     def requestImage(self, id, size, requestedSize):
@@ -30,11 +36,12 @@ class Bridge(QObject):
     changed = Signal()
     sent = Signal()
     mayClose = Signal()
+    avatarsChanged = Signal()
 
     def __init__(self, frames, software_clock=False):
         super().__init__()
         self.frames = frames
-        self.ring = SharedRing(2, 640 * 360 * 4)
+        self.ring = None
         self.network = QNetworkAccessManager(self)
         self.token = ''
         self.state = {'session': None, 'current': None, 'next': None, 'avatar': {}, 'overlay': ''}
@@ -43,6 +50,14 @@ class Bridge(QObject):
         self.loading = False
         self.pending = False
         self.connection = False
+        self.request_generation = 0
+        self.active_replies = set()
+        self.read_requests = {}
+        self.retry_at = 0
+        self.retry_delay = .25
+        self.needs_resync = True
+        self.resync_fault = None
+        self.closed = False
         self.close_requested = False
         self.frame_id = 0
         self.last_ack = 0
@@ -52,10 +67,48 @@ class Bridge(QObject):
         self.last_records = 0
         self.message_receipt = None
         self.start_receipt = None
+        self.start_avatar = ''
+        self.avatars = []
+        self.avatars_at = 0.0
+        self.test_avatar_id = ''
         self.test_options = '{"poses":[],"assets":[],"entry":""}'
         self.player = Player(software_clock)
         self.player.progress.connect(self.progress)
         self.player.failure.connect(self.fail)
+        self.video = VideoFrames()
+        self.video.ready.connect(self.video_ready)
+        self.video.failure.connect(self.video_failed)
+        self.staged_video = None
+        self.staged_ready_flag = False
+        self.media_warning = ''
+        self.idle_retry = 0
+        cache = ROOT / 'data' / 'cache' / 'playback'
+        cache.mkdir(parents=True, exist_ok=True)
+        self.files = tempfile.TemporaryDirectory(prefix='player-', dir=cache)
+        self.epoch = None
+        self.idle_clip = None
+        self.idle_pose = None
+        self.last_idle = None
+        self.idle_recent = []
+        self.idle_use = {}
+        self.idle_started = None
+        self.pending_media = None
+        self.next_media = None
+        self.next_staged = None
+        self.next_ready = False
+        self.next_loading = False
+        self.next_opening = None
+        self.stream_id = None
+        self.stream_next = 0
+        self.stream_active = None
+        self.stream_last_pts = 0
+        self.media_times = {}
+        self.opening_media = None
+        self.video_mode = None
+        self.video_timer = QTimer(self)
+        self.video_timer.setInterval(20)
+        self.video_timer.timeout.connect(self.video_tick)
+        self.video_timer.start()
         self.timer = QTimer(self)
         self.timer.setInterval(250)
         self.timer.timeout.connect(self.poll)
@@ -65,7 +118,75 @@ class Bridge(QObject):
     @Property(str, notify=changed)
     def statusJson(self):
         return json.dumps({**self.state, 'error': self.error, 'connected': self.connection,
-                           'pending': self.pending, 'frame_id': self.frame_id, 'messages':self.recent}, ensure_ascii=False)
+                           'media_warning': self.media_warning,
+                           'pending': self.pending, 'frame_id': self.frame_id, 'messages':self.recent,
+                           'playback_queue': self.playback_queue()}, ensure_ascii=False)
+
+    def playback_queue(self):
+        """播放队列：当前与待播视频标注口型、待机或衔接，避免把等待误认为卡住。"""
+        queue = []
+        active = self.stream_active if self.task_id else None
+        if active:
+            queue.append(self.media_queue_item(active, '当前播放'))
+        elif self.idle_clip:
+            queue.append(self.idle_queue_item(self.idle_clip, '当前播放'))
+        elif self.task_id and self.state.get('current'):
+            queue.append(self.media_queue_item(self.state['current'], '当前播放'))
+        pending = self.pending_media[0] if self.pending_media else None
+        if pending is not None and pending is not active:
+            queue.append(self.media_queue_item(pending, '预载待播'))
+        if self.next_media is not None and self.next_media[0] is not pending:
+            # 下一条回复若姿态连续，会在当前回复结束前预开口型解码器。
+            queue.append(self.media_queue_item(self.next_media[0], '预载待播'))
+        if active:
+            loaded = pending.get('chunk_index', pending.get('index')) if pending is not None else None
+            for chunk in active.get('media_chunks', [])[self.stream_next:]:
+                if len(queue) >= 6:
+                    break
+                if chunk.get('index') == loaded:
+                    # 该句已作为“预载待播”列出，stream_next 在真正开播后才前移。
+                    continue
+                queue.append(self.media_queue_item(
+                    chunk, '待播' if chunk.get('render_complete') else '渲染中'))
+        next_task = self.state.get('next') or {}
+        if not self.next_media or next_task.get('id') != self.next_media[0].get('id'):
+            for chunk in next_task.get('media_chunks', [])[:3]:
+                if len(queue) >= 6:
+                    break
+                queue.append(self.media_queue_item(
+                    chunk, '排队' if chunk.get('render_complete') else '渲染中'))
+        return queue
+
+    def media_queue_item(self, item, state):
+        plan = item.get('plan') or {}
+        segments = plan.get('segments') or []
+        kind = 'lip' if any(s.get('mode') == 'lip' for s in segments) else 'silent'
+        assets = []
+        for segment in segments:
+            if segment.get('asset_id') and segment['asset_id'] not in assets:
+                assets.append(segment['asset_id'])
+        title = ''.join(s.get('text', '') for s in item.get('segments') or [])[:30]
+        if not title:
+            title = '口型动作' if kind == 'lip' else '衔接动作'
+        duration = round(plan.get('end_pts', 0) / 48000, 1)
+        labels = self.state.get('asset_labels') or {}
+        names = [(labels.get(a) or {}).get('name') or a[:8] for a in assets[:2]]
+        detail = '素材 ' + '、'.join(names) if names else ''
+        tail = next((s.get('tail_speed') for s in segments if s.get('tail_speed')), None)
+        if tail:
+            detail = (detail + ' · ' if detail else '') + '尾段 ' + str(tail) + 'x'
+        if duration:
+            detail = (detail + ' · ' if detail else '') + str(duration) + ' 秒'
+        return {'kind': kind, 'tag': '口型' if kind == 'lip' else '衔接', 'state': state,
+                'title': title, 'detail': detail, 'duration': duration}
+
+    def idle_queue_item(self, clip, state):
+        duration = round(clip.get('duration') or 0, 1)
+        labels = self.state.get('asset_labels') or {}
+        name = (labels.get(clip.get('id')) or {}).get('name') or (clip.get('id') or '')[:8]
+        return {'kind': 'idle', 'tag': '待机', 'state': state, 'title': '待机动作',
+                'detail': '素材 ' + name + ' · ' + str(duration) + ' 秒',
+                'duration': duration}
 
     @Property(str, notify=changed)
     def detailJson(self):
@@ -79,6 +200,16 @@ class Bridge(QObject):
         self.detail_result=json.dumps(result,ensure_ascii=False)
         self.changed.emit()
 
+    @Property(str, notify=avatarsChanged)
+    def avatarsJson(self):
+        return json.dumps(self.avatars, ensure_ascii=False)
+
+    def got_avatars(self, rows):
+        rows = [{'id': r['id'], 'name': r.get('name') or '未命名数字人'} for r in rows]
+        if rows != self.avatars:
+            self.avatars = rows
+            self.avatarsChanged.emit()
+
     @Property(str, notify=changed)
     def testJson(self):
         return self.test_result
@@ -87,12 +218,17 @@ class Bridge(QObject):
     def testOptions(self):
         return self.test_options
 
-    @Slot()
-    def enterTest(self):
-        self.request('/choreography-tests/enter','POST',callback=lambda _:self.request('/pose-states', callback=self.test_poses))
+    @Slot(str)
+    def enterTest(self, avatar_id=''):
+        self.test_avatar_id = avatar_id
+        owner = '?avatar_id=' + quote(avatar_id) if avatar_id else ''
+        self.request('/choreography-tests/enter','POST',
+                     callback=lambda _:self.request('/pose-states' + owner, callback=self.test_poses))
 
     def test_poses(self, poses):
-        self.request('/assets', callback=lambda assets: self.request('/sessions/check', callback=lambda check: self.test_setup(poses,assets,check)))
+        owner = '?avatar_id=' + quote(self.test_avatar_id) if self.test_avatar_id else ''
+        self.request('/assets' + owner, callback=lambda assets: self.request(
+            '/sessions/check' + owner, callback=lambda check: self.test_setup(poses, assets, check)))
 
     def test_setup(self, poses, assets, check):
         self.test_options = json.dumps({'poses':[p for p in poses if p.get('reference')], 'assets':assets['items'],
@@ -115,6 +251,12 @@ class Bridge(QObject):
         self.request('/choreography-tests', 'DELETE')
 
     def request(self, path, method='GET', data=None, callback=None, key=None, raw=False):
+        if self.closed:
+            return
+        single_read = method == 'GET' and path in ('/bootstrap', '/sessions/current', '/avatars')
+        if single_read and path in self.read_requests:
+            return
+        generation = self.request_generation
         request = QNetworkRequest(QUrl('http://127.0.0.1:8765/api' + path))
         request.setRawHeader(b'x-control-token', self.token.encode())
         request.setRawHeader(b'Content-Type', b'application/json')
@@ -123,12 +265,25 @@ class Bridge(QObject):
             request.setRawHeader(b'Idempotency-Key', key.encode())
         payload = QByteArray(json.dumps(data).encode()) if data is not None else QByteArray()
         reply = self.network.sendCustomRequest(request, method.encode(), payload)
+        self.active_replies.add(reply)
+        if single_read:
+            self.read_requests[path] = reply
 
         def finish():
             try:
+                if self.closed or generation != self.request_generation:
+                    return
                 code = reply.attribute(QNetworkRequest.HttpStatusCodeAttribute)
                 content = bytes(reply.readAll())
-                if reply.error() or not code or code >= 400:
+                if not code or code in (401, 403):
+                    self.control_lost('控制连接或令牌已失效，正在重新同步')
+                    return
+                if reply.error() != QNetworkReply.NetworkError.NoError or not code or code >= 400:
+                    if path == '/playback/ack' and code == 409:
+                        current, session = self.state.get('current'), self.state.get('session')
+                        if (not current or not session or session['status'] == 'faulted'
+                                or data['task_id'] != current['id'] or data['epoch'] != session['epoch']):
+                            return  # 已结束任务的迟到ACK不能覆盖新任务提示。
                     detail = json.loads(content).get('detail', '') if content else '控制连接中断'
                     raise ValueError(str(detail))
                 result = content if raw else json.loads(content)
@@ -137,19 +292,40 @@ class Bridge(QObject):
                     callback(result)
             except Exception as exc:
                 self.error = str(exc)
-                if reply.error():
-                    self.connection = False
-                    self.player.stop()
-                    self.task_id = None
-                    self.state['overlay']=''
-                    self.state['current']=None
-                    self.draw(0)
-                self.pending = False
-                self.loading = False
+                if single_read:
+                    self.control_lost('控制状态读取失败，正在重新同步')
+                elif method != 'GET':
+                    self.pending = False
+                elif raw:
+                    self.fail('播放媒体读取或校验失败')
             finally:
+                self.active_replies.discard(reply)
+                if self.read_requests.get(path) is reply:
+                    self.read_requests.pop(path)
                 reply.deleteLater()
-                self.changed.emit()
+                if not self.closed:
+                    self.changed.emit()
         reply.finished.connect(finish)
+
+    def control_lost(self, reason):
+        self.request_generation += 1
+        self.connection = False
+        self.token = ''
+        self.error = reason
+        self.retry_at = time.monotonic() + self.retry_delay
+        self.retry_delay = min(3, self.retry_delay * 2)
+        self.needs_resync = True
+        self.resync_fault = None
+        self.pending = self.loading = False
+        self.player.stop()
+        self.video.stop()
+        self.epoch = self.task_id = self.idle_clip = self.pending_media = None
+        self.stream_id = self.stream_active = self.opening_media = None
+        self.state = {**self.state, 'session': None, 'current': None, 'next': None, 'overlay': ''}
+        self.read_requests.clear()
+        for active_reply in tuple(self.active_replies):
+            active_reply.abort()
+        self.draw(0)
 
     def bootstrap(self, boot):
         self.token = boot['token']
@@ -158,6 +334,8 @@ class Bridge(QObject):
 
     @Slot()
     def poll(self):
+        if self.closed or time.monotonic() < self.retry_at:
+            return
         if not self.token:
             self.request('/bootstrap', callback=self.bootstrap)
             return
@@ -165,13 +343,39 @@ class Bridge(QObject):
 
     def update(self, state):
         self.state = state
+        self.retry_delay = .25
+        # 未开播时定期刷新可选数字人；开播后只显示会话冻结的人物。
+        if not state.get('session') and time.monotonic() - self.avatars_at > 2:
+            self.avatars_at = time.monotonic()
+            self.request('/avatars', callback=self.got_avatars)
+        session, task = state.get('session'), state.get('current')
+        if self.needs_resync:
+            if (session and task and session['status'] != 'faulted'
+                    and (task.get('started_at') or task.get('played_pts', 0) > 0 or task.get('status') == 'playing')):
+                identity = (session['epoch'], task['id'])
+                if self.resync_fault != identity:
+                    self.resync_fault = identity
+                    self.request('/playback/ack', 'POST', {
+                        'epoch': session['epoch'], 'task_id': task['id'],
+                        'played_pts': task.get('played_pts', 0), 'clock_quality': 'estimated',
+                        'fault': '工作台重新连接，已停止未完成播放；请恢复会话'})
+                self.error = '重新连接后已停止未完成播放，请恢复会话'
+                self.changed.emit()
+                return
+            self.needs_resync = False
+            self.resync_fault = None
         session, task = state.get('session'), state.get('current')
         if session and time.monotonic()-self.last_records>1:
             self.last_records=time.monotonic()
             self.request('/records?kind=message&parent='+session['id'],callback=self.got_records)
         if state.get('runtime_error'):
             self.player.stop()
+            self.video.stop()
             self.error = state['runtime_error']
+            return
+        if state.get('simulation') is False:
+            self.update_real(state)
+            self.changed.emit()
             return
         if session and session['status'] != 'faulted':
             self.player.start_session()
@@ -203,45 +407,641 @@ class Bridge(QObject):
         self.draw(self.player.played if task else 0)
         self.changed.emit()
 
+    def load_object(self, obj, callback):
+        checksum = obj['checksum']
+        if len(checksum) != 64 or any(c not in '0123456789abcdef' for c in checksum):
+            raise ValueError('播放对象编号非法')
+        path = Path(self.files.name) / checksum
+        if path.exists():
+            callback(path)
+            return
+        def received(content):
+            if len(content) > 500 * 1024**2 or hashlib.sha256(content).hexdigest() != checksum:
+                raise ValueError('播放对象校验失败')
+            path.write_bytes(content)
+            callback(path)
+        self.request('/objects/' + checksum, callback=received, raw=True)
+
+    def valid_media(self, task, epoch):
+        session, current = self.state.get('session'), self.state.get('current')
+        return bool(session and session['epoch'] == epoch and session['status'] != 'faulted'
+                    and current and current['id'] == task['id'])
+
+    def update_real(self, state):
+        session, task = state.get('session'), state.get('current')
+        if not session:
+            self.player.stop()
+            self.video.stop()
+            self.drop_staged()
+            self.drop_next()
+            self.epoch = self.task_id = self.idle_clip = self.pending_media = None
+            self.stream_id = self.stream_active = self.opening_media = None
+            self.loading = False
+            self.draw(0)
+            if self.close_requested:
+                self.mayClose.emit()
+            return
+        if session['status'] == 'faulted':
+            # 运行故障按业务规则尽量保持可用待机；保留错误提示，允许检查后恢复或结束。
+            self.player.stop()
+            self.drop_staged()
+            self.drop_next()
+            self.pending_media = self.stream_active = self.stream_id = self.task_id = None
+            self.loading = False
+            if self.epoch != session['epoch']:
+                self.epoch = session['epoch']
+                self.idle_recent, self.idle_use = [], {}
+                self.idle_pose = session.get('cursor')
+            if not self.idle_clip:
+                self.start_idle()
+            self.state['overlay'] = ''
+            self.changed.emit()
+            return
+        if self.epoch != session['epoch']:
+            self.player.stop()
+            self.video.stop()
+            self.drop_staged()
+            self.drop_next()
+            self.epoch = session['epoch']
+            self.task_id = self.idle_clip = self.pending_media = self.last_idle = None
+            self.idle_recent, self.idle_use = [], {}
+            self.loading = False
+            self.idle_pose = session['cursor']
+        self.player.start_session()
+        if not task and self.next_ready:
+            # 当前回复已消费完，服务端正在把下一条提升为current；保持最后画面，不插待机。
+            QTimer.singleShot(80, self.poll)
+            return
+        if task and task.get('streaming'):
+            self.update_stream(task)
+            return
+        if not task:
+            self.stream_id = self.stream_active = None
+        if not task and (self.task_id or self.pending_media):
+            self.video.stop()
+            self.drop_staged()
+            self.pending_media = self.task_id = None
+            self.loading = False
+            self.idle_pose = session['cursor']
+        if task and task['id'] != self.task_id and not self.loading:
+            self.loading = True
+            epoch = self.epoch
+            if not task.get('video'):
+                self.loading = False
+                self.fail('真实任务缺少口型视频')
+                return
+            def video_loaded(path):
+                buffers, segments = [], list(task['segments'])
+                def fetch_next():
+                    if not self.valid_media(task, epoch):
+                        self.loading = False
+                        return
+                    if not segments:
+                        self.pending_media = (task, b''.join(buffers), path, epoch)
+                        if self.idle_clip is None:
+                            self.start_pending_video()
+                        return
+                    segment = segments.pop(0)
+                    def audio_loaded(audio):
+                        with wave.open(str(audio), 'rb') as wav:
+                            if (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) != (48000, 1, 2):
+                                raise ValueError('真实音频格式不兼容')
+                            buffers.append(wav.readframes(wav.getnframes()))
+                        fetch_next()
+                    self.load_object(segment['audio'], audio_loaded)
+                fetch_next()
+            self.load_object(task['video'], video_loaded)
+        if not self.task_id and not self.idle_clip and not self.pending_media:
+            self.start_idle()
+
+    def media_event(self, stage, started, chunk_index):
+        session = self.state.get('session')
+        if session and self.stream_id:
+            self.request('/playback/metrics', 'POST', {'epoch': session['epoch'], 'task_id': self.stream_id,
+                         'stage': stage, 'chunk_index': chunk_index,
+                         'duration_ms': round((time.monotonic() - started) * 1000, 3)})
+
+    def update_stream(self, task):
+        """当前句播放时预取下一句；缓冲耗尽只能在已承诺的安全出口转待机。"""
+        if self.stream_id != task['id']:
+            if (self.next_media and self.next_media[0].get('id') == task['id']
+                    and self.next_staged is not None and self.next_ready):
+                # 上一条回复结束时已预开口型解码器：直接接棒，不插入待机。
+                view, pcm, path, epoch = self.next_media
+                staged = self.next_staged
+                self.next_media = self.next_staged = None
+                self.next_ready = self.next_loading = False
+                self.next_opening = None
+                self.stream_id, self.stream_next, self.stream_last_pts = task['id'], 1, 0
+                self.stream_active = None
+                self.drop_staged()
+                self.pending_media = (view, pcm, path, epoch)
+                self.staged_video, self.staged_ready_flag = staged, True
+                self.opening_media = (epoch, task['id'], view.get('chunk_index'))
+                try:
+                    staged.ready.disconnect()
+                except (RuntimeError, TypeError):
+                    pass
+                try:
+                    staged.failure.disconnect()
+                except (RuntimeError, TypeError):
+                    pass
+                staged.ready.connect(self.staged_ready)
+                staged.failure.connect(self.staged_failed)
+                self.loading = False
+            else:
+                self.stream_id, self.stream_next, self.stream_last_pts = task['id'], 0, 0
+                self.stream_active = None
+                self.drop_staged()
+                self.drop_next()
+                self.opening_media = None
+        chunks = task.get('media_chunks', [])
+        if not self.loading and self.pending_media is None and self.stream_next < len(chunks):
+            chunk = chunks[self.stream_next]
+            view = {**task, 'plan': chunk['plan'], 'segments': chunk['segments'],
+                    'video': chunk['video'], 'chunk_index': chunk['index'], 'chunk_offset': chunk['offset']}
+            view.update({k: chunk[k] for k in ('lip_job', 'lip_first_frame', 'lip_last_frame') if k in chunk})
+            self.loading = True
+            epoch, begin = self.epoch, time.monotonic()
+            def loaded_video(path):
+                if not self.valid_media(view, epoch):
+                    return
+                buffers, segments = [], list(view['segments'])
+                def fetch_next():
+                    if not self.valid_media(view, epoch):
+                        return
+                    if not segments:
+                        self.media_event('playback.fetch', begin, view['chunk_index'])
+                        self.pending_media = (view, b''.join(buffers), path, epoch)
+                        self.media_times['boundary'] = time.monotonic()
+                        if not self.task_id and self.idle_clip is None:
+                            self.start_pending_video()
+                        elif (self.task_id and self.stream_active
+                              and view['plan']['segments'][0]['start']
+                              == self.stream_active['plan']['segments'][-1]['end']):
+                            # 当前句还在播放时预开下一句口型解码器，句末直接切换。
+                            self.prepare_staged(view, path, epoch)
+                        return
+                    segment = segments.pop(0)
+                    def audio_loaded(audio):
+                        with wave.open(str(audio), 'rb') as wav:
+                            if (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) != (48000, 1, 2):
+                                raise ValueError('真实音频格式不兼容')
+                            buffers.append(wav.readframes(wav.getnframes()))
+                        fetch_next()
+                    self.load_object(segment['audio'], audio_loaded)
+                fetch_next()
+            self.load_object(view['video'], loaded_video)
+        if self.stream_active and self.task_id:
+            self.prefetch_next(task)
+        if not self.task_id and not self.idle_clip:
+            if self.pending_media:
+                self.start_pending_video()
+            elif self.next_ready:
+                # 下一条回复已预载完毕，等当前句结束事件完成交接，不插入待机。
+                return
+            else:
+                self.start_idle()
+
+    def drop_staged(self):
+        staged, self.staged_video = self.staged_video, None
+        self.staged_ready_flag = False
+        if staged is None:
+            return
+        try:
+            staged.ready.disconnect()
+        except (RuntimeError, TypeError):
+            pass
+        try:
+            staged.failure.disconnect()
+        except (RuntimeError, TypeError):
+            pass
+        staged.stop()
+
+    def drop_next(self):
+        """丢弃下一条回复的预载；会话结束、代次变化或姿态不连续时使用。"""
+        staged, self.next_staged = self.next_staged, None
+        self.next_media = None
+        self.next_ready = False
+        self.next_loading = False
+        self.next_opening = None
+        if staged is None:
+            return
+        try:
+            staged.ready.disconnect()
+        except (RuntimeError, TypeError):
+            pass
+        try:
+            staged.failure.disconnect()
+        except (RuntimeError, TypeError):
+            pass
+        staged.stop()
+
+    def valid_next(self, task, epoch):
+        session, pending = self.state.get('session'), self.state.get('next')
+        return bool(session and session['epoch'] == epoch and session['status'] != 'faulted'
+                    and pending and pending['id'] == task['id'])
+
+    def prefetch_next(self, task):
+        """当前回复的最后一句播放时预载下一回复首句；姿态不连续则等待待机衔接。"""
+        if (not task or not self.stream_active or self.loading or self.next_loading
+                or self.next_media is not None or self.next_staged is not None):
+            return
+        pending = self.state.get('next')
+        if not pending or not pending.get('streaming') or not pending.get('media_chunks'):
+            return
+        chunks = task.get('media_chunks') or []
+        last = chunks[-1] if chunks else None
+        if (not last or not last.get('final')
+                or self.stream_active.get('chunk_index') != last.get('index')):
+            return
+        end_pose = ((task.get('plan') or {}).get('segments') or [{}])[-1].get('end')
+        chunk = pending['media_chunks'][0]
+        start_pose = ((chunk.get('plan') or {}).get('segments') or [{}])[0].get('start')
+        if not end_pose or end_pose != start_pose or not chunk.get('video'):
+            return
+        if not chunk.get('lip_job') or 'lip_first_frame' not in chunk or 'lip_last_frame' not in chunk:
+            return
+        view = {**pending, 'plan': chunk['plan'], 'segments': chunk['segments'],
+                'video': chunk['video'], 'chunk_index': chunk['index'], 'chunk_offset': chunk['offset']}
+        view.update({k: chunk[k] for k in ('lip_job', 'lip_first_frame', 'lip_last_frame') if k in chunk})
+        epoch = self.epoch
+        self.next_loading = True
+        def loaded_video(path):
+            if not self.valid_next(view, epoch):
+                self.drop_next()
+                return
+            buffers, segments = [], list(view['segments'])
+            def fetch_next():
+                if not self.valid_next(view, epoch):
+                    self.drop_next()
+                    return
+                if not segments:
+                    self.next_media = (view, b''.join(buffers), path, epoch)
+                    self.next_loading = False
+                    self.open_next_staged(view, path, epoch)
+                    return
+                segment = segments.pop(0)
+                def audio_loaded(audio):
+                    with wave.open(str(audio), 'rb') as wav:
+                        if (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) != (48000, 1, 2):
+                            raise ValueError('真实音频格式不兼容')
+                        buffers.append(wav.readframes(wav.getnframes()))
+                    fetch_next()
+                self.load_object(segment['audio'], audio_loaded)
+            fetch_next()
+        self.load_object(view['video'], loaded_video)
+
+    def open_next_staged(self, task, path, epoch):
+        if self.next_media is None or self.next_staged is not None:
+            return
+        identity = (epoch, task['id'], task.get('chunk_index'))
+        if self.next_opening == identity:
+            return
+        self.next_opening = identity
+        staged = VideoFrames()
+        self.next_staged = staged
+        self.next_ready = False
+        staged.ready.connect(lambda generation, video=staged: self.next_staged_ready(video, generation))
+        staged.failure.connect(lambda generation, reason, video=staged:
+                               self.next_staged_failed(video, generation, reason))
+        url = ('http://127.0.0.1:8765/api/live-media/' + task['id'] + '/' + str(task['chunk_index'])
+               + '?epoch=' + epoch)
+        stream_settings = self.state.get('stream_settings', {})
+        stream_timeout = (stream_settings.get('cold_start_seconds', 90)
+                          if task.get('chunk_index', 0) == 0
+                          else stream_settings.get('stall_seconds', 30))
+        staged.open(path, stream_url=url, headers='x-control-token: ' + self.token + '\r\n',
+                    duration=task['plan']['end_pts'] / 48000,
+                    speech_frames=(task['lip_first_frame'], task['lip_last_frame']),
+                    startup_ms=stream_settings.get('startup_ms', 1000),
+                    stream_timeout=stream_timeout)
+
+    def next_staged_ready(self, staged, generation):
+        if staged is not self.next_staged or generation != staged.generation:
+            return
+        if self.next_media is None or not self.valid_next(self.next_media[0], self.next_media[3]):
+            self.drop_next()
+            return
+        self.next_ready = True
+
+    def next_staged_failed(self, staged, generation, reason):
+        if staged is not self.next_staged or generation != staged.generation:
+            return
+        # 预载失败不终止当前回复；下一条按原流程重新加载或插入待机衔接。
+        self.drop_next()
+        self.media_warning = '下一条口型预载失败，将回退待机衔接'
+
+    def prepare_staged(self, task, path, epoch):
+        """为待播句段预开口型解码器；当前句仍在播放时不激活。"""
+        if self.staged_video is not None or not task.get('lip_job'):
+            return False
+        identity = (epoch, task['id'], task.get('chunk_index'))
+        if self.opening_media == identity:
+            return self.staged_ready_flag
+        self.opening_media = identity
+        if task.get('streaming'):
+            self.media_event('playback.boundary_wait', self.media_times.get('boundary', time.monotonic()), task['chunk_index'])
+            self.media_times['decode'] = time.monotonic()
+        staged = VideoFrames()
+        self.staged_video = staged
+        self.staged_ready_flag = False
+        staged.ready.connect(lambda generation, video=staged: self.staged_ready(video, generation))
+        staged.failure.connect(lambda generation, reason, video=staged:
+                               self.staged_failed(video, generation, reason))
+        url = ('http://127.0.0.1:8765/api/live-media/' + task['id'] + '/' + str(task['chunk_index'])
+               + '?epoch=' + epoch)
+        stream_settings = self.state.get('stream_settings', {})
+        stream_timeout = (stream_settings.get('cold_start_seconds', 90)
+                          if task.get('chunk_index', 0) == 0
+                          else stream_settings.get('stall_seconds', 30))
+        staged.open(path, stream_url=url, headers='x-control-token: ' + self.token + '\r\n',
+                    duration=task['plan']['end_pts'] / 48000,
+                    speech_frames=(task['lip_first_frame'], task['lip_last_frame']),
+                    startup_ms=stream_settings.get('startup_ms', 1000),
+                    stream_timeout=stream_timeout)
+        return True
+
+    def start_pending_video(self):
+        if not self.pending_media:
+            return
+        task, _, path, epoch = self.pending_media
+        identity = (epoch, task['id'], task.get('chunk_index'))
+        if not self.valid_media(task, epoch):
+            self.pending_media = None
+            self.loading = False
+            self.drop_staged()
+            return
+        if self.idle_pose != task['plan']['segments'][0]['start']:
+            self.start_idle()
+            return
+        if self.opening_media == identity:
+            # 启动缓冲已就绪时仍在待机：等当前待机片段走到合法出口再切换。
+            if self.staged_ready_flag:
+                self.activate_staged()
+            return
+        if task.get('lip_job'):
+            # 口型流首帧可能晚于底片：待机继续播放，达到启动门槛后再切换，避免冻结在上一帧。
+            self.prepare_staged(task, path, epoch)
+            return
+        self.idle_clip = None
+        self.video_mode = 'task'
+        self.video.open(path)
+
+    def staged_ready(self, staged, generation):
+        if staged is not self.staged_video or generation != staged.generation:
+            return
+        pending = self.pending_media
+        if not pending or not self.valid_media(pending[0], pending[3]):
+            self.drop_staged()
+            self.pending_media = None
+            self.loading = False
+            self.opening_media = None
+            return
+        self.staged_ready_flag = True
+        if self.idle_clip is None and self.task_id is None:
+            self.activate_staged()
+
+    def activate_staged(self):
+        staged, pending = self.staged_video, self.pending_media
+        if staged is None or not self.staged_ready_flag:
+            return
+        if not pending or not self.valid_media(pending[0], pending[3]):
+            self.drop_staged()
+            self.pending_media = None
+            self.loading = False
+            self.opening_media = None
+            return
+        # 启动缓冲已到齐且到达合法姿态出口，再用新解码器替换待机画面并接入唯一音频播放器。
+        try:
+            staged.ready.disconnect()
+        except (RuntimeError, TypeError):
+            pass
+        try:
+            staged.failure.disconnect()
+        except (RuntimeError, TypeError):
+            pass
+        staged.ready.connect(self.video_ready)
+        staged.failure.connect(self.video_failed)
+        old = self.video
+        self.video = staged
+        self.staged_video = None
+        self.staged_ready_flag = False
+        self.idle_clip = None
+        self.idle_started = None
+        self.video_mode = 'task'
+        old.stop()
+        self.opening_media = None
+        self.video_ready(staged.generation)
+
+    def staged_failed(self, staged, generation, reason):
+        if staged is not self.staged_video or generation != staged.generation:
+            return
+        self.drop_staged()
+        self.opening_media = None
+        self.fail(reason)
+
+    def start_idle(self):
+        if self.task_id or not self.epoch or time.monotonic() < self.idle_retry:
+            return
+        clips = self.state.get('idle_clips', [])
+        options = [c for c in clips if c['start'] == self.idle_pose
+                   and (c['id'] != self.last_idle or c.get('allow_self_loop'))]
+        if not options:
+            self.error = '没有可继续的待机视频，请检查当前姿态的回路'
+            self.changed.emit()
+            return
+        preferred = self.state.get('initial_idle')
+        if preferred and not self.idle_recent:
+            # 会话开始时优先播放后台选择的初始待机动作，之后仍按实时避重编排。
+            matched = [c for c in options if c['id'] == preferred]
+            if matched:
+                options = matched
+        # 先避开最近播过的片段，再按使用次数打破平手；只有同入口都用过时才接受重复。
+        fresh = [c for c in options if c['id'] not in self.idle_recent[-3:]]
+        candidates = fresh or options
+        # 等待下一句/下一条回复时，优先最短的衔接或待机片段，避免人物长时间停在过渡动作上。
+        bridging = bool(self.pending_media or self.staged_video is not None or self.next_ready
+                        or self.state.get('current') or self.state.get('next'))
+        if bridging:
+            transitions = [c for c in candidates if c.get('purpose') == 'transition']
+            pool = transitions or candidates
+            shortest = min(c['duration'] for c in pool)
+            candidates = [c for c in pool if c['duration'] <= shortest + 0.05]
+        low = min(self.idle_use.get(c['id'], 0) for c in candidates)
+        candidates = [c for c in candidates if self.idle_use.get(c['id'], 0) == low]
+        clip, epoch = random.choice(candidates), self.epoch
+        self.idle_use[clip['id']] = self.idle_use.get(clip['id'], 0) + 1
+        if self.connection:
+            def selected(_):
+                # 后端重启或旧代次曾拒绝过待机上报；新选择成功说明控制链路已恢复。
+                self.error = ''
+                self.changed.emit()
+            self.request('/playback/idle', 'POST', {'epoch': epoch, 'asset_id': clip['id'],
+                         'start': clip['start'], 'end': clip['end'], 'duration': clip['duration']},
+                         callback=selected)
+        self.idle_recent = (self.idle_recent + [clip['id']])[-3:]
+        self.idle_clip, self.idle_started = clip, None
+        def loaded(path):
+            if self.epoch != epoch or self.idle_clip != clip:
+                return
+            self.video_mode = 'idle'
+            self.video.open(path, clip.get('trim_start') or 0, clip['duration'])
+        self.load_object(clip.get('proxy') or clip['object'], loaded)
+
+    def video_ready(self, generation):
+        if generation != self.video.generation:
+            return
+        if self.video_mode == 'idle':
+            self.idle_started = time.monotonic()
+            self.media_warning = ''
+        elif self.pending_media and self.video_mode == 'task' and self.staged_video is None:
+            task, pcm, _, epoch = self.pending_media
+            if self.valid_media(task, epoch):
+                self.task_id = task['id']
+                self.opening_media = None
+                if task.get('streaming'):
+                    self.stream_active = task
+                    self.stream_next = task['chunk_index'] + 1
+                    # 预开解码时任务可能还不是current；在真正开播时补记一次，服务端按键去重。
+                    self.media_event('playback.boundary_wait', self.media_times.get('boundary', time.monotonic()), task['chunk_index'])
+                    self.media_event('playback.decode_startup', self.media_times.get('decode', time.monotonic()), task['chunk_index'])
+                self.pending_media = None
+                self.loading = False
+                self.error = ''
+                self.player.offer(task, pcm)
+                if task.get('lip_job'):
+                    self.player.availability = lambda: self.video.available_until
+                    self.player.max_buffer_wait = self.state.get('stream_settings', {}).get('stall_seconds', 30)
+
+    def video_failed(self, generation, reason):
+        if generation != self.video.generation:
+            return
+        if self.video_mode == 'idle' and ('MemoryError' in reason or 'Cannot allocate memory' in reason):
+            # 模型冷加载的暂时内存峰值：保留最后显示帧，稍后重试，不把任务冒充完成。
+            self.video.stop()
+            self.idle_clip = None
+            self.idle_started = None
+            self.idle_retry = time.monotonic() + 3
+            self.media_warning = '模型加载时内存不足，暂时保留待机画面并重试'
+            self.changed.emit()
+            return
+        self.fail(reason)
+
+    def video_tick(self):
+        if self.state.get('simulation') is not False or not self.epoch or self.task_id:
+            return
+        if self.idle_clip and self.idle_started is not None:
+            pts = round((time.monotonic() - self.idle_started) * 48000)
+            self.video.present(pts)
+            self.draw(pts)
+            if self.video.done and pts >= self.idle_clip['duration'] * 48000:
+                self.idle_pose = self.idle_clip['end']
+                self.last_idle = self.idle_clip['id']
+                self.idle_clip = None
+                if self.pending_media:
+                    self.start_pending_video()
+                if self.idle_clip is None and self.task_id is None and self.staged_video is not None and self.opening_media is not None:
+                    # 口型流尚未达到启动门槛，继续下一个待机片段，避免冻结在最后一帧。
+                    self.start_idle()
+                elif self.idle_clip is None and self.task_id is None and not self.pending_media:
+                    self.start_idle()
+            self.changed.emit()
+
     def got_records(self,result):
         self.recent=result['items']
         self.changed.emit()
 
     def draw(self, pts):
-        image = QImage(640, 360, QImage.Format_ARGB32)
+        real = self.state.get('simulation') is False
+        video = self.video.present(pts) if real and self.task_id else self.video.last if real else None
+        # 画布沿用视频原始分辨率；固定缩放到640×360会把全分辨率预览再次压糊。
+        width, height = (video.width(), video.height()) if video is not None else (1280, 720)
+        image = QImage(width, height, QImage.Format_ARGB32)
         image.fill(QColor('#152d3c'))
         painter = QPainter(image)
+        scale = height / 360
+        margin = max(8, round(26 * scale))
+        if video is not None:
+            painter.drawImage((width - video.width()) // 2, (height - video.height()) // 2, video)
         painter.setPen(QColor('#91dacc'))
-        painter.setFont(QFont('Microsoft YaHei', 15))
-        painter.drawText(26, 40, 'SIMULATION · 模拟画面')
+        painter.setFont(QFont('Microsoft YaHei', max(9, round(15 * scale))))
+        if not real:
+            painter.drawText(margin, round(40 * scale), 'SIMULATION · 模拟画面')
         painter.setPen(QColor('#dde9ee'))
-        painter.setFont(QFont('Microsoft YaHei', 11))
+        painter.setFont(QFont('Microsoft YaHei', max(8, round(11 * scale))))
         current = self.state.get('current')
-        if current:
-            painter.drawText(26, 80, '测试音播放 · 非真实TTS / 非真实口型')
+        if real:
+            if video is None:
+                painter.drawText(margin, round(100 * scale), '等待实际视频' if self.state.get('session') else '会话未开始')
+        elif current:
+            painter.drawText(margin, round(80 * scale), '测试音播放 · 非真实TTS / 非真实口型')
             segment = next((s for s in current['plan']['segments'] if s['pts'] <= pts < s['pts'] + s['duration_ticks']), None)
             if segment:
-                painter.drawText(26, 115, '素材 ' + segment['asset_id'][:12] + ' · ' + segment['start'] + ' → ' + segment['end'])
-            width = int(570 * min(1, pts / max(1, current['plan']['end_pts'])))
-            painter.fillRect(26, 180, width, 12, QColor('#57b6a5'))
+                painter.drawText(margin, round(115 * scale), '素材 ' + segment['asset_id'][:12] + ' · ' + segment['start'] + ' → ' + segment['end'])
+            bar = int((width - 2 * margin) * min(1, pts / max(1, current['plan']['end_pts'])))
+            painter.fillRect(margin, round(180 * scale), bar, max(4, round(12 * scale)), QColor('#57b6a5'))
         else:
-            painter.drawText(26, 100, '静音待机模拟' if self.state.get('session') else '尚未开始 · 请先完成后台配置')
+            painter.drawText(margin, round(100 * scale), '静音待机模拟' if self.state.get('session') else '尚未开始 · 请先完成后台配置')
         overlay = self.state.get('overlay', '')
         if overlay:
-            painter.fillRect(24, 260, 592, 80, QColor(0, 0, 0, 170))
+            top = round(260 * scale)
+            box = max(24, min(round(80 * scale), height - top - 8))
+            painter.fillRect(margin - 2, top, width - 2 * (margin - 2), box, QColor(0, 0, 0, 170))
             painter.setPen(QColor('white'))
-            painter.drawText(34, 269, 570, 65, 0x1000, overlay)
+            inset = max(4, round(10 * scale))
+            painter.drawText(margin + inset, top + max(3, round(9 * scale)),
+                             width - 2 * margin - 2 * inset, box - max(3, round(9 * scale)),
+                             0x1000, overlay)
         painter.end()
-        # 合成帧经过相同有界槽位生命周期；镜像只读取安全显示副本。
+        # 全分辨率画布按需扩容共享槽位；镜像只读取安全显示副本。
+        need = width * height * 4
+        if self.ring is None or self.ring.slot_bytes < need:
+            if self.ring is not None:
+                self.ring.close()
+            self.ring = SharedRing(2, need)
         descriptor = self.ring.publish(bytes(image.constBits()), timeout=0.01)
         pixels = self.ring.read(descriptor)
-        self.frames.image = QImage(pixels, 640, 360, QImage.Format_ARGB32).copy()
+        self.frames.image = QImage(pixels, width, height, QImage.Format_ARGB32).copy()
         self.ring.release(descriptor)
         self.frame_id += 1
 
     def progress(self, pts, quality):
         current, session = self.state.get('current'), self.state.get('session')
         if not current or not session or self.task_id != current['id']:
+            return
+        if self.stream_active:
+            view = self.stream_active
+            absolute = view['chunk_offset'] + pts
+            self.stream_last_pts = absolute
+            p = view['plan']
+            if self.player.buffering:
+                self.media_warning = '口型正在缓冲，音画同步暂停；缓冲恢复后继续完整动作'
+            elif self.media_warning.startswith('口型正在缓冲'):
+                self.media_warning = ''
+            self.state['overlay'] = (current['text'][:80] + ('…' if len(current['text']) > 80 else '')
+                                     if p['speech_start'] <= pts < p['speech_end']
+                                     and self.state.get('avatar', {}).get('overlay', True) else '')
+            self.draw(pts)
+            if time.monotonic() - self.last_ack >= .2 or pts == p['end_pts']:
+                self.last_ack = time.monotonic()
+                player_state = {**self.player.diagnostic_state(), 'decoded_end': self.video.decoded_end,
+                                'queued_frames': self.video.frames.qsize()}
+                self.request('/playback/ack', 'POST', {'epoch': session['epoch'], 'task_id': current['id'],
+                             'played_pts': absolute, 'clock_quality': quality, 'chunk_index': view['chunk_index'],
+                             'buffering': self.player.buffering, 'player_state': player_state})
+            if pts == p['end_pts']:
+                self.idle_pose = p['end']
+                self.stream_active = None
+                self.task_id = None
+                if self.next_ready:
+                    # 下一条回复已预载：立即拉取服务端交接，不进入待机。
+                    QTimer.singleShot(0, self.poll)
+                else:
+                    # Player.tick在本次progress返回后才释放旧句，切换延后一个事件循环。
+                    QTimer.singleShot(0, lambda: self.update_stream(self.state['current'])
+                                      if (self.state.get('current') or {}).get('id') == self.stream_id else None)
+            self.changed.emit()
             return
         # 本地画面按消费位置更新，服务端按同一位置更新叠加。
         if current['plan']['speech_start'] <= pts < current['plan']['speech_end'] and self.state.get('avatar', {}).get('overlay', True):
@@ -259,10 +1059,25 @@ class Bridge(QObject):
     def fail(self, reason):
         self.error = reason
         self.player.stop()
+        self.drop_staged()
+        self.drop_next()
         task, session = self.state.get('current'), self.state.get('session')
         if task and session:
             self.request('/playback/ack', 'POST', {'epoch': session['epoch'], 'task_id': task['id'],
-                          'played_pts': self.player.played, 'clock_quality': 'estimated', 'fault': reason})
+                          'played_pts': self.stream_last_pts if task.get('streaming') else self.player.played,
+                          'clock_quality': 'estimated', 'fault': reason})
+        # 故障按业务规则尽量回到合法待机，而不是停在最后一帧或黑屏。
+        self.pending_media = None
+        self.stream_active = None
+        self.task_id = None
+        self.loading = False
+        if session and self.epoch:
+            self.start_idle()
+            if self.error != reason:
+                self.error = reason + '；' + self.error
+        else:
+            self.video.stop()
+        self.state['overlay'] = ''
         self.changed.emit()
 
     @Slot(str)
@@ -277,6 +1092,26 @@ class Bridge(QObject):
             self.poll()
         if action=='start' and not self.start_receipt:self.start_receipt=uuid.uuid4().hex
         self.request('/sessions/' + action, 'POST', callback=complete, key=self.start_receipt if action == 'start' else None)
+
+    @Slot(str)
+    def startSession(self, avatar_id):
+        """开播前选定数字人；开播后服务端冻结，工作台和后台都不能替换。"""
+        if not avatar_id:
+            self.error = '请选择开播数字人'
+            self.changed.emit()
+            return
+        if not self.connection or self.pending:
+            return
+        self.pending = True
+        if not self.start_receipt or self.start_avatar != avatar_id:
+            self.start_receipt = uuid.uuid4().hex
+            self.start_avatar = avatar_id
+        def complete(value):
+            self.pending = False
+            self.error = ''
+            self.start_receipt = None
+            self.poll()
+        self.request('/sessions/start', 'POST', {'avatar_id': avatar_id}, complete, key=self.start_receipt)
 
     @Slot(str)
     def send(self, text):
@@ -298,8 +1133,10 @@ class Bridge(QObject):
         self.request('/avatar', callback=lambda row: self.save_overlay(row, enabled))
 
     def save_overlay(self, row, enabled):
-        fields = ('name','persona','voice','voice_service_version','idle_pool','speaking_pool','memory_rounds','overlay')
-        values = {k: row[k] for k in fields}
+        fields = ('name','persona','voice','voice_mode','voice_params','voice_service_version','idle_pool','speaking_pool',
+                  'initial_idle','render_resolution','memory_rounds','overlay')
+        values = {k: row[k] for k in fields if k in row}
+        values['initial_idle'] = row.get('initial_idle', '')
         values['overlay'] = enabled
         self.state['avatar']['overlay'] = enabled
         if not enabled:
@@ -317,8 +1154,18 @@ class Bridge(QObject):
         self.command('end')
 
     def close(self):
+        self.closed = True
+        self.request_generation += 1
+        self.timer.stop()
+        for reply in tuple(self.active_replies):
+            reply.abort()
+        self.video_timer.stop()
+        self.drop_staged()
+        self.video.stop()
         self.player.stop()
-        self.ring.close()
+        if self.ring is not None:
+            self.ring.close()
+        self.files.cleanup()
 
 
 def main():
@@ -326,6 +1173,15 @@ def main():
     parser.add_argument('--software-clock', action='store_true', help='仅自动化模拟验证，不能证明设备已播')
     parser.add_argument('--smoke-test', action='store_true')
     args = parser.parse_args()
+    try:
+        with PlayerOwner(ROOT / 'data/workbench.lock'):
+            return run(args)
+    except PlayerBusy as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+
+
+def run(args):
     app = QGuiApplication(sys.argv)
     app.setApplicationName('Woai Live v0.5')
     frames = Frames()

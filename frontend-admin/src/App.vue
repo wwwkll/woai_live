@@ -1,27 +1,77 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 type Row = Record<string, any>
-const tabs = ['数字人设置', '模型服务', '视频素材', '运行记录']
+const tabs = ['数字人设置', '模型服务', '视频素材', '运行记录', '播放设置']
 const tab = ref(localStorage.getItem('woai-tab') || tabs[0])
 const token = ref(''), simulation = ref(false), error = ref(''), notice = ref(''), busy = ref(false)
 const avatar = ref<Row>({}), saved = ref(''), services = ref<Row[]>([]), assets = ref<Row[]>([]), poses = ref<Row[]>([])
+const avatars = ref<Row[]>([]), avatarId = ref(localStorage.getItem('woai-avatar') || '')
+const playback = ref<Row>({fit_speed_max:1.3})
 const records = ref<Row[]>([]), events = ref<Row[]>([]), detail = ref<Row | null>(null), checks = ref<Row | null>(null)
 const active = ref(false), edit = ref<Row | null>(null), query = ref(''), purpose = ref(''), page = ref(1), total = ref(0)
 const recordKind = ref('session'), parent = ref(''), recordQuery = ref(''), recordStatus = ref('')
 const assetEmotion=ref(''),assetStatus=ref(''),assetEnabled=ref('')
 const importPurpose = ref('interaction'), uploadResults = ref<Row[]>([]), uploadFiles = new Map<string, File>()
-const batchId = ref(''), poseName = ref(''), preview = ref<Row | null>(null), unsavedDialog = ref(false), pendingTab = ref('')
+const batchId = ref(''), batchAvatar = ref(''), poseName = ref(''), preview = ref<Row | null>(null), unsavedDialog = ref(false), pendingTab = ref('')
+const safeEndsText = ref(''), previewVideo = ref<HTMLVideoElement | null>(null)
 const poolOptions = ref<Row[]>([])
 const batchCategory=ref('普通说话'), batchEmotion=ref(['平静']), batchStart=ref(''), batchEnd=ref(''), autoEnable=ref(false)
 const previewText=ref('你好，很高兴认识你。'),previewEmotion=ref('平静'),previewAudio=ref('')
+const voiceCatalog=ref<Row>({preset:{items:[]},design:{parameters:{}}}),rollDialog=ref(false),roll=ref<Row|null>(null),rollAudio=ref(''),rollText=ref('你好，很高兴认识你。'),rollResolved=ref<Row|null>(null)
 const dirty = computed(() => saved.value !== '' && JSON.stringify(avatar.value) !== saved.value)
-const assetFields = ['name','purpose','category','emotions','description','start','end','confirmed','allow_speech','allow_self_loop','natural_loop_confirmed','trim_start','trim_end','speed_min','speed_max','manual_overrides']
-const avatarFields = ['name','persona','voice','voice_service_version','idle_pool','speaking_pool','memory_rounds','overlay']
-const labels: Row = {incomplete:'待补充',unchecked:'待检查',available:'可用',unavailable:'不可用',failed:'失败',running:'运行中',paused:'已暂停',ended:'已结束',candidate:'候选',ready:'待播放',playing:'播放中',completed:'已完成',cancelled:'已取消',skipped:'已跳过',expired:'已过期',evicted:'容量淘汰',deciding:'判断中',preparing:'生成中'}
+const mimoVoice = computed(() => voiceCatalog.value.provider === 'mimo_tts')
+const staleVoice = computed(() => avatar.value.voice_service_version !== services.value.find(s=>s.id==='tts')?.version || !(voiceCatalog.value.modes || ['preset','design']).includes(avatar.value.voice_mode))
+function resetVoice() {
+  avatar.value.voice_mode = voiceCatalog.value.modes?.[0] || 'preset'
+  avatar.value.voice = voiceCatalog.value.default_voice || ''
+  avatar.value.voice_params = {}
+  avatar.value.voice_service_version = services.value.find(s=>s.id==='tts')?.version
+  if(previewAudio.value)URL.revokeObjectURL(previewAudio.value)
+  previewAudio.value=''
+}
+function changeVoiceMode() {
+  const mode=avatar.value.voice_mode
+  resetVoice(); avatar.value.voice_mode=mode
+}
+function changeProvider(s:Row) {
+  s.newKey=''; s.clearKey=false; s.has_key=false
+  if(s.provider==='mimo_tts') { s.endpoint='https://api.xiaomimimo.com/v1'; s.model='mimo-v2.5-tts' }
+  else if(s.provider==='qwen3_tts') { s.endpoint='http://127.0.0.1:8771'; s.model='' }
+}
+const assetFields = ['name','purpose','category','emotions','description','start','end','confirmed','allow_speech','allow_self_loop','natural_loop_confirmed','trim_start','trim_end','loop_start','loop_end','safe_ends','advanced_confirmed','speed_min','speed_max','manual_overrides']
+const avatarFields = ['name','persona','voice','voice_mode','voice_params','voice_service_version','initial_idle','render_resolution','memory_rounds','overlay']
+const resolution = ref('1080p')
+const resolutionLabels: Row = {original:'原始分辨率（不缩放）', '1080p':'1080p（适配1920×1080）', '720p':'720p（适配1280×720）', '540p':'540p（适配960×540）'}
+const defaultResolutionPresets = [
+  {value:'original', label:'原始分辨率（不缩放）'},
+  {value:'1080p', label:'1080p（适配1920×1080）'},
+  {value:'720p', label:'720p（适配1280×720）'},
+  {value:'540p', label:'540p（适配960×540）'},
+]
+const availableRes = ref<Row>({presets:defaultResolutionPresets, custom:[], current:'1080p'})
+function resolutionLabel(value: string) {
+  const match = [...(availableRes.value.presets || []), ...(availableRes.value.custom || [])].find(r => r.value === value)
+  return match?.label || resolutionLabels[value] || value
+}
+const idleCandidates = computed(() => poolOptions.value.filter(a => a.purpose === 'idle' || a.purpose === 'transition'))
+const speakingCandidateCount = computed(() => poolOptions.value.filter(a => a.allow_speech).length)
+const labels: Row = {incomplete:'待补充',unchecked:'待检查',available:'可用',unavailable:'不可用',failed:'失败',running:'运行中',paused:'已暂停',ended:'已结束',candidate:'候选',ready:'待播放',playing:'播放中',completed:'已完成',cancelled:'已取消',skipped:'已跳过',expired:'已过期',evicted:'容量淘汰',deciding:'判断中',preparing:'生成中',queued:'排队中',transcoding:'转码中',caching:'缓存中'}
+const mediaLabels: Row = {queued:'排队中',transcoding:'转码中',caching:'缓存中',ready:'已缓存',failed:'失败'}
+const lipLabels: Row = {pending:'待缓存',caching:'缓存中',ready:'已缓存',failed:'失败',skipped:'无需'}
+const mediaPending = computed(() => assets.value.some(a => ['queued','transcoding','caching'].includes(a.media_state) || ['pending','caching'].includes(a.lip_cache_state)))
 function pick(row: Row, fields: string[]) { return Object.fromEntries(fields.map(k => [k, row[k]])) }
+async function authFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const send = () => fetch(url, { ...init, headers: { ...(init.headers as Row || {}), 'x-control-token': token.value } })
+  let result = await send()
+  if (result.status === 401 || result.status === 403) {
+    const boot = await fetch('/api/bootstrap')
+    if (boot.ok) { token.value = (await boot.json()).token; result = await send() }
+  }
+  return result
+}
 async function api(path: string, method = 'GET', data?: any): Promise<any> {
   const form = data instanceof FormData
-  const result = await fetch('/api' + path, { method, headers: { 'x-control-token': token.value, ...(!form && data !== undefined ? {'Content-Type':'application/json'} : {}) }, body: data === undefined ? undefined : form ? data : JSON.stringify(data) })
+  const result = await authFetch('/api' + path, { method, headers: { ...(!form && data !== undefined ? {'Content-Type':'application/json'} : {}) }, body: data === undefined ? undefined : form ? data : JSON.stringify(data) })
   if (!result.ok) { const body = await result.json(); throw new Error(typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail)) }
   return result.json()
 }
@@ -31,8 +81,13 @@ async function run(action: () => Promise<void>) {
   try { await action() } catch (e) { error.value = String(e instanceof Error ? e.message : e) } finally { busy.value = false }
 }
 async function refreshAssets() {
-  const data = await api(`/assets?q=${encodeURIComponent(query.value)}&purpose=${purpose.value}&page=${page.value}&emotion=${assetEmotion.value}&status=${assetStatus.value}${assetEnabled.value?'&enabled='+assetEnabled.value:''}`)
-  assets.value = data.items; total.value = data.total; poses.value = await api('/pose-states')
+  const owner = encodeURIComponent(avatarId.value)
+  const [data, poseRows, options] = await Promise.all([
+    api(`/assets?q=${encodeURIComponent(query.value)}&purpose=${purpose.value}&page=${page.value}&emotion=${assetEmotion.value}&status=${assetStatus.value}${assetEnabled.value?'&enabled='+assetEnabled.value:''}&avatar_id=${owner}`),
+    api('/pose-states?avatar_id=' + owner),
+    api('/avatars/' + owner + '/resolutions').catch(() => ({presets: defaultResolutionPresets, custom: [], current: resolution.value})),
+  ])
+  assets.value = data.items; total.value = data.total; poses.value = poseRows; availableRes.value = options
 }
 async function refreshRecords() {
   const data = await api(`/records?kind=${recordKind.value}&parent=${parent.value}&q=${encodeURIComponent(recordQuery.value)}&status=${recordStatus.value}&page=${page.value}`)
@@ -40,11 +95,31 @@ async function refreshRecords() {
 }
 async function loadTab() {
   const status = await api('/sessions/current'); active.value = !!status.session
+  avatars.value = await api('/avatars')
+  // 会话期间后台锁定在正在开播的数字人，避免误改其他人物的素材或误以为可以换人。
+  if (status.session?.avatar_id) avatarId.value = status.session.avatar_id
+  if (!avatarId.value) avatarId.value = avatars.value[0]?.id || ''
+  else if (!avatars.value.some(a => a.id === avatarId.value)) {
+    // 列表可能来自旧缓存（刚新建数字人时尤其明显）；只有该编号确实不存在才回退。
+    try { await api('/avatar?avatar_id=' + encodeURIComponent(avatarId.value)) }
+    catch { avatarId.value = avatars.value[0]?.id || '' }
+  }
+  if (avatarId.value) localStorage.setItem('woai-avatar', avatarId.value)
+  const owner = encodeURIComponent(avatarId.value)
   if (tab.value === tabs[0]) {
-    avatar.value = pick(await api('/avatar'), avatarFields); saved.value = JSON.stringify(avatar.value)
-    services.value = await api('/model-services'); poolOptions.value = await api('/pool-options'); await refreshAssets()
+    avatar.value = pick(await api('/avatar?avatar_id=' + owner), avatarFields)
+    if(!avatar.value.voice_mode) avatar.value.voice_mode='preset'
+    if(!avatar.value.voice_params) avatar.value.voice_params={}
+    if(!avatar.value.initial_idle) avatar.value.initial_idle=''
+    if(!avatar.value.render_resolution) avatar.value.render_resolution='1080p'
+    saved.value = JSON.stringify(avatar.value)
+    services.value = await api('/model-services'); poolOptions.value = await api('/pool-options?avatar_id=' + owner); voiceCatalog.value = await api('/voices'); await refreshAssets()
   } else if (tab.value === tabs[1]) services.value = await api('/model-services')
-  else if (tab.value === tabs[2]) await refreshAssets()
+  else if (tab.value === tabs[2]) {
+    resolution.value = (await api('/avatar?avatar_id=' + owner)).render_resolution || '1080p'
+    await refreshAssets()
+  }
+  else if (tab.value === tabs[4]) playback.value = await api('/playback-settings')
   else await refreshRecords()
 }
 async function navigate(next: string) {
@@ -52,30 +127,97 @@ async function navigate(next: string) {
   tab.value = next; page.value = 1; localStorage.setItem('woai-tab', next); await run(loadTab)
 }
 async function saveAvatar() {
-  await api('/avatar','PUT', avatar.value); saved.value = JSON.stringify(avatar.value)
+  await api('/avatar?avatar_id=' + encodeURIComponent(avatarId.value), 'PUT', avatar.value); saved.value = JSON.stringify(avatar.value)
+  avatars.value = await api('/avatars')
   notice.value = active.value ? '已保存，后续接纳任务使用新配置，现有任务保持不变' : '已保存'
+}
+function resetBatch() { batchId.value=''; batchAvatar.value=''; uploadResults.value=[]; uploadFiles.clear(); page.value=1 }
+async function applyResolution(event: Event) {
+  const select = event.target as HTMLSelectElement
+  const next = select.value, previous = resolution.value
+  if (next === previous) return
+  if (!confirm(`将把当前数字人的全部视频按“${resolutionLabel(next)}”从原片重新转码并重建口型缓存。旧分辨率缓存保留，处理期间素材不可启用。继续？`)) {
+    select.value = previous
+    return
+  }
+  await run(async () => {
+    const result = await api('/avatars/' + encodeURIComponent(avatarId.value) + '/resolution', 'POST', {resolution: next})
+    resolution.value = result.render_resolution
+    page.value = 1
+    await refreshAssets()
+    notice.value = `已切换为${resolutionLabel(result.render_resolution)}，正在重新处理 ${result.queued} 个素材；旧分辨率缓存保留`
+  })
+  if (resolution.value !== next) select.value = resolution.value
+}
+async function switchAvatar(event: Event) {
+  const select = event.target as HTMLSelectElement
+  const next = select.value
+  if (next === avatarId.value) return
+  if (dirty.value && !confirm('当前数字人有未保存改动，切换后将放弃这些改动。继续切换？')) {
+    select.value = avatarId.value
+    return
+  }
+  avatarId.value = next; localStorage.setItem('woai-avatar', next); resetBatch()
+  await run(loadTab)
+}
+async function createAvatar() {
+  if (dirty.value && !confirm('当前数字人有未保存改动，新建后将放弃这些改动。继续？')) return
+  const name = (prompt('请输入新数字人名称（1～30字）') || '').trim()
+  if (!name) return
+  const row = await api('/avatars', 'POST', {name})
+  avatarId.value = row.id; localStorage.setItem('woai-avatar', row.id)
+  avatars.value = await api('/avatars'); resetBatch()
+  await loadTab(); notice.value = '已新建数字人，请继续配置人设、音色和素材'
+}
+async function deleteAvatar() {
+  const row = avatars.value.find(a => a.id === avatarId.value)
+  if (!row) return
+  if (!confirm(`删除数字人“${row.name}”？其视频素材将移出平台（原文件保留），历史运行记录保留。`)) return
+  await api('/avatars/' + encodeURIComponent(avatarId.value), 'DELETE')
+  avatars.value = await api('/avatars')
+  avatarId.value = avatars.value[0]?.id || ''; localStorage.setItem('woai-avatar', avatarId.value)
+  resetBatch(); await loadTab(); notice.value = '已删除数字人'
+}
+async function savePlayback() {
+  playback.value = await api('/playback-settings','PUT', {fit_speed_max:Number(playback.value.fit_speed_max)})
+  notice.value = '已保存，后续接纳任务使用新的播放倍率上限；现有任务保持原设置'
 }
 async function leave(save: boolean) {
   await run(async () => { if (save) await saveAvatar(); else avatar.value = JSON.parse(saved.value)
     unsavedDialog.value = false; tab.value = pendingTab.value; await loadTab() })
 }
 async function saveService(s: Row) {
-  await api('/model-services/' + s.id, 'PUT', {provider:s.provider,endpoint:s.endpoint,model:s.model,api_key:s.newKey ?? null,clear_key:!!s.clearKey})
+  await api('/model-services/' + s.id, 'PUT', {provider:s.provider,endpoint:s.endpoint,model:s.model,api_key:s.newKey ?? null,clear_key:!!s.clearKey,...(s.id==='lip_sync'?{gfpgan:!!s.gfpgan,render_fps:Number(s.render_fps||25)}:{})})
   services.value = await api('/model-services'); notice.value = '已保存，请重新检查；更换TTS后须重新选择音色'
 }
 async function checkService(s: Row) { await api(`/model-services/${s.id}/check`, 'POST'); services.value = await api('/model-services') }
 function objectUrl(obj: Row | undefined) { return obj?.checksum ? '/api/objects/' + obj.checksum : '' }
 async function upload(event: Event) {
   const files = Array.from((event.target as HTMLInputElement).files || [])
+  if (!files.length) return
   await run(async () => {
-    if (!batchId.value) batchId.value = (await api('/import-batches','POST',{purpose:importPurpose.value})).id
+    if (!avatarId.value) throw new Error('请先在页面顶部选择要上传到的数字人')
+    // 批次必须与当前数字人一致；切换人物后绝不复用旧批次，避免素材落到其他人物。
+    if (!batchId.value || batchAvatar.value !== avatarId.value) {
+      const owner = avatars.value.find(a => a.id === avatarId.value)?.name || avatarId.value
+      if (!confirm(`将把 ${files.length} 个视频上传到“${owner}”，继续？`)) return
+      const batch = await api('/import-batches','POST',{purpose:importPurpose.value,avatar_id:avatarId.value})
+      if (batch.avatar_id && batch.avatar_id !== avatarId.value) {
+        throw new Error('导入批次归属与当前数字人不一致，请刷新页面后重试')
+      }
+      batchId.value = batch.id; batchAvatar.value = batch.avatar_id || avatarId.value
+      uploadResults.value = []; uploadFiles.clear()
+    }
     await applyBatch(false)
     for (const file of files) {
       const id = crypto.randomUUID().replaceAll('-',''); uploadFiles.set(id,file)
       const row: Row = {id, filename:file.name, status:'上传中'}; uploadResults.value.push(row)
       await retry(row)
     }
+    page.value = 1
     await refreshAssets()
+    const owner = avatars.value.find(a => a.id === avatarId.value)?.name || '当前数字人'
+    notice.value = `已上传 ${files.length} 个视频到“${owner}”；新素材默认为“待补充”，需编辑并启用后才会进入素材池`
   })
 }
 async function applyBatch(overwrite:boolean) {
@@ -85,37 +227,120 @@ async function applyBatch(overwrite:boolean) {
   await refreshAssets()
 }
 async function voicePreview() {
-  const response=await fetch('/api/voice-preview',{method:'POST',headers:{'Content-Type':'application/json','x-control-token':token.value},body:JSON.stringify({text:previewText.value,emotion:previewEmotion.value,voice:avatar.value.voice})})
+  const design=avatar.value.voice_mode==='design'
+  const params={...avatar.value.voice_params}
+  if(mimoVoice.value)params.instruct=[params.instruct,`用${previewEmotion.value}的语气说。`].filter(Boolean).join('；')
+  const response=await authFetch(design?'/api/voices/preview':'/api/voice-preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(design?{text:previewText.value,params}:{text:previewText.value,emotion:previewEmotion.value,voice:avatar.value.voice,voice_params:avatar.value.voice_params})})
   if(!response.ok)throw new Error((await response.json()).detail)
   if(previewAudio.value)URL.revokeObjectURL(previewAudio.value)
   previewAudio.value=URL.createObjectURL(await response.blob())
 }
+async function rollVoice() {
+  roll.value = await api('/voices/roll','POST',{})
+  rollAudio.value=''; rollResolved.value=null
+}
+function decodeHeader(value:string|null){ try { return decodeURIComponent(value || '') } catch { return value || '' } }
+async function previewRoll() {
+  if(!roll.value) return
+  const response=await authFetch('/api/voices/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:rollText.value,params:roll.value.params})})
+  if(!response.ok)throw new Error((await response.json()).detail)
+  const voice=decodeHeader(response.headers.get('X-Voice'))
+  rollResolved.value = voice ? {voice, gender:response.headers.get('X-Voice-Gender'), age:response.headers.get('X-Voice-Age'),
+    accent:response.headers.get('X-Voice-Accent'), seed:response.headers.get('X-Seed')} : null
+  if(rollAudio.value)URL.revokeObjectURL(rollAudio.value)
+  rollAudio.value=URL.createObjectURL(await response.blob())
+}
+function adoptVoice(){
+  if(!roll.value)return
+  const params={...roll.value.params}
+  if(rollResolved.value){
+    if(rollResolved.value.voice) params.voice=rollResolved.value.voice
+    if(rollResolved.value.gender) params.gender=rollResolved.value.gender
+    if(rollResolved.value.age) params.age=rollResolved.value.age
+    if(rollResolved.value.accent) params.accent=decodeHeader(rollResolved.value.accent)
+    if(rollResolved.value.seed) params.seed=Number(rollResolved.value.seed)
+  }
+  avatar.value.voice_mode='design'
+  avatar.value.voice_params=params
+  avatar.value.voice=params.instruct || params.voice
+  avatar.value.voice_service_version=services.value.find(s=>s.id==='tts')?.version
+  rollDialog.value=false
+}
+async function uploadEndpoint(side: 'start'|'end', event: Event) {
+  const file = (event.target as HTMLInputElement).files?.[0]
+  if (!file || !edit.value) return
+  const form = new FormData(); form.append('file', file)
+  const row = await api(`/assets/${edit.value.id}/endpoints/${side}`, 'POST', form)
+  edit.value.head = row.head; edit.value.tail = row.tail
+  notice.value = side === 'start' ? '已更新首帧，请重新确认端点' : '已更新尾帧，请重新确认端点'
+}
 async function retry(row: Row) {
   const data = new FormData(); data.append('file',uploadFiles.get(row.id)!)
-  try { Object.assign(row, await api(`/import-batches/${batchId.value}/items/${row.id}`, 'POST',data)) }
+  try {
+    const result = await api(`/import-batches/${batchId.value}/items/${row.id}`, 'POST',data)
+    if (result.avatar_id && result.avatar_id !== avatarId.value) {
+      throw new Error(`素材被保存到其他数字人（${result.avatar_id}），请刷新后重新上传`)
+    }
+    Object.assign(row, result)
+  }
   catch(e) { row.status = 'failed'; row.error = String(e) }
 }
-async function saveAsset() { if (!edit.value) return; await api('/assets/'+edit.value.id,'PUT',pick(edit.value,assetFields)); edit.value=null; await refreshAssets(); notice.value='已保存，请检查并启用' }
+async function saveAsset() {
+  if (!edit.value) return
+  const safeEnds = safeEndsText.value.split(/[,，\s]+/).filter(Boolean).map(Number).filter(n => Number.isFinite(n) && n > 0)
+  const loopEnd = edit.value.loop_end === '' || edit.value.loop_end == null ? null : Number(edit.value.loop_end)
+  await api('/assets/'+edit.value.id,'PUT',{...pick(edit.value,assetFields),
+    loop_start:Number(edit.value.loop_start||0),loop_end:loopEnd,safe_ends:safeEnds,
+    advanced_confirmed:!!edit.value.advanced_confirmed,confirmed:true})
+  edit.value=null; await refreshAssets(); notice.value='已保存'
+}
+function openAsset(row: Row) {
+  edit.value = JSON.parse(JSON.stringify(row))
+  safeEndsText.value = (row.safe_ends || []).join(', ')
+}
+function previewLoaded() {
+  const video = previewVideo.value, row = preview.value
+  if (!video || !row || row.loop_end == null) return
+  video.currentTime = Number(row.trim_start || 0) + Number(row.loop_start || 0)
+}
+function previewTick() {
+  const video = previewVideo.value, row = preview.value
+  if (!video || !row || row.loop_end == null) return
+  const start = Number(row.trim_start || 0), end = Number(row.trim_start || 0) + Number(row.loop_end)
+  if (video.currentTime >= end - 0.02) video.currentTime = start + Number(row.loop_start || 0)
+}
 async function checkAsset(a: Row) { await api(`/assets/${a.id}/check`,'POST'); await refreshAssets() }
+async function cacheAsset(a: Row) { await api(`/assets/${a.id}/cache`,'POST'); await refreshAssets(); notice.value='已重新排队转码/缓存' }
 async function toggle(a: Row) { await api(`/assets/${a.id}/enabled`,'POST',{enabled:!a.enabled}); await refreshAssets() }
 async function remove(a: Row) { if (confirm(`移除“${a.name}”的平台引用和派生数据？用户原文件保留。`)) { await api('/assets/'+a.id,'DELETE'); await refreshAssets() } }
 async function addPose(asset?: Row, side?: string) {
   if (!poseName.value.trim()) throw new Error('请填写姿态名称')
-  const row = await api('/pose-states','POST',{name:poseName.value,asset_id:asset?.id,side})
-  poses.value = await api('/pose-states'); poseName.value=''; if (edit.value && side) edit.value[side] = row.id
+  const row = await api('/pose-states','POST',{name:poseName.value,asset_id:asset?.id,side,avatar_id:avatarId.value})
+  poses.value = await api('/pose-states?avatar_id=' + encodeURIComponent(avatarId.value)); poseName.value=''; if (edit.value && side) edit.value[side] = row.id
 }
 async function bindReference(id: string, event: Event) {
   const file = (event.target as HTMLInputElement).files?.[0]; if(!file) return
   const body = new FormData(); body.append('file',file); await api(`/pose-states/${id}/reference`,'POST',body); await refreshAssets()
 }
-async function inspect() { checks.value = await api('/sessions/check') }
+async function inspect() { checks.value = await api('/sessions/check?avatar_id=' + encodeURIComponent(avatarId.value)) }
 async function showRecord(row: Row) {
   if (row.kind === 'session') { parent.value=row.id; recordKind.value='message'; page.value=1; await refreshRecords(); return }
   detail.value=row; events.value = await api('/events' + (row.kind==='task' ? '?task_id='+row.id : ''))
   if(row.kind==='message') { const result=await api('/messages/'+row.id);detail.value=result;events.value=result.events||[] }
 }
-onMounted(() => run(async () => {const boot=await api('/bootstrap');token.value=boot.token;simulation.value=boot.simulation;await loadTab()}))
+onMounted(() => {
+  run(async () => {const boot=await api('/bootstrap');token.value=boot.token;simulation.value=boot.simulation;await loadTab()})
+  setInterval(() => {
+    if (tab.value === tabs[2] && mediaPending.value && !busy.value) run(refreshAssets)
+  }, 3000)
+})
 window.addEventListener('beforeunload', e => { if(dirty.value || edit.value) { e.preventDefault(); e.returnValue='' } })
+window.addEventListener('storage', e => {
+  // 同一浏览器多个后台标签页共享所选数字人，避免在旧标签页把素材传到上一个人物。
+  if (e.key === 'woai-avatar' && e.newValue && e.newValue !== avatarId.value && !active.value) {
+    avatarId.value = e.newValue; resetBatch(); run(loadTab)
+  }
+})
 </script>
 
 <template>
@@ -127,30 +352,107 @@ window.addEventListener('beforeunload', e => { if(dirty.value || edit.value) { e
       <div v-if="active" class="banner">会话进行中：素材、姿态和模型服务只读。人设与音色保存仅影响后续接纳任务。</div>
       <p v-if="error" class="error" role="alert">{{ error }}</p><p v-if="notice" class="notice" role="status">{{ notice }}</p>
       <section v-if="tab===tabs[0]" class="panel form">
+        <div class="toolbar">
+          <span>数字人</span>
+          <select :value="avatarId" :disabled="active||busy" @change="switchAvatar($event)">
+            <option v-for="a in avatars" :key="a.id" :value="a.id">{{a.id===avatarId ? (avatar.name||a.name) : a.name}}</option>
+          </select>
+          <button :disabled="active||busy" @click="run(createAvatar)">新建数字人</button>
+          <button :disabled="active||busy||avatars.length<=1" @click="run(deleteAvatar)">删除数字人</button>
+          <span v-if="active" class="muted">会话进行中：已锁定当前开播数字人，结束会话后才能切换或修改名称与素材池。</span>
+        </div>
         <label>数字人名称<input v-model="avatar.name" maxlength="30" :disabled="active"></label>
         <label>人设介绍<textarea v-model="avatar.persona" rows="7" maxlength="10000" placeholder="描述性格、背景、说话方式与边界"></textarea></label>
-        <div class="grid"><label>普通话音色<select v-model="avatar.voice" @change="avatar.voice_service_version=services.find(s=>s.id==='tts')?.version"><option value="">请选择</option><option v-if="simulation">模拟音色</option></select></label><label>近期记忆轮数<input v-model.number="avatar.memory_rounds" type="number" min="0" max="20"></label></div>
-        <div class="grid"><label>待机素材池<select v-model="avatar.idle_pool" multiple :disabled="active"><option v-for="a in poolOptions" :value="a.id">{{ a.name }} · {{a.start}}→{{a.end}}</option></select></label><label>说话素材池<select v-model="avatar.speaking_pool" multiple :disabled="active"><option v-for="a in poolOptions.filter(a=>a.lip_ready)" :value="a.id">{{a.name}} · {{a.start}}→{{a.end}}</option></select></label></div>
-        <p class="muted">两个池都须有持续回路并可双向转换；无素材时先导入、确认端点、检查并启用。</p>
+        <p v-if="staleVoice" class="notice">TTS配置已变化，请重新选择音色。<button :disabled="active" @click="resetVoice">使用当前TTS重新选择</button></p>
+        <div class="grid"><label>音色来源<select v-model="avatar.voice_mode" :disabled="active" @change="changeVoiceMode"><option v-if="(voiceCatalog.modes||[]).includes('preset')" value="preset">预设音色</option><option v-if="(voiceCatalog.modes||[]).includes('design')" value="design">{{mimoVoice?'文字设计音色':'设计音色（抽卡）'}}</option></select></label><label>近期记忆轮数<input v-model.number="avatar.memory_rounds" type="number" min="0" max="20"></label></div>
+        <div v-if="avatar.voice_mode==='preset'" class="grid"><label>预置音色（选填）<select v-model="avatar.voice" @change="avatar.voice_service_version=services.find(s=>s.id==='tts')?.version"><option value="">暂不指定</option><option v-for="v in (voiceCatalog.preset && voiceCatalog.preset.items) || []" :key="v.id" :value="v.id">{{v.name}} · {{v.description}}</option></select></label></div>
+        <label v-else-if="mimoVoice">音色描述<textarea v-model="avatar.voice_params.description" maxlength="2000" :disabled="active" placeholder="例如：年轻明亮的中文女声，咬字轻巧，带一点俏皮感。"></textarea></label>
+        <div v-else class="toolbar"><button :disabled="active" @click="rollDialog=true;run(rollVoice)">音色抽卡</button><span class="muted">{{avatar.voice?'已采用：'+avatar.voice:'尚未抽取'}}</span></div>
+        <label v-if="mimoVoice">语气与风格（选填）<textarea v-model="avatar.voice_params.instruct" maxlength="2000" :disabled="active" placeholder="例如：自然亲切，语速稍快。正式回复会叠加当前情绪。"></textarea></label>
+        <div class="grid">
+          <label>初始待机动作（选填）<select v-model="avatar.initial_idle" :disabled="active"><option value="">自动选择待机入口</option><option v-for="a in idleCandidates" :value="a.id">{{a.name}} · {{a.start}}→{{a.end}}</option></select></label>
+          <div class="muted">待机候选 {{idleCandidates.length}} 个 · 说话候选 {{speakingCandidateCount}} 个<br>候选由已启用素材自动生成，实际动作在回复时按姿态、情绪和近期使用实时编排。</div>
+        </div>
+        <p class="muted">不再需要手动勾选素材池：待机候选包含已启用的待机/衔接素材，说话候选包含已启用且允许说话的素材。无素材时先导入、确认端点并启用。</p>
         <label class="check"><input v-model="avatar.overlay" type="checkbox">显示当前回复弹幕</label>
-        <details><summary>音色试听</summary><div class="form"><label>试听文本<textarea v-model="previewText" maxlength="200" :disabled="active"></textarea></label><div class="toolbar"><select v-model="previewEmotion" :disabled="active"><option v-for="e in ['平静','开心','安慰','疑问']">{{e}}</option></select><button :disabled="active||busy||!avatar.voice||!previewText.trim()" @click="run(voicePreview)">{{busy?'生成中':'生成试听'}}</button></div><audio v-if="previewAudio" :src="previewAudio" controls></audio><p class="muted">模拟模式只生成测试音，不证明情绪音效；会话运行时禁用试听。</p></div></details>
+        <details><summary>音色试听</summary><div class="form"><label>试听文本<textarea v-model="previewText" maxlength="200" :disabled="active"></textarea></label><div class="toolbar"><select v-model="previewEmotion" :disabled="active"><option v-for="e in ['平静','开心','安慰','疑问']">{{e}}</option></select><button :disabled="active||busy||staleVoice||(avatar.voice_mode==='preset'?!avatar.voice:(mimoVoice&&!avatar.voice_params.description?.trim()))||!previewText.trim()" @click="run(voicePreview)">{{busy?'生成中':'生成试听'}}</button></div><audio v-if="previewAudio" :src="previewAudio" controls></audio><p class="muted">{{mimoVoice?'试听调用MiMo云端接口，会产生API用量。保存后正式回复沿用相同音色与风格。':'模拟模式只生成测试音，不证明情绪音效。'}}会话运行时禁用试听。</p></div></details>
         <footer><button class="primary" :disabled="!dirty||busy" @click="run(saveAvatar)">保存</button><button :disabled="!dirty||busy" @click="avatar=JSON.parse(saved)">取消</button><button @click="run(inspect)">检查开始条件</button></footer>
       </section>
       <section v-if="tab===tabs[1]" class="cards">
-        <article class="panel" v-for="s in services" :key="s.id"><h2>{{ ({llm:'语言模型',tts:'语音合成',lip_sync:'本地口型处理'} as Row)[s.id] }}</h2><div class="form"><label>已实现后端<select v-model="s.provider" :disabled="active"><option v-if="simulation" value="mock">模拟后端（非真实模型）</option><option v-if="s.id==='llm'" value="deepseek">DeepSeek 非思考</option></select></label><label>服务地址<input v-model="s.endpoint" :disabled="active" placeholder="https://api.deepseek.com"></label><label>模型<input v-model="s.model" :disabled="active"></label><label>密钥<input v-model="s.newKey" type="password" :disabled="active" :placeholder="s.has_key?'已设置，留空沿用':'未设置'" autocomplete="new-password"></label><label class="check"><input type="checkbox" v-model="s.clearKey" :disabled="active">清除密钥</label><p>{{s.checked?'可用':'未检查 / 不可用'}} · {{s.summary}}</p><footer><button :disabled="active||busy" @click="run(()=>saveService(s))">保存</button><button :disabled="active||busy" @click="run(()=>checkService(s))">检查</button></footer><p class="muted">真实 Qwen3-TTS / MuseTalk 不以模拟检查结果冒充就绪。见部署说明。</p></div></article>
+        <article class="panel" v-for="s in services" :key="s.id"><h2>{{ ({llm:'语言模型',tts:'语音合成',lip_sync:'本地口型处理'} as Row)[s.id] }}</h2><div class="form"><label>已实现后端<select v-model="s.provider" :disabled="active" @change="changeProvider(s)"><option v-if="simulation" value="mock">模拟后端（非真实模型）</option><option v-if="s.id==='llm'" value="deepseek">DeepSeek 非思考</option><option v-if="s.id==='tts'" value="mimo_tts">MiMo 云端语音合成</option><option v-if="s.id==='tts'" value="qwen3_tts">本地 Qwen3-TTS 服务（本项目）</option><option v-if="s.id==='lip_sync'" value="musetalk">本地 MuseTalk 对口型服务（本项目）</option></select></label><label>服务地址<input v-model="s.endpoint" :disabled="active" :placeholder="s.id==='lip_sync'?'示例：http://127.0.0.1:8770':s.id==='tts'?'示例：http://127.0.0.1:8771':'https://api.deepseek.com'"></label><label v-if="s.provider==='mimo_tts'">模型<select v-model="s.model" :disabled="active"><option value="mimo-v2.5-tts">mimo-v2.5-tts · 预置音色</option><option value="mimo-v2.5-tts-voicedesign">mimo-v2.5-tts-voicedesign · 文字设计音色</option></select></label><label v-else-if="s.id==='llm'">模型<input v-model="s.model" :disabled="active"></label><label>密钥<input v-model="s.newKey" type="password" :disabled="active" :placeholder="s.has_key?'已设置，留空沿用':'未设置'" autocomplete="new-password"></label><label class="check"><input type="checkbox" v-model="s.clearKey" :disabled="active">清除密钥</label><template v-if="s.id==='lip_sync' && s.provider==='musetalk'"><label class="check"><input type="checkbox" v-model="s.gfpgan" :disabled="active">GFPGAN 人脸增强</label><p class="muted">增强口型处理后的人脸细节，开启会增加渲染耗时。保存后用于后续任务；会话期间不可修改。</p><label>口型渲染帧率<select v-model.number="s.render_fps" :disabled="active"><option :value="25">25fps · 默认画质</option><option :value="12">12fps · 实验提速（每两帧生成一次嘴型）</option></select></label><p class="muted">12fps 会明显缩短单句 UNet 渲染时间，身体画面仍为 25fps；嘴型更新频率降低。保存后用于后续任务；会话期间不可修改。</p></template><p>{{s.checked?'可用':'未检查 / 不可用'}} · {{s.summary}}</p><footer><button :disabled="active||busy" @click="run(()=>saveService(s))">保存</button><button :disabled="active||busy" @click="run(()=>checkService(s))">检查</button></footer><p v-if="s.provider==='mimo_tts'" class="muted">基础地址：https://api.xiaomimimo.com/v1。填入MiMo API Key后保存；检查会进行一次短句合成。无需启动本地TTS。切换模型后，请到数字人设置重新选择音色。</p><p v-else class="muted">本地 MuseTalk 需先启动（http://127.0.0.1:8770），本地 TTS 需先启动（http://127.0.0.1:8771）；真实模型不以模拟检查结果冒充就绪。见 TTS_API.md。</p></div></article>
       </section>
       <section v-if="tab===tabs[2]">
+        <div class="toolbar">
+          <span>数字人</span>
+          <select :value="avatarId" :disabled="active||busy" @change="switchAvatar($event)">
+            <option v-for="a in avatars" :key="a.id" :value="a.id">{{a.name}}</option>
+          </select>
+          <span>统一分辨率</span>
+          <select :value="resolution" :disabled="active||busy" @change="applyResolution">
+            <optgroup label="默认预设">
+              <option v-for="r in availableRes.presets" :key="r.value" :value="r.value">{{r.label}}</option>
+            </optgroup>
+            <optgroup v-if="(availableRes.custom || []).length" label="自定义分辨率（来自已上传视频）">
+              <option v-for="r in availableRes.custom" :key="r.value" :value="r.value">{{r.label}}（{{r.count}} 个素材）</option>
+            </optgroup>
+          </select>
+          <span class="muted">视频素材和姿态按数字人分开管理。</span>
+        </div>
+        <p class="muted">统一分辨率只影响运行时代理，原始视频始终保留。1080p 会把 720×1280 竖屏缩到 608×1080；需要原画质请选择“原始分辨率”。切换后按新分辨率从原片重新转码并重建口型缓存，旧分辨率缓存保留。</p>
         <div class="toolbar"><input v-model="query" placeholder="搜索素材名称或编号"><select v-model="purpose"><option value="">全部用途</option><option value="idle">待机</option><option value="interaction">互动</option><option value="transition">衔接</option></select><select v-model="assetEmotion"><option value="">全部情绪</option><option v-for="e in ['平静','开心','安慰','疑问','惊讶']">{{e}}</option></select><select v-model="assetStatus"><option value="">全部可用状态</option><option v-for="s in ['incomplete','unchecked','available','unavailable','failed']" :value="s">{{labels[s]}}</option></select><select v-model="assetEnabled"><option value="">全部启用状态</option><option value="true">已启用</option><option value="false">未启用</option></select><button @click="page=1;run(refreshAssets)">查询</button><button @click="query='';purpose='';assetEmotion='';assetStatus='';assetEnabled='';run(refreshAssets)">清除筛选</button><button @click="run(inspect)">检查素材库</button></div>
-        <div class="panel"><h2>批量导入</h2><div class="toolbar"><select v-model="importPurpose" :disabled="active"><option value="interaction">互动</option><option value="idle">待机</option><option value="transition">衔接</option></select><input v-model="batchCategory" placeholder="批次动作类别" maxlength="20" :disabled="active"><select v-model="batchEmotion" multiple :disabled="active"><option v-for="e in ['平静','开心','安慰','疑问','惊讶']">{{e}}</option></select><select v-model="batchStart" :disabled="active"><option value="">起点逐项选择</option><option v-for="p in poses" :value="p.id">{{p.name}}</option></select><select v-model="batchEnd" :disabled="active"><option value="">终点逐项选择</option><option v-for="p in poses" :value="p.id">{{p.name}}</option></select></div><div class="toolbar"><label class="check"><input type="checkbox" v-model="autoEnable" :disabled="active">检查通过后自动启用（仍需逐项首尾确认）</label><button :disabled="active||busy||!batchId" @click="run(()=>applyBatch(false))">应用到未覆盖字段</button><button :disabled="active||busy||!batchId" @click="run(()=>applyBatch(true))">覆盖已编辑项…</button><label class="upload">选择 MP4<input type="file" multiple accept=".mp4" :disabled="active||busy" @change="upload"></label><button :disabled="busy" @click="batchId='';uploadResults=[]">新批次</button></div><p class="muted">默认未启用。逐项确认首尾，再检查与启用；单项失败可重试。用户原文件保留。</p><p v-for="r in uploadResults">{{r.filename}} · {{labels[r.status]||r.status}} {{r.error}} <button v-if="r.status==='failed'" @click="run(()=>retry(r))">重试</button></p></div>
-        <div class="panel table-wrap"><table><thead><tr><th>素材 / 编号</th><th>用途 · 动作</th><th>端点</th><th>媒体参数</th><th>检查 / 启用</th><th>操作</th></tr></thead><tbody><tr v-for="a in assets" :key="a.id"><td><img v-if="a.head" :src="objectUrl(a.head)" class="thumb"><strong>{{a.name||a.filename}}</strong><small>{{a.id}}</small></td><td>{{a.purpose}}<small>{{a.category}} · {{a.emotions?.join(' / ')}}</small></td><td>{{a.start||'?'}} → {{a.end||'?'}}</td><td>{{a.duration?.toFixed(2)}}s<small>{{a.width}}×{{a.height}} · {{a.fps}}fps</small></td><td>{{labels[a.status]||a.status}} · {{a.enabled?'已启用':'未启用'}}<small>{{a.lip_ready?'模拟口型就绪':'口型未就绪'}}</small><small class="error">{{a.error}}</small></td><td><button @click="preview=a">预览</button><button :disabled="active||!a.object" @click="edit=JSON.parse(JSON.stringify(a))">编辑</button><button :disabled="active||busy||!a.object" @click="run(()=>checkAsset(a))">检查</button><button :disabled="active||busy" @click="run(()=>toggle(a))">{{a.enabled?'停用':'启用'}}</button><button :disabled="active||busy" @click="run(()=>remove(a))">移除</button></td></tr></tbody></table><p v-if="!assets.length" class="empty">{{query||purpose?'暂无匹配结果':'请导入待机、普通说话及互动视频'}}</p><footer><button :disabled="page<=1" @click="page--;run(refreshAssets)">上一页</button>{{page}} / {{Math.max(1,Math.ceil(total/20))}}<button :disabled="page*20>=total" @click="page++;run(refreshAssets)">下一页</button></footer></div>
+        <div class="panel">
+          <h2>批量导入</h2>
+          <div class="toolbar">
+            <span>上传归属：<strong>{{avatars.find(a=>a.id===avatarId)?.name || '未选择数字人'}}</strong></span>
+            <span class="muted">新视频会按下面的上传默认值创建，并出现在下方素材列表。</span>
+          </div>
+          <div class="batch-block">
+            <h3>1. 上传默认值</h3>
+            <div class="toolbar">
+              <span class="muted">用途</span>
+              <select v-model="importPurpose" :disabled="active"><option value="interaction">互动</option><option value="idle">待机</option><option value="transition">衔接</option></select>
+              <input v-model="batchCategory" placeholder="动作类别" maxlength="20" :disabled="active">
+              <span class="muted">情绪</span>
+              <select v-model="batchEmotion" multiple :disabled="active"><option v-for="e in ['平静','开心','安慰','疑问','惊讶']">{{e}}</option></select>
+              <select v-model="batchStart" :disabled="active"><option value="">首帧：不指定（稍后手动）</option><option v-for="p in poses" :value="p.id">{{p.name}}</option></select>
+              <select v-model="batchEnd" :disabled="active"><option value="">尾帧：不指定（稍后手动）</option><option v-for="p in poses" :value="p.id">{{p.name}}</option></select>
+              <label class="check"><input type="checkbox" v-model="autoEnable" :disabled="active">检查通过后自动启用</label>
+            </div>
+            <div class="toolbar">
+              <label class="upload primary-upload">选择视频并上传<input type="file" multiple accept=".mp4,.m4v,.mov,.mkv,.webm,.avi,.wmv,.flv,.mpeg,.mpg,.mts,.m2ts,.3gp,.ogv" :disabled="active||busy" @change="upload"></label>
+              <button :disabled="busy" @click="resetBatch()">新批次</button>
+              <span class="muted">支持多选；上传后依次排队、转码、缓存。</span>
+            </div>
+          </div>
+          <div class="batch-block">
+            <h3>2. 上传后批量修改本批次</h3>
+            <div class="toolbar">
+              <button :disabled="active||busy||!batchId" @click="run(()=>applyBatch(false))">仅补充未修改字段</button>
+              <button :disabled="active||busy||!batchId" @click="run(()=>applyBatch(true))">强制覆盖所有字段…</button>
+              <span class="muted">只修改当前批次已在列表中的素材，不会新增或上传视频。</span>
+            </div>
+          </div>
+          <p class="muted">默认未启用。导入时自动转为25fps标准代理，原片保留用于预览；批量选择的首/尾帧姿态参考图会直接应用到本批全部素材，不再自动识别；未选择的可在编辑里手动上传。保存后即可直接启停用，检查为选填。</p>
+          <div v-if="uploadResults.length" class="batch-results">
+            <p v-for="r in uploadResults">{{r.filename}} · {{labels[r.status]||r.status}} <template v-if="r.media_state">· {{mediaLabels[r.media_state]||r.media_state}}</template> {{r.error}} <button v-if="r.status==='failed'" @click="run(()=>retry(r))">重试</button></p>
+          </div>
+        </div>
+        <div class="panel table-wrap"><table><thead><tr><th>素材 / 编号</th><th>用途 · 动作</th><th>端点</th><th>媒体参数</th><th>检查 / 启用</th><th>操作</th></tr></thead><tbody><tr v-for="a in assets" :key="a.id"><td><img v-if="a.head" :src="objectUrl(a.head)" class="thumb"><strong>{{a.name||a.filename}}</strong><small>{{a.code||a.id}}</small></td><td>{{a.purpose}}<small>{{a.category}} · {{a.emotions?.join(' / ')}}</small></td><td>{{a.start||'?'}} → {{a.end||'?'}}</td><td>{{a.duration?.toFixed(2)}}s<small>{{a.width}}×{{a.height}} · 运行 {{a.fps}}fps</small><small>分辨率预设：{{resolutionLabel(a.resolution)}}</small><small v-if="a.source_fps && a.source_fps!==a.fps">原片 {{a.source_width}}×{{a.source_height}} · {{a.source_fps}}fps</small></td><td>{{labels[a.status]||a.status}} · {{a.enabled?'已启用':'未启用'}}<small v-if="a.media_state">媒体：{{mediaLabels[a.media_state]||a.media_state}}<template v-if="a.lip_cache_state"> · 口型：{{lipLabels[a.lip_cache_state]||a.lip_cache_state}}</template></small><small>{{a.allow_speech?'对口型时自动处理':'仅静音使用'}}</small><small class="error">{{a.error}}</small><small v-for="w in a.warnings">预警：{{w}}</small></td><td><button @click="preview=a">预览</button><button :disabled="active||!a.object" @click="openAsset(a)">编辑</button><button :disabled="active||busy||!a.object" @click="run(()=>checkAsset(a))">检查</button><button v-if="a.media_state && (a.media_state!=='ready' || a.lip_cache_state==='failed')" :disabled="active||busy" @click="run(()=>cacheAsset(a))">重建缓存</button><button :disabled="active||busy" @click="run(()=>toggle(a))">{{a.enabled?'停用':'启用'}}</button><button :disabled="active||busy" @click="run(()=>remove(a))">移除</button></td></tr></tbody></table><p v-if="!assets.length" class="empty">{{query||purpose?'暂无匹配结果':'请导入待机、普通说话及互动视频'}}</p><footer><button :disabled="page<=1" @click="page--;run(refreshAssets)">上一页</button>{{page}} / {{Math.max(1,Math.ceil(total/20))}}<button :disabled="page*20>=total" @click="page++;run(refreshAssets)">下一页</button></footer></div>
         <div class="panel"><h2>状态管理</h2><div class="toolbar"><input v-model="poseName" maxlength="30" placeholder="新姿态名称"><button :disabled="active" @click="run(()=>addPose())">新建状态</button></div><div class="pose-list"><article v-for="p in poses"><img v-if="p.reference" :src="objectUrl(p.reference)" class="thumb"><strong>{{p.id}} · {{p.name}}</strong><small>参考版本 {{p.version}} {{p.reference?'':'未绑定'}}</small><input type="file" accept="image/*" :disabled="active" @change="e=>run(()=>bindReference(p.id,e))"><button :disabled="active" @click="run(async()=>{await api('/pose-states/'+p.id,'DELETE');await refreshAssets()})">删除</button></article></div></div>
       </section>
       <section v-if="tab===tabs[3]" class="panel"><div class="toolbar"><select v-model="recordKind"><option value="session">会话</option><option value="message">消息</option><option value="task">任务</option></select><input v-model="recordQuery" placeholder="原弹幕文本"><input v-model="recordStatus" placeholder="状态，如 completed"><button @click="page=1;run(refreshRecords)">查询</button><button @click="parent='';recordQuery='';recordStatus='';run(refreshRecords)">清除筛选</button><a href="/api/diagnostics" download>导出脱敏诊断</a></div><p v-if="!records.length" class="empty">暂无运行记录</p><article v-for="r in records" class="record" @click="run(()=>showRecord(r))"><strong>{{r.id}}</strong> · {{labels[r.status]||r.status}}<small>{{new Date(r.created*1000).toLocaleString()}} {{r.text}}</small></article><footer><button :disabled="page<=1" @click="page--;run(refreshRecords)">上一页</button>{{page}}<button :disabled="page*20>=total" @click="page++;run(refreshRecords)">下一页</button></footer></section>
-      <section v-if="checks" class="panel"><h2>{{checks.ok?'开始条件通过':'开始条件未通过'}}</h2><p v-for="e in checks.errors" class="error">{{e}}</p><p v-for="w in checks.library.warnings">{{w.asset_id}}：{{w.reason}}</p><p>已验证待机入口：{{checks.library.entry||'无'}}</p></section>
+      <section v-if="tab===tabs[4]" class="panel form">
+        <h2>播放设置</h2>
+        <label>语音结束后底片加速上限<input v-model.number="playback.fit_speed_max" type="number" min="1" max="2" step="0.05"></label>
+        <p class="muted">允许范围 1.00～2.00，建议 1.20～1.30。MuseTalk 只生成语音范围内的口型，语音结束后的底片由工作台本地加速播放；超过上限的剩余动作继续完整播放，不中途截断。该值只影响后续接纳的任务，现有任务保持原设置。</p>
+        <footer><button class="primary" :disabled="busy" @click="run(savePlayback)">保存</button></footer>
+      </section>
+      <section v-if="checks" class="panel"><h2>{{checks.ok?'配置检查无预警':'配置预警（不阻止开始会话）'}}</h2><p v-for="w in checks.warnings">{{w}}</p><p v-for="w in checks.library.warnings">{{w.asset_id}}：{{w.reason}}</p><p>可用待机入口：{{checks.library.entry||'无'}}</p></section>
     </main>
   </div>
-  <div v-if="edit" class="modal"><section class="dialog form"><h2>编辑素材 · {{edit.name}}</h2><div class="endpoints"><div><img :src="objectUrl(edit.head)"><p>实际首帧</p></div><div><img :src="objectUrl(edit.tail)"><p>实际尾帧</p></div></div><label>名称<input v-model="edit.name" maxlength="50"></label><div class="grid"><label>用途<select v-model="edit.purpose"><option value="idle">待机</option><option value="interaction">互动</option><option value="transition">衔接</option></select></label><label>动作类别<input v-model="edit.category" maxlength="20"></label></div><label>情绪<select v-model="edit.emotions" multiple><option v-for="e in ['平静','开心','安慰','疑问','惊讶']">{{e}}</option></select></label><label>描述<textarea v-model="edit.description" maxlength="500"></textarea></label><div class="grid"><div v-for="side in ['start','end']"><label>{{side==='start'?'起始':'结束'}}姿态<select v-model="edit[side]"><option value="">请选择</option><option v-for="p in poses" :value="p.id">{{p.id}} · {{p.name}}</option></select></label><img class="thumb" v-if="poses.find(p=>p.id===edit![side])?.reference" :src="objectUrl(poses.find(p=>p.id===edit![side])?.reference)"><input v-model="poseName" placeholder="新姿态名称"><button @click="run(()=>addPose(edit!,side))">用当前端点新建</button></div></div><label class="check"><input v-model="edit.confirmed" type="checkbox">已逐项对照实际端点与参考图，确认对应</label><label class="check"><input v-model="edit.allow_speech" type="checkbox">允许说话（仍须口型准备）</label><details><summary>高级设置</summary><div class="grid"><label>裁剪起点<input v-model.number="edit.trim_start" type="number" min="0" step="0.04"></label><label>裁剪终点<input v-model.number="edit.trim_end" type="number" min="0" step="0.04"></label><label>最低速度<input v-model.number="edit.speed_min" type="number" min="0.9" max="1.1" step="0.01"></label><label>最高速度<input v-model.number="edit.speed_max" type="number" min="0.9" max="1.1" step="0.01"></label></div><label class="check"><input v-model="edit.allow_self_loop" type="checkbox">允许完整片段自循环</label><label class="check"><input v-model="edit.natural_loop_confirmed" type="checkbox">实际首尾帧已确认可自然回绕</label><p class="muted">裁剪保存会更新实际端点并使确认失效，需重新对照后确认。当前仅支持完整片段循环与末尾安全结束，内部切点待补。</p></details><p class="error">{{error}}</p><footer><button :disabled="busy" class="primary" @click="run(saveAsset)">保存</button><button @click="edit=null">取消</button></footer></section></div>
-  <div v-if="preview" class="modal"><section class="dialog"><h2>{{preview.name}} · 原片预览</h2><video :src="objectUrl(preview.object)" controls muted playsinline></video><p>原片默认静音；此预览不调用模型。</p><button @click="preview=null">关闭</button></section></div>
+  <div v-if="rollDialog" class="modal"><section class="dialog form"><h2>音色抽卡</h2><p class="muted">按 TTS 接口字段生成一次语音。满意后点“采用并保存”，会把 seed 与实际音色标签写入人设，后续请求沿用这些参数。</p><template v-if="roll"><div class="grid"><label>音色<select v-model="roll.params.voice"><option value="">按标签自动</option><option v-for="v in (voiceCatalog.preset && voiceCatalog.preset.items) || []" :key="v.id" :value="v.id">{{v.id}} · {{v.description}}</option></select></label><label>语言<select v-model="roll.params.language"><option>Chinese</option><option>English</option><option>Japanese</option><option>Korean</option><option>Auto</option></select></label><label>性别<select v-model="roll.params.gender"><option value="">不限</option><option value="female">female</option><option value="male">male</option></select></label><label>年龄<select v-model="roll.params.age"><option value="">不限</option><option value="child">child</option><option value="teen">teen</option><option value="young">young</option><option value="middle">middle</option><option value="senior">senior</option></select></label><label>seed<input v-model.number="roll.params.seed" type="number" min="0"></label><label>temperature<input v-model.number="roll.params.temperature" type="number" step="0.05" min="0.1" max="2"></label><label>top_k<input v-model.number="roll.params.top_k" type="number" min="1" max="200"></label><label>top_p<input v-model.number="roll.params.top_p" type="number" step="0.01" min="0.01" max="1"></label></div><label>情感/风格指令<input v-model="roll.params.instruct" maxlength="200"></label></template><label>试听文本<input v-model="rollText" maxlength="200"></label><div v-if="rollResolved" class="notice">实际音色：{{rollResolved.voice}} · {{rollResolved.gender}}/{{rollResolved.age}} · {{decodeHeader(rollResolved.accent)}} · seed {{rollResolved.seed}}</div><div class="toolbar"><button :disabled="busy" @click="run(rollVoice)">随机参数</button><button :disabled="busy||!roll" @click="run(previewRoll)">生成试听</button><button :disabled="busy||!roll" @click="adoptVoice">采用并保存</button><button @click="rollDialog=false">关闭</button></div><audio v-if="rollAudio" :src="rollAudio" controls></audio></section></div>
+  <div v-if="edit" class="modal"><section class="dialog form"><h2>编辑素材 · {{edit.name}}</h2><div class="endpoints"><div><img v-if="edit.head" :src="objectUrl(edit.head)"><p>实际首帧</p><input type="file" accept="image/*" @change="run(()=>uploadEndpoint('start',$event))"></div><div><img v-if="edit.tail" :src="objectUrl(edit.tail)"><p>实际尾帧</p><input type="file" accept="image/*" @change="run(()=>uploadEndpoint('end',$event))"></div></div><label>名称<input v-model="edit.name" maxlength="50"></label><div class="grid"><label>用途<select v-model="edit.purpose"><option value="idle">待机</option><option value="interaction">互动</option><option value="transition">衔接</option></select></label><label>动作类别<input v-model="edit.category" maxlength="20"></label></div><label>情绪<select v-model="edit.emotions" multiple><option v-for="e in ['平静','开心','安慰','疑问','惊讶']">{{e}}</option></select></label><label>描述<textarea v-model="edit.description" maxlength="500"></textarea></label><div class="grid"><div v-for="side in ['start','end']"><label>{{side==='start'?'起始':'结束'}}姿态<select v-model="edit[side]"><option value="">请选择</option><option v-for="p in poses" :value="p.id">{{p.id}} · {{p.name}}</option></select></label><img class="thumb" v-if="poses.find(p=>p.id===edit![side])?.reference" :src="objectUrl(poses.find(p=>p.id===edit![side])?.reference)"><input v-model="poseName" placeholder="新姿态名称"><button @click="run(()=>addPose(edit!,side))">用当前端点新建</button></div></div><label class="check"><input v-model="edit.allow_speech" type="checkbox">允许说话（首次对口型时自动处理并缓存）</label><details><summary>高级设置</summary><div class="grid"><label>裁剪起点<input v-model.number="edit.trim_start" type="number" min="0" step="0.04"></label><label>裁剪终点<input v-model.number="edit.trim_end" type="number" min="0" step="0.04"></label><label>最低速度<input v-model.number="edit.speed_min" type="number" min="0.9" max="1.1" step="0.01"></label><label>最高速度<input v-model.number="edit.speed_max" type="number" min="0.9" max="1.1" step="0.01"></label><label>循环起点<input v-model.number="edit.loop_start" type="number" min="0" step="0.04"></label><label>循环终点<input v-model.number="edit.loop_end" type="number" min="0" step="0.04"></label></div><label>安全结束位置（秒，逗号分隔）<input v-model="safeEndsText" placeholder="例如：1.2, 2.4；留空仅片段末尾"></label><label class="check"><input v-model="edit.allow_self_loop" type="checkbox">允许完整片段自循环</label><label class="check"><input v-model="edit.natural_loop_confirmed" type="checkbox">实际首尾帧已确认可自然回绕</label><label class="check"><input v-model="edit.advanced_confirmed" type="checkbox">已对照实际帧确认内部循环/安全结束点的姿态</label><p class="muted">循环区间须满足 0≤起点＜终点≤有效时长且至少一帧；安全结束点只能是人工确认过的实际帧位置。修改裁剪会清空这些高级点，需重新对照确认。未标记安全结束点时仍完整播放已选动作。</p></details><p class="error">{{error}}</p><footer><button :disabled="busy" class="primary" @click="run(saveAsset)">保存</button><button @click="edit=null">取消</button></footer></section></div>
+  <div v-if="preview" class="modal"><section class="dialog"><h2>{{preview.name}} · 原片预览</h2><video :src="objectUrl(preview.object)" ref="previewVideo" controls muted playsinline @loadedmetadata="previewLoaded" @timeupdate="previewTick"></video><p>原片默认静音；此预览不调用模型。已标记内部循环区间时在区间内回放。</p><button @click="preview=null">关闭</button></section></div>
   <div v-if="detail" class="modal"><section class="dialog"><h2>记录详情</h2><pre>{{JSON.stringify(detail,null,2)}}</pre><h3>事件时序</h3><pre>{{JSON.stringify(events,null,2)}}</pre><button @click="detail=null">关闭</button></section></div>
   <div v-if="unsavedDialog" class="modal"><section class="dialog"><h2>有未保存改动</h2><footer><button @click="leave(true)">保存并离开</button><button @click="leave(false)">放弃改动</button><button @click="unsavedDialog=false">继续编辑</button></footer><p class="error">{{error}}</p></section></div>
 </template>

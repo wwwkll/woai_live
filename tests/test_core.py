@@ -1,4 +1,5 @@
 import copy
+import gc
 import io
 import json
 import multiprocessing
@@ -12,7 +13,7 @@ from fastapi.testclient import TestClient
 from backend.config import load, validate, ROOT
 from backend.database import Base, Entity, dump
 from backend.main import create_app
-from backend.choreography import inspect_pools, plan, path
+from backend.choreography import inspect_pools, plan, path, split_speech
 from backend.protocol import SharedRing, ConsumptionClock, encode, receive
 from backend.storage import LocalStore
 from backend.adapters import validate_decision
@@ -42,6 +43,9 @@ def client(tmp_path,request):
         client.headers['x-control-token'] = app.state.token
         client.service = service
         yield client
+    # Windows下循环引用中的SQLite游标可能晚于连接池释放；删除隔离库前回收。
+    gc.collect()
+    service.db.engine.dispose()
     file.unlink(missing_ok=True)
 
 
@@ -101,6 +105,17 @@ def test_config_budget_and_isolation():
     with pytest.raises(ValueError): validate(c)
 
 
+def test_playback_settings_validate_and_freeze_into_task_snapshot(client):
+    assert client.get('/api/playback-settings').json()['fit_speed_max'] == 1.3
+    assert client.put('/api/playback-settings', json={'fit_speed_max': 1.25}).status_code == 200
+    assert client.get('/api/playback-settings').json()['fit_speed_max'] == 1.25
+    assert client.put('/api/playback-settings', json={'fit_speed_max': 2.5}).status_code == 422
+    started(client)
+    assert send(client).status_code == 200
+    task = ready_task(client)
+    assert task['snapshot']['fit_speed_max'] == 1.25
+
+
 def test_graph_cross_clip_and_disconnected():
     edges = [edge('a','A','B', allow_self_loop=False), edge('b','B','A',allow_self_loop=False)]
     result = inspect_pools(edges,['a','b'],['a','b'])
@@ -118,9 +133,36 @@ def test_graph_cross_clip_and_disconnected():
 def test_dead_end_and_three_seconds():
     edges=[edge(),edge('dead','A','B'),edge('long',duration=3.01)]
     result=inspect_pools(edges,['a','dead','long'],['a'])
-    assert result['ok'] and result['idle']==['a']
+    assert result['ok'] and result['idle']==['a', 'long']
     assert len(result['warnings'])==2
     assert inspect_pools([edge(duration=3)],['a'],['a'])['ok']
+
+
+def test_unchecked_speech_assets_need_no_lip_preparation():
+    assets = [edge(status='unchecked', confirmed=False, lip_ready=False, duration=10)]
+    pools = inspect_pools(assets, ['a'], ['a'])
+    assert pools['ok'] and pools['speaking'] == ['a']
+    assert len(pools['warnings']) == 2
+    assert plan(assets, pools, 'A', 'A', 12, 42)['speech_end'] == 12 * 48000
+    assets[0]['allow_speech'] = False
+    assert not inspect_pools(assets, ['a'], ['a'])['ok']
+
+
+def test_real_asset_check_is_advisory_without_manual_preparation(client):
+    seed(client)
+    client.service.simulation = False
+    with client.service.db.transaction() as db:
+        row = db.get(Entity, 'a')
+        row.data = {**row.data, 'duration': 10, 'lip_ready': False, 'confirmed': False}
+    checked = client.post('/api/assets/a/check').json()
+    assert checked['status'] == 'available' and checked['enabled']
+    assert not checked['lip_ready'] and len(checked['warnings']) == 2
+    options = client.get('/api/pool-options').json()
+    assert options[0]['id'] == 'a' and options[0]['allow_speech']
+    result = client.post('/api/sessions/start', headers={'Idempotency-Key': 'unchecked'})
+    assert result.status_code == 200 and result.json()['warnings']
+    assert client.post('/api/sessions/pause').status_code == 200
+    assert client.post('/api/sessions/resume').status_code == 200
 
 
 def test_source_mapping_and_exact():
@@ -129,6 +171,105 @@ def test_source_mapping_and_exact():
     assert p['segments'][0]['asset_id']=='b'
     assert p['segments'][0]['source_indices'][0]==25
     assert p['end_pts']>p['speech_end']
+
+
+def test_internal_loop_only_uses_confirmed_interval():
+    confirmed=edge(duration=2,frame_count=50,advanced_confirmed=True,loop_start=.4,loop_end=1.2)
+    p=plan([confirmed],{'speaking':['a']},'A','A',5,5)
+    lip=[s for s in p['segments'] if s['mode']=='lip']
+    assert len(lip)==1
+    assert all(10<=i<=29 for i in lip[0]['source_indices'])
+    assert lip[0]['source_indices'][0]==10 and lip[0]['source_indices'][20]==10
+    assert p['end_pts']>=p['speech_end']
+    unconfirmed=edge(duration=2,frame_count=50,loop_start=.4,loop_end=1.2)
+    repeated=plan([unconfirmed],{'speaking':['a']},'A','A',5,5)
+    assert len([s for s in repeated['segments'] if s['mode']=='lip'])>1
+    assert all(0<=i<=49 for i in repeated['segments'][0]['source_indices'])
+
+
+def test_short_speech_uses_only_marked_safe_end():
+    marked=edge(duration=4,frame_count=100,advanced_confirmed=True,safe_ends=[1.5,3])
+    p=plan([marked],{'speaking':['a']},'A','A',1,5)
+    assert p['end_pts']==72000
+    assert p['segments'][-1]['source_indices'][0]==0
+    assert p['segments'][-1]['source_indices'][-1]==37
+    plain=edge(duration=4,frame_count=100)
+    assert plan([plain],{'speaking':['a']},'A','A',1,5)['end_pts']==192000
+    unconfirmed=edge(duration=4,frame_count=100,safe_ends=[1.5])
+    assert plan([unconfirmed],{'speaking':['a']},'A','A',1,5)['end_pts']==192000
+
+
+def test_generic_speaking_stays_inside_configured_pool():
+    pooled=edge('pool','A','A',emotions=['平静'])
+    one_shot=edge('one','A','A',purpose='interaction',emotions=['开心'],allow_self_loop=False)
+    p=plan([pooled,one_shot],{'speaking':['pool']},'A','A',4,5,category='普通说话',emotion='开心')
+    assert all(s['asset_id']=='pool' for s in p['segments'] if s['mode']=='lip')
+    assert one_shot['id'] not in [s['asset_id'] for s in p['segments']]
+
+
+def test_explicit_category_can_use_unpooled_interaction_once():
+    pooled=edge('pool','A','A')
+    wave=edge('wave','A','A',purpose='interaction',category='挥手',allow_self_loop=False)
+    p=plan([pooled,wave],{'speaking':['pool']},'A','A',2,5,category='挥手')
+    assert p['segments'][0]['asset_id']=='wave'
+    p=plan([pooled,wave],{'speaking':['pool']},'A','A',6,5,category='挥手')
+    assert p['segments'][0]['asset_id']=='wave'
+    assert any(s['asset_id']=='pool' for s in p['segments'][1:])
+
+
+def test_emotion_prefers_matching_asset_in_pool():
+    calm=edge('calm','A','A',emotions=['平静'])
+    happy=edge('happy','A','A',emotions=['开心'])
+    p=plan([calm,happy],{'speaking':['calm','happy']},'A','A',2,5,emotion='开心')
+    assert p['segments'][0]['asset_id']=='happy'
+
+
+def test_same_intent_prefers_fewer_bridge_segments():
+    direct=edge('direct','A','A')
+    indirect=edge('indirect','B','B')
+    there=edge('there','A','B',purpose='transition',allow_speech=False)
+    back=edge('back','B','A',purpose='transition',allow_speech=False)
+    p=plan([direct,indirect,there,back],{'speaking':['direct','indirect']},'A','A',2,5)
+    assert p['segments'][0]['asset_id']=='direct'
+
+
+def test_invalid_exact_asset_and_recent_window_are_reported():
+    assets=[edge('a'),edge('b')]
+    p=plan(assets,{'speaking':['a','b']},'A','A',2,5,asset_id='missing')
+    assert any('指定素材无效' in item for item in p['degraded'])
+    p=plan(assets,{'speaking':['a','b']},'A','A',2,5,recent=('a','b','a'))
+    assert p['segments'][0]['asset_id']=='b'
+    p=plan([edge('a')],{'speaking':['a']},'A','A',2,5,recent=('a','a','a'))
+    assert p['choices'][0]['repeat_reason']
+
+
+def test_cumulative_usage_prefers_less_used_asset():
+    p=plan([edge('a'),edge('b')],{'speaking':['a','b']},'A','A',2,5,usage=(('a',5),('b',0)))
+    assert p['segments'][0]['asset_id']=='b'
+
+
+def test_task_freezes_small_action_catalog_from_speaking_pool_and_interactions(client):
+    started(client);send(client);task=ready_task(client)
+    actions=task['snapshot']['actions']
+    assert actions and actions[0]['id']=='a'
+    assert {'id','category','emotions','purpose'} <= set(actions[0])
+
+
+def test_deepseek_receives_small_action_catalog(monkeypatch):
+    import json
+    import httpx
+    from backend.adapters import DeepSeek
+    payloads=[]
+    def handle(request):
+        payloads.append(json.loads(request.content))
+        return httpx.Response(200,json={'choices':[{'finish_reason':'stop',
+            'message':{'content':'{"decision":"skip","reason":"test","segments":[]}'}}]})
+    original=httpx.Client
+    monkeypatch.setattr(httpx,'Client',lambda *a,**k: original(*a,transport=httpx.MockTransport(handle),**k))
+    result=DeepSeek('http://test','deepseek-flash','key').decide('你好',{'persona':'p','memory_rounds':0,
+        'actions':[{'id':'a','category':'普通说话','emotions':['平静'],'purpose':'idle'}]},[])
+    assert result['decision']=='skip'
+    assert json.loads(payloads[0]['messages'][1]['content'])['actions'][0]['id']=='a'
 
 
 def test_store_limits_and_traversal(tmp_path):
@@ -177,10 +318,39 @@ def test_control_encoding_partial_and_invalid():
 
 def test_empty_install_and_security(client):
     assert not client.get('/api/sessions/check').json()['ok']
-    assert client.post('/api/sessions/start',headers={'Idempotency-Key':'x'}).status_code==409
+    check = client.get('/api/sessions/check').json()
+    assert check['can_start'] and check['warnings'] and check['errors'] == []
+    start = client.post('/api/sessions/start',headers={'Idempotency-Key':'x'})
+    assert start.status_code == 200 and start.json()['warnings']
     assert client.post('/api/messages',json={'text':'x'},headers={'x-control-token':''}).status_code==403
     assert client.get('/api/avatar',headers={'Origin':'https://evil.example'}).status_code==403
     assert client.get('/api/avatar',headers={'Host':'evil.example'}).status_code==403
+
+
+def test_multiple_avatars_isolate_data_and_freeze_session(client):
+    seed(client)
+    default = client.get('/api/avatars').json()[0]
+    assert client.get('/api/assets').json()['total'] == 1
+    second = client.post('/api/avatars', json={'name': '数字人二'}).json()
+    assert second['id'] != default['id']
+    assert client.post('/api/avatars', json={'name': '数字人二'}).status_code == 409
+    assert client.get(f"/api/assets?avatar_id={second['id']}").json()['total'] == 0
+    second_poses = client.get(f"/api/pose-states?avatar_id={second['id']}").json()
+    assert second_poses and second_poses[0]['avatar_id'] == second['id']
+    session = client.post('/api/sessions/start', json={'avatar_id': second['id']},
+                          headers={'Idempotency-Key': 'multi'}).json()
+    assert session['avatar_id'] == second['id'] and session['avatar_name'] == '数字人二'
+    assert client.get('/api/sessions/current').json()['avatar']['id'] == second['id']
+    values = {k: client.get(f"/api/avatar?avatar_id={second['id']}").json()[k]
+              for k in ('name', 'persona', 'voice', 'voice_mode', 'voice_params', 'voice_service_version',
+                        'idle_pool', 'speaking_pool', 'memory_rounds', 'overlay')}
+    values['name'] = '开播后改名'
+    assert client.put(f"/api/avatar?avatar_id={second['id']}", json=values).status_code == 409
+    assert client.delete(f"/api/avatars/{second['id']}").status_code == 409
+    assert client.post('/api/sessions/end').json()['status'] == 'ended'
+    assert client.delete(f"/api/avatars/{second['id']}").status_code == 200
+    assert [a['id'] for a in client.get('/api/avatars').json()] == [default['id']]
+    assert client.delete(f"/api/avatars/{default['id']}").status_code == 409
 
 
 @pytest.mark.parametrize('text',['', '   ', 'a'*501])
@@ -221,19 +391,19 @@ def test_idempotency_snapshot_next_pause_and_end(client):
     assert client.post('/api/sessions/end').json()['status']=='ended'
 
 
-def test_expiry_latest_and_freeze(client):
+def test_expiry_oldest_first_and_freeze(client):
     started(client)
     first=send(client,'old','old').json()
     last=send(client,'new','new').json()
     task=ready_task(client)
-    assert task['message_id']==last['id']
+    assert task['message_id']==first['id']
     with client.service.db.transaction() as db:
-        old=db.get(Entity,first['id']);old.created-=61
-        accepted=db.get(Entity,last['id']);accepted.created-=61
+        old=db.get(Entity,first['id']);old.data={**old.data, 'received_at':old.data['received_at']-61}
+        waiting=db.get(Entity,last['id']);waiting.data={**waiting.data, 'received_at':waiting.data['received_at']-61}
     client.service.tick()
     with client.service.db.transaction() as db:
-        assert db.get(Entity,first['id']).status=='expired'
-        assert db.get(Entity,last['id']).status!='expired'
+        assert db.get(Entity,first['id']).status!='expired'
+        assert db.get(Entity,last['id']).status=='expired'
 
 
 def test_end_without_playing_cancels_ready(client):
@@ -301,6 +471,11 @@ def test_real_mp4_import_crop_check_and_retry(client,tmp_path):
     assert good['status']=='incomplete' and bad['status']=='failed'
     retry=client.post(f"/api/import-batches/{batch['id']}/items/bad",files={'file':('ok.mp4',video.read_bytes(),'video/mp4')}).json()
     assert retry['id']=='bad' and retry['status']=='incomplete'
+    good=wait_media(client,'good');retry=wait_media(client,'bad')
+    from PIL import Image
+    buffer=io.BytesIO();Image.new('RGB',(320,240),'blue').save(buffer,'PNG');png=buffer.getvalue()
+    uploaded=client.post('/api/assets/good/endpoints/start',files={'file':('head.png',png,'image/png')}).json()
+    assert uploaded['head']
     pose=client.post('/api/pose-states',json={'name':'参考姿态','asset_id':'good','side':'start'}).json()
     assert pose['reference']
     values={k:good[k] for k in ('name','purpose','category','emotions','description','start','end','confirmed','allow_speech',
@@ -308,14 +483,207 @@ def test_real_mp4_import_crop_check_and_retry(client,tmp_path):
     values.update(start=pose['id'],end=pose['id'],confirmed=True)
     assert client.put('/api/assets/good',json=values).status_code==200
     checked=client.post('/api/assets/good/check').json()
-    assert checked['status']=='unavailable' and '3秒' in checked['error']
+    assert checked['status']=='available' and any('3秒' in w for w in checked['warnings'])
     values['trim_end']=2
     cropped=client.put('/api/assets/good',json=values).json()
     assert not cropped['confirmed'] and cropped['duration']==2
     assert client.put('/api/assets/good',json=values).json()['confirmed']
     assert client.post('/api/assets/good/check').json()['lip_ready']
     assert client.post('/api/assets/good/enabled',json={'enabled':True}).status_code==200
-    assert client.get('/api/objects/'+good['head']['checksum']).headers['content-type']=='image/png'
+    assert client.get('/api/objects/'+uploaded['head']['checksum']).headers['content-type']=='image/png'
+
+
+def test_import_normalizes_container_and_frame_rate(client,tmp_path):
+    import subprocess
+    import av
+    from backend.media import ffmpeg
+    batch=client.post('/api/import-batches',json={'purpose':'interaction'}).json()
+    for item,filename,rate in (('odd23','odd23.mp4','23'),('odd24','odd24.mov','24')):
+        video=tmp_path/filename
+        subprocess.run([ffmpeg(),'-v','error','-f','lavfi','-i',f'color=c=blue:s=128x96:r={rate}:d=2',
+                        '-c:v','libx264','-pix_fmt','yuv420p',str(video)],check=True,timeout=30)
+        result=client.post(f"/api/import-batches/{batch['id']}/items/{item}",
+                           files={'file':(filename,video.read_bytes(),'application/octet-stream')}).json()
+        assert result['media_state']=='queued'
+        result=wait_media(client,item)
+        assert result['status']=='incomplete', result.get('error')
+        assert result['fps']==25 and result['source_fps']==float(rate)
+        assert result['object'] and result['proxy']
+        assert result['frame_count']==50 and result['source_frame_count']==int(rate)*2
+        with av.open(str(client.service.store.path(result['proxy']['key']))) as source:
+            assert float(source.streams.video[0].average_rate)==25
+            assert sum(1 for _ in source.decode(video=0))==50
+
+
+def test_auto_candidates_and_initial_idle(client):
+    seed(client)
+    service=client.service
+    with service.db.transaction() as db:
+        obj=service.store.put(io.BytesIO(b'test'),100)
+        for asset in (edge('b',start='A',end='B'),edge('c',start='B',end='A'),
+                      edge('t',start='B',end='A',purpose='transition',allow_speech=False),
+                      edge('i',start='A',end='A',purpose='interaction')):
+            service.db.add(db,'asset',{**asset,'object':obj},'available',id=asset['id'])
+    avatar=client.get('/api/avatar').json()
+    values={k:avatar[k] for k in ('name','persona','voice','voice_service_version','idle_pool',
+                                  'speaking_pool','initial_idle','memory_rounds','overlay')}
+    values['initial_idle']='i'
+    assert client.put('/api/avatar',json=values).status_code==409
+    values['initial_idle']='c'; values['idle_pool']=['fake']; values['speaking_pool']=[]
+    saved=client.put('/api/avatar',json=values)
+    assert saved.status_code==200, saved.text
+    saved=saved.json()
+    assert set(saved['idle_pool'])=={'a','b','c','t'}
+    assert set(saved['speaking_pool'])=={'a','b','c','i'}
+    options=client.get('/api/pool-options').json()
+    assert {a['id'] for a in options if a.get('purpose') in ('idle','transition')}=={'a','b','c','t'}
+    session=client.post('/api/sessions/start',headers={'Idempotency-Key':'initial-idle'}).json()
+    assert session['entry']=='B' and session['initial_idle']=='c'
+    assert client.get('/api/sessions/current').json()['initial_idle']=='c'
+
+
+def test_upload_batch_assigns_asset_to_selected_avatar(client,tmp_path):
+    import subprocess
+    from backend.media import ffmpeg
+    second=client.post('/api/avatars',json={'name':'数字人二'}).json()
+    video=tmp_path/'assigned.mp4'
+    subprocess.run([ffmpeg(),'-v','error','-f','lavfi','-i','color=c=green:s=64x48:r=25:d=1',
+                    '-c:v','libx264','-pix_fmt','yuv420p',str(video)],check=True,timeout=30)
+    batch=client.post('/api/import-batches',json={'purpose':'interaction','avatar_id':second['id']}).json()
+    # 模拟前端“仅补充未修改字段”：更新批次默认值不能丢掉 avatar_id。
+    updated=client.put(f"/api/import-batches/{batch['id']}",
+                       json={'defaults':{'purpose':'interaction','category':'普通说话'}})
+    assert updated.status_code==200 and updated.json()['avatar_id']==second['id']
+    imported=client.post(f"/api/import-batches/{batch['id']}/items/assigned",
+                         files={'file':('归属于第二人.mp4',video.read_bytes(),'video/mp4')}).json()
+    assert imported['id']=='assigned'
+    wait_media(client,'assigned',avatar_id=second['id'])
+    second_items=client.get(f"/api/assets?avatar_id={second['id']}").json()['items']
+    assert [a['id'] for a in second_items]==['assigned']
+    assert client.get('/api/assets?avatar_id=avatar').json()['total']==0
+
+
+def test_chinese_asset_name_uses_ascii_code(client,tmp_path):
+    import subprocess
+    from backend.media import ffmpeg
+    video=tmp_path/'素材.mp4'
+    subprocess.run([ffmpeg(),'-v','error','-f','lavfi','-i','color=c=blue:s=64x48:r=25:d=1',
+                    '-c:v','libx264','-pix_fmt','yuv420p',str(video)],check=True,timeout=30)
+    batch=client.post('/api/import-batches',json={'purpose':'idle'}).json()
+    imported=client.post(f"/api/import-batches/{batch['id']}/items/cn",
+                         files={'file':('中文测试素材.mp4',video.read_bytes(),'video/mp4')}).json()
+    assert imported['name']=='中文测试素材' and imported['filename']=='中文测试素材.mp4'
+    assert imported['code'].startswith('VID-') and imported['code'].isascii()
+    assert client.post(f"/api/import-batches/{batch['id']}/items/中文编号",
+                       files={'file':('x.mp4',video.read_bytes(),'video/mp4')}).status_code==409
+    item=wait_media(client,'cn')
+    values={k:item[k] for k in ('name','purpose','category','emotions','description','start','end','confirmed',
+                                'allow_speech','allow_self_loop','natural_loop_confirmed','trim_start','trim_end',
+                                'speed_min','speed_max')}
+    values['name']='中文改名'
+    renamed=client.put('/api/assets/cn',json=values).json()
+    assert renamed['name']=='中文改名' and renamed['code']==item['code']
+    listed=client.get('/api/assets?q=中文').json()['items']
+    assert listed[0]['name']=='中文改名' and listed[0]['code'].isascii()
+
+
+def test_media_pipeline_transcodes_and_caches_before_ready(client,tmp_path,monkeypatch):
+    import subprocess
+    import backend.service as service_module
+    from backend.media import ffmpeg
+    video=tmp_path/'pipe24.mp4'
+    subprocess.run([ffmpeg(),'-v','error','-f','lavfi','-i','color=c=blue:s=64x48:r=24:d=1',
+                    '-c:v','libx264','-pix_fmt','yuv420p',str(video)],check=True,timeout=30)
+    with video.open('rb') as handle:
+        obj=client.service.store.put(handle,1024**2)
+    with client.service.db.transaction() as db:
+        client.service.db.add(db,'asset',{**edge(object=obj,duration=1,frame_count=24,fps=24,trim_start=0),
+                           'media_state':'queued','lip_cache_state':'pending'},'incomplete',id='pipe24')
+    calls=[]
+    class Lips:
+        def __init__(self,*args,**kwargs): pass
+        def prepare_avatar(self,path):
+            calls.append(str(path))
+            return {'ok':True,'key':'cache-key','cached':False,'seconds':1.2,
+                    'frames':25,'latents':25,'fps':25}
+    monkeypatch.setattr(service_module,'LocalLipSync',Lips)
+    client.service.simulation=False
+    with client.service.db.transaction() as db:
+        lip=db.get(Entity,'lip_sync')
+        lip.data={**lip.data,'provider':'musetalk','endpoint':'http://test'}
+    client.service.process_media('pipe24')
+    with client.service.db.transaction() as db:
+        row=db.get(Entity,'pipe24')
+        assert row.data['media_state']=='ready' and row.data['lip_cache_state']=='ready', row.data.get('lip_cache_error')
+        assert row.data['lip_cache_key']=='cache-key' and row.data['fps']==25
+        assert row.data['proxy'] and row.data['source_fps']==24
+    assert calls
+
+
+def test_resolution_presets_reuse_variants_and_keep_original(client,tmp_path):
+    import subprocess
+    from backend.media import ffmpeg
+    video=tmp_path/'portrait.mp4'
+    subprocess.run([ffmpeg(),'-v','error','-f','lavfi','-i','color=c=blue:s=720x1280:r=25:d=1',
+                    '-c:v','libx264','-pix_fmt','yuv420p',str(video)],check=True,timeout=60)
+    batch=client.post('/api/import-batches',json={'purpose':'idle'}).json()
+    imported=client.post(f"/api/import-batches/{batch['id']}/items/res",
+                         files={'file':('portrait.mp4',video.read_bytes(),'video/mp4')}).json()
+    assert imported['resolution']=='1080p' and imported['source_width']==720 and imported['source_height']==1280
+    current=wait_media(client,'res')
+    assert (current['width'],current['height'])==(608,1080)
+    checksum_1080=current['proxy']['checksum']
+    assert client.post('/api/assets/res/enabled',json={'enabled':True}).status_code==200
+
+    options=client.get('/api/avatars/avatar/resolutions').json()
+    custom=[item for item in options['custom'] if item['value']=='custom:720x1280']
+    assert custom and custom[0]['count']==1
+    assert client.post('/api/avatars/avatar/resolution',json={'resolution':'custom:100x100'}).status_code==409
+
+    custom_switch=client.post('/api/avatars/avatar/resolution',json={'resolution':'custom:720x1280'})
+    assert custom_switch.status_code==200 and custom_switch.json()['queued']==1
+    current=wait_media(client,'res')
+    assert current['resolution']=='custom:720x1280' and (current['width'],current['height'])==(720,1280)
+    assert current['enabled'] is True
+
+    switched=client.post('/api/avatars/avatar/resolution',json={'resolution':'original'})
+    assert switched.status_code==200 and switched.json()['queued']==1
+    assert client.get('/api/avatar').json()['render_resolution']=='original'
+    current=wait_media(client,'res')
+    assert current['resolution']=='original' and (current['width'],current['height'])==(720,1280)
+    assert current['enabled'] is True
+    assert set(current['variant_states'])=={'1080p','original','custom:720x1280'}
+
+    reused=client.post('/api/avatars/avatar/resolution',json={'resolution':'1080p'}).json()
+    assert reused['queued']==0
+    restored=wait_media(client,'res')
+    assert restored['resolution']=='1080p' and (restored['width'],restored['height'])==(608,1080)
+    assert restored['proxy']['checksum']==checksum_1080
+
+
+def test_advanced_loop_and_safe_end_require_confirmation(client,tmp_path):
+    import subprocess
+    from backend.media import ffmpeg
+    video=tmp_path/'advanced.mp4'
+    subprocess.run([ffmpeg(),'-v','error','-f','lavfi','-i','color=c=blue:s=128x96:r=25:d=4',
+                    '-c:v','libx264','-pix_fmt','yuv420p',str(video)],check=True,timeout=30)
+    batch=client.post('/api/import-batches',json={'purpose':'interaction'}).json()
+    item=client.post(f"/api/import-batches/{batch['id']}/items/advanced",
+                     files={'file':('advanced.mp4',video.read_bytes(),'video/mp4')}).json()
+    item=wait_media(client,'advanced')
+    values={'name':item['name'],'purpose':'interaction','category':'普通说话','emotions':['平静'],
+            'description':'','start':'A','end':'A','confirmed':True,'loop_start':.4,'loop_end':1.2,
+            'safe_ends':[2.0],'advanced_confirmed':False}
+    assert client.put('/api/assets/advanced',json=values).status_code==409
+    values['advanced_confirmed']=True
+    saved=client.put('/api/assets/advanced',json=values).json()
+    assert (saved['loop_start'],saved['loop_end'],saved['safe_ends'])==(.4,1.2,[2.0])
+    values['loop_end']=5
+    assert client.put('/api/assets/advanced',json=values).status_code==409
+    values.update(loop_end=1.2,trim_start=1,trim_end=3)
+    cropped=client.put('/api/assets/advanced',json=values).json()
+    assert cropped['loop_start']==0 and cropped['loop_end'] is None and cropped['safe_ends']==[]
+    assert not cropped['advanced_confirmed'] and not cropped['confirmed']
 
 
 def test_model_change_reselect_and_secret_mask(client):
@@ -408,6 +776,18 @@ def test_batch_defaults_preserve_overrides(client):
     assert result.status_code==200
     with service.db.transaction() as db:
         row=db.get(Entity,'x');assert row.data['category']=='点头' and 'category' not in row.data['overrides']
+
+
+def test_voice_design_roll_and_preview(client):
+    catalog=client.get('/api/voices').json()
+    assert catalog['modes']==['preset','design']
+    assert set(catalog['design']['parameters'])=={'voice','gender','age','language','instruct','seed','temperature','top_k','top_p'}
+    first=client.post('/api/voices/roll',json={'seed':7}).json()
+    again=client.post('/api/voices/roll',json={'seed':7}).json()
+    assert first==again and first['seed']==7 and first['mode']=='design'
+    assert {'voice','gender','age','instruct','seed'} <= set(first['params'])
+    preview=client.post('/api/voices/preview',json={'text':'你好','params':first['params']})
+    assert preview.status_code==200 and preview.headers['content-type'].startswith('audio/wav')
 
 
 def test_voice_preview_isolated_and_limited(client):
@@ -523,10 +903,10 @@ def test_model_malformed_segment_is_a_normal_validation_error(change):
     with pytest.raises(ValueError):validate_decision({'decision':'reply','segments':[segment]})
 
 
-def test_skip_does_not_generate_audio_then_selects_older_candidate(client,monkeypatch):
+def test_skip_does_not_generate_audio_then_selects_next_candidate(client,monkeypatch):
     started(client)
-    older=send(client,'较旧候选','older').json()
     skipped=send(client,'/skip','skip').json()
+    older=send(client,'较旧候选','older').json()
     generated=[]
     original=client.service.mock.speech
     monkeypatch.setattr(client.service.mock,'speech',lambda *args:(generated.append(args) or original(*args)))
@@ -539,6 +919,29 @@ def test_skip_does_not_generate_audio_then_selects_older_candidate(client,monkey
     assert not generated and not client.service.status()['session']['memory']
     task=ready_task(client)
     assert task['message_id']==older['id'] and len(generated)==1
+
+
+def test_live_media_first_chunk_uses_cold_start_timeout(client, monkeypatch):
+    session=started(client);send(client);task=ready_task(client)
+    with client.service.db.transaction() as db:
+        row=db.get(Entity,task['id'])
+        client.service.db.change(row,{**row.data,'streaming':True,'media_chunks':[
+            {'index':0,'offset':0,'lip_job':'job0','segments':[],
+             'plan':{'end_pts':1920,'speech_start':0,'speech_end':1920,'end':'A','segments':[]}},
+            {'index':1,'offset':1920,'lip_job':'job1','segments':[],
+             'plan':{'end_pts':1920,'speech_start':0,'speech_end':1920,'end':'A','segments':[]}}]})
+        s=db.get(Entity,session['id']);client.service.db.change(s,{**s.data,'current':task['id']})
+    timeouts=[]
+    class Lip:
+        def __init__(self,*args,**kwargs):pass
+        def stream_bytes(self,job,timeout=30):
+            timeouts.append((job,timeout));yield b'x'
+    monkeypatch.setattr('backend.adapters.LocalLipSync',Lip)
+    for index in (0,1):
+        response=client.get(f'/api/live-media/{task["id"]}/{index}?epoch={session["epoch"]}')
+        assert response.status_code==200
+    assert timeouts==[('job0',client.service.config['timeouts']['model_cold_start_seconds']),
+                      ('job1',client.service.config['timeouts']['model_first_chunk_seconds'])]
 
 
 def test_candidates_capacity_excludes_accepted_task(client):
@@ -626,6 +1029,18 @@ def eventually(check,timeout=8):
     pytest.fail('等待异步状态超时')
 
 
+def wait_media(client, asset_id, timeout=20, avatar_id=None):
+    def check():
+        url='/api/assets?q='+asset_id+'&page=1'+(('&avatar_id='+avatar_id) if avatar_id else '')
+        items=client.get(url).json()['items']
+        row=next((a for a in items if a['id']==asset_id), None)
+        if not row:return None
+        if row.get('media_state')=='failed':
+            raise AssertionError(row.get('media_error') or row.get('error'))
+        return row if row.get('media_state')=='ready' else None
+    return eventually(check,timeout)
+
+
 @pytest.mark.parametrize('client',[True],indirect=True)
 def test_full_api_flow_from_real_mp4_to_background_scheduler(client,tmp_path):
     """从空安装走公开API；运行真实后台循环，软件消费确认不冒充设备播放。"""
@@ -638,8 +1053,12 @@ def test_full_api_flow_from_real_mp4_to_background_scheduler(client,tmp_path):
     batch=client.post('/api/import-batches',json={'purpose':'idle'}).json()
     imported=client.post(f"/api/import-batches/{batch['id']}/items/flow",files={'file':('flow.mp4',video.read_bytes(),'video/mp4')}).json()
     assert imported['status']=='incomplete' and not imported['enabled']
-    reference=client.get('/api/objects/'+imported['head']['checksum']).content
-    assert client.post('/api/pose-states/A/reference',files={'file':('a.png',reference,'image/png')}).status_code==200
+    imported=wait_media(client,'flow')
+    from PIL import Image
+    buffer=io.BytesIO();Image.new('RGB',(320,240),'green').save(buffer,'PNG');png=buffer.getvalue()
+    assert client.post('/api/assets/flow/endpoints/start',files={'file':('a.png',png,'image/png')}).status_code==200
+    assert client.post('/api/assets/flow/endpoints/end',files={'file':('b.png',png,'image/png')}).status_code==200
+    assert client.post('/api/pose-states/A/reference',files={'file':('a.png',png,'image/png')}).status_code==200
     values={k:imported[k] for k in ('name','purpose','category','emotions','description','start','end','confirmed','allow_speech',
                                    'allow_self_loop','natural_loop_confirmed','trim_start','trim_end','speed_min','speed_max')}
     values.update(start='A',end='A',confirmed=True,allow_self_loop=True,natural_loop_confirmed=True)
@@ -760,6 +1179,41 @@ def test_invalid_fault_ack_does_not_mutate_active_task(client):
     assert state['session']['status']=='running' and state['current']['played_pts']==1000
 
 
+def test_segment_buffer_startup_capacity_and_underrun():
+    from backend.lipsync import SegmentBuffer, BufferFull, BufferEmpty
+    buffer=SegmentBuffer(1000,2000)
+    buffer.push(24000)
+    assert not buffer.ready
+    buffer.push(24000)
+    assert buffer.ready
+    buffer.start()
+    buffer.push(48000)
+    assert buffer.full
+    with pytest.raises(BufferFull):
+        buffer.push(1)
+    buffer.consume(48000)
+    assert not buffer.full
+    buffer.finish()
+    with pytest.raises(BufferEmpty):
+        buffer.consume(96000)
+    assert buffer.underruns==1
+    assert buffer.state=='underrun'
+
+
+def test_speech_split_aligns_frames_to_tts_samples():
+    edges=[edge('a','A','A',duration=2,purpose='interaction',frame_count=50)]
+    samples=[48000,105600]
+    result=plan(edges,{'speaking':['a']},'A','A',sum(samples)/48000,5)
+    jobs=split_speech(result,samples)
+    assert jobs['frame_count']==(sum(samples)+1919)//1920
+    assert sum(s['frame_count'] for s in jobs['segments'])==jobs['frame_count']
+    assert jobs['segments'][0]['frame_count']==25
+    assert jobs['segments'][1]['frame_count']==55
+    assert jobs['segments'][0]['pts']==result['speech_start']
+    assert jobs['segments'][-1]['end_pts']==result['speech_end']
+    assert all(len(s['frames'])==s['frame_count'] for s in jobs['segments'])
+
+
 @pytest.mark.parametrize('speed',[.9,1.0,1.1])
 def test_frame_mapping_stays_inside_effective_crop(speed):
     asset=edge(duration=.21,trim_start=.1,trim_end=.31,frame_count=100,speed_min=speed,speed_max=speed)
@@ -768,3 +1222,155 @@ def test_frame_mapping_stays_inside_effective_crop(speed):
         assert all(2<=index<=7 for index in segment['source_indices'])
         assert segment['speed']==speed
     assert result['end_pts']>=result['speech_end']
+
+
+@pytest.mark.parametrize('tts_provider', ['qwen3_tts', 'mimo_tts'])
+def test_real_service_generates_video_and_requires_playback_ack(client, tmp_path, monkeypatch, tts_provider):
+    import av
+    from PIL import Image
+    seed(client)
+    source = tmp_path / 'source.mp4'
+    with av.open(str(source), 'w') as output:
+        stream = output.add_stream('libx264', rate=24)
+        stream.width, stream.height, stream.pix_fmt = 128, 96, 'yuv420p'
+        for n in range(48):
+            frame = av.VideoFrame.from_image(Image.new('RGB', (128, 96), (n * 4, 40, 90)))
+            for packet in stream.encode(frame):
+                output.mux(packet)
+        for packet in stream.encode(None):
+            output.mux(packet)
+    obj = client.service.store.put(source.open('rb'), 1024**2)
+    with client.service.db.transaction() as db:
+        asset = db.get(Entity, 'a')
+        asset.data = {**asset.data, 'object': obj, 'fps': 24, 'frame_count': 49,
+                      'duration': 2.04, 'source_duration': 2.04, 'trim_end': 2.04}
+        for id, provider in [('llm','deepseek'), ('tts',tts_provider), ('lip_sync','musetalk')]:
+            row = db.get(Entity, id)
+            row.data = {**row.data, 'provider': provider, 'endpoint': 'http://test', 'model': 'test'}
+    client.service.simulation = False
+    monkeypatch.setattr(client.service.vault, 'get', lambda _: 'test-key')
+    monkeypatch.setattr('backend.service.DeepSeek', lambda *args: client.service.mock)
+    calls = []
+    constructors = []
+    class TTS:
+        def __init__(self, *args): constructors.append(args)
+        def synthesize(self, text, **options):
+            calls.append(('tts', options))
+            return client.service.mock.speech(text, 'test', '平静')[0], {}
+    class Lips:
+        def __init__(self, *args): pass
+        def render(self, video, audio, **options):
+            assert Path(audio).exists() and not options['cancelled']()
+            calls.append(('lips', options['options']))
+            return Path(video).read_bytes()
+    monkeypatch.setattr('backend.service.LocalTTS', TTS)
+    monkeypatch.setattr('backend.service.MiMoTTS', TTS)
+    monkeypatch.setattr('backend.service.LocalLipSync', Lips)
+    session = client.post('/api/sessions/start', headers={'Idempotency-Key': 'real'}).json()
+    assert client.get('/api/sessions/current').json()['idle_clips'][0]['object'] == obj
+    assert send(client).status_code == 200
+    task = ready_task(client)
+    assert not task['simulation'] and task['video']['size'] > 0
+    assert any('校正旧元数据' in reason for reason in task['plan']['degraded'])
+    client.service.tick()
+    video = client.get('/api/objects/' + task['video']['checksum'])
+    assert video.status_code == 200 and video.headers['content-type'] == 'video/mp4'
+    assert client.service.status()['current']['status'] == 'ready'
+    assert [stage for stage, _ in calls] == ['tts', 'lips']
+    assert len(constructors[0]) == (3 if tts_provider == 'mimo_tts' else 2)
+    assert ack(client, session, task, task['plan']['end_pts']).status_code == 200
+    assert client.service.status()['current'] is None
+
+
+def test_video_decoder_is_bounded_and_cancellation_stops_old_stream(tmp_path):
+    import av
+    from PIL import Image
+    from workbench.video import VideoFrames
+    path = tmp_path / 'clip.mp4'
+    with av.open(str(path), 'w') as output:
+        stream = output.add_stream('libx264', rate=25)
+        stream.width, stream.height, stream.pix_fmt = 64, 48, 'yuv420p'
+        for n in range(25):
+            for packet in stream.encode(av.VideoFrame.from_image(Image.new('RGB', (64, 48), 'red'))):
+                output.mux(packet)
+        for packet in stream.encode(None):
+            output.mux(packet)
+    decoder = VideoFrames()
+    decoder.open(path)
+    deadline = time.monotonic() + 3
+    while decoder.frames.qsize() < 4 and time.monotonic() < deadline:
+        time.sleep(.01)
+    assert decoder.frames.qsize() == 4
+    assert decoder.present(0) is not None
+    assert not decoder.done
+    while not decoder.done and time.monotonic() < deadline:
+        decoder.present(48000)
+        time.sleep(.01)
+    assert decoder.done and decoder.frames.qsize() <= 4
+    generation = decoder.generation
+    decoder.stop()
+    assert decoder.generation != generation and decoder.last is None
+    from backend.runtime_media import pad_result_tail
+    timeline = {'end_pts': 26 * 1920, 'degraded': []}
+    padded = pad_result_tail(path.read_bytes(), timeline)
+    with av.open(io.BytesIO(padded)) as source:
+        assert sum(1 for _ in source.decode(video=0)) == 26
+    assert timeline['degraded']
+    with pytest.raises(ValueError):
+        pad_result_tail(path.read_bytes(), {'end_pts': 28 * 1920, 'degraded': []})
+
+
+def test_message_ttl_uses_precise_received_time(client):
+    started(client)
+    message = send(client).json()
+    with client.service.db.transaction() as db:
+        row = db.get(Entity, message['id'])
+        # 模拟MySQL历史FLOAT列把Unix时间戳舍入到很久之前，JSON接收时间仍精确。
+        row.created = round(time.time() - 3600, -4)
+    ready_task(client)
+    with client.service.db.transaction() as db:
+        assert db.get(Entity, message['id']).status != 'expired'
+
+
+def test_mimo_settings_catalog_preview_and_voice_migration(client, monkeypatch):
+    seed(client)
+    assert client.put('/api/model-services/tts', json={'provider': 'mock', 'api_key': 'old-key'}).status_code == 200
+    values = {'provider': 'mimo_tts', 'endpoint': 'https://api.xiaomimimo.com/v1', 'model': 'mimo-v2.5-tts'}
+    changed = client.put('/api/model-services/tts', json=values)
+    assert changed.status_code == 200 and not changed.json()['has_key']
+    assert client.get('/api/voices').json()['modes'] == ['preset']
+    assert '冰糖' in [v['id'] for v in client.get('/api/voices').json()['preset']['items']]
+    assert client.post('/api/voices/roll', json={}).status_code == 409
+    avatar = client.get('/api/avatar').json()
+    fields = ('name','persona','voice','voice_mode','voice_params','voice_service_version','idle_pool','speaking_pool','memory_rounds','overlay')
+    avatar = {k:avatar[k] for k in fields}
+    avatar.update(voice='冰糖', voice_mode='preset', voice_params={})
+    assert client.put('/api/avatar', json=avatar).status_code == 409
+    avatar['voice_service_version'] = changed.json()['version']
+    assert client.put('/api/avatar', json=avatar).status_code == 200
+    client.service.simulation = False
+    # 缺少密钥明确返回错误，失败后试听锁必须释放。
+    preview = {'text': '你好', 'voice': '冰糖', 'voice_params': {}}
+    assert 'API Key' in client.post('/api/voice-preview', json=preview).json()['detail']
+    assert not client.service.preview_active
+    calls = []
+    def synthesize(self, text, **options):
+        calls.append((self.model, text, options))
+        return client.service.mock.speech(text, 'test', '平静')[0], {'X-Voice': '冰糖'}
+    monkeypatch.setattr('backend.mimo_tts.MiMoTTS.synthesize', synthesize)
+    response = client.post('/api/voice-preview', json=preview)
+    assert response.status_code == 200 and response.content[:4] == b'RIFF'
+    assert response.headers['X-Simulation'] == 'false'
+    checked = client.post('/api/model-services/tts/check')
+    assert checked.status_code == 200 and checked.json()['checked']
+    values['model'] = 'mimo-v2.5-tts-voicedesign'
+    changed = client.put('/api/model-services/tts', json=values)
+    assert client.get('/api/voices').json()['modes'] == ['design']
+    avatar.update(voice='', voice_mode='design', voice_service_version=changed.json()['version'])
+    assert client.put('/api/avatar', json=avatar).status_code == 409
+    avatar['voice_params'] = {'description':'年轻明亮的中文女声', 'instruct': '自然亲切'}
+    assert client.put('/api/avatar', json=avatar).status_code == 200
+    response = client.post('/api/voices/preview', json={'text':'保持原文', 'params':avatar['voice_params']})
+    assert response.status_code == 200 and calls[-1][0] == values['model']
+    assert calls[-1][2]['description'] == '年轻明亮的中文女声'
+    assert 'seed' not in calls[-1][2]

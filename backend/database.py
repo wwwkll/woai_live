@@ -4,6 +4,7 @@ import uuid
 from contextlib import contextmanager
 from sqlalchemy import JSON, Float, Integer, String, UniqueConstraint, create_engine, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
+from sqlalchemy.pool import NullPool
 from .config import database_url
 
 
@@ -22,8 +23,8 @@ class Entity(Base):
     parent: Mapped[str | None] = mapped_column(String(64), index=True)
     status: Mapped[str] = mapped_column(String(32), default='new', index=True)
     version: Mapped[int] = mapped_column(Integer, default=1)
-    created: Mapped[float] = mapped_column(Float, default=time.time)
-    updated: Mapped[float] = mapped_column(Float, default=time.time)
+    created: Mapped[float] = mapped_column(Float(precision=53), default=time.time)
+    updated: Mapped[float] = mapped_column(Float(precision=53), default=time.time)
     data: Mapped[dict] = mapped_column(JSON, default=dict)
 
 
@@ -31,7 +32,7 @@ class Event(Base):
     __tablename__ = 'events'
     seq: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     event_id: Mapped[str] = mapped_column(String(64), unique=True, default=uid)
-    time: Mapped[float] = mapped_column(Float, default=time.time)
+    time: Mapped[float] = mapped_column(Float(precision=53), default=time.time)
     kind: Mapped[str] = mapped_column(String(80), index=True)
     session_id: Mapped[str | None] = mapped_column(String(64), index=True)
     task_id: Mapped[str | None] = mapped_column(String(64), index=True)
@@ -54,7 +55,8 @@ def dump(row):
 
 class Database:
     def __init__(self, config):
-        self.engine = create_engine(database_url(config), pool_pre_ping=True)
+        options = {'poolclass': NullPool} if config['database']['driver'] == 'sqlite' else {}
+        self.engine = create_engine(database_url(config), pool_pre_ping=True, **options)
         self.factory = sessionmaker(self.engine, expire_on_commit=False)
 
     @contextmanager
@@ -87,7 +89,9 @@ class Database:
 
     @staticmethod
     def event(db, kind, data=None, session_id=None, task_id=None):
-        row = Event(kind=kind, data=data or {}, session_id=session_id, task_id=task_id)
+        now = time.time()
+        row = Event(kind=kind, time=now, data={**(data or {}), 'recorded_at': now},
+                    session_id=session_id, task_id=task_id)
         db.add(row)
         db.flush()
         return row.seq

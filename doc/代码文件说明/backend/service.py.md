@@ -8,13 +8,108 @@
 
 ## 入口、处理与约束
 
-Service方法以RLock加数据库事务保护状态；模型/测试音在事务外线程生成。selected冻结人设音色和版本，最多当前加下一任务；候选60秒过期、容量100、最新有效优先，同次提交Receipt去重。暂停排空接纳任务，结束取消未播任务并冻结期限。
+Service方法以RLock加数据库事务保护状态；模型/测试音在事务外线程生成。selected冻结人设音色和版本，会话保存`current`与`queue`等待队列，默认最多3条已接纳任务同时处于判断/生成/待播阶段；候选60秒过期、容量5、按接收时间先进先出，同次提交Receipt去重。暂停排空已接纳任务，结束取消全部等待任务并冻结期限。
+
+模型服务按llm/tts/lip_sync保存：tts允许mock、qwen3_tts与mimo_tts，lip_sync允许mock与musetalk；本地服务保存时校验http(s)地址，检查时分别调用TTS的`/health`和对口型的`/v1/capabilities`判定可用性。
+
+素材端点改为全手动：导入不再自动截取首尾帧，批量选择的起/终姿态参考图直接作为 head/tail，未选择则留空待手动上传；导入失败仍保留已上传对象与可读元数据。`upload_endpoint` 允许逐项手动上传首/尾帧，上传后清除错误但必须重新确认端点。
+
+音色为选填：readiness不再强制voice，仅在预设音色且已选择时校验模拟音色与服务版本。voice_catalog返回预设音色目录与抽卡参数；roll_voice随机生成voice/gender/age/accent/language/instruct/seed/temperature/top_k/top_p，按seed可复现；preview_design优先调用本地TTS服务并把24kHz结果重采样到48kHz，同时回传服务实际选用的音色标签，未配置真实服务时才退回模拟测试音。
 
 ## 验证与限制
 
-tick只发播放offer，不凭生成完成标已播；acknowledge按epoch/task/消费PTS确认开播、句段及完成，记忆只取实际完整播出内容。消费停滞/超时报错，重启不重播。真实模式显式禁止走模拟生成。测试覆盖生命周期和故障；滚动生成、实际待机游标预约、准备位GPU优先级尚未接入。
+tick只发播放offer，不凭生成完成标已播；acknowledge按epoch/task/消费PTS确认开播、句段及完成，记忆只取实际完整播出内容。消费停滞/超时报错，重启不重播。真实模式显式禁止走模拟生成。测试覆盖生命周期和故障；滚动生成、实际待机游标预约、准备位GPU优先级尚未接入。本地对口型已接入文件式会话链路，完整流式媒体桥尚未完成。
 
 携带fault的确认也先校验单调/范围并保存该次消费位置和完整句段，再进入失败终态，保留最新实际已播内容；不合法的倒退故障回报不会改变任务。已有完整模拟API后台循环、事务故障、部分句段与迟到生成测试。
 
 消息收据在活动会话状态校验前检查：已成功提交在暂停后的重试返回原编号，同键不同内容明确拒绝；新提交仍只允许运行中。并发同键及不同键开始测试证明不创建重复会话。重启未完成任务标失败时同步关联消息终态；模型调用前按任务冻结的memory_rounds裁剪完整问答，0表示传空上下文。上述边界均有回归测试。
 
+
+检查为可选诊断：readiness 返回 ok（诊断是否无预警）、can_start=true、warnings 与空 errors；开始/恢复保存预警但不据此拒绝。检查失败会预警，实际媒体请求失败明确回报。check_asset 仅文件读取失败影响可用性，首尾未确认和超过3秒写入 warnings，保留已启用开关；真实模式不再要求预先口型准备，lip_ready 仅兼容旧数据。
+
+
+真实任务现经DeepSeek生成决策、冻结音色参数调用LocalTTS、经runtime_media编排源视频并交LocalLipSync生成口型视频，不再无条件拒绝真实模式。视频对象持久写入task.video，simulation按实际模式记录；迟到结果仍以任务状态拒绝。status提供idle_clips受管视频清单及task_error，前台能显示实际失败原因。文件下载/待机片段切入在首次播放前有最多60秒宽限，开播后恢复原消费停滞阈值；失败不伪装成模拟成功。弹幕候选排序和TTL使用JSON内received_at精确时间，规避已有MySQL FLOAT时间列舍入导致新弹幕立即过期；未迁移或修复历史时间列。
+
+
+## 云端TTS与音色能力
+
+tts同时支持mimo_tts、qwen3_tts和模拟后端。tts_client统一构造真实客户端，服务检查、设计试听和正式prepare共用该工厂；MiMo检查执行最小短句合成。voice_catalog按MiMo模型返回单一支持模式与对应目录，roll_voice拒绝MiMo抽卡。save_avatar核对MiMo配置版本、模式、音色及参数；save_service校验MiMo模型和基础地址，切换提供商清除旧凭据引用，相同提供商密钥留空沿用。MiMo实际生成失败明确报错，不回退模拟。离线API及链路分派测试通过；预置模型已用真实凭据完成本机短句播放，VoiceDesign与目标机效果仍待实测。
+
+## 逐句提前开播与阶段诊断（2026-10-17）
+
+真实模式改用stream_performance逐自然句发布。media_chunks携带index/offset/final、局部plan、音频与video；任务plan与segments仅追加已发布内容，末句发布及API成功渲染后设置generation_complete；不能只凭流描述发布就宣称全部生成完成。首句ready即可转current，后句继续生成；当前任务未生成完前不占用第二个准备位。最多两句未消费，生产者按消费PTS背压；生成和背压均有期限。逐句ack使用累计PTS及chunk_index，不能跳过前句、倒退或超出已发布范围；generation_complete之前不会完成任务或提交完整记忆。后段失败将当前会话置故障，保留已播句段；取消与停机拒绝迟到结果。后句未及时就绪时仅在预留合法出口转待机，等待超过model_first_chunk_seconds按无进展故障处理；结束会话时未生成完的当前回复使用hard limit，不以首句长度误判排空期限。playing_chunk_index避免后句预生成导致弹幕提前显示。工作线程有界跟踪并在shutdown中停止后续发布。
+
+
+## 流式与动作完整性修正（2026-10-17）
+
+修正灰屏：当前句末等待与generation_complete解耦；后句刚发布时从submitted_at起重新计切入宽限，不把生成等待误作设备停滞。ack.buffering可启用有限缓冲宽限，仍不得凭心跳伪造PTS。流式生成迭代器既处理流描述也处理render_complete事件；complete_chunk在末句API成功后封口，若完整动作已被消费，仅重用持久化消费确认结束任务。status返回stream_settings供工作台使用。speech.stream_submitted/ready_at是媒体描述就绪，buffer_ready_at才是客户端解码缓冲到齐；原speech.segment_ready仅用于完整单句兼容分支。
+
+GFPGAN配置：lip_sync服务保存gfpgan，public_service为旧记录补默认false；未提交时保留旧值，其他服务提交该字段明确拒绝。沿用unlocked会话锁。tick在接纳快照冻结lip_sync_options.gfpgan和服务版本，prepare将该值交给LocalLipSync，防止任务配置漂移；不改TTS或现场配置。
+
+ACK持久化最近player_state及接收时间，每秒最多一条playback.device_state（故障回报可额外记录）；状态遥测不会刷新消费heartbeat。无进展故障前记录playback.watchdog，包括累计played_pts/end_pts、超时年龄、最新遥测及ACK年龄，便于区分设备停滞与确认断联。
+
+## 云端TTS句间流水线（2026-10-17）
+
+prepare的流式分支不再用`pending_render`跳过消费背压。发布一句后立即拉取下一句；只有当全部句段发布完，才持续拉取`render_complete`事件并调用complete_chunk。这样云端TTS/底片编码可与上一句MuseTalk渲染重叠；未消费句上限由`scheduler.render_ahead`控制（默认3），防止MuseTalk排队无限增长。
+
+迭代器在`finally`中显式`close()`，异常、取消或任务终态都会触发生成器清理未完成口型任务及临时目录。每个`next(iterator)`前仍设置完整请求期限；背压等待仍受`model_request_total_seconds`约束。末句`generation_complete`继续要求API渲染完成，不能用流描述发布代替。
+
+## 回复边界只等提交（2026-10-18）
+
+现场4条回复的MuseTalk任务在回复边界出现3～4秒空档：上一条最后一句已提交，但`wait_generation`仍等它的`generation_complete`，而该字段只在最后一句口型渲染完成后才置真。现`publish_chunk`在发布`final=true`的末句时写入`planning_complete=true`，`wait_generation`优先用它返回；提交顺序仍由MuseTalk FIFO和平台逐句发布保证，后一条回复可以立即入队渲染。任务完成条件不变，仍要求末句API成功且完整动作被消费。
+
+`status.idle_clips`增加`purpose`字段，工作台据此在等待下一句/下一条回复时优先选择`transition`或最短的待机片段；只影响播放端衔接选择，不改变素材、姿态图或服务端调度。
+
+## 逐句时长贴合配置（2026-10-18）
+
+prepare构造`stream_performance`时从任务快照读取`fit_speed_max`，缺失时回退`choreography.fit_speed_max`（默认1.3）。Service不直接选择素材或速度，只把全局尾段加速上限传给逐句编排；数组/会话/播放状态结构不变。新增`playback_settings`实体与`/api/playback-settings`读写接口，接纳任务时把当前值冻结进`snapshot.fit_speed_max`，只影响后续任务。工作台跨回复预载使用现有`status.next`完整任务数据和`/api/live-media`已允许current/next的限制，无需新增后端媒体端点。
+
+## 编排游标、近期片段与动作目录（2026-10-17）
+
+接纳任务时快照新增`actions`：从已启用且可用的说话素材中取自动说话候选优先的小目录，最多24项，包含编号、类别、情绪、用途和描述，供LLM精确指定；不再只让模型看到类别名称。素材不存在时编排器记录“指定素材无效”。
+
+prepare以会话`cursor`（上次任务结束姿态）作为规划起点，以会话冻结`entry`作为合法结束姿态；任务完成后把plan.end写回cursor。`recent`保存最近3个有声主体素材编号，`usage`累计各主体实际播放次数：任务完成时从实际时间线的lip段追加，逐句生成时runtime_media也会在句间传递。这样跨任务和同一回复内部都遵守近期避重与累计使用次数，而不是只靠单次plan内的used集合。
+
+## 冷启动首块宽限（2026-10-17）
+
+任务尚未开播且已有口型分片时，`tick`的看门狗使用`timeouts.model_cold_start_seconds`（默认90，旧配置缺失按90读取），覆盖MuseTalk懒加载、首帧预处理和冷缓存；后续分片仍按`model_first_chunk_seconds`（默认30）处理。`status.stream_settings`新增`cold_start_seconds`供工作台对首个口型分片设置读取期限。只放宽开播前首块，不改变开播后的消费停滞阈值。
+
+## 句段播放阶段计时
+
+前句完整消费后，第一次收到新chunk_index的合法确认设置playback_phase_started并记录playback.chunk_started，不增加PTS或刷新消费heartbeat。watchdog同时考虑最后消费进展和最近一次真实句段切换，防止新句零PTS确认瞬间沿用前句等待年龄误报；重复确认不能延长阶段期限。相同PTS的旧句迟到ACK返回stale且不回退playing_chunk_index；原倒退/越界校验保留。
+
+## 口型帧率与高级切点（2026-10-18）
+
+`save_service`接受lip_sync的`render_fps`，只允许12或25，其他服务提交该字段明确拒绝；未提交时保留旧值，`public_service`为旧记录补25。接纳任务快照冻结`lip_sync_options={gfpgan,render_fps}`，prepare据此设置LocalLipSync，任务执行期间不读取后续配置变化。prepare同时从lip_sync实体读取可选的`stream_preset`/`stream_crf`，缺省为`veryfast`/`20`，交给LocalLipSync随流式任务提交；它们只影响编码速度与画质，不改变帧数、音频、口型推理或prepare缓存键。
+
+`edit_asset`校验内部循环区间和安全结束点：区间必须满足`0≤起点＜终点≤有效片段时长`且至少一帧，安全点必须位于有效片段内；存在任一高级切点时必须`advanced_confirmed=true`。裁剪或有效终点变化会清空循环区间、安全结束点和高级确认，并要求重新确认端点，避免把旧帧位置套到新裁剪上。`idle_selected`在活动会话代次匹配、素材仍启用且用途为待机或该素材在会话`idle_pool`中时记录`playback.idle_selected`，供重放工作台实际选择的待机片段。允许`idle_pool`中的互动素材作为待机使用，是因为工作台实际按姿态回路播放它；此前只校验`purpose='idle'`会拒绝4.04秒短视频的选择记录，日志只剩10.04秒长片段。
+
+## 任意视频导入与缓存流水线（2026-10-18）
+
+`import_item`接受常见视频容器（MP4/MOV/MKV/WebM/AVI/MTS等），上传后只保存原片和源元数据，返回`media_state='queued'`，不再同步阻塞转码。后台`pipeline`线程串行执行：原片→25fps CFR代理→MuseTalk `/v1/avatars/prepare`素材缓存；状态依次为`queued/transcoding/caching/ready/failed`。发声素材还记录`lip_cache_state`、缓存key、帧数、耗时和服务版本；非发声素材或模拟模式跳过口型缓存。
+
+只有`media_state='ready'`且发声素材`lip_cache_state`为`ready/skipped`时，素材才允许启用并进入编排；`check_asset`、`/api/assets/{id}/enabled`、`/api/pool-options`和编排器都会拒绝未完成项。失败保留原片和错误，可用`POST /api/assets/{id}/cache`重新排队。真实模式启动时把缺少状态的存量素材和中断在`queued/transcoding/caching`的素材重新排队；单卡下缓存串行，避免并发准备MuseTalk素材。
+
+## 回答、语音与渲染队列（2026-10-18）
+
+回答队列由候选消息组成，`scheduler.candidate_limit`默认5，超出时淘汰最早候选；尚未接纳的弹幕按接收顺序保留。`tick`在等待队列未满（默认`scheduler.prepare_slots=3`）时接纳新候选，不再等待当前任务`generation_complete`，因此当前回复仍在渲染时就能为后续多条回复做LLM和语音准备。会话数据同时保存`queue`列表和`next`别名（`queue[0]`），旧接口与工作台仍可读取`next`。
+
+每条新任务的`depends_on`指向等待队列最后一条（队列为空时指向`current`），形成严格的渲染提交链。`prepare`分为两段：语音准备和渲染提交。云端TTS（`parallel=True`）且任务有`depends_on`时，先用`prepare_speech`并发合成整条回复；该函数返回按句序排列的`(音频对象, 样本数)`元组列表，写库时转成`prepared_audio`字典列表，传给`stream_performance`时仍使用原始元组列表，不能再按字典键索引。多条等待任务的语音预合成由`speech_lock`串行进入，避免同时打满云端或本地资源。随后调用`wait_generation`等待依赖任务完成全部句段规划，才按句序向MuseTalk提交。这样语音可以与上一条渲染重叠，而MuseTalk队列顺序仍与播放顺序一致。本地单线程TTS仍走逐句合成，避免首句被后句TTS拖慢；没有依赖的任务也保持原逐句流式路径。
+
+`stream_performance`的未消费句上限由`scheduler.render_ahead`（默认3）控制，比原固定2更深，便于在播放消费前保持MuseTalk队列非空。`status()`新增`queues.reply/waiting/speech/render`：reply列出候选弹幕，waiting列出当前`queue`中的已接纳任务，speech列出尚未发布为句段的已决策句子及预合成状态，render列出已提交但未完成渲染的口型任务。结束会话会取消全部waiting任务；故障和退出同样清空队列。
+
+## 多数字人档案（2026-10-18）
+
+`avatar(db, avatar_id)`未指定时优先活动会话的`avatar_id`，否则取创建最早的默认数字人；显式编号严格校验。`create_avatar`要求名称1～30字且全局不重复，创建空`Avatar`和本人物默认姿态；`delete_avatar`要求无活动会话且至少保留一个，素材标记`removed`并停用、姿态删除、原对象与历史保留。`initialize`把缺少`avatar_id`的存量素材、姿态和批次回填到默认数字人；`owner_id`在读取时也把缺失归属当作默认数字人，兼容旧数据和直接写入的测试数据。
+
+`assets`、`check_library`、`readiness`、`start`均按数字人取素材；导入批次创建时冻结`avatar_id`，批次素材继承该归属。`save_avatar`只锁定正在开播数字人的名称和初始待机动作，其他人物的配置可继续编辑但不改变会话。会话数据新增`avatar_id/avatar_name`，`prepare`显式按会话数字人取素材和候选，`status`返回的`avatar`与`idle_clips`也随之切换。新增回归覆盖第二数字人开播、素材隔离、运行中改名/删除拒绝、结束后删除及至少保留一个。
+
+`auto_pools(db, avatar, exclude=None)`按素材自动派生候选：待机候选为可用的待机/衔接素材，说话候选为可用且允许说话的素材；保存人物时覆盖旧池字段，`check_library`、任务快照、待机看门狗和素材移除检查统一使用。`initial_idle`保存时校验为可用的待机/衔接素材；开始会话时若仍在可达待机集合内，就用其起始姿态作为入口，否则回退自动入口并写入预警。会话保存`initial_idle`，`status`把它交给工作台，工作台只在第一次待机选择时优先该片段，之后仍实时避重编排。
+
+## 多分辨率代理与口型缓存（2026-10-18）
+
+素材数据新增`resolution`（当前预设）和`variants`（每个预设的代理、宽高、帧数、时长及口型缓存状态）。`process_media(id, resolution=None)`按指定预设从原片转码并调用MuseTalk `prepare_avatar`，把结果写入对应变体；只有任务预设仍等于素材当前预设时才更新顶层`proxy/width/height/fps/duration/frame_count/lip_cache_*`，播放、编排和启用继续使用顶层字段。`assets()`用`public_asset`把`variants`压成`variant_states`摘要，避免列表返回多份代理对象。`available_resolutions(db, avatar_id)`按当前数字人素材的`source_width/source_height`去重，返回默认预设和自定义分辨率计数；当前自定义值若对应源素材已移除也保留并标注。`set_resolution(avatar_id, resolution)`更新人物`render_resolution`，已就绪变体直接切换、未就绪变体排队重转码并停用素材；旧变体保留，切回时不重复转码。切换时记录`restore_enabled`，新变体音视频和口型缓存完成后自动恢复原来的启用状态；失败保留标记，重试成功后再恢复，启动恢复流程也会处理未完成的标记。自定义`custom:宽x高`必须匹配该数字人某个源视频的宽高；`process_media`用`media.resolution_box`解析预设和自定义值。流水线队列传`(asset_id, resolution)`，新导入读取人物当前预设。`retry_media`与`initialize`同样按变体恢复；旧素材启动时把当前代理补成对应预设变体。
+
+## 素材中文名与英文编码（2026-10-18）
+
+导入时`name`仍取原文件名（允许中文），`filename`保存原文件名；`import.item_*`事件同时记录素材实际归属的`avatar_id`，用于追查批次落点。新增只读`code=VID-<id的SHA-256前12位大写>`，内部id、对象key和缓存键继续使用ASCII。`assets()`为旧记录按同一规则补算`code`，不写回数据库。`status()`新增`asset_labels`，把当前数字人素材的`name/code`映射给工作台；播放队列优先显示中文名。素材改名只改变`name`，不改编码、对象或缓存。回归覆盖中文文件名导入、中文改名、编码ASCII稳定及中文搜索。
