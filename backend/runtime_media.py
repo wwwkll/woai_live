@@ -410,7 +410,7 @@ def stream_performance(request, snapshot, assets, pools, tts, lips, store, cache
                 result = render_performance(sentence, snapshot, assets, pools, tts, lips, store, cache_root,
                                             cancelled, sentence_report, fit_speed_max=fit_speed_max)
                 timeline = result['plan']
-                lip_assets = [s['asset_id'] for s in timeline['segments'] if s.get('mode') == 'lip']
+                lip_assets = [s['asset_id'] for s in timeline['segments']]
                 recent = (recent + lip_assets)[-3:]
                 for asset_id in lip_assets:
                     usage[asset_id] = usage.get(asset_id, 0) + 1
@@ -424,7 +424,7 @@ def stream_performance(request, snapshot, assets, pools, tts, lips, store, cache
                                                   sentence_report, audio=speech_audio,
                                                   fit_speed_max=fit_speed_max)
             timeline = result['plan']
-            lip_assets = [s['asset_id'] for s in timeline['segments'] if s.get('mode') == 'lip']
+            lip_assets = [s['asset_id'] for s in timeline['segments']]
             recent = (recent + lip_assets)[-3:]
             for asset_id in lip_assets:
                 usage[asset_id] = usage.get(asset_id, 0) + 1

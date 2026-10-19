@@ -12,7 +12,7 @@ Service方法以RLock加数据库事务保护状态；模型/测试音在事务�
 
 模型服务按llm/tts/lip_sync保存：tts允许mock、qwen3_tts与mimo_tts，lip_sync允许mock与musetalk；本地服务保存时校验http(s)地址，检查时分别调用TTS的`/health`和对口型的`/v1/capabilities`判定可用性。
 
-素材端点改为全手动：导入不再自动截取首尾帧，批量选择的起/终姿态参考图直接作为 head/tail，未选择则留空待手动上传；导入失败仍保留已上传对象与可读元数据。`upload_endpoint` 允许逐项手动上传首/尾帧，上传后清除错误但必须重新确认端点。
+素材导入不自动识别，批量选择的起/终姿态参考图直接作为 head/tail，未选择可手动上传或点击检查提取实际端点；导入失败仍保留已上传对象与可读元数据。`upload_endpoint` 允许逐项手动上传首/尾帧，上传后清除错误但必须重新确认端点。
 
 音色为选填：readiness不再强制voice，仅在预设音色且已选择时校验模拟音色与服务版本。voice_catalog返回预设音色目录与抽卡参数；roll_voice随机生成voice/gender/age/accent/language/instruct/seed/temperature/top_k/top_p，按seed可复现；preview_design优先调用本地TTS服务并把24kHz结果重采样到48kHz，同时回传服务实际选用的音色标签，未配置真实服务时才退回模拟测试音。
 
@@ -58,7 +58,7 @@ prepare的流式分支不再用`pending_render`跳过消费背压。发布一句
 
 现场4条回复的MuseTalk任务在回复边界出现3～4秒空档：上一条最后一句已提交，但`wait_generation`仍等它的`generation_complete`，而该字段只在最后一句口型渲染完成后才置真。现`publish_chunk`在发布`final=true`的末句时写入`planning_complete=true`，`wait_generation`优先用它返回；提交顺序仍由MuseTalk FIFO和平台逐句发布保证，后一条回复可以立即入队渲染。任务完成条件不变，仍要求末句API成功且完整动作被消费。
 
-`status.idle_clips`增加`purpose`字段，工作台据此在等待下一句/下一条回复时优先选择`transition`或最短的待机片段；只影响播放端衔接选择，不改变素材、姿态图或服务端调度。
+`status.idle_clips`增加`purpose`字段，工作台据此在等待下一句/下一条回复时对同评分候选偏好`transition`或短待机；组/成员评分和硬约束先于该平手规则。
 
 ## 逐句时长贴合配置（2026-10-18）
 
@@ -66,7 +66,7 @@ prepare构造`stream_performance`时从任务快照读取`fit_speed_max`，缺�
 
 ## 编排游标、近期片段与动作目录（2026-10-17）
 
-接纳任务时快照新增`actions`：从已启用且可用的说话素材中取自动说话候选优先的小目录，最多24项，包含编号、类别、情绪、用途和描述，供LLM精确指定；不再只让模型看到类别名称。素材不存在时编排器记录“指定素材无效”。
+接纳任务时actions由action_catalog.build_catalog构建当前人物全部未移除视频介绍，按组组织且保留所有成员完整描述，不再按24项或80字符截断。冻结action_catalog_version=2及llm_input_budget_bytes。ContextBudgetError只记录一次CONTEXT_BUDGET_EXCEEDED并明确终止，不重复调用模型或继续语音；其他模型结构错误仍沿用有限重试。实际选择保留原组/视频评分及衔接约束。
 
 prepare以会话`cursor`（上次任务结束姿态）作为规划起点，以会话冻结`entry`作为合法结束姿态；任务完成后把plan.end写回cursor。`recent`保存最近3个有声主体素材编号，`usage`累计各主体实际播放次数：任务完成时从实际时间线的lip段追加，逐句生成时runtime_media也会在句间传递。这样跨任务和同一回复内部都遵守近期避重与累计使用次数，而不是只靠单次plan内的used集合。
 
@@ -113,3 +113,19 @@ prepare以会话`cursor`（上次任务结束姿态）作为规划起点，以�
 ## 素材中文名与英文编码（2026-10-18）
 
 导入时`name`仍取原文件名（允许中文），`filename`保存原文件名；`import.item_*`事件同时记录素材实际归属的`avatar_id`，用于追查批次落点。新增只读`code=VID-<id的SHA-256前12位大写>`，内部id、对象key和缓存键继续使用ASCII。`assets()`为旧记录按同一规则补算`code`，不写回数据库。`status()`新增`asset_labels`，把当前数字人素材的`name/code`映射给工作台；播放队列优先显示中文名。素材改名只改变`name`，不改编码、对象或缓存。回归覆盖中文文件名导入、中文改名、编码ASCII稳定及中文搜索。
+
+## 单条检查的姿态建议
+
+`check_asset` 对未确认素材调用 `pose_matching.recognize`：只读取同数字人参考图，锁内冻结素材/参考版本，事务外解码原视频并比较，写回前核对素材版本和完整参考集合；变化则返回冲突，禁止旧结果覆盖新编辑。结果保存于 `endpoint_recognition`，`observed_head/observed_tail` 单独保存真实端点。只填空白或此前自动填写且未人工覆盖的姿态；手动或批次设置、已存在 head/tail 保留。确认后跳过识别；识别不会设置 confirmed、循环确认或新启用授权。识别失败清除旧建议并增加预警，保留手动处理入口。
+
+`edit_asset` 人工确认时将起止姿态纳入 overrides；裁剪清除旧识别证据、auto_endpoint_sides 标记的自动端点图片与自动标记并使确认失效，手动图片保留。`upload_endpoint` 记录手动上传侧。`asset.checked` 事件记录算法、候选、相似分、实际位置、应用情况或失败提示，不记录文件系统路径和凭据。验证见 tests/test_pose_matching.py；生成模型输出的实际命中率尚未验证。
+
+## 视频组与加权评分（2026-10-19）
+
+视频组CRUD、上传归组、移组/拆组与共享字段保护通过VideoGroup/video_groups助手实现；单视频编辑同步组，多成员共享字段只允许组统一改动，规则改变后取消成员确认和启用。辅助识别多成员组仅展示建议，不单独改共享规则。实际消费以played_asset_indices去重记录所有片段；完成和故障不再重复计数。待机使用selection_id收据去重。scheduling_history把前面非终态任务未消费计划作为临时预约，刷新后续请求；实际usage和临时预约分开。动作目录按组去重，评分配置冻结到接纳快照，状态提供当前待机权重与组映射。
+
+依据：[视频组与评分调度](../../版本/v0.5/技术方案/视频组与评分调度.md)。验证见tests/test_video_groups.py及既有核心/流式回归；运行环境初始化及真实播放仍待执行。
+
+## 策划成品上传关联
+
+import_item从批次defaults额外预填description，仍由原链路处理实际视频。落库事务中调用planning.record_upload，按planning_card_id与planning_script_revision保存成品关联，浏览器关闭后也可恢复验收入口。策划批次auto_enable=false，预填首尾不能替代真实端点检查与人工confirmed。共享组规则继续由原归组检查保证。相关验证见tests/test_planning.py的上传、来源/版本和人工验收测试。

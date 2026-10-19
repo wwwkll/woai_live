@@ -10,6 +10,7 @@ from PySide6.QtMultimedia import QAudioFormat, QAudioSink, QMediaDevices, QtAudi
 class Player(QObject):
     progress = Signal(int, str)
     failure = Signal(str)
+    pcmPresented = Signal(bytes)
 
     def __init__(self, software_clock=False):
         super().__init__()
@@ -32,6 +33,7 @@ class Player(QObject):
         self.max_buffer_wait = 30
         self.processed_us = None
         self.video_limit = None
+        self.output_consumed = 0
         self.timer = QTimer(self)
         self.timer.setInterval(20)
         self.timer.timeout.connect(self.tick)
@@ -43,6 +45,7 @@ class Player(QObject):
         self.submitted = 0
         self.base = 0
         self.played = 0
+        self.output_consumed = 0
         if not self.software_clock:
             fmt = QAudioFormat()
             fmt.setSampleRate(48000)
@@ -140,6 +143,24 @@ class Player(QObject):
                     self.stop()
                     return
                 self.submitted += written // 2
+        # 暂停时刻与累计暂停时长分别取样，软件钟舍入可能差一个采样；消费位置不得倒退。
+        consumed = max(self.output_consumed, consumed)
+        # 输出副本取设备已经消费的样本区间，不能重播底片原音轨或另开TTS。
+        # 缓冲暂停时消费位置不前移，推流端保持画面并填明确静音。
+        begin, end = self.output_consumed, consumed
+        presented = b''
+        if end > begin:
+            if end - begin > 48000:
+                begin = end - 48000  # 设备异常大跳变不产生无界副本；推流端会检测节奏故障。
+            block = bytearray((end - begin) * 2)
+            if self.task:
+                a0 = max(begin - self.base, self.audio_start)
+                a1 = min(end - self.base, self.audio_start + len(self.audio) // 2)
+                if a1 > a0:
+                    offset = a0 + self.base - begin
+                    block[offset * 2:(offset + a1 - a0) * 2] = self.audio[(a0-self.audio_start)*2:(a1-self.audio_start)*2]
+            presented = bytes(block)
+            self.output_consumed = end
         if self.task:
             local = max(0, min(self.task['plan']['end_pts'], consumed - self.base))
             if limit is not None:
@@ -155,6 +176,8 @@ class Player(QObject):
             if self.task and local >= self.task['plan']['end_pts']:
                 self.task = None
                 self.audio = b''
+        if presented:
+            self.pcmPresented.emit(presented)
 
     def diagnostic_state(self):
         """仅数值状态与固定实现标识，不含原文、路径或凭据。"""

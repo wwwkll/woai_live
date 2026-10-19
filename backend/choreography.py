@@ -2,6 +2,8 @@
 import random
 import math
 from collections import Counter, deque
+from .selection import choose_grouped
+from .video_groups import group_key
 
 
 class PlanError(ValueError):
@@ -109,7 +111,7 @@ def inspect_pools(assets, idle_ids, speaking_ids):
 
 
 def plan(assets, pools, start, end, duration, seed, asset_id=None, category=None, emotion=None, recent=(), minimize_tail=False,
-         previous_asset_id=None, usage=(), fit_speed_max=1.3):
+         previous_asset_id=None, usage=(), fit_speed_max=1.3, group_id=None, scoring=None):
     if not 0 < duration <= 300:
         raise PlanError('目标时长必须在0～300秒内')
 
@@ -149,8 +151,7 @@ def plan(assets, pools, start, end, duration, seed, asset_id=None, category=None
         return direct if direct is not None else path(all_edges, start_node, end_node)
     rng = random.Random(seed)
     counts = Counter(dict(usage)) if usage else Counter(recent)
-    counts.update(recent)
-    used = set()
+    selection_recent = list(recent)
     choices = []
     route = []
     reasons = []
@@ -162,24 +163,26 @@ def plan(assets, pools, start, end, duration, seed, asset_id=None, category=None
     feasible = [a for a in feasible if a['id'] != previous_asset_id or a.get('allow_self_loop') or a['start'] != start]
     # 普通说话是默认意图，不应据此把未入说话池的互动素材当作可重复底片。
     explicit_category = category if category and category != '普通说话' else None
-    exact = [a for a in feasible if a['id'] == asset_id] if asset_id else []
+    exact = ([a for a in feasible if a['id'] == asset_id] if asset_id else
+             [a for a in feasible if group_key(a) == group_id] if group_id else [])
     category_matches = [a for a in feasible if explicit_category and a.get('category') == explicit_category]
     pool_feasible = [a for a in feasible if a['id'] in pools['speaking']]
     plain_pool = [a for a in pool_feasible if a.get('category') == '普通说话'] or pool_feasible
-    emotion_pool = [a for a in pool_feasible if emotion and emotion in a.get('emotions', [])]
-    if exact:
+    if exact and asset_id:
         preferred = exact
     elif explicit_category:
         # 明确指定非默认类别时允许未入池互动素材执行一次，但必须能出口回说话回路。
-        preferred = category_matches or plain_pool
+        preferred = list({a['id']: a for a in category_matches + pool_feasible}.values()) or plain_pool
     else:
         # 没有明确动作或只给情绪时只在说话池内选择，情绪只作偏好。
-        preferred = (emotion_pool or pool_feasible) if emotion else pool_feasible
+        preferred = list({a['id']: a for a in exact + pool_feasible}.values())
     if asset_id and not exact:
         if not any(a['id'] == asset_id for a in assets):
             reasons.append('指定素材无效：' + asset_id)
         else:
             reasons.append('精确素材不可达，改用同类/说话池')
+    if group_id and not exact:
+        reasons.append('指定视频组无合法成员，改用同类/说话池')
     if explicit_category and not exact and not category_matches:
         reasons.append('动作类别“' + explicit_category + '”无可用素材，改用普通说话')
     if not preferred:
@@ -188,23 +191,24 @@ def plan(assets, pools, start, end, duration, seed, asset_id=None, category=None
     def bridge_cost(a):
         return (len(bridge_path(start, a['start']) or []) + len(bridge_path(a['end'], end) or []))
 
-    def choose(options, cost=None):
-        fresh = [a for a in options if a['id'] not in used and a['id'] not in recent[-3:]]
-        options2 = fresh or [a for a in options if a['id'] not in used] or options
-        low = min(counts[a['id']] for a in options2)
-        finalists = sorted([a for a in options2 if counts[a['id']] == low], key=lambda a: a['id'])
-        if cost and len(finalists) > 1:
-            # 过渡数量只作为同等避重/使用次数下的次级偏好，不能挤掉本轮未用候选。
-            low_cost = min(cost(a) for a in finalists)
-            finalists = [a for a in finalists if cost(a) == low_cost]
-        selected = rng.choice(finalists)
-        repeated = selected['id'] in used or selected['id'] in recent[-3:]
-        choices.append({'candidates': [a['id'] for a in options], 'selected': selected['id'],
-                        'repeat_reason': '唯一合法路径/长语音覆盖' if repeated else None})
+    def llm_score(a):
+        if asset_id:
+            return float(a['id'] == asset_id)
+        if group_id:
+            return float(group_key(a) == group_id)
+        if explicit_category:
+            return float(a.get('category') == explicit_category)
+        return float(emotion in a.get('emotions', [])) if emotion else 1.0
+
+    def choose(options, cost=None, target=None):
+        selected, trace = choose_grouped(options, assets, counts, selection_recent, rng, cost,
+            target=target or duration, llm_score=llm_score, scoring=scoring)
+        choices.append(trace)
         counts[selected['id']] += 1
-        used.add(selected['id'])
+        selection_recent.append(selected['id'])
         return selected
 
+    primary_cost = bridge_cost
     if minimize_tail and not exact:
         # 只在同一业务意图的候选内优化；不截断素材或覆盖精确指定。
         # 语音范围内的口型保持原速，只按fit_speed_max压缩语音结束后的底片尾段。
@@ -215,12 +219,15 @@ def plan(assets, pools, start, end, duration, seed, asset_id=None, category=None
                 tail_path = path(all_edges, a['end'], end)
                 played = duration + max(0.0, a['duration'] - duration) / max(1.0, fit_speed_max)
                 return sum(e['duration'] for e in lead_path + tail_path) + played
-            best = min(map(cost, fitting))
-            preferred = [a for a in fitting if abs(cost(a) - best) < .04]
-    primary = choose(preferred, cost=bridge_cost)
+            primary_cost = lambda a: (0 if a in fitting else 1, cost(a), bridge_cost(a))
+    primary = choose(preferred, cost=primary_cost)
+    selection_recent.pop()  # 选择先确定，近期序列仍按实际的前导→主体播放顺序记录。
     lead = bridge_path(cursor, primary['start'])
     for a in lead:
         route.append((a, False, a['duration']))
+        counts[a['id']] += 1
+        selection_recent.append(a['id'])
+    selection_recent.append(primary['id'])
     primary_seconds = primary['duration']
     if loop_interval(primary) and duration > primary_seconds:
         # 已确认的内部循环区间可覆盖长语音，不需要重复入口/出口不匹配的完整片段。
@@ -236,20 +243,27 @@ def plan(assets, pools, start, end, duration, seed, asset_id=None, category=None
         last = route[-1][0]
         if not last.get('allow_self_loop'):
             options = [a for a in options if a['id']!=last['id']]
+        target = None
         if not options:
             connectors = [a for a in loop_graph if path(speech_edges, cursor, a['start']) is not None]
             if not last.get('allow_self_loop'):
                 connectors = [a for a in connectors if a['id']!=last['id']]
             if not connectors:
                 raise PlanError('连续语音无合法后续路径')
-            target = choose(connectors, cost=lambda a: len(bridge_path(a['end'], end) or []))
+            target = choose(connectors, cost=lambda a: len(bridge_path(a['end'], end) or []),
+                            target=max(.001, duration - covered))
+            selection_recent.pop()
             bridge = path(speech_edges, cursor, target['start'])
             for a in bridge:
                 route.append((a, True, a['duration']))
+                counts[a['id']] += 1
+                selection_recent.append(a['id'])
                 covered += a['duration']
             cursor = target['start']
+            selection_recent.append(target['id'])
             options = [target]
-        a = choose(options, cost=lambda a: len(bridge_path(a['end'], end) or []))
+        a = target or choose(options, cost=lambda a: len(bridge_path(a['end'], end) or []),
+                             target=max(.001, duration - covered))
         seconds = a['duration']
         if loop_interval(a) and duration - covered > seconds:
             seconds = duration - covered
@@ -351,7 +365,7 @@ def plan(assets, pools, start, end, duration, seed, asset_id=None, category=None
             # 浮点误差会让精确的29帧算成28.999…并留下重复源帧；加极小量再取整。
             indices = [min(last_source, int((source_start + n * rate / 25) * a['fps'] + 1e-9))
                        for n in range(frames)]
-        timeline.append({'asset_id': a['id'], 'asset_version': a['version'], 'pts': pts, 'duration_ticks': ticks,
+        timeline.append({'asset_id': a['id'], 'group_id': group_key(a), 'asset_version': a['version'], 'pts': pts, 'duration_ticks': ticks,
                          'start': a['start'], 'end': a['end'], 'speed': rate, 'source_indices': indices,
                          'mode': 'lip' if voice else 'silent'})
         pts += ticks

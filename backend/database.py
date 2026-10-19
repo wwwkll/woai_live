@@ -2,7 +2,7 @@
 import time
 import uuid
 from contextlib import contextmanager
-from sqlalchemy import JSON, Float, Integer, String, UniqueConstraint, create_engine, select
+from sqlalchemy import JSON, Float, ForeignKey, Integer, String, UniqueConstraint, create_engine, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 from sqlalchemy.pool import NullPool
 from .config import database_url
@@ -16,6 +16,17 @@ class Base(DeclarativeBase):
     pass
 
 
+class VideoGroup(Base):
+    __tablename__ = 'video_groups'
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=uid)
+    avatar_id: Mapped[str] = mapped_column(String(64), index=True)
+    name: Mapped[str] = mapped_column(String(50))
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    created: Mapped[float] = mapped_column(Float(precision=53), default=time.time)
+    updated: Mapped[float] = mapped_column(Float(precision=53), default=time.time)
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
 class Entity(Base):
     __tablename__ = 'entities'
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=uid)
@@ -26,6 +37,7 @@ class Entity(Base):
     created: Mapped[float] = mapped_column(Float(precision=53), default=time.time)
     updated: Mapped[float] = mapped_column(Float(precision=53), default=time.time)
     data: Mapped[dict] = mapped_column(JSON, default=dict)
+    group_id: Mapped[str | None] = mapped_column(ForeignKey('video_groups.id'), index=True)
 
 
 class Event(Base):
@@ -50,7 +62,8 @@ class Receipt(Base):
 
 def dump(row):
     return {'id': row.id, 'kind': row.kind, 'parent': row.parent, 'status': row.status,
-            'version': row.version, 'created': row.created, 'updated': row.updated, **row.data}
+            'version': row.version, 'created': row.created, 'updated': row.updated, **row.data,
+            **({'group_id': row.group_id} if row.kind == 'asset' else {})}
 
 
 class Database:

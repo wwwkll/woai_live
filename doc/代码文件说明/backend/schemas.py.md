@@ -35,3 +35,9 @@ PlaybackAck.player_state为可省略PlayerState结构，包含固定实现revisi
 新增`AvatarCreate`，只含1～30字名称并去除首尾空白，供新建数字人；新增`StartSession`，可选`avatar_id`（≤64字符），省略时由Service使用默认数字人。`TestPlan`新增可选`avatar_id`，用于把编排测试限定到某个数字人的姿态、素材和自动候选；API在传给编排器前移除该字段。
 
 `Avatar`新增`initial_idle`（默认空，≤64字符）和`render_resolution`（`original/1080p/720p/540p`，默认1080p），分别用于初始待机素材和统一转码分辨率。新增`ResolutionSetting`请求体，与`avatar.render_resolution`共用正则：允许四个默认预设或`custom:宽x高`（宽高2～5位数字），供`POST /api/avatars/{id}/resolution`校验；自定义宽高是否来自该数字人源视频由Service进一步检查。`idle_pool/speaking_pool`保留以兼容旧记录和客户端，上限放宽到1000；运行时由Service按已启用素材自动派生，后台不再要求用户提交具体池成员。
+
+## 视频组与加权评分（2026-10-19）
+
+新增ScoreWeights/SelectionWeights，分别配置group/video的llm/freshness/duration，默认60/25/15，有限0～100且每阶段总和>0，拒绝未知字段。PlaybackSettings增加selection_weights；TestPlan支持group_id；IdleSelection增加selection_id和choice证据用于去重与审计。既有请求缺字段按兼容默认补齐。
+
+依据：[视频组与评分调度](../../版本/v0.5/技术方案/视频组与评分调度.md)。验证见tests/test_video_groups.py及既有核心/流式回归；运行环境初始化及真实播放仍待执行。

@@ -21,3 +21,9 @@ validate_archive在创建恢复目录前验证重复成员名、内容寻址key/
 ## 逐句提前开播与阶段诊断（2026-10-17）
 
 新增0002时间精度迁移后，备份从一致性SQLite快照读取实际revision；备份和恢复接受0001与0002，清单必须与库中实际revision一致。不会把新库假写成0001，不覆盖旧库；MySQL仍按既有专用备份流程处理。
+
+## 视频组与加权评分（2026-10-19）
+
+迁移目标head包含0003；migrate根据显式--simulation参数设定环境，正式--config不会被遗留WOAI_SIMULATION=1覆盖；备份/恢复允许0001～0003。ensure_stopped仅查询旧schema已有kind/status，支持用新代码先备份没有group_id的旧库。新增check-video-groups，只读输出asset总数、组总数、缺组、跨人物与未移除成员共享规则不一致列表，发现问题失败退出，不自动修复；支持同现有命令的--config/--simulation语义。
+
+依据：[视频组与评分调度](../../版本/v0.5/技术方案/视频组与评分调度.md)。验证见tests/test_video_groups.py及既有核心/流式回归；运行环境初始化及真实播放仍待执行。

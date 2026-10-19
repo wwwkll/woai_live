@@ -25,17 +25,48 @@ from backend.media import ffmpeg
 def migrate(args):
     from alembic.config import Config
     from alembic import command
-    if args.simulation:
-        os.environ['WOAI_SIMULATION']='1'
+    os.environ['WOAI_SIMULATION']='1' if args.simulation else '0'
     if args.config:
         os.environ['WOAI_CONFIG']=str(project_path(args.config))
     command.upgrade(Config(str(ROOT/'alembic.ini')), 'head')
 
 
 def ensure_stopped(db):
+    from sqlalchemy import text
     with db.transaction() as session:
-        if any(r.status in ('running','paused','pausing','ending','faulted') for r in db.list(session,'session')):
+        # 升级前旧schema还没有group_id，备份前不能使用新ORM加载整行。
+        statuses = session.execute(text("SELECT status FROM entities WHERE kind='session'"))
+        if any(row[0] in ('running','paused','pausing','ending','faulted') for row in statuses):
             raise ValueError('请结束会话后备份/恢复')
+
+
+def check_video_groups(args):
+    from sqlalchemy import select
+    from backend.database import VideoGroup
+    from backend.video_groups import shared
+    database = Database(load(args.config, args.simulation))
+    try:
+        with database.transaction() as db:
+            assets = database.list(db, 'asset')
+            groups = {g.id: g for g in db.scalars(select(VideoGroup))}
+            avatars = database.list(db, 'avatar')
+            default = avatars[0].id if avatars else 'avatar'
+            missing, wrong_owner, inconsistent = [], [], []
+            for asset in assets:
+                group = groups.get(asset.group_id)
+                if group is None:
+                    missing.append(asset.id)
+                elif group.avatar_id != (asset.data.get('avatar_id') or default):
+                    wrong_owner.append(asset.id)
+                elif asset.status != 'removed' and shared(asset.data) != group.data:
+                    inconsistent.append(asset.id)
+            report = {'assets': len(assets), 'groups': len(groups), 'missing_group': missing,
+                      'wrong_owner': wrong_owner, 'inconsistent_rules': inconsistent}
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+            if missing or wrong_owner or inconsistent:
+                raise ValueError('视频组核验失败，请检查迁移或分组数据；本命令未修改数据')
+    finally:
+        database.engine.dispose()
 
 
 def backup(args):
@@ -74,7 +105,7 @@ def _backup(args,config,db):
             with closing(sqlite3.connect(project_path(config['database']['path']))) as source,closing(sqlite3.connect(snapshot)) as target:
                 source.backup(target)
                 version = target.execute('SELECT version_num FROM alembic_version').fetchall()
-                if len(version) != 1 or version[0][0] not in ('0001', '0002'):
+                if len(version) != 1 or version[0][0] not in ('0001', '0002', '0003'):
                     raise ValueError('schema不兼容')
                 manifest['schema'] = version[0][0]
                 # 媒体清单与会话状态必须取自同一一致性快照，不能先查活动库再复制另一时刻。
@@ -100,7 +131,7 @@ def validate_archive(archive):
         names=archive.namelist()
         if len(names)!=len(set(names)):raise ValueError('备份包含重复文件名')
         manifest=json.loads(archive.read('清单.json'))
-        if not isinstance(manifest,dict) or manifest.get('schema') not in ('0001','0002'):raise ValueError('schema不兼容')
+        if not isinstance(manifest,dict) or manifest.get('schema') not in ('0001','0002','0003'):raise ValueError('schema不兼容')
         objects=manifest.get('objects')
         if not isinstance(objects,dict):raise ValueError('备份对象清单格式错误')
         from backend.storage import safe_key
@@ -214,13 +245,14 @@ def check_docs(args):
 
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument('action',choices=['migrate','backup','restore-check','restore','sample','check-docs'])
+    parser.add_argument('action',choices=['migrate','backup','restore-check','restore','sample','check-docs','check-video-groups'])
     parser.add_argument('--simulation',action='store_true')
     parser.add_argument('--config')
     parser.add_argument('--output')
     parser.add_argument('--destination')
     args=parser.parse_args()
-    {'migrate':migrate,'backup':backup,'restore-check':restore_check,'restore':restore,'sample':sample,'check-docs':check_docs}[args.action](args)
+    {'migrate':migrate,'backup':backup,'restore-check':restore_check,'restore':restore,'sample':sample,'check-docs':check_docs,
+     'check-video-groups':check_video_groups}[args.action](args)
 
 
 if __name__=='__main__':main()

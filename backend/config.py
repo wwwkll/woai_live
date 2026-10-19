@@ -24,6 +24,9 @@ def load(path=None, development=False):
 
 
 def validate(config):
+    budget = config['models']['llm'].get('input_budget_bytes', 32000)
+    if type(budget) is not int or not 8192 <= budget <= 4194304:
+        raise ValueError('models.llm.input_budget_bytes须为8192～4194304的整数')
     counts={'imports':('max_batch_files','concurrency'),'scheduler':('candidate_limit','prepare_slots','render_ahead'),
             'logging':('queue_capacity',),'app':('port',),
             'media':('width','height','video_slots','audio_slots','fps_num','fps_den','sample_rate','channels',

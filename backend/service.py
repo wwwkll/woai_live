@@ -7,9 +7,11 @@ import random
 import tempfile
 import time
 import threading
+from dataclasses import replace
 from pathlib import Path
 from sqlalchemy import select
-from .database import Database, Entity, Event, Receipt, dump, uid
+from .database import Database, Entity, Event, Receipt, VideoGroup, dump, uid
+from .video_groups import GROUP_FIELDS, shared, ensure_group, members, sync_singleton, group_key
 from .schemas import Avatar, AvatarCreate, AssetEdit, PlaybackSettings
 from .choreography import inspect_pools, path, plan, usable, PlanError, media_ready
 from .storage import create_store
@@ -17,6 +19,9 @@ from .credentials import Vault
 from .config import project_path
 from .adapters import MockModels, DeepSeek, LocalLipSync, LocalTTS, PROMPT_VERSION, QWEN_VOICES, VOICE_INSTRUCTS, resample_wav
 from . import media
+from . import pose_matching
+from .action_catalog import build_catalog
+from .adapters import ContextBudgetError
 from .generation import PerformanceEngine, PerformanceRequest
 from .runtime_media import prepare_speech, render_performance, stream_performance
 from .mimo_tts import MiMoTTS, MIMO_MODELS, MIMO_VOICES, validate_endpoint, validate_voice
@@ -271,6 +276,8 @@ class Service:
             if row.status == 'removed' or (row.data.get('avatar_id') or default_id) != avatar_id:
                 continue
             item = dump(row)
+            group = db.get(VideoGroup, row.group_id) if row.group_id else None
+            item['group_name'] = group.name if group else None
             item.setdefault('code', self.asset_code(row.id))
             result.append(self.public_asset(item))
         return result
@@ -281,6 +288,79 @@ class Service:
         idle = [a['id'] for a in usable(assets) if a.get('purpose') in ('idle', 'transition')]
         speaking = [a['id'] for a in usable(assets, True)]
         return idle, speaking
+
+    def video_groups(self, db, avatar_id=None):
+        owner = self.avatar(db, avatar_id).id
+        rows = list(db.scalars(select(VideoGroup).where(VideoGroup.avatar_id == owner)
+                              .order_by(VideoGroup.created, VideoGroup.id)))
+        return [{'id': g.id, 'avatar_id': g.avatar_id, 'name': g.name, 'version': g.version,
+                 **g.data, 'member_count': len(members(db, g.id))} for g in rows]
+
+    def save_video_group(self, values, group_id=None):
+        if set(values) - {'name', 'avatar_id', *GROUP_FIELDS}:
+            raise ValueError('视频组字段非法')
+        name = str(values.get('name') or '').strip()
+        if not 1 <= len(name) <= 50:
+            raise ValueError('视频组名称须为1～50字')
+        with self.lock, self.db.transaction() as db:
+            self.unlocked(db)
+            owner = self.avatar(db, values.get('avatar_id')).id
+            group = db.get(VideoGroup, group_id) if group_id else None
+            if group_id and (group is None or group.avatar_id != owner):
+                raise ValueError('视频组不存在或不属于当前数字人')
+            common = shared({**(group.data if group else {}),
+                             **{k: values[k] for k in GROUP_FIELDS if k in values}})
+            checked = AssetEdit(name=name, **common).model_dump()
+            common = shared(checked)
+            for side in ('start', 'end'):
+                pose = db.get(Entity, common[side]) if common[side] else None
+                if common[side] and (pose is None or pose.kind != 'pose' or self.owner_id(db, pose.data) != owner):
+                    raise ValueError('组首尾姿态必须属于当前数字人')
+            if group is None:
+                group = VideoGroup(avatar_id=owner, name=name, data=common)
+                db.add(group)
+                db.flush()
+            else:
+                if group.data != common:
+                    for asset in members(db, group.id):
+                        data = {**asset.data, **common, 'confirmed': False, 'enabled': False, 'lip_ready': False,
+                                'overrides': sorted(set(asset.data.get('overrides', [])) | set(GROUP_FIELDS))}
+                        data['endpoint_recognition'] = None
+                        if common['start'] != common['end']:
+                            data.update(allow_self_loop=False, natural_loop_confirmed=False)
+                        self.db.change(asset, data, 'incomplete')
+                group.name, group.data = name, common
+                group.version, group.updated = group.version + 1, time.time()
+            self.db.event(db, 'video_group.saved', {'group_id': group.id, 'avatar_id': owner})
+            return {'id': group.id, 'name': group.name, 'avatar_id': owner, **group.data,
+                    'member_count': len(members(db, group.id))}
+
+    def assign_video_group(self, asset_id, group_id=None):
+        with self.lock, self.db.transaction() as db:
+            self.unlocked(db)
+            asset = db.get(Entity, asset_id)
+            if asset is None or asset.kind != 'asset' or asset.status == 'removed':
+                raise ValueError('素材不存在')
+            owner = self.owner_id(db, asset.data)
+            if group_id:
+                group = db.get(VideoGroup, group_id)
+                if group is None or group.avatar_id != owner:
+                    raise ValueError('视频组不存在或不属于当前数字人')
+                others = [a for a in members(db, group.id) if a.id != asset_id]
+                if others and shared(asset.data) != group.data:
+                    raise ValueError('组内用途、动作、情绪、首尾姿态和允许说话必须一致，请先统一编排字段')
+                if not others:
+                    group.data = shared(asset.data)
+                    group.version, group.updated = group.version + 1, time.time()
+            else:
+                group = VideoGroup(avatar_id=owner, name=(asset.data.get('name') or asset_id)[:50],
+                                   data=shared(asset.data))
+                db.add(group)
+                db.flush()
+            asset.group_id = group.id
+            self.db.change(asset)
+            self.db.event(db, 'video_group.member_moved', {'asset_id': asset_id, 'group_id': group.id})
+            return dump(asset)
 
     def save_avatar(self, values, avatar_id=None):
         with self.lock, self.db.transaction() as db:
@@ -300,7 +380,8 @@ class Service:
                 validate_voice(tts.data['model'], values['voice_mode'], values['voice'], values['voice_params'])
             if values.get('initial_idle'):
                 candidates = [a for a in usable(self.assets(db, row.id))
-                              if a['id'] == values['initial_idle'] and a.get('purpose') in ('idle', 'transition')]
+                              if (a['id'] == values['initial_idle'] or group_key(a) == values['initial_idle'])
+                              and a.get('purpose') in ('idle', 'transition')]
                 if not candidates:
                     raise ValueError('初始待机动作必须是已启用、媒体就绪的待机或衔接素材')
             # 池成员不再由后台手动维护，保存时按当前素材自动生成。
@@ -536,6 +617,12 @@ class Service:
                 owner = db.get(Entity, avatar_id)
                 render_resolution = owner.data.get('render_resolution', '1080p') if owner and owner.kind == 'avatar' else '1080p'
                 defaults = batch.data.get('defaults', {})
+                target_group_id = batch.data.get('group_id')
+                target_group = db.get(VideoGroup, target_group_id) if target_group_id else None
+                if target_group_id:
+                    if target_group is None or target_group.avatar_id != avatar_id:
+                        raise ValueError('上传视频组不存在或不属于当前数字人')
+                    defaults = {**defaults, **target_group.data}
                 # 批量选择的起/终姿态参考图直接作为本批素材的首/尾帧。
                 references = {}
                 for side in ('start', 'end'):
@@ -544,7 +631,7 @@ class Service:
             purpose = defaults.get('purpose', 'interaction')
             values = AssetEdit(name=filename.rsplit('.', 1)[0][:50], purpose=purpose,
                                allow_speech=purpose != 'transition').model_dump()
-            for field in ('category','emotions','start','end'):
+            for field in ('category','emotions','start','end','allow_speech','description'):
                 if field in defaults:values[field]=defaults[field]
             values.pop('manual_overrides',None)
             values['avatar_id'] = avatar_id
@@ -554,7 +641,7 @@ class Service:
                     raise ValueError('不支持的视频格式：' + Path(filename).suffix.lower())
                 obj = self.store.put(stream, self.config['imports']['max_file_mb'] * 1024**2)
                 source_metadata = media.probe(self.store.path(obj['key']))
-                # 端点全手动：优先用批量姿态参考图，不再自动截帧。转码与缓存交给后台流水线。
+                # 上传不触发识别；优先用批量参考图，实际端点可在单条检查时提取。
                 data = {**values, 'code': self.asset_code(item_id), 'resolution': render_resolution,
                         'variants': {}, **source_metadata,
                         'source_fps': source_metadata['fps'],
@@ -598,6 +685,15 @@ class Service:
                     row = old
                 else:
                     row = self.db.add(db, 'asset', data, status, parent=batch_id, id=item_id)
+                from .planning import record_upload
+                record_upload(self, db, batch, row)
+                if target_group_id:
+                    target_group = db.get(VideoGroup, target_group_id)
+                    if target_group is None or target_group.avatar_id != avatar_id or shared(data) != target_group.data:
+                        raise ValueError('上传期间视频组编排已变化，请重试')
+                    row.group_id = target_group_id
+                else:
+                    ensure_group(db, row, avatar_id)
                 self.db.event(db, 'import.item_' + status, {'batch_id': batch_id, 'asset_id': item_id,
                                                             'avatar_id': avatar_id})
                 result = dump(row)
@@ -874,6 +970,8 @@ class Service:
                 raise ValueError('素材不存在或导入失败')
             v = values.model_dump()
             manual=set(v.pop('manual_overrides',[]))
+            if v['confirmed']:
+                manual.update(('start', 'end'))
             old = row.data
             for field in ('name','purpose','category','emotions','description','start','end','allow_speech'):
                 if v[field]!=old.get(field):manual.add(field)
@@ -919,11 +1017,23 @@ class Service:
             head, tail = old.get('head'), old.get('tail')
             if changed_trim:
                 v['confirmed'] = False
+                auto_frames = set(old.get('auto_endpoint_sides', []))
+                head = None if 'start' in auto_frames else head
+                tail = None if 'end' in auto_frames else tail
+                for side in old.get('auto_pose_sides', []):
+                    if side not in manual and side not in old.get('overrides', []):
+                        v[side] = ''
             data = {**old, **v, 'trim_end': end, 'duration': end - v['trim_start'], 'head': head, 'tail': tail,
                     'pose_versions': references, 'enabled': False, 'lip_ready': False,
                     'overrides': sorted(set(old.get('overrides',[]))|manual), 'error': None}
+            if changed_trim:
+                for field in ('endpoint_recognition', 'observed_head', 'observed_tail',
+                              'auto_pose_sides', 'auto_endpoint_sides'):
+                    data.pop(field, None)
             self.db.add(db, 'asset_version', {'asset_id': id, 'version': row.version, **old}, parent=id)
             self.db.change(row, data, 'unchecked' if v['confirmed'] else 'incomplete')
+            ensure_group(db, row, self.owner_id(db, data))
+            sync_singleton(db, row)
             self.db.event(db, 'asset.endpoint_confirmed' if v['confirmed'] else 'asset.edited', {'asset_id': id, 'version': row.version})
             return dump(row)
 
@@ -942,6 +1052,8 @@ class Service:
             self.unlocked(db)
             row = db.get(Entity, id)
             data = {**row.data, key: ref, 'endpoint_source': 'manual', 'confirmed': False,
+                    'manual_endpoint_sides': sorted(set(row.data.get('manual_endpoint_sides', [])) | {side}),
+                    'auto_endpoint_sides': sorted(set(row.data.get('auto_endpoint_sides', [])) - {side}),
                     'enabled': False, 'lip_ready': False}
             complete = bool(data.get('head') and data.get('tail'))
             data['error'] = None if complete else '请补齐首尾帧后再检查'
@@ -950,13 +1062,66 @@ class Service:
             return dump(row)
 
     def check_asset(self, id):
+        # 解码和比较在事务外执行；写回前同时核对素材和参考库版本。
+        recognition, recognition_error = None, None
         with self.lock, self.db.transaction() as db:
             self.unlocked(db)
             row = db.get(Entity, id)
             if row is None or row.kind != 'asset' or not row.data.get('object'):
                 raise ValueError('素材不存在')
+            snapshot = copy.deepcopy(row.data)
+            version = row.version
+            owner = self.owner_id(db, snapshot)
+            poses = [{'id': p.id, 'version': p.version, 'data': copy.deepcopy(p.data)}
+                     for p in self.db.list(db, 'pose') if self.owner_id(db, p.data) == owner]
+        if not snapshot.get('confirmed'):
+            try:
+                recognition = pose_matching.recognize(
+                    self.store.path(snapshot['object']['key']), snapshot.get('trim_start', 0),
+                    snapshot.get('trim_end') or snapshot.get('source_duration') or snapshot['duration'],
+                    poses, self.store)
+            except Exception:
+                recognition_error = '首尾姿态识别失败，请检查源视频和参考图；仍可手动配置'
+        with self.lock, self.db.transaction() as db:
+            self.unlocked(db)
+            row = db.get(Entity, id)
+            if row is None or row.kind != 'asset' or not row.data.get('object'):
+                raise ValueError('素材不存在')
+            current_poses = [(p.id, p.version) for p in self.db.list(db, 'pose')
+                             if self.owner_id(db, p.data) == owner]
+            if row.version != version or sorted(current_poses) != sorted((p['id'], p['version']) for p in poses):
+                raise ValueError('识别期间素材或姿态参考图已变化，请重新检查')
+            updates = {}
+            if recognition_error:
+                updates['endpoint_recognition'] = None
+            if recognition is not None:
+                auto_sides = set(snapshot.get('auto_pose_sides', []))
+                auto_frames = set(snapshot.get('auto_endpoint_sides', []))
+                for side, key in (('start', 'head'), ('end', 'tail')):
+                    result = recognition[side]
+                    updates['observed_' + key] = result['frame']
+                    if (not snapshot.get(side) or side in auto_sides) and side not in snapshot.get('overrides', []):
+                        updates[side] = result['pose_id'] or ''
+                        auto_sides.add(side)
+                        result['applied'] = bool(result['pose_id'])
+                    else:
+                        result['applied'] = False
+                    # 手动端点与批次参考保留；实际提取证据单独存储。
+                    if not snapshot.get(key):
+                        updates[key] = result['frame']
+                        auto_frames.add(side)
+                updates.update(endpoint_recognition=recognition, auto_pose_sides=sorted(auto_sides),
+                               auto_endpoint_sides=sorted(auto_frames), confirmed=False)
             errors = []
             warnings = []
+            if recognition_error:
+                warnings.append(recognition_error)
+            if recognition:
+                if recognition['skipped_references']:
+                    warnings.append('部分姿态参考图不可读取，未参与识别')
+                for side, label in (('start', '首帧'), ('end', '尾帧')):
+                    if not recognition[side]['pose_id']:
+                        warnings.append(label + '候选过于接近或相似度不足，请手动选择')
             for field in ('object', 'proxy'):
                 reference = row.data.get(field)
                 if not reference:
@@ -977,12 +1142,25 @@ class Service:
                     errors.append('口型素材尚未完成缓存，请稍后重试')
             batch=db.get(Entity,row.parent) if row.parent else None
             auto_enable=bool(batch and batch.data.get('auto_enable'))
-            data = {**row.data, 'error': '；'.join(errors), 'warnings': warnings,
+            data = {**row.data, **updates, 'error': '；'.join(errors), 'warnings': warnings,
                     'lip_ready': not errors and self.simulation and row.data.get('allow_speech', False),
                     'enabled':not errors and (row.data.get('enabled', False) or auto_enable),
                     'simulation': self.simulation, 'cache_key': f'{id}-{row.version}-mock-1' if self.simulation else None}
             self.db.change(row, data, 'unavailable' if errors else 'available')
-            self.db.event(db, 'asset.checked', {'asset_id': id, 'errors': errors, 'simulation': self.simulation})
+            ensure_group(db, row, owner)
+            # 多成员组的端点是共享规则，只给建议，不单独改变某成员的规则。
+            group = db.get(VideoGroup, row.group_id)
+            if len(members(db, group.id)) > 1 and shared(row.data) != group.data:
+                corrected = {**row.data, **group.data}
+                if recognition:
+                    for side in ('start', 'end'):
+                        recognition[side]['applied'] = False
+                self.db.change(row, corrected)
+            else:
+                sync_singleton(db, row)
+            self.db.event(db, 'asset.checked', {'asset_id': id, 'errors': errors,
+                          'recognition': recognition, 'recognition_error': recognition_error,
+                          'simulation': self.simulation})
             return dump(row)
 
     def start(self, key, avatar_id=None):
@@ -1001,9 +1179,10 @@ class Service:
             initial = avatar.data.get('initial_idle') or ''
             warnings = ready['warnings'] + [w['reason'] for w in ready['library']['warnings']]
             if initial:
-                if initial in ready['library']['idle']:
-                    asset = next(a for a in self.assets(db, avatar.id) if a['id'] == initial)
-                    entry = asset['start']
+                initial_members = [a for a in self.assets(db, avatar.id) if a['id'] in ready['library']['idle']
+                                   and (a['id'] == initial or group_key(a) == initial)]
+                if initial_members:
+                    entry = initial_members[0]['start']
                 else:
                     warnings.append('初始待机动作当前不可达，已改用自动待机入口')
                     initial = ''
@@ -1188,28 +1367,15 @@ class Service:
                     m = candidates[0]
                     avatar = self.avatar(db)
                     snapshot = {**copy.deepcopy(avatar.data), 'config_version': avatar.version}
-                    pooled = set(self.auto_pools(db, avatar)[1])
-                    all_assets = self.assets(db)
-                    usable_ids = {a['id'] for a in usable(all_assets, True)}
-                    catalog = []
-                    for a in all_assets:
-                        if a['id'] not in usable_ids or a.get('purpose') == 'transition':
-                            continue
-                        if a['id'] not in pooled and a.get('purpose') != 'interaction':
-                            continue
-                        item = {'id': a['id'], 'category': a.get('category'), 'emotions': a.get('emotions', []),
-                                'purpose': a.get('purpose')}
-                        description = (a.get('description') or '').strip()
-                        if description:
-                            item['description'] = description[:80]
-                        catalog.append(item)
-                    catalog.sort(key=lambda item: (item['id'] not in pooled, item['id']))
-                    snapshot['actions'] = catalog[:24]
+                    snapshot['actions'] = build_catalog(self.assets(db, avatar.id))
+                    snapshot['action_catalog_version'] = 2
+                    snapshot['llm_input_budget_bytes'] = self.config['models']['llm'].get('input_budget_bytes', 32000)
                     lip = db.get(Entity, 'lip_sync')
                     snapshot['lip_sync_options'] = {'gfpgan': lip.data.get('gfpgan', False),
                                                     'render_fps': lip.data.get('render_fps', 25)}
                     snapshot['lip_sync_service_version'] = lip.version
                     snapshot['fit_speed_max'] = self.playback_settings(db)['fit_speed_max']
+                    snapshot['selection_weights'] = self.playback_settings(db)['selection_weights']
                     task = self.db.add(db, 'task', {'message_id': m.id, 'text': m.data['text'], 'snapshot': snapshot,
                                                   'accepted_at': time.time(), 'prompt_version': PROMPT_VERSION,
                                                   'depends_on': (queue[-1] if queue else data.get('current')),
@@ -1254,6 +1420,34 @@ class Service:
                     return
             time.sleep(.05)
 
+    def scheduling_history(self, db, session, task_id):
+        """实际已播次数加上更早回复的未消费预约，避免预生成任务选中同一组。"""
+        usage = dict(session.data.get('usage', {}))
+        recent = list(session.data.get('recent', []))
+        ids = ([session.data['current']] if session.data.get('current') else []) + self.queued(session.data)
+        for id in ids:
+            if id == task_id:
+                break
+            earlier = db.get(Entity, id)
+            if earlier is None or earlier.status in TERMINAL:
+                continue
+            recorded = set(earlier.data.get('played_asset_indices', []))
+            for index, segment in enumerate(earlier.data.get('plan', {}).get('segments', [])):
+                if index in recorded:
+                    continue
+                asset_id = segment['asset_id']
+                usage[asset_id] = usage.get(asset_id, 0) + 1
+                recent = (recent + [asset_id])[-3:]
+        return tuple(recent), tuple(sorted(usage.items()))
+
+    def refresh_scheduling_request(self, task_id, request):
+        with self.db.transaction() as db:
+            task = db.get(Entity, task_id)
+            session = db.get(Entity, task.parent)
+            recent, usage = self.scheduling_history(db, session, task_id)
+            return replace(request, recent=recent, usage=usage,
+                           previous_asset_id=recent[-1] if recent else None)
+
     def prepare(self, task_id):
         try:
             with self.db.transaction() as db:
@@ -1281,12 +1475,13 @@ class Service:
                                       'attempt':attempt+1,'duration_ms':round((time.monotonic()-started)*1000),'prompt_version':PROMPT_VERSION,
                                       'usage':None,'cache_usage':None},'completed',task_id)
                     break
-                except ValueError:
+                except ValueError as exc:
+                    budget_error = isinstance(exc, ContextBudgetError)
                     with self.db.transaction() as db:
                         self.db.add(db,'model_call',{'provider':provider,'attempt':attempt+1,'duration_ms':round((time.monotonic()-started)*1000),
-                                     'error_code':'MODEL_RESULT_INVALID'},'failed',task_id)
-                        self.db.event(db,'llm.retrying' if attempt==0 else 'llm.failed',{'attempt':attempt+1},task_id=task_id,session_id=task.parent)
-                    if attempt:
+                                     'error_code':'CONTEXT_BUDGET_EXCEEDED' if budget_error else 'MODEL_RESULT_INVALID'},'failed',task_id)
+                        self.db.event(db,'llm.retrying' if attempt==0 and not budget_error else 'llm.failed',{'attempt':attempt+1},task_id=task_id,session_id=task.parent)
+                    if attempt or budget_error:
                         raise
             with self.lock, self.db.transaction() as db:
                 task = db.get(Entity, task_id)
@@ -1320,8 +1515,12 @@ class Service:
                             or (generation_deadline is not None and time.monotonic() > generation_deadline))
             request = PerformanceRequest(task_id,values['snapshot']['config_version'],values['snapshot']['voice'],
                                          decision['segments'],cursor,entry,int(task_id[:8],16),
-                                         previous_asset_id=(recent[-1] if recent else None), recent=recent, usage=usage)
+                                         previous_asset_id=(recent[-1] if recent else None), recent=recent, usage=usage,
+                                         scoring=values['snapshot'].get('selection_weights'))
             if self.simulation:
+                if values.get('depends_on'):
+                    self.wait_generation(values['depends_on'], cancelled)
+                request = self.refresh_scheduling_request(task_id, request)
                 performance = PerformanceEngine(self.mock,self.store).generate(request,assets,pools,cancelled)
             else:
                 def secret(id):
@@ -1364,6 +1563,7 @@ class Service:
                         with self.lock:
                             self.dependency_waits.discard(task_id)
                 prepared_audio = prepared
+                request = self.refresh_scheduling_request(task_id, request)
                 lips = LocalLipSync(info['lip_sync']['endpoint'], secret('lip_sync'))
                 lips.gfpgan = values['snapshot'].get('lip_sync_options', {}).get('gfpgan', info['lip_sync'].get('gfpgan', False))
                 lips.render_fps = values['snapshot'].get('lip_sync_options', {}).get(
@@ -1519,15 +1719,6 @@ class Service:
             spoken = [seg['text'] for seg in current.data.get('segments',[]) if seg['id'] in current.data.get('played_segments',[])]
             if spoken:
                 data['memory'] = (data['memory'] + [{'message':current.data['text'],'reply':spoken,'complete':False}])[-20:]
-            played = current.data.get('played_pts', 0)
-            played_assets = [seg['asset_id'] for seg in current.data.get('plan', {}).get('segments', [])
-                             if seg.get('mode') == 'lip' and seg.get('pts', 0) < played]
-            if played_assets:
-                data['recent'] = (list(data.get('recent', [])) + played_assets)[-3:]
-                usage = dict(data.get('usage', {}))
-                for asset_id in played_assets:
-                    usage[asset_id] = usage.get(asset_id, 0) + 1
-                data['usage'] = usage
         for id in ([data.get('current')] if data.get('current') else []) + self.queued(data):
             task = db.get(Entity, id)
             if task:
@@ -1547,11 +1738,22 @@ class Service:
             idle_pool = s.data.get('idle_pool') or []
             if (asset is None or asset.kind != 'asset' or asset.status != 'available'
                     or not asset.data.get('enabled')
+                    or self.owner_id(db, asset.data) != s.data.get('avatar_id', 'avatar')
                     or (asset.data.get('purpose') != 'idle' and values.asset_id not in idle_pool)):
                 raise ValueError('待机片段不存在或不可用')
+            if values.selection_id:
+                receipt = db.scalar(select(Receipt).where(Receipt.scope == 'idle:' + s.id,
+                                                         Receipt.key == values.selection_id))
+                if receipt:
+                    return receipt.result
+                db.add(Receipt(scope='idle:' + s.id, key=values.selection_id, result={'ok': True}))
+            usage = dict(s.data.get('usage', {}))
+            usage[asset.id] = usage.get(asset.id, 0) + 1
+            self.db.change(s, {**s.data, 'usage': usage,
+                              'recent': (list(s.data.get('recent', [])) + [asset.id])[-3:]})
             self.db.event(db, 'playback.idle_selected', {
-                'asset_id': values.asset_id, 'start': values.start, 'end': values.end,
-                'duration': values.duration}, session_id=s.id)
+                'asset_id': values.asset_id, 'group_id': asset.group_id, 'start': values.start, 'end': values.end,
+                'duration': values.duration, 'choice': values.choice}, session_id=s.id)
             return {'ok': True}
 
     def acknowledge(self, ack):
@@ -1604,6 +1806,18 @@ class Service:
             played_segments = [seg['id'] for seg in data['segments']
                                if ack.played_pts >= data['plan']['speech_start'] + seg['audio_start'] + seg['sample_count']]
             data['played_segments'] = played_segments
+            # 按片段真正开始消费记一次，重复ACK、故障与任务完成均不重复计数。
+            recorded = set(data.get('played_asset_indices', []))
+            usage = dict(s.data.get('usage', {}))
+            recent = list(s.data.get('recent', []))
+            for index, segment in enumerate(data['plan']['segments']):
+                if index not in recorded and segment['pts'] < ack.played_pts:
+                    asset_id = segment['asset_id']
+                    usage[asset_id] = usage.get(asset_id, 0) + 1
+                    recent = (recent + [asset_id])[-3:]
+                    recorded.add(index)
+            data['played_asset_indices'] = sorted(recorded)
+            self.db.change(s, {**s.data, 'usage': usage, 'recent': recent})
             self.db.change(task, data, 'playing' if ack.played_pts>0 else task.status)
             if ack.fault:
                 self.fault(db,s,ack.fault)
@@ -1614,11 +1828,6 @@ class Service:
             if ack.played_pts == data['plan']['end_pts'] and data.get('generation_complete', True):
                 self.finish_task(db, task, 'completed')
                 memory = s.data['memory'] + [{'message': data['text'], 'reply': [seg['text'] for seg in data['segments']], 'complete': True}]
-                spoken = [seg['asset_id'] for seg in data['plan']['segments'] if seg.get('mode') == 'lip']
-                recent = (list(s.data.get('recent', [])) + spoken)[-3:]
-                usage = dict(s.data.get('usage', {}))
-                for asset_id in spoken:
-                    usage[asset_id] = usage.get(asset_id, 0) + 1
                 sdata = {**s.data, 'current': None, 'memory': memory[-20:], 'cursor': data['plan']['end'],
                          'recent': recent, 'usage': usage}
                 if s.status=='ending':sdata['ended_at']=time.time()
@@ -1678,8 +1887,10 @@ class Service:
             all_assets = self.assets(db)
             # 工作台只拿到素材编号；附带中文显示名和英文编码，界面不显示裸编号。
             asset_labels = {a['id']: {'name': a.get('name') or a.get('filename') or a['id'],
+                                      'group_id': group_key(a),
                                       'code': a.get('code') or self.asset_code(a['id'])} for a in all_assets}
             return {'simulation': self.simulation, 'session': data, 'current': dump(current) if current else None,
+                    'selection_weights': self.playback_settings(db)['selection_weights'],
                     'stream_settings': {'startup_ms': self.config['media']['startup_buffer_ms'],
                                         'stall_seconds': self.config['timeouts']['model_first_chunk_seconds'],
                                         'cold_start_seconds': self.config['timeouts'].get('model_cold_start_seconds', 90)},
@@ -1689,5 +1900,5 @@ class Service:
                     'initial_idle': s.data.get('initial_idle', '') if s else '',
                     'avatar': dump(self.avatar(db)),
                     'idle_clips': [{k: a.get(k) for k in ('id','object','proxy','start','end','trim_start',
-                                                          'duration','allow_self_loop','purpose')}
+                                                          'duration','allow_self_loop','purpose','group_id')}
                                    for a in all_assets if a['id'] in idle_ids]}

@@ -121,7 +121,7 @@ def test_graph_cross_clip_and_disconnected():
     result = inspect_pools(edges,['a','b'],['a','b'])
     assert result['ok']
     timeline = plan(edges,result,'A','A',20,42)
-    assert timeline['speech_end'] == 960000
+    assert timeline['speech_end'] - timeline['speech_start'] == 960000
     assert timeline['end_pts'] >= timeline['speech_end']
     for left,right in zip(timeline['segments'],timeline['segments'][1:]): assert left['end']==right['start']
     assert all(.9 <= s['speed'] <= 1.1 for s in timeline['segments'])
@@ -156,7 +156,8 @@ def test_real_asset_check_is_advisory_without_manual_preparation(client):
         row.data = {**row.data, 'duration': 10, 'lip_ready': False, 'confirmed': False}
     checked = client.post('/api/assets/a/check').json()
     assert checked['status'] == 'available' and checked['enabled']
-    assert not checked['lip_ready'] and len(checked['warnings']) == 2
+    assert not checked['lip_ready'] and len(checked['warnings']) == 3
+    assert any('识别失败' in warning for warning in checked['warnings'])
     options = client.get('/api/pool-options').json()
     assert options[0]['id'] == 'a' and options[0]['allow_speech']
     result = client.post('/api/sessions/start', headers={'Idempotency-Key': 'unchecked'})
@@ -251,7 +252,8 @@ def test_cumulative_usage_prefers_less_used_asset():
 def test_task_freezes_small_action_catalog_from_speaking_pool_and_interactions(client):
     started(client);send(client);task=ready_task(client)
     actions=task['snapshot']['actions']
-    assert actions and actions[0]['id']=='a'
+    from backend.video_groups import singleton_id
+    assert actions and actions[0]['id']==singleton_id('a')
     assert {'id','category','emotions','purpose'} <= set(actions[0])
 
 

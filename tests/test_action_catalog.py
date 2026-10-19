@@ -1,0 +1,157 @@
+"""F06全量目录、输入预算及组/分类意图回归，不调用真实模型。"""
+import copy
+import json
+import httpx
+import pytest
+
+from backend.action_catalog import build_catalog
+from backend.adapters import DeepSeek, ContextBudgetError, validate_decision
+from backend.choreography import plan
+from backend.config import load, validate
+from backend.database import Entity
+from test_core import client, edge, started, send, ready_task
+
+
+def decision(action):
+    return {'decision': 'reply', 'segments': [{'id': 1, 'text': '你好', 'emotion': '平静', 'action': action}]}
+
+
+def catalog_assets():
+    return [edge(str(i), group_id='g' + str(i), name='视频' + str(i), category='挥手',
+                 description=('完整介绍' * 50) + str(i)) for i in range(35)]
+
+
+def test_full_catalog_keeps_all_groups_members_descriptions_and_only_public_metadata():
+    assets = catalog_assets()
+    assets += [edge('another', group_id='g0', name='同组另一条', description='独有的第二段介绍',
+                    object={'url': 'private'}, proxy={'key': 'private'}, enabled=False),
+               edge('transition', group_id='t', purpose='transition', description='衔接介绍')]
+    original = copy.deepcopy(assets)
+    groups = build_catalog(assets)
+    assert len(groups) == 36
+    videos = {v['id']: v for g in groups for v in g['videos']}
+    assert len(videos) == 37 and videos['34']['description'] == assets[34]['description']
+    assert videos['another']['description'] == '独有的第二段介绍'
+    assert not videos['another']['reply_selectable'] and not videos['transition']['reply_selectable']
+    assert len(next(g for g in groups if g['id'] == 'g0')['videos']) == 2
+    assert 'private' not in json.dumps(groups) and assets == original
+
+
+def test_accepted_task_freezes_full_current_avatar_catalog(client):
+    started(client)
+    with client.service.db.transaction() as db:
+        for i, asset in enumerate(catalog_assets()):
+            client.service.db.add(db, 'asset', {**{k: v for k, v in asset.items() if k not in ('id', 'status')},
+                                              'avatar_id': 'avatar'}, 'available', id='full-' + str(i))
+        client.service.db.add(db, 'asset', {**edge(), 'avatar_id': 'foreign', 'description': '不能泄露外部人物'},
+                              'available', id='foreign-video')
+        client.service.db.add(db, 'asset', {**edge(), 'description': '已删除不送模型'}, 'removed', id='removed-video')
+    send(client)
+    task = ready_task(client)
+    snapshot = task['snapshot']
+    assert snapshot['action_catalog_version'] == 2
+    videos = {v['id']: v for g in snapshot['actions'] for v in g['videos']}
+    assert len(videos) == 36
+    assert 'foreign-video' not in videos and 'removed-video' not in videos
+    assert videos['full-34']['description'].endswith('34')
+    with client.service.db.transaction() as db:
+        asset = db.get(Entity, 'full-34')
+        client.service.db.change(asset, {**asset.data, 'description': '新介绍'})
+    assert videos['full-34']['description'] != '新介绍'
+
+
+@pytest.mark.parametrize('action', [{'group_id': 'g34'}, {'category': '挥手'}])
+def test_deepseek_receives_all_descriptions_and_accepts_group_or_category(monkeypatch, action):
+    sent = []
+    catalog = build_catalog(catalog_assets())
+    def handle(request):
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, json={'choices': [{'finish_reason': 'stop', 'message': {
+            'content': json.dumps(decision(action))}}]})
+    original = httpx.Client
+    monkeypatch.setattr(httpx, 'Client', lambda *a, **k: original(*a, transport=httpx.MockTransport(handle), **k))
+    result = DeepSeek('http://test', 'model', 'key').decide('你好', {'persona': '', 'memory_rounds': 0,
+        'actions': catalog, 'action_catalog_version': 2, 'llm_input_budget_bytes': 128000}, [])
+    payload = json.loads(sent[0]['messages'][1]['content'])
+    assert payload['actions'] == catalog
+    assert result['segments'][0]['action'] == action
+
+
+@pytest.mark.parametrize('action', [{'group_id': 'foreign'}, {'category': '不存在'},
+    {'asset_id': '0'}, {'group_id': 'g0', 'category': '挥手'}, {}])
+def test_model_cannot_invent_directory_or_select_individual_member(action):
+    with pytest.raises(ValueError):
+        validate_decision(decision(action), build_catalog(catalog_assets()))
+
+
+def test_budget_includes_full_catalog_and_playing_without_http_or_silent_truncation(monkeypatch):
+    monkeypatch.setattr(httpx, 'Client', lambda *a, **k: pytest.fail('预算超限不应调用网络'))
+    catalog = build_catalog(catalog_assets())
+    snapshot = {'persona': '', 'memory_rounds': 3, 'actions': catalog, 'llm_input_budget_bytes': 8192}
+    with pytest.raises(ContextBudgetError, match='完整视频目录'):
+        DeepSeek('http://test', 'model', 'key').decide('你好', snapshot, [])
+    assert len(snapshot['actions']) == 35
+    with pytest.raises(ContextBudgetError):
+        DeepSeek('http://test', 'model', 'key').decide('你好', {**snapshot, 'actions': []}, [], playing='长' * 4000)
+
+
+def test_budget_drops_old_complete_memory_but_retains_full_directory(monkeypatch):
+    sent = []
+    def handle(request):
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, json={'choices': [{'finish_reason': 'stop', 'message': {
+            'content': '{"decision":"skip","segments":[]}'}}]})
+    original = httpx.Client
+    monkeypatch.setattr(httpx, 'Client', lambda *a, **k: original(*a, transport=httpx.MockTransport(handle), **k))
+    catalog = build_catalog([edge(description='完整介绍')])
+    DeepSeek('http://test', 'model', 'key').decide('你好', {'persona': '', 'memory_rounds': 2,
+        'actions': catalog, 'llm_input_budget_bytes': 8192}, [{'text': '旧' * 5000}, {'text': '新记忆'}])
+    data = json.loads(sent[0]['messages'][1]['content'])
+    assert data['memory'] == [{'text': '新记忆'}] and data['actions'] == catalog
+
+
+def test_budget_failure_not_retried_or_followed_by_tts(client, monkeypatch):
+    started(client)
+    def fail(*args): raise ContextBudgetError('完整视频目录超过预算')
+    monkeypatch.setattr(client.service.mock, 'decide', fail)
+    send(client)
+    client.service.tick()
+    import time
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline:
+        with client.service.db.transaction() as db:
+            tasks = client.service.db.list(db, 'task')
+            if tasks and tasks[0].status == 'failed':
+                calls = client.service.db.list(db, 'model_call')
+                assert len(calls) == 1 and calls[0].data['error_code'] == 'CONTEXT_BUDGET_EXCEEDED'
+                assert '完整视频目录' in tasks[0].data['error']
+                return
+        time.sleep(.02)
+    pytest.fail('预算失败未明确终止任务')
+
+
+@pytest.mark.parametrize('action', [{'group_id': 'wave'}, {'category': '挥手'}])
+def test_both_model_intents_use_existing_weighted_group_and_member_selection(action):
+    assets = [edge('a1', group_id='wave', category='挥手'), edge('a2', group_id='wave', category='挥手'),
+              edge('b', group_id='normal')]
+    result = plan(assets, {'speaking': ['a1', 'a2', 'b']}, 'A', 'A', 2, 1,
+                  usage=(('a1', 5),), **action)
+    assert result['segments'][0]['asset_id'] == 'a2'
+    trace = result['choices'][0]
+    assert trace['group_scores']['wave']['dimensions']['llm'] == 1
+    assert trace['group_scores']['normal']['dimensions']['llm'] == 0
+
+
+def test_budget_configuration_validates_integer_range():
+    for value in (True, 0, 8191, 4194305, 10000.5):
+        config = load(development=True)
+        config['models']['llm']['input_budget_bytes'] = value
+        with pytest.raises(ValueError): validate(config)
+
+
+def test_provider_context_limit_has_explicit_error(monkeypatch):
+    original = httpx.Client
+    monkeypatch.setattr(httpx, 'Client', lambda *a, **k: original(*a, transport=httpx.MockTransport(
+        lambda request: httpx.Response(400, json={'error': {'code': 'context_length_exceeded'}})), **k))
+    with pytest.raises(ContextBudgetError, match='模型上下文容量不足'):
+        DeepSeek('http://test', 'model', 'key').decide('你好', {'persona': '', 'memory_rounds': 0}, [])

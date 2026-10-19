@@ -55,3 +55,17 @@ live-media代理将timeouts.model_first_chunk_seconds传入stream_bytes，保持
 ## 多数字人档案（2026-10-18）
 
 上传接口只接受ASCII字母数字`item_id`作为重试键（中文文件名不作为内部编号），但`file.filename`原样传给Service作为中文显示名来源；对象存储使用checksum，不使用用户文件名作路径。创建导入批次时写入`import.batch_created`事件，记录批次和实际`avatar_id`。更新批次默认值（`PUT /api/import-batches/{id}`）时合并`defaults/auto_enable`并保留已有`avatar_id`，不能整体替换批次数据，否则前端“仅补充未修改字段”会把归属清空并让素材回落到默认数字人。API元数据响应（对象和live-media除外）增加`Cache-Control: no-store`，防止数字人、素材等列表被浏览器缓存后继续按旧归属显示；管理页面HTML增加`no-cache`，重建后每次重新验证并加载新的哈希脚本。新增`GET /api/avatars`、`POST /api/avatars`、`DELETE /api/avatars/{id}`。新增`GET /api/avatars/{id}/resolutions`，返回默认预设和当前数字人源视频去重后的自定义分辨率及素材数量；新增`POST /api/avatars/{id}/resolution`，由`ResolutionSetting`校验预设或`custom:宽x高`并调用`Service.set_resolution`，返回实际分辨率、排队素材数和是否复用已就绪变体。`/api/pool-options`返回`purpose`，供后台筛选初始待机动作（待机/衔接）。`DELETE /api/assets/{id}`按自动候选重新计算移除后的待机/说话集合，移除会破坏兜底回路时拒绝。`GET/PUT /api/avatar`、`/api/assets`、`/api/pool-options`、`/api/pose-states`、`/api/sessions/check`接受可选`avatar_id`查询参数，缺省时由Service选择活动会话人物或默认人物。`POST /api/import-batches`在请求体中冻结`avatar_id`；`POST /api/sessions/start`接受可选`StartSession`请求体，把所选数字人写入会话。`POST /api/pose-states`和批次姿态默认值校验归属；`DELETE /api/assets/{id}`按素材自己的数字人重新计算自动候选，而不是固定使用默认人物。`/api/choreography-tests`的`TestPlan.avatar_id`限定本次测试的姿态、素材和自动候选，且不把`avatar_id`传给编排器。删除接口在会话期间返回409；创建重名或删除最后一个数字人同样失败。
+
+## 视频组与加权评分（2026-10-19）
+
+新增GET/POST video-groups、PUT video-groups/{id}、POST assets/{id}/group，素材查询支持group_id，批次可固定上传目标组，组归属与编辑由Service校验；批次更新同步单视频组，禁止造成多成员规则分歧。pool-options保留视频id兼容并附group_id/group_name，前端按组展示初始待机。编排测试使用当前评分设置；诊断白名单增加组/评分/待机choice证据，仍不导出凭据。
+
+依据：[视频组与评分调度](../../版本/v0.5/技术方案/视频组与评分调度.md)。验证见tests/test_video_groups.py及既有核心/流式回归；运行环境初始化及真实播放仍待执行。
+
+## 直播平台接收与输出（2026-10-19）
+
+新增LiveInputs单所有者与退出清理；/api/live-inputs和/live-records提供配置、连接与礼物/来源分页。/api/streaming/settings读写两平台脱敏输出设置，POST resolve仅在本机令牌和正常会话下返回一次私有目标。新凭据入口的422去除Pydantic原始input防回显。真实平台权限待验收。
+
+## 素材策划API与生命周期
+
+create_app持有Planning实例并暴露app.state.planning；服务初始化后恢复未完成策划状态，关闭时先停止策划工作再关闭服务资源。/api/planning提供人物批次分页/保存/详情、异步消息、卡片版本编辑/状态、历史/导出、成品上传准备与验收。写操作沿用控制鉴权；消息与上传准备要求Idempotency-Key，编辑要求version。请求结构在planning.py定义，异常沿用统一处理；不会通过策划接口自动触发TTS或外部视频服务。tests/test_planning.py覆盖鉴权、路由与状态流程。

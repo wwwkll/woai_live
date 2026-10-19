@@ -1,0 +1,11 @@
+# action_catalog.py
+
+代码路径：`backend/action_catalog.py`。适用版本：v0.5当前增量F06。依据：[全量视频组目录与模型选组](../../版本/v0.5/技术方案/全量视频目录与模型选组.md)。
+
+build_catalog(assets)接收Service已按当前人物与未移除筛选的完整素材列表，返回按组编号排序的actions；每组videos按视频编号排序，保留所有成员完整description，以及名称/编码/时长/速度/姿态/启用状态等白名单字段。无24组上限、无描述截断，不将媒体对象、URL、路径或凭据复制给模型，不修改传入列表。
+
+reply_selectable依据usable(...,True)及非transition判断，组为任意成员可用；它是说话素材可用性提示，不能证明当前姿态可达。未启用/未就绪/不允许说话的素材依然可见，最终是否播放由原评分编排决定。group_key兼容旧单视频组；人物隔离和软删除过滤由调用方Service.assets负责。
+
+actions顶层是视频组，videos只提供该组成员的补充介绍，成员id不是模型独立可选项。模型只选择组或分类，系统选择实际播放视频。
+
+Service在接纳任务时冻结目录；DeepSeek将完整数据发送并校验组/分类返回。tests/test_action_catalog.py覆盖大量组、同组多介绍、白名单、可用性、人物隔离与快照；真实模型效果待目标机验证。

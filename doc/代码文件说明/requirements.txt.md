@@ -14,3 +14,7 @@
 
 已安装并执行API测试、Vue外的Python功能与Qt启动检查；完整已解析依赖在requirements.lock.txt，模型独立环境尚未锁定。
 
+
+## 直播平台接收与输出（2026-10-19）
+
+新增websockets==15.0.1与brotli==1.1.0，分别用于同步本机/官方WebSocket和B站压缩协议；锁定清单同步记录。未安装抖音原生PipeSDK或任何外部弹幕软件。

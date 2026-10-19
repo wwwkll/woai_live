@@ -28,6 +28,7 @@ ApplicationWindow {
             Item { Layout.fillWidth:true }
             Button { text:"打开后台 ↗"; onClicked: bridge.openAdmin() }
             Button { text:"纯画面窗口"; onClicked: mirror.visible=true }
+            Button { text:"平台接收 / 推流"; onClicked:liveDialog.open() }
             Button { text:"编排测试"; enabled:!root.session; onClicked:{bridge.enterTest(startAvatar.currentValue||"");testDialog.open()} }
         }
     }
@@ -111,7 +112,7 @@ ApplicationWindow {
                             delegate:ItemDelegate {
                                 required property var modelData
                                 width:ListView.view.width
-                                text:modelData.status+" · "+modelData.text.slice(0,35)
+                                text:(modelData.source ? modelData.source.platform+" · "+modelData.source.display_name+" · " : "手动 · ")+modelData.status+" · "+modelData.text.slice(0,35)
                                 onClicked:{bridge.openMessage(modelData.id);messageDetail.open()}
                                 contentItem:Text { textFormat:Text.PlainText; text:parent.text; elide:Text.ElideRight; color:"#315065" }
                             }
@@ -124,6 +125,36 @@ ApplicationWindow {
     }
     Window { id:mirror; visible:false; width:960; height:540; title:"Woai Live · 纯画面"; color:"black"
         Image { anchors.fill:parent; fillMode:Image.PreserveAspectFit; cache:false; source:mirror.visible ? "image://frames/"+root.state.frame_id : "" }
+    }
+    Dialog { id:liveDialog; title:"平台接收与推流输出"; modal:true; anchors.centerIn:parent; width:720; height:600
+        ColumnLayout { anchors.fill:parent; spacing:12
+            Label { text:"接收与推流分别控制。请先在后台“直播平台”配置接入信息。"; wrapMode:Text.Wrap; Layout.fillWidth:true }
+            Repeater { model:["bilibili","douyin"]
+                delegate:RowLayout { required property string modelData; Layout.fillWidth:true
+                    Label { text:modelData==="bilibili"?"B站接收":"抖音事件桥" }
+                    Label { text:((root.state.live||{}).states||{})[modelData]?.status||"disconnected" }
+                    Button { text:"连接"; onClicked:bridge.liveCommand(modelData,"connect") }
+                    Button { text:"断开"; onClicked:bridge.liveCommand(modelData,"disconnect") }
+                    Label { textFormat:Text.PlainText; text:((root.state.live||{}).states||{})[modelData]?.error||""; color:"#b23d3d"; wrapMode:Text.Wrap; Layout.fillWidth:true }
+                }
+            }
+            RowLayout { Layout.fillWidth:true
+                ComboBox { id:streamPlatform; model:[{name:"B站",value:"bilibili"},{name:"抖音",value:"douyin"}]; textRole:"name"; valueRole:"value" }
+                Button { text:"开始推流"; enabled:!!root.session&&!root.state.streaming?.pending&&["connecting","pushing"].indexOf(root.state.streaming?.status)<0; onClicked:bridge.startStreaming(streamPlatform.currentValue) }
+                Button { text:"停止推流"; onClicked:bridge.stopStreaming() }
+                Label { text:root.state.streaming?.status||"stopped" }
+            }
+            Label { textFormat:Text.PlainText; text:root.state.streaming?.error||"推流进程输出不代表平台已开播，需在观众端核验。停止推流保留本地会话。"; wrapMode:Text.Wrap; Layout.fillWidth:true; color:"#8a641b" }
+            Label { text:"最近礼物 · 仅展示记录，不自动感谢"; font.bold:true }
+            ScrollView { Layout.fillWidth:true; Layout.fillHeight:true
+                ListView { clip:true; model:(root.state.live||{}).gifts||[]
+                    delegate:ItemDelegate { required property var modelData; width:ListView.view.width
+                        contentItem:Text { textFormat:Text.PlainText; text:(modelData.test?"[测试] ":"")+modelData.platform+" · "+(modelData.display_name||modelData.viewer_id||"昵称未提供")+" · "+(modelData.gift_name||modelData.gift_id||"礼物信息未提供")+" × "+modelData.quantity; wrapMode:Text.Wrap }
+                    }
+                }
+            }
+            RowLayout { Button { text:"打开后台配置"; onClicked:bridge.openAdmin() } Button { text:"关闭"; onClicked:liveDialog.close() } }
+        }
     }
     Dialog { id:endDialog; title:"结束会话"; anchors.centerIn:parent; modal:true; standardButtons:Dialog.Ok|Dialog.Cancel
         Label { text:"当前回复播完后结束，未播放任务取消。" }

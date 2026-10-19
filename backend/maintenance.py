@@ -26,6 +26,9 @@ def maintain(service,now=None):
                 if receipt.scope=='message:'+session.id or (receipt.scope=='start' and receipt.result.get('id')==session.id):db.delete(receipt)
             db.delete(session);removed+=1
         for e in db.scalars(select(Event).where(Event.time<cutoff,Event.session_id.is_(None),Event.task_id.is_(None))):db.delete(e)
+        # 来源记录独立于候选TTL，按业务记录保留期清理；去重证据一并保留到此期限。
+        for row in db.scalars(select(Entity).where(Entity.kind.in_(['live_event', 'live_gift']), Entity.updated < cutoff)):
+            db.delete(row)
         active=service.active(db)
         references=set()
         def scan(value):

@@ -9,26 +9,35 @@ from pathlib import Path
 from fastapi import FastAPI, Request, UploadFile, File, Header, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
 from sqlalchemy import select
 from .config import ROOT, load, project_path
-from .database import Entity, Event, dump, uid
+from .database import Entity, Event, VideoGroup, dump, uid
+from .video_groups import sync_singleton
 from .schemas import Avatar, AvatarCreate, StartSession, ResolutionSetting, Service as ServiceSchema, AssetEdit, Message, TestPlan, PlaybackAck, PlaybackMetric, IdleSelection, VoicePreview, VoiceRoll, VoiceDesignPreview, PlaybackSettings
 from .service import Service
 from .choreography import plan, media_ready
 from . import media
 from .diagnostics import Diagnostics
 from .maintenance import maintain
+from .live_platforms import LiveInputs, LiveConnection
+from .live_output import StreamSettings, settings as stream_settings
+from .planning import Planning, Brief as PlanningBrief, Turn as PlanningTurn, CardEdit, CardAction, AssetReview
 
 
 def create_app(config=None, background=True):
     config = config or load(os.environ.get('WOAI_CONFIG'), os.environ.get('WOAI_SIMULATION') == '1')
     service = Service(config)
+    live_inputs = LiveInputs(service)
+    planning = Planning(service)
     token = secrets.token_urlsafe(32)
     allowed_origin = f"http://127.0.0.1:{config['app']['port']}"
 
     @asynccontextmanager
     async def lifespan(app):
         service.initialize()
+        planning.initialize()
         diagnostics = Diagnostics(project_path(config['logging']['root']), config['logging'])
         app.state.diagnostics = diagnostics
         diagnostics.cleanup()
@@ -101,6 +110,8 @@ def create_app(config=None, background=True):
         try:
             yield
         finally:
+            await asyncio.to_thread(planning.shutdown)
+            await asyncio.to_thread(live_inputs.shutdown)
             if task:
                 task.cancel()
                 try:
@@ -114,12 +125,22 @@ def create_app(config=None, background=True):
 
     app = FastAPI(title='Woai Live v0.5', lifespan=lifespan)
     app.state.service = service
+    app.state.live_inputs = live_inputs
+    app.state.planning = planning
     app.state.token = token
     app.state.runtime_error = None
 
     @app.exception_handler(ValueError)
     async def invalid(request, exc):
         return JSONResponse({'detail': str(exc)}, status_code=409)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_fields(request, exc):
+        if request.url.path.startswith(('/api/live-inputs', '/api/streaming')):
+            # Pydantic默认422包含原始input；新凭据入口不能把密钥回显进错误面板。
+            return JSONResponse({'detail': [{'loc': e['loc'], 'type': e['type'], 'msg': e['msg']}
+                                            for e in exc.errors()]}, status_code=422)
+        return await request_validation_exception_handler(request, exc)
 
     @app.middleware('http')
     async def security(request, call_next):
@@ -151,6 +172,102 @@ def create_app(config=None, background=True):
         if not value or len(value) > 128:
             raise ValueError('请提供1～128字幂等键')
         return value
+
+    @app.get('/api/planning/batches')
+    def planning_batches(avatar_id: str, page: int = 1):
+        with service.db.transaction() as db:
+            service.avatar(db, avatar_id)
+            rows = list(db.scalars(select(Entity).where(Entity.kind == 'planning_batch', Entity.parent == avatar_id)
+                .order_by(Entity.created.desc(), Entity.id.desc()).offset((max(1, page) - 1) * 20).limit(21)))
+            return {'items': [dump(r) for r in rows[:20]], 'has_more': len(rows) > 20}
+
+    @app.post('/api/planning/batches')
+    def planning_create(values: PlanningBrief):
+        return planning.create(values)
+
+    @app.get('/api/planning/batches/{id}')
+    def planning_detail(id: str):
+        return planning.detail(id)
+
+    @app.put('/api/planning/batches/{id}')
+    def planning_update(id: str, values: PlanningBrief, version: int):
+        return planning.update(id, values, version)
+
+    @app.post('/api/planning/batches/{id}/messages')
+    def planning_message(id: str, values: PlanningTurn, idempotency_key: str | None = Header(None)):
+        return planning.launch(id, values, key(idempotency_key))
+
+    @app.put('/api/planning/cards/{id}')
+    def planning_card_edit(id: str, values: CardEdit):
+        return planning.edit_card(id, values)
+
+    @app.post('/api/planning/cards/{id}/state')
+    def planning_card_action(id: str, values: CardAction):
+        return planning.action(id, values)
+
+    @app.get('/api/planning/cards/{id}/revisions')
+    def planning_revisions(id: str):
+        with service.db.transaction() as db:
+            card = planning.entity(db, id, 'planning_card')
+            planning.batch(db, card.parent)
+            return [dump(r) for r in service.db.list(db, 'planning_revision', id)]
+
+    @app.get('/api/planning/cards/{id}/export')
+    def planning_export(id: str):
+        return planning.export(id)
+
+    @app.post('/api/planning/cards/{id}/import-batch')
+    def planning_import(id: str, idempotency_key: str | None = Header(None)):
+        return planning.import_batch(id, key(idempotency_key))
+
+    @app.post('/api/planning/cards/{id}/assets')
+    def planning_review(id: str, values: AssetReview):
+        return planning.review(id, values)
+
+    @app.get('/api/live-inputs')
+    def live_status():
+        return {'states': live_inputs.status(),
+                'settings': {p: live_inputs.settings(p) for p in ('bilibili', 'douyin')}}
+
+    @app.put('/api/live-inputs/{platform}')
+    def live_save(platform: str, values: LiveConnection):
+        return live_inputs.save(platform, values)
+
+    @app.post('/api/live-inputs/{platform}/{action}')
+    def live_command(platform: str, action: str):
+        if action == 'connect':
+            return live_inputs.start(platform)
+        if action == 'disconnect':
+            return live_inputs.stop(platform)
+        raise ValueError('不支持的接收操作')
+
+    @app.get('/api/live-records')
+    def live_records(kind: str = 'gift', platform: str = '', page: int = 1):
+        if kind not in ('gift', 'event') or platform not in ('', 'bilibili', 'douyin'):
+            raise ValueError('直播记录筛选非法')
+        with service.db.transaction() as db:
+            query = select(Entity).where(Entity.kind == 'live_' + kind)
+            if platform:
+                query = query.where(Entity.data['platform'].as_string() == platform)
+            rows = list(db.scalars(query.order_by(Entity.created.desc(), Entity.id.desc())
+                                  .offset((max(1, page) - 1) * 20).limit(21)))
+            return {'items': [dump(r) for r in rows[:20]], 'has_more': len(rows) > 20}
+
+    @app.get('/api/streaming/settings')
+    def stream_config():
+        return {p: stream_settings(service, p) for p in ('bilibili', 'douyin')}
+
+    @app.put('/api/streaming/settings/{platform}')
+    def stream_save(platform: str, values: StreamSettings):
+        return stream_settings(service, platform, values)
+
+    @app.post('/api/streaming/resolve/{platform}')
+    def stream_resolve(platform: str):
+        with service.lock, service.db.transaction() as db:
+            session = service.active(db)
+            if not session or session.status not in ('running', 'paused'):
+                raise ValueError('请先开始正常会话再启动推流')
+        return stream_settings(service, platform, private=True)
 
     def entity(db, id, kind):
         row = db.get(Entity, id)
@@ -343,8 +460,13 @@ def create_app(config=None, background=True):
             if purpose not in ('idle', 'interaction', 'transition'):
                 raise ValueError('用途非法')
             avatar = service.avatar(db, values.get('avatar_id'))
+            group_id = values.get('group_id')
+            if group_id:
+                group = db.get(VideoGroup, group_id)
+                if group is None or group.avatar_id != avatar.id:
+                    raise ValueError('上传视频组不存在或不属于当前数字人')
             row = service.db.add(db, 'batch', {'defaults': {'purpose': purpose}, 'auto_enable': False,
-                                               'avatar_id': avatar.id}, 'open')
+                                               'avatar_id': avatar.id, 'group_id': group_id}, 'open')
             service.db.event(db, 'import.batch_created', {'batch_id': row.id, 'avatar_id': avatar.id,
                                                           'purpose': purpose})
             return dump(row)
@@ -383,6 +505,7 @@ def create_app(config=None, background=True):
                 if data!=row.data:
                     data.update(confirmed=False,enabled=False,lip_ready=False)
                     service.db.change(row,data,'incomplete')
+                    sync_singleton(db, row)
             auto=values.get('auto_enable',batch.data.get('auto_enable',False))
             if not isinstance(auto,bool):raise ValueError('自动启用须为布尔值')
             # 保留批次已有的 avatar_id 等归属字段；只合并默认值和自动启用标记。
@@ -397,11 +520,31 @@ def create_app(config=None, background=True):
             raise ValueError('上传编号必须为英文或数字')
         return service.import_item(batch_id, item_id, file.file, Path(file.filename or 'video.mp4').name)
 
+    @app.get('/api/video-groups')
+    def video_groups(avatar_id: str | None = None):
+        with service.db.transaction() as db:
+            return service.video_groups(db, avatar_id)
+
+    @app.post('/api/video-groups')
+    def create_video_group(values: dict):
+        return service.save_video_group(values)
+
+    @app.put('/api/video-groups/{id}')
+    def edit_video_group(id: str, values: dict):
+        return service.save_video_group(values, id)
+
+    @app.post('/api/assets/{id}/group')
+    def assign_video_group(id: str, values: dict):
+        if set(values) - {'group_id'}:
+            raise ValueError('视频归组字段非法')
+        return service.assign_video_group(id, values.get('group_id'))
+
     @app.get('/api/assets')
     def assets(q: str = '', purpose: str = '', status: str = '', page: int = 1,emotion:str='',enabled:bool|None=None,
-               avatar_id: str | None = None):
+               avatar_id: str | None = None, group_id: str = ''):
         with service.db.transaction() as db:
             rows = [r for r in service.assets(db, avatar_id) if (q.lower() in (r.get('name', '') + r['id']).lower())
+                    and (not group_id or r.get('group_id') == group_id)
                     and (not purpose or r.get('purpose') == purpose) and (not status or r['status'] == status)
                     and (not emotion or emotion in r.get('emotions',[])) and (enabled is None or r.get('enabled')==enabled)]
             rows.sort(key=lambda r: r['updated'], reverse=True)
@@ -412,7 +555,7 @@ def create_app(config=None, background=True):
     def pool_options(avatar_id: str | None = None):
         with service.db.transaction() as db:
             return [{k:a.get(k) for k in ('id','name','purpose','start','end','duration','enabled','status',
-                                          'allow_speech','media_state','lip_cache_state')}
+                                          'allow_speech','media_state','lip_cache_state','group_id','group_name')}
                     for a in service.assets(db, avatar_id) if a.get('enabled') and a['status'] not in ('failed','removed')
                     and media_ready(a)]
 
@@ -594,6 +737,7 @@ def create_app(config=None, background=True):
                 raise ValueError('请选择当前数字人已绑定参考图的起始姿态')
             parameters = values.model_dump()
             parameters.pop('avatar_id', None)
+            parameters['scoring'] = service.playback_settings(db)['selection_weights']
             result = plan(assets, pools, **parameters)
             result['sources'] = {a['id']: {'url': 'http://127.0.0.1:8765/api/objects/'
                                          + (a.get('proxy') or a['object'])['checksum'],
@@ -640,7 +784,7 @@ def create_app(config=None, background=True):
         # 白名单字段，原文和凭据从不默认进入导出。
         rows = events(task_id=task_id,since=since,until=until)
         safe = [{k: e[k] for k in ('seq', 'event_id', 'time', 'kind', 'session_id', 'task_id')} for e in rows]
-        fields={'seed','graph_version','choices','excluded','degraded','asset_id','asset_version','config_version',
+        fields={'seed','graph_version','choices','choice','group_id','selection_weights','excluded','degraded','asset_id','asset_version','config_version',
                 'attempt','error_code','samples','simulation','speech_start','speech_end','end_pts',
                 'stage','duration_ms','segment_id','chunk_index','status','recorded_at','final','player_state','played_pts','ack_age_ms'}
         for e,source in zip(safe,rows):e['data']={k:v for k,v in source['data'].items() if k in fields}

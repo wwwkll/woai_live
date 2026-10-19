@@ -16,3 +16,7 @@ load、validate、database_url；默认值来自config/config.example.json。相
 
 计数/槽位/端口/毫秒值要求正整数并显式拒绝布尔和小数；端口不超过65535，预算与超时拒绝布尔、非正数及非有限数；编排速度要求0.9≤最小值≤最大值≤1.1；新增`choreography.fit_speed_max`，缺失时补默认1.3，要求位于1.0～2.0且不低于`speed_max`，仅作为语音结束后底片尾段的本地加速上限。`scheduler.prepare_slots`限定1～5，默认3；`scheduler.render_ahead`限定1～8，默认3。新增18组非法配置回归，合法样例继续通过。
 
+
+## F06完整目录与输入预算
+
+models.llm.input_budget_bytes为可选基础设施字段，旧配置缺省32000；明确填写时只接受8192～4194304整数，不接受布尔/小数。运行中不热重载，后续接纳任务冻结配置；字节预算不是供应商token容量。 验证见tests/test_action_catalog.py及原核心/评分回归；真实模型和目标机待验收。

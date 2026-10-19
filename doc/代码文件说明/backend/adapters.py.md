@@ -47,6 +47,20 @@ stream_bytes新增可选timeout（默认30秒），用于HTTP读取期限，连�
 
 ## 动作候选目录（2026-10-17）
 
-DeepSeek用户消息新增`actions`，来源是Service在接纳任务时冻结的小规模可用动作目录（自动说话候选优先，最多24项，含编号、类别、情绪、用途和可选描述）。系统提示明确asset_id必须取自actions，不得编造；模型仍可只给category或emotion，由编排器选择。目录不是全量素材描述，控制上下文体积；旧任务或模拟快照缺少actions时传空列表。仅在测试中验证请求包含目录，真实模型是否稳定使用编号仍需目标机联调。
+DeepSeek发送Service冻结的完整actions目录，按组组织并保留每个videos成员的完整介绍；无数量或描述截断。提示词v0.5-03-full-catalog要求每段只选当前目录内group_id或category，具体成员由系统评分；version=2快照校验未知编号/分类、同时指定两者和asset_id。旧快照仍走通用结构校验，兼容历史调用。真实模型选组稳定性待目标机验证。
 
 `wait_stream`在服务状态为failed/cancelled时把返回的`error`或`message`截断后附在异常文本中（最多300字符），便于区分GPU抢占、服务重启和真实渲染失败；不输出密钥或请求路径。
+
+## 视频组与加权评分（2026-10-19）
+
+提示修订标识更新为v0.5-02-groups，便于区分旧素材目录。组动作目录和模型提示改为group_id，asset_id仅兼容旧请求；动作结构允许category/group_id/asset_id有界文本，不能同时指定组和视频。目录由Service按组去重并冻结，模型意图转换为评分指标，不覆盖可用性或衔接硬约束。模型真实选择效果仍需联调。
+
+依据：[视频组与评分调度](../../版本/v0.5/技术方案/视频组与评分调度.md)。验证见tests/test_video_groups.py及既有核心/流式回归；运行环境初始化及真实播放仍待执行。
+
+## F06完整目录与输入预算
+
+DeepSeek按实际messages JSON的UTF-8字节加4096计算预算，包含完整目录/persona/text/playing/转义，只裁剪最旧完整记忆轮次。默认32000，任务可冻结其他有效预算；固定输入超限抛ContextBudgetError且不请求HTTP，供应商明确上下文超限同样转换为该错误，不回显供应商原始敏感信息。validate_decision(result,catalog=None)保留旧接口；有catalog时只接受当前组或分类。 验证见tests/test_action_catalog.py及原核心/评分回归；真实模型和目标机待验收。
+
+## 素材策划结构化调用
+
+DeepSeek.structured复用同一实例endpoint/model/密钥，输入system和策划数据；完整UTF-8消息加4096字节须在共享预算内，超限抛ContextBudgetError，不剪资料。request_json统一HTTP、状态码、响应大小和finish_reason检查；策划max_tokens=4096、响应262144字节，直播decide仍max_tokens=1024、响应65536字节并调用原validate_decision。配置复用、HTTP契约与预算由test_planning替身验证，未以真实模型验证策划质量。

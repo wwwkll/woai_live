@@ -12,3 +12,5 @@ PySide6==6.10.1
 Pillow==12.0.0
 imageio-ffmpeg==0.6.0
 av==16.0.1
+websockets==15.0.1
+brotli==1.1.0

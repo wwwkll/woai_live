@@ -18,6 +18,7 @@ class PerformanceRequest:
     previous_asset_id: str | None = None
     recent: tuple[str, ...] = ()
     usage: tuple[tuple[str, int], ...] = ()
+    scoring: dict | None = None
 
 
 class PerformanceEngine:
@@ -46,6 +47,7 @@ class PerformanceEngine:
                             **first['action'], emotion=first.get('emotion'), recent=request.recent,
                             usage=request.usage, minimize_tail=minimize_tail,
                             previous_asset_id=request.previous_asset_id,
+                            scoring=request.scoring,
                             fit_speed_max=fit_speed_max)
         finally:
             report('choreography.plan', {'duration_ms': round((time.monotonic() - started) * 1000, 3)})

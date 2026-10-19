@@ -23,3 +23,9 @@ PerformanceRequest 新增 recent（最近3个主体片段），并把当前句�
 ## 逐句提前开播与阶段诊断（2026-10-17）
 
 PerformanceRequest 增加 previous_asset_id，跨句保护禁止自行回绕的素材；generate支持minimize_tail、fit_speed_max和report可选参数，编排阶段以单调时钟记录耗时。fit_speed_max透传给plan，只影响语音结束后底片尾段的本地加速上限，口型段保持原速。独立调用默认仍返回完整表演结果；真实逐句发布由runtime_media和Service负责，不能由lip_jobs存在推断已经句内流式。
+
+## 视频组与加权评分（2026-10-19）
+
+PerformanceRequest新增可选scoring配置快照，generate透传给plan。请求action支持组意图；返回时间线保留组编号和两层评分证据。独立调用缺省使用默认权重；不从播放设备推断已播。
+
+依据：[视频组与评分调度](../../版本/v0.5/技术方案/视频组与评分调度.md)。验证见tests/test_video_groups.py及既有核心/流式回归；运行环境初始化及真实播放仍待执行。

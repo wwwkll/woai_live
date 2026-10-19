@@ -7,19 +7,23 @@ import time
 import uuid
 import wave
 import hashlib
+from collections import deque
 import tempfile
 from pathlib import Path
 from urllib.parse import quote
-from PySide6.QtCore import QObject, Property, Signal, Slot, QTimer, QUrl, QByteArray
+from PySide6.QtCore import QObject, Property, Signal, Slot, QTimer, QUrl, QByteArray, Qt
 from PySide6.QtGui import QGuiApplication, QDesktopServices, QImage, QPainter, QColor, QFont
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest, QNetworkReply
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickImageProvider
 from backend.config import ROOT
 from backend.protocol import SharedRing
+from backend.selection import choose_grouped
+from backend.video_groups import group_key
 from .player import Player
 from .video import VideoFrames
 from .ownership import PlayerOwner, PlayerBusy
+from .streaming import StreamOutput
 
 
 class Frames(QQuickImageProvider):
@@ -73,6 +77,17 @@ class Bridge(QObject):
         self.test_avatar_id = ''
         self.test_options = '{"poses":[],"assets":[],"entry":""}'
         self.player = Player(software_clock)
+        self.stream_output = StreamOutput()
+        self.stream_pcm = bytearray()
+        self.stream_frames = deque()
+        self.stream_request = 0
+        self.stream_pending = False
+        self.live_panel = {'states': {}, 'gifts': []}
+        self.live_at = 0
+        self.stream_timer = QTimer(self)
+        self.stream_timer.setInterval(40)
+        self.stream_timer.timeout.connect(self.stream_tick)
+        self.player.pcmPresented.connect(self.stream_audio)
         self.player.progress.connect(self.progress)
         self.player.failure.connect(self.fail)
         self.video = VideoFrames()
@@ -120,6 +135,7 @@ class Bridge(QObject):
         return json.dumps({**self.state, 'error': self.error, 'connected': self.connection,
                            'media_warning': self.media_warning,
                            'pending': self.pending, 'frame_id': self.frame_id, 'messages':self.recent,
+                           'live': self.live_panel, 'streaming': {**self.stream_output.status(), 'pending': self.stream_pending},
                            'playback_queue': self.playback_queue()}, ensure_ascii=False)
 
     def playback_queue(self):
@@ -308,6 +324,7 @@ class Bridge(QObject):
         reply.finished.connect(finish)
 
     def control_lost(self, reason):
+        self.stopStreaming()
         self.request_generation += 1
         self.connection = False
         self.token = ''
@@ -349,6 +366,12 @@ class Bridge(QObject):
             self.avatars_at = time.monotonic()
             self.request('/avatars', callback=self.got_avatars)
         session, task = state.get('session'), state.get('current')
+        if not session or session['status'] == 'faulted':
+            self.stopStreaming()
+        if time.monotonic() - self.live_at > 2:
+            self.live_at = time.monotonic()
+            self.request('/live-inputs', callback=lambda data: self.live_update('states', data['states']))
+            self.request('/live-records?kind=gift', callback=lambda data: self.live_update('gifts', data['items']))
         if self.needs_resync:
             if (session and task and session['status'] != 'faulted'
                     and (task.get('started_at') or task.get('played_pts', 0) > 0 or task.get('status') == 'playing')):
@@ -854,33 +877,21 @@ class Bridge(QObject):
         preferred = self.state.get('initial_idle')
         if preferred and not self.idle_recent:
             # 会话开始时优先播放后台选择的初始待机动作，之后仍按实时避重编排。
-            matched = [c for c in options if c['id'] == preferred]
+            matched = [c for c in options if c['id'] == preferred or group_key(c) == preferred]
             if matched:
                 options = matched
-        # 先避开最近播过的片段，再按使用次数打破平手；只有同入口都用过时才接受重复。
-        fresh = [c for c in options if c['id'] not in self.idle_recent[-3:]]
-        candidates = fresh or options
-        # 等待下一句/下一条回复时，优先最短的衔接或待机片段，避免人物长时间停在过渡动作上。
+        # 同一套两层避重规则用于待机和说话；最短过渡只在同等避重条件下优先。
         bridging = bool(self.pending_media or self.staged_video is not None or self.next_ready
                         or self.state.get('current') or self.state.get('next'))
-        if bridging:
-            transitions = [c for c in candidates if c.get('purpose') == 'transition']
-            pool = transitions or candidates
-            shortest = min(c['duration'] for c in pool)
-            candidates = [c for c in pool if c['duration'] <= shortest + 0.05]
-        low = min(self.idle_use.get(c['id'], 0) for c in candidates)
-        candidates = [c for c in candidates if self.idle_use.get(c['id'], 0) == low]
-        clip, epoch = random.choice(candidates), self.epoch
-        self.idle_use[clip['id']] = self.idle_use.get(clip['id'], 0) + 1
-        if self.connection:
-            def selected(_):
-                # 后端重启或旧代次曾拒绝过待机上报；新选择成功说明控制链路已恢复。
-                self.error = ''
-                self.changed.emit()
-            self.request('/playback/idle', 'POST', {'epoch': epoch, 'asset_id': clip['id'],
-                         'start': clip['start'], 'end': clip['end'], 'duration': clip['duration']},
-                         callback=selected)
-        self.idle_recent = (self.idle_recent + [clip['id']])[-3:]
+        usage = dict((self.state.get('session') or {}).get('usage', {}))
+        for id, count in self.idle_use.items():
+            usage[id] = max(usage.get(id, 0), count)
+        labels = self.state.get('asset_labels') or {}
+        identities = [{'id': id, **value} for id, value in labels.items()] or clips
+        clip, trace = choose_grouped(options, identities, usage, self.idle_recent, random,
+            cost=(lambda a: (a.get('purpose') != 'transition', a['duration'])) if bridging else None,
+            target=3.0, scoring=self.state.get('selection_weights'))
+        clip, epoch = {**clip, 'selection_id': uuid.uuid4().hex, 'choice': trace}, self.epoch
         self.idle_clip, self.idle_started = clip, None
         def loaded(path):
             if self.epoch != epoch or self.idle_clip != clip:
@@ -893,6 +904,15 @@ class Bridge(QObject):
         if generation != self.video.generation:
             return
         if self.video_mode == 'idle':
+            if self.idle_started is None and self.idle_clip:
+                clip = self.idle_clip
+                usage = (self.state.get('session') or {}).get('usage', {})
+                self.idle_use[clip['id']] = max(self.idle_use.get(clip['id'], 0), usage.get(clip['id'], 0)) + 1
+                self.idle_recent = (self.idle_recent + [clip['id']])[-3:]
+                if self.connection:
+                    self.request('/playback/idle', 'POST', {'epoch': self.epoch, 'asset_id': clip['id'],
+                        'start': clip['start'], 'end': clip['end'], 'duration': clip['duration'],
+                        'selection_id': clip['selection_id'], 'choice': clip['choice']})
             self.idle_started = time.monotonic()
             self.media_warning = ''
         elif self.pending_media and self.video_mode == 'task' and self.staged_video is None:
@@ -950,6 +970,89 @@ class Bridge(QObject):
 
     def got_records(self,result):
         self.recent=result['items']
+        self.changed.emit()
+
+    def live_update(self, key, value):
+        self.live_panel[key] = value
+        self.changed.emit()
+
+    @Slot(str, str)
+    def liveCommand(self, platform, action):
+        if platform in ('bilibili', 'douyin') and action in ('connect', 'disconnect'):
+            self.request('/live-inputs/' + platform + '/' + action, 'POST')
+
+    @Slot(str)
+    def startStreaming(self, platform):
+        if self.stream_pending or self.stream_output.status()['status'] in ('connecting', 'pushing'):
+            return
+        if not self.state.get('session') or not self.connection:
+            self.error = '请先开始会话并连接控制服务'
+            self.changed.emit()
+            return
+        self.stream_request += 1
+        generation = self.stream_request
+        self.stream_pending = True
+        def resolved(config):
+            if generation != self.stream_request:
+                return
+            self.stream_pending = False
+            try:
+                self.stream_output.start(config)
+                self.stream_pcm.clear()
+                self.stream_frames.clear()
+                self.stream_timer.start()
+            except ValueError as exc:
+                self.error = str(exc)
+            self.changed.emit()
+        self.request('/streaming/resolve/' + platform, 'POST', callback=resolved)
+        QTimer.singleShot(6000, lambda: self.stream_timeout(generation))
+
+    def stream_timeout(self, generation):
+        if generation == self.stream_request and self.stream_pending:
+            self.stream_pending = False
+            self.stream_request += 1
+            self.changed.emit()
+
+    @Slot()
+    def stopStreaming(self):
+        self.stream_request += 1
+        self.stream_pending = False
+        self.stream_timer.stop()
+        self.stream_output.stop()
+        self.stream_pcm.clear()
+        self.stream_frames.clear()
+
+    def stream_audio(self, pcm):
+        if not self.stream_timer.isActive():
+            return
+        if len(self.stream_pcm) + len(pcm) > 48000:
+            self.stream_output.fail('推流音频副本积压，已停止推流；本地播放继续')
+            return
+        self.stream_pcm.extend(pcm)
+
+    def stream_tick(self):
+        status = self.stream_output.status()
+        if status['status'] in ('failed', 'stopped'):
+            self.stream_timer.stop()
+            self.changed.emit()
+            return
+        c = self.stream_output.config
+        # 与本地相同的最终合成画面，等比留边适配固定推流画布。
+        image = QImage(c['width'], c['height'], QImage.Format_ARGB32)
+        image.fill(QColor('black'))
+        source = self.frames.image.scaled(c['width'], c['height'],
+                                         Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        painter = QPainter(image)
+        painter.drawImage((image.width() - source.width()) // 2, (image.height() - source.height()) // 2, source)
+        painter.end()
+        self.stream_frames.append(image)
+        # 80ms小缓冲抵御设备消费回调与40ms采样定时器的相位差，音画一同延后。
+        if len(self.stream_frames) <= 2:
+            return
+        frame = self.stream_frames.popleft()
+        pcm = bytes(self.stream_pcm[:3840])
+        del self.stream_pcm[:3840]
+        self.stream_output.offer(frame, pcm.ljust(3840, b'\0'))
         self.changed.emit()
 
     def draw(self, pts):
@@ -1154,6 +1257,7 @@ class Bridge(QObject):
         self.command('end')
 
     def close(self):
+        self.stopStreaming()
         self.closed = True
         self.request_generation += 1
         self.timer.stop()

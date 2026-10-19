@@ -1,5 +1,5 @@
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 RESOLUTION_PATTERN = r'^(original|1080p|720p|540p|custom:\d{2,5}x\d{2,5})$'
 
@@ -54,11 +54,31 @@ class IdleSelection(Strict):
     start: str
     end: str
     duration: float
+    selection_id: str | None = Field(default=None, max_length=64)
+    choice: dict = Field(default_factory=dict)
+
+
+class ScoreWeights(Strict):
+    llm: float = Field(default=60, ge=0, le=100, allow_inf_nan=False)
+    freshness: float = Field(default=25, ge=0, le=100, allow_inf_nan=False)
+    duration: float = Field(default=15, ge=0, le=100, allow_inf_nan=False)
+
+    @model_validator(mode='after')
+    def positive_sum(self):
+        if self.llm + self.freshness + self.duration <= 0:
+            raise ValueError('每阶段评分权重不能全部为0')
+        return self
+
+
+class SelectionWeights(Strict):
+    group: ScoreWeights = Field(default_factory=ScoreWeights)
+    video: ScoreWeights = Field(default_factory=ScoreWeights)
 
 
 class PlaybackSettings(Strict):
     """播放端时长贴合设置；当前只含语音结束后底片的加速上限。"""
     fit_speed_max: float = Field(default=1.3, ge=1.0, le=2.0)
+    selection_weights: SelectionWeights = Field(default_factory=SelectionWeights)
 
 
 class AssetEdit(Strict):
@@ -114,6 +134,7 @@ class TestPlan(Strict):
     duration: float = Field(default=10, ge=1, le=60)
     seed: int = 1
     asset_id: str | None = None
+    group_id: str | None = None
     category: str | None = '普通说话'
     emotion: str | None = None
 
