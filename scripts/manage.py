@@ -58,8 +58,14 @@ def check_video_groups(args):
                     missing.append(asset.id)
                 elif group.avatar_id != (asset.data.get('avatar_id') or default):
                     wrong_owner.append(asset.id)
-                elif asset.status != 'removed' and shared(asset.data) != group.data:
-                    inconsistent.append(asset.id)
+                elif asset.status != 'removed':
+                    group_shared = shared(group.data)
+                    asset_shared = shared(asset.data)
+                    # 旧组没有description时，成员说明尚未迁移为组说明，不据此判为不一致。
+                    fields = [k for k in group_shared
+                              if k != 'description' or 'description' in group.data]
+                    if any(asset_shared[k] != group_shared[k] for k in fields):
+                        inconsistent.append(asset.id)
             report = {'assets': len(assets), 'groups': len(groups), 'missing_group': missing,
                       'wrong_owner': wrong_owner, 'inconsistent_rules': inconsistent}
             print(json.dumps(report, ensure_ascii=False, indent=2))

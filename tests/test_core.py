@@ -443,6 +443,17 @@ def test_reference_invalidation_and_remove_protection(client):
         a=db.get(Entity,'a');assert not a.data['confirmed'] and not a.data['lip_ready'] and not a.data['enabled']
 
 
+def test_pose_description_can_be_updated(client):
+    seed(client)
+    response = client.put('/api/pose-states/A', json={'name': '自然正面', 'description': '正面坐姿，双手放在桌上'})
+    assert response.status_code == 200, response.text
+    pose = next(p for p in client.get('/api/pose-states?avatar_id=avatar').json() if p['id'] == 'A')
+    assert pose['name'] == '自然正面' and pose['description'] == '正面坐姿，双手放在桌上'
+    created = client.post('/api/pose-states', json={'name': '手在桌上', 'avatar_id': 'avatar'}).json()
+    duplicate = client.put('/api/pose-states/' + created['id'], json={'name': '自然正面', 'description': ''})
+    assert duplicate.status_code == 409
+
+
 def test_restart_cancels_not_replays(client):
     started(client);send(client);task=ready_task(client)
     client.service.initialize()

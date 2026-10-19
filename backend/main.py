@@ -181,6 +181,12 @@ def create_app(config=None, background=True):
                 .order_by(Entity.created.desc(), Entity.id.desc()).offset((max(1, page) - 1) * 20).limit(21)))
             return {'items': [dump(r) for r in rows[:20]], 'has_more': len(rows) > 20}
 
+    @app.get('/api/planning/cards')
+    def planning_cards(avatar_id: str, page: int = 1, q: str = '', status: str = '',
+                       purpose: str = '', category: str = '', emotion: str = '',
+                       batch_id: str = '', has_asset: bool | None = None):
+        return planning.cards(avatar_id, page, q, status, purpose, category, emotion, batch_id, has_asset)
+
     @app.post('/api/planning/batches')
     def planning_create(values: PlanningBrief):
         return planning.create(values)
@@ -426,6 +432,23 @@ def create_app(config=None, background=True):
             service.db.event(db, 'pose.created', {'pose_id': row.id, 'avatar_id': avatar.id})
             return dump(row)
 
+    @app.put('/api/pose-states/{id}')
+    def update_pose(id: str, values: dict):
+        with service.lock, service.db.transaction() as db:
+            service.unlocked(db)
+            row = entity(db, id, 'pose')
+            owner = service.owner_id(db, row.data)
+            name = str(values.get('name', row.data.get('name', ''))).strip()
+            description = str(values.get('description', row.data.get('description', '')))[:500]
+            if not 1 <= len(name) <= 30:
+                raise ValueError('姿态名必填且≤30字')
+            if any(p.id != id and service.owner_id(db, p.data) == owner and p.data['name'] == name
+                   for p in service.db.list(db, 'pose')):
+                raise ValueError('姿态名不能重名')
+            service.db.change(row, {**row.data, 'name': name, 'description': description})
+            service.db.event(db, 'pose.updated', {'pose_id': id, 'avatar_id': owner})
+            return dump(row)
+
     @app.post('/api/pose-states/{id}/reference')
     def reference(id: str, file: UploadFile = File(...)):
         with service.lock, service.db.transaction() as db:
@@ -477,7 +500,7 @@ def create_app(config=None, background=True):
             service.unlocked(db)
             batch=entity(db,id,'batch')
             defaults=values.get('defaults',{})
-            allowed={'purpose','category','emotions','start','end'}
+            allowed={'purpose','category','emotions','description','start','end','allow_speech'}
             if not isinstance(defaults,dict) or set(defaults)-allowed:raise ValueError('批次默认字段非法')
             valid=AssetEdit.model_validate({'name':'批次默认',**defaults}).model_dump()
             defaults={k:valid[k] for k in defaults}
@@ -533,6 +556,10 @@ def create_app(config=None, background=True):
     def edit_video_group(id: str, values: dict):
         return service.save_video_group(values, id)
 
+    @app.post('/api/video-groups/batch')
+    def batch_edit_video_groups(values: dict):
+        return service.batch_save_video_groups(values)
+
     @app.post('/api/assets/{id}/group')
     def assign_video_group(id: str, values: dict):
         if set(values) - {'group_id'}:
@@ -541,10 +568,11 @@ def create_app(config=None, background=True):
 
     @app.get('/api/assets')
     def assets(q: str = '', purpose: str = '', status: str = '', page: int = 1,emotion:str='',enabled:bool|None=None,
-               avatar_id: str | None = None, group_id: str = ''):
+               avatar_id: str | None = None, group_id: str = '', batch_id: str = ''):
         with service.db.transaction() as db:
             rows = [r for r in service.assets(db, avatar_id) if (q.lower() in (r.get('name', '') + r['id']).lower())
                     and (not group_id or r.get('group_id') == group_id)
+                    and (not batch_id or r.get('parent') == batch_id)
                     and (not purpose or r.get('purpose') == purpose) and (not status or r['status'] == status)
                     and (not emotion or emotion in r.get('emotions',[])) and (enabled is None or r.get('enabled')==enabled)]
             rows.sort(key=lambda r: r['updated'], reverse=True)

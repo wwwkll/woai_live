@@ -9,16 +9,23 @@ const token = ref(''), simulation = ref(false), error = ref(''), notice = ref(''
 const avatar = ref<Row>({}), saved = ref(''), services = ref<Row[]>([]), assets = ref<Row[]>([]), poses = ref<Row[]>([])
 const avatars = ref<Row[]>([]), avatarId = ref(localStorage.getItem('woai-avatar') || '')
 const playback = ref<Row>({fit_speed_max:1.3,selection_weights:{group:{llm:60,freshness:25,duration:15},video:{llm:60,freshness:25,duration:15}}})
-const videoGroups=ref<Row[]>([]), groupFilter=ref(''), importGroup=ref(''), groupPage=ref(1), newGroupName=ref('')
+const videoGroups=ref<Row[]>([]), importGroup=ref(''), groupPage=ref(1), newGroupName=ref('')
+const expandedGroup=ref(''), groupAssets=ref<Row[]>([]), groupAssetPage=ref(1), groupAssetTotal=ref(0), groupAssetsLoading=ref(false)
+let groupAssetsRequest=0
 const groupEdit=ref<Row|null>(null), videoGroupTarget=ref('')
-const groupFields=['name','purpose','category','emotions','start','end','allow_speech']
+const groupFields=['name','purpose','category','emotions','description','start','end','allow_speech']
+const groupBatchFields=['purpose','category','emotions','description','start','end','allow_speech']
 const scoreLabels:Row={llm:'大模型动作意图',freshness:'避重（次数越少得分越高）',duration:'允许倍速内的时长匹配'}
 const records = ref<Row[]>([]), events = ref<Row[]>([]), detail = ref<Row | null>(null), checks = ref<Row | null>(null)
 const active = ref(false), edit = ref<Row | null>(null), query = ref(''), purpose = ref(''), page = ref(1), total = ref(0)
 const recordKind = ref('session'), parent = ref(''), recordQuery = ref(''), recordStatus = ref('')
 const assetEmotion=ref(''),assetStatus=ref(''),assetEnabled=ref('')
 const importPurpose = ref('interaction'), uploadResults = ref<Row[]>([]), uploadFiles = new Map<string, File>()
-const batchId = ref(''), batchAvatar = ref(''), poseName = ref(''), preview = ref<Row | null>(null), unsavedDialog = ref(false), pendingTab = ref('')
+const uploadGroupMode = ref<'individual'|'new'|'existing'>('individual'), uploadNewGroupName = ref(''), batchDescription = ref('')
+const pendingFiles = ref<{id:string,file:File}[]>([]), uploadDone = ref(0), assetBatch = ref('')
+const fileInput = ref<HTMLInputElement|null>(null), dragging = ref(false)
+const selectedGroups = ref<string[]>([]), groupBatchEdit = ref<Row|null>(null)
+const batchId = ref(''), batchAvatar = ref(''), poseName = ref(''), poseDescription = ref(''), preview = ref<Row | null>(null), unsavedDialog = ref(false), pendingTab = ref('')
 const safeEndsText = ref(''), previewVideo = ref<HTMLVideoElement | null>(null)
 const poolOptions = ref<Row[]>([])
 const batchCategory=ref('普通说话'), batchEmotion=ref(['平静']), batchStart=ref(''), batchEnd=ref(''), autoEnable=ref(false)
@@ -69,6 +76,9 @@ const idleCandidates = computed(() => {
   return [...groups.values()]
 })
 const speakingCandidateCount = computed(() => poolOptions.value.filter(a => a.allow_speech).length)
+const groupPageGroups = computed(() => videoGroups.value.slice((groupPage.value-1)*20, groupPage.value*20))
+const allGroupsSelected = computed(() => groupPageGroups.value.length>0 && groupPageGroups.value.every(g=>selectedGroups.value.includes(g.id)))
+const uploadLocked = computed(() => uploadGroupMode.value==='existing' && !!importGroup.value)
 const labels: Row = {incomplete:'待补充',unchecked:'待检查',available:'可用',unavailable:'不可用',failed:'失败',running:'运行中',paused:'已暂停',ended:'已结束',candidate:'候选',ready:'待播放',playing:'播放中',completed:'已完成',cancelled:'已取消',skipped:'已跳过',expired:'已过期',evicted:'容量淘汰',deciding:'判断中',preparing:'生成中',queued:'排队中',transcoding:'转码中',caching:'缓存中'}
 const mediaLabels: Row = {queued:'排队中',transcoding:'转码中',caching:'缓存中',ready:'已缓存',failed:'失败'}
 const lipLabels: Row = {pending:'待缓存',caching:'缓存中',ready:'已缓存',failed:'失败',skipped:'无需'}
@@ -86,7 +96,12 @@ async function authFetch(url: string, init: RequestInit = {}): Promise<Response>
 async function api(path: string, method = 'GET', data?: any, idempotencyKey?: string): Promise<any> {
   const form = data instanceof FormData
   const result = await authFetch('/api' + path, { method, headers: { ...(!form && data !== undefined ? {'Content-Type':'application/json'} : {}),...(idempotencyKey?{'Idempotency-Key':idempotencyKey}:{}) }, body: data === undefined ? undefined : form ? data : JSON.stringify(data) })
-  if (!result.ok) { const body = await result.json(); throw new Error(typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail)) }
+  if (!result.ok) {
+    const body = await result.json(), detail = body.detail
+    if (typeof detail === 'string') throw new Error(detail)
+    if (Array.isArray(detail)) throw new Error(detail.map((d:any)=>`${Array.isArray(d.loc)?d.loc.slice(1).join('.'):''} ${d.msg||''}`.trim()).join('；'))
+    throw new Error(JSON.stringify(detail))
+  }
   return result.json()
 }
 async function run(action: () => Promise<void>) {
@@ -97,18 +112,105 @@ async function run(action: () => Promise<void>) {
 async function refreshAssets() {
   const owner = encodeURIComponent(avatarId.value)
   const [data, poseRows, options, groups] = await Promise.all([
-    api(`/assets?q=${encodeURIComponent(query.value)}&purpose=${purpose.value}&page=${page.value}&emotion=${assetEmotion.value}&status=${assetStatus.value}${assetEnabled.value?'&enabled='+assetEnabled.value:''}&avatar_id=${owner}&group_id=${encodeURIComponent(groupFilter.value)}`),
+    api(`/assets?q=${encodeURIComponent(query.value)}&purpose=${purpose.value}&page=${page.value}&emotion=${assetEmotion.value}&status=${assetStatus.value}${assetEnabled.value?'&enabled='+assetEnabled.value:''}&avatar_id=${owner}&batch_id=${encodeURIComponent(assetBatch.value)}`),
     api('/pose-states?avatar_id=' + owner),
     api('/avatars/' + owner + '/resolutions').catch(() => ({presets: defaultResolutionPresets, custom: [], current: resolution.value})),
     api('/video-groups?avatar_id=' + owner),
   ])
   videoGroups.value=groups; assets.value = data.items; total.value = data.total; poses.value = poseRows; availableRes.value = options
+  syncUploadResults()
+  if (expandedGroup.value && !groups.some((g:Row)=>g.id===expandedGroup.value)) { expandedGroup.value=''; groupAssets.value=[]; groupAssetTotal.value=0 }
+  else if (expandedGroup.value) { const pages=groupAssetPage.value; await loadGroupAssets(expandedGroup.value,1); for(let p=2;p<=pages;p++) await loadGroupAssets(expandedGroup.value,p) }
 }
-async function selectGroup(id:string) { groupFilter.value=id; page.value=1; await refreshAssets() }
+function uploadAsset(row:Row) { return assets.value.find(a=>a.id===row.id) }
+function openFilePicker() { fileInput.value?.click() }
+function editUpload(row:Row) { const a=uploadAsset(row); if(a) openAsset(a) }
+async function checkUpload(row:Row) { const a=uploadAsset(row); if(a) await checkAsset(a) }
+function previewUpload(row:Row) { const a=uploadAsset(row); if(a) preview.value=a }
+function syncUploadResults() {
+  for (const row of uploadResults.value) {
+    const a = uploadAsset(row)
+    if (a) Object.assign(row, {status:a.status, media_state:a.media_state, lip_cache_state:a.lip_cache_state,
+      enabled:a.enabled, error:a.error, warnings:a.warnings})
+  }
+}
+async function toggleGroupAssets(id:string) {
+  if (expandedGroup.value===id) { expandedGroup.value=''; groupAssets.value=[]; groupAssetTotal.value=0; return }
+  expandedGroup.value=id; groupAssets.value=[]; groupAssetPage.value=1; groupAssetTotal.value=0
+  await loadGroupAssets(id, 1)
+}
+async function loadGroupAssets(id:string, targetPage:number) {
+  const request=++groupAssetsRequest, owner=encodeURIComponent(avatarId.value)
+  groupAssetsLoading.value=true
+  try {
+    const data=await api(`/assets?q=&purpose=&page=${targetPage}&emotion=&status=&avatar_id=${owner}&group_id=${encodeURIComponent(id)}`)
+    if (request!==groupAssetsRequest || expandedGroup.value!==id) return
+    groupAssets.value = targetPage===1 ? data.items : groupAssets.value.concat(data.items)
+    groupAssetPage.value=targetPage; groupAssetTotal.value=data.total
+  } finally { if (request===groupAssetsRequest) groupAssetsLoading.value=false }
+}
+function groupAssetsScroll(event:Event) {
+  const el=event.target as HTMLElement
+  if (!expandedGroup.value || groupAssetsLoading.value || groupAssets.value.length>=groupAssetTotal.value) return
+  if (el.scrollTop+el.clientHeight>=el.scrollHeight-40) void loadGroupAssets(expandedGroup.value, groupAssetPage.value+1)
+}
+function showAllVideos() { expandedGroup.value=''; groupAssets.value=[]; groupAssetTotal.value=0; assetBatch.value=''; page.value=1; void refreshAssets() }
+async function showUploadBatch() { expandedGroup.value=''; groupAssets.value=[]; groupAssetTotal.value=0; assetBatch.value=batchId.value; page.value=1; await refreshAssets() }
+function formatSize(value:number) { return value>=1024*1024 ? (value/1024/1024).toFixed(1)+' MB' : (value/1024).toFixed(1)+' KB' }
+function addPendingFiles(files:File[]) {
+  const allowed = ['.mp4','.m4v','.mov','.mkv','.webm','.avi','.wmv','.flv','.mpeg','.mpg','.mts','.m2ts','.3gp','.ogv']
+  for (const file of files) {
+    const suffix = file.name.includes('.') ? '.'+file.name.split('.').pop()!.toLowerCase() : ''
+    if (!allowed.includes(suffix)) { error.value = `不支持的视频格式：${file.name}`; continue }
+    pendingFiles.value.push({id:crypto.randomUUID().replaceAll('-',''),file})
+  }
+  if (pendingFiles.value.length) notice.value = `已选择 ${pendingFiles.value.length} 个视频，设置本批规则后点击“开始上传”`
+}
+function chooseFiles(event:Event) {
+  const input = event.target as HTMLInputElement
+  addPendingFiles(Array.from(input.files||[])); input.value=''
+}
+function dropFiles(event:DragEvent) {
+  dragging.value = false
+  addPendingFiles(Array.from(event.dataTransfer?.files||[]))
+}
+function removePending(id:string) { pendingFiles.value = pendingFiles.value.filter(f=>f.id!==id) }
+function changeUploadGroupMode() { if(uploadGroupMode.value!=='existing') importGroup.value='' }
 function chooseUploadGroup() {
-  resetBatch()
   const g=videoGroups.value.find(g=>g.id===importGroup.value)
-  if(g){ importPurpose.value=g.purpose; batchCategory.value=g.category; batchEmotion.value=[...g.emotions]; batchStart.value=g.start; batchEnd.value=g.end }
+  if(g){ importPurpose.value=g.purpose; batchCategory.value=g.category; batchEmotion.value=[...g.emotions]; batchStart.value=g.start; batchEnd.value=g.end; batchDescription.value=g.description||'' }
+}
+async function startUpload() {
+  if (!avatarId.value) throw new Error('请先在页面顶部选择要上传到的数字人')
+  if (!pendingFiles.value.length) throw new Error('请先选择视频')
+  if (uploadGroupMode.value==='existing' && !importGroup.value) throw new Error('请选择要加入的已有视频组')
+  let groupId: string|null = null
+  if (uploadGroupMode.value==='new') {
+    const name = uploadNewGroupName.value.trim() || pendingFiles.value[0].file.name.replace(/\.[^.]+$/,'').slice(0,50)
+    const group = await api('/video-groups','POST',{name,avatar_id:avatarId.value,purpose:importPurpose.value,
+      category:batchCategory.value,emotions:batchEmotion.value,description:batchDescription.value,
+      start:batchStart.value,end:batchEnd.value,allow_speech:importPurpose.value!=='transition'})
+    groupId = group.id
+  } else if (uploadGroupMode.value==='existing') groupId = importGroup.value
+  const batch = await api('/import-batches','POST',{purpose:importPurpose.value,avatar_id:avatarId.value,group_id:groupId})
+  batchId.value = batch.id; batchAvatar.value = batch.avatar_id || avatarId.value
+  await api('/import-batches/'+batch.id,'PUT',{defaults:{purpose:importPurpose.value,category:batchCategory.value,
+    emotions:batchEmotion.value,description:batchDescription.value,start:batchStart.value,end:batchEnd.value,
+    allow_speech:importPurpose.value!=='transition'},overwrite:false,auto_enable:autoEnable.value})
+  uploadResults.value = pendingFiles.value.map(item=>({id:item.id,filename:item.file.name,status:'等待上传'}))
+  uploadFiles.clear()
+  for (const item of pendingFiles.value) uploadFiles.set(item.id,item.file)
+  pendingFiles.value = []
+  uploadDone.value = 0
+  for (const row of uploadResults.value) {
+    row.status='上传中'
+    await retry(row)
+    uploadDone.value++
+  }
+  page.value = 1; assetBatch.value = batchId.value
+  await refreshAssets()
+  const owner = avatars.value.find(a=>a.id===avatarId.value)?.name || '当前数字人'
+  notice.value = `已上传 ${uploadResults.value.length} 个视频到“${owner}”；${autoEnable.value?'将自动检查并在检查、转码、缓存全部通过后启用':'可在列表中检查并启用'}`
 }
 async function createGroup() {
   await api('/video-groups','POST',{name:newGroupName.value,avatar_id:avatarId.value})
@@ -118,6 +220,34 @@ async function saveGroup() {
   if(!groupEdit.value)return
   await api('/video-groups/'+groupEdit.value.id,'PUT',{...pick(groupEdit.value,groupFields),avatar_id:avatarId.value})
   groupEdit.value=null; await refreshAssets(); notice.value='视频组已保存；编排字段有改动时，组内视频需重新确认并启用'
+}
+function toggleGroupSelection(id:string) {
+  const index=selectedGroups.value.indexOf(id)
+  if(index>=0) selectedGroups.value.splice(index,1); else selectedGroups.value.push(id)
+}
+function toggleAllGroups(event:Event) {
+  const checked=(event.target as HTMLInputElement).checked, ids=groupPageGroups.value.map(g=>g.id)
+  if(checked) selectedGroups.value=[...new Set([...selectedGroups.value,...ids])]
+  else selectedGroups.value=selectedGroups.value.filter(id=>!ids.includes(id))
+}
+function openGroupBatchEdit() {
+  if(!selectedGroups.value.length)return
+  const first=videoGroups.value.find(g=>g.id===selectedGroups.value[0])
+  if(!first)return
+  groupBatchEdit.value={purpose:first.purpose,category:first.category,emotions:[...(first.emotions||[])],
+    description:first.description||'',start:first.start||'',end:first.end||'',allow_speech:first.allow_speech}
+}
+async function saveGroupBatch() {
+  if(!groupBatchEdit.value||!selectedGroups.value.length)return
+  await api('/video-groups/batch','POST',{ids:[...selectedGroups.value],avatar_id:avatarId.value,
+    fields:pick(groupBatchEdit.value,groupBatchFields)})
+  groupBatchEdit.value=null; selectedGroups.value=[]; await refreshAssets()
+  notice.value='批量修改已保存；所选组共享规则已统一，成员需重新确认并启用'
+}
+function editGroupById(id:string) {
+  const group=videoGroups.value.find(g=>g.id===id)
+  if(!group)return
+  edit.value=null; groupEdit.value=JSON.parse(JSON.stringify(group))
 }
 async function moveVideoGroup() {
   if(!edit.value)return
@@ -167,7 +297,7 @@ async function saveAvatar() {
   avatars.value = await api('/avatars')
   notice.value = active.value ? '已保存，后续接纳任务使用新配置，现有任务保持不变' : '已保存'
 }
-function resetBatch() { batchId.value=''; batchAvatar.value=''; uploadResults.value=[]; uploadFiles.clear(); page.value=1 }
+function resetBatch() { batchId.value=''; batchAvatar.value=''; uploadResults.value=[]; uploadFiles.clear(); pendingFiles.value=[]; uploadDone.value=0; assetBatch.value=''; page.value=1 }
 async function applyResolution(event: Event) {
   const select = event.target as HTMLSelectElement
   const next = select.value, previous = resolution.value
@@ -193,7 +323,7 @@ async function switchAvatar(event: Event) {
     select.value = avatarId.value
     return
   }
-  groupFilter.value=''; importGroup.value=''; groupPage.value=1; avatarId.value = next; localStorage.setItem('woai-avatar', next); resetBatch()
+  expandedGroup.value=''; groupAssets.value=[]; groupAssetTotal.value=0; importGroup.value=''; groupPage.value=1; avatarId.value = next; localStorage.setItem('woai-avatar', next); selectedGroups.value=[]; groupBatchEdit.value=null; resetBatch()
   await run(loadTab)
 }
 async function switchPlanningAvatar(id:string) {
@@ -236,40 +366,6 @@ async function saveService(s: Row) {
 }
 async function checkService(s: Row) { await api(`/model-services/${s.id}/check`, 'POST'); services.value = await api('/model-services') }
 function objectUrl(obj: Row | undefined) { return obj?.checksum ? '/api/objects/' + obj.checksum : '' }
-async function upload(event: Event) {
-  const files = Array.from((event.target as HTMLInputElement).files || [])
-  if (!files.length) return
-  await run(async () => {
-    if (!avatarId.value) throw new Error('请先在页面顶部选择要上传到的数字人')
-    // 批次必须与当前数字人一致；切换人物后绝不复用旧批次，避免素材落到其他人物。
-    if (!batchId.value || batchAvatar.value !== avatarId.value) {
-      const owner = avatars.value.find(a => a.id === avatarId.value)?.name || avatarId.value
-      if (!confirm(`将把 ${files.length} 个视频上传到“${owner}”，继续？`)) return
-      const batch = await api('/import-batches','POST',{purpose:importPurpose.value,avatar_id:avatarId.value,group_id:importGroup.value||null})
-      if (batch.avatar_id && batch.avatar_id !== avatarId.value) {
-        throw new Error('导入批次归属与当前数字人不一致，请刷新页面后重试')
-      }
-      batchId.value = batch.id; batchAvatar.value = batch.avatar_id || avatarId.value
-      uploadResults.value = []; uploadFiles.clear()
-    }
-    await applyBatch(false)
-    for (const file of files) {
-      const id = crypto.randomUUID().replaceAll('-',''); uploadFiles.set(id,file)
-      const row: Row = {id, filename:file.name, status:'上传中'}; uploadResults.value.push(row)
-      await retry(row)
-    }
-    page.value = 1
-    await refreshAssets()
-    const owner = avatars.value.find(a => a.id === avatarId.value)?.name || '当前数字人'
-    notice.value = `已上传 ${files.length} 个视频到“${owner}”；新素材默认为“待补充”，需编辑并启用后才会进入素材池`
-  })
-}
-async function applyBatch(overwrite:boolean) {
-  if(!batchId.value)return
-  if(overwrite&&!confirm('覆盖该批次已经逐项修改的默认字段？端点将需重新确认。'))return
-  await api('/import-batches/'+batchId.value,'PUT',{defaults:{purpose:importPurpose.value,category:batchCategory.value,emotions:batchEmotion.value,start:batchStart.value,end:batchEnd.value},overwrite,auto_enable:autoEnable.value})
-  await refreshAssets()
-}
 async function voicePreview() {
   const design=avatar.value.voice_mode==='design'
   const params={...avatar.value.voice_params}
@@ -367,8 +463,13 @@ async function toggle(a: Row) { await api(`/assets/${a.id}/enabled`,'POST',{enab
 async function remove(a: Row) { if (confirm(`移除“${a.name}”的平台引用和派生数据？用户原文件保留。`)) { await api('/assets/'+a.id,'DELETE'); await refreshAssets() } }
 async function addPose(asset?: Row, side?: string) {
   if (!poseName.value.trim()) throw new Error('请填写姿态名称')
-  const row = await api('/pose-states','POST',{name:poseName.value,asset_id:asset?.id,side,avatar_id:avatarId.value})
-  poses.value = await api('/pose-states?avatar_id=' + encodeURIComponent(avatarId.value)); poseName.value=''; if (edit.value && side) edit.value[side] = row.id
+  const row = await api('/pose-states','POST',{name:poseName.value,description:poseDescription.value.trim(),asset_id:asset?.id,side,avatar_id:avatarId.value})
+  poses.value = await api('/pose-states?avatar_id=' + encodeURIComponent(avatarId.value)); poseName.value=''; poseDescription.value=''; if (edit.value && side) edit.value[side] = row.id
+}
+async function savePose(row: Row) {
+  await api('/pose-states/'+row.id,'PUT',{name:row.name,description:row.description||''})
+  poses.value = await api('/pose-states?avatar_id=' + encodeURIComponent(avatarId.value))
+  notice.value='姿态说明已保存；素材策划新建批次时会默认继承'
 }
 async function bindReference(id: string, event: Event) {
   const file = (event.target as HTMLInputElement).files?.[0]; if(!file) return
@@ -452,45 +553,62 @@ window.addEventListener('storage', e => {
         </div>
         <p class="muted">统一分辨率只影响运行时代理，原始视频始终保留。1080p 会把 720×1280 竖屏缩到 608×1080；需要原画质请选择“原始分辨率”。切换后按新分辨率从原片重新转码并重建口型缓存，旧分辨率缓存保留。</p>
         <div class="toolbar"><input v-model="query" placeholder="搜索素材名称或编号"><select v-model="purpose"><option value="">全部用途</option><option value="idle">待机</option><option value="interaction">互动</option><option value="transition">衔接</option></select><select v-model="assetEmotion"><option value="">全部情绪</option><option v-for="e in ['平静','开心','安慰','疑问','惊讶']">{{e}}</option></select><select v-model="assetStatus"><option value="">全部可用状态</option><option v-for="s in ['incomplete','unchecked','available','unavailable','failed']" :value="s">{{labels[s]}}</option></select><select v-model="assetEnabled"><option value="">全部启用状态</option><option value="true">已启用</option><option value="false">未启用</option></select><button @click="page=1;run(refreshAssets)">查询</button><button @click="query='';purpose='';assetEmotion='';assetStatus='';assetEnabled='';run(refreshAssets)">清除筛选</button><button @click="run(inspect)">检查素材库</button></div>
-        <div class="panel">
-          <h2>批量导入</h2>
-          <div class="toolbar">
-            <span>上传归属：<strong>{{avatars.find(a=>a.id===avatarId)?.name || '未选择数字人'}}</strong></span>
-            <span class="muted">新视频会按下面的上传默认值创建，并出现在下方素材列表。</span>
+        <div class="panel upload-panel">
+          <h2>上传视频</h2>
+          <p class="muted">先选择视频并设置本批共享规则，确认后再上传；上传后自动转码、缓存。勾选自动启用时，检查、转码、缓存全部通过后自动启用。</p>
+          <div class="upload-grid">
+            <section class="batch-block">
+              <h3>1. 上传到</h3>
+              <p>数字人：<strong>{{avatars.find(a=>a.id===avatarId)?.name || '未选择数字人'}}</strong></p>
+              <label>视频组
+                <select v-model="uploadGroupMode" :disabled="active||busy" @change="changeUploadGroupMode">
+                  <option value="individual">每个视频自动独立建组</option>
+                  <option value="new">这些视频加入同一个新组</option>
+                  <option value="existing">加入已有视频组</option>
+                </select>
+              </label>
+              <label v-if="uploadGroupMode==='new'">新组名称<input v-model="uploadNewGroupName" maxlength="50" placeholder="留空则用第一个视频名" :disabled="active||busy"></label>
+              <label v-if="uploadGroupMode==='existing'">已有视频组<select v-model="importGroup" :disabled="active||busy" @change="chooseUploadGroup"><option value="">请选择</option><option v-for="g in videoGroups" :key="g.id" :value="g.id">{{g.name}}（{{g.member_count}}个视频）</option></select></label>
+              <p v-if="uploadGroupMode==='existing'" class="muted">采用所选组现有用途、类别、说明、情绪、首尾姿态与允许说话规则；组规则优先于本批默认值。</p>
+            </section>
+            <section class="batch-block">
+              <h3>2. 本批共享规则</h3>
+              <div class="grid">
+                <label>用途<select v-model="importPurpose" :disabled="active||busy||uploadLocked"><option value="interaction">互动</option><option value="idle">待机</option><option value="transition">衔接</option></select></label>
+                <label>动作类别<input v-model="batchCategory" maxlength="20" placeholder="例如：普通说话" :disabled="active||busy||uploadLocked"></label>
+                <label>情绪<select v-model="batchEmotion" multiple :disabled="active||busy||uploadLocked"><option v-for="e in ['平静','开心','安慰','疑问','惊讶']">{{e}}</option></select></label>
+                <label>首帧姿态<select v-model="batchStart" :disabled="active||busy||uploadLocked"><option value="">不指定</option><option v-for="p in poses" :value="p.id">{{p.name}}</option></select></label>
+                <label>尾帧姿态<select v-model="batchEnd" :disabled="active||busy||uploadLocked"><option value="">不指定</option><option v-for="p in poses" :value="p.id">{{p.name}}</option></select></label>
+              </div>
+              <label>动作描述<textarea v-model="batchDescription" maxlength="500" placeholder="这组动作的说明，供模型选择动作组时参考" :disabled="active||busy||uploadLocked"></textarea></label>
+              <label class="check"><input type="checkbox" v-model="autoEnable" :disabled="active||busy">检查通过后自动启用</label>
+              <p class="muted">勾选后：上传完成会依次执行检查、转码、缓存；全部无错误后启用。未勾选则保持未启用，可稍后手动检查/启用。</p>
+            </section>
           </div>
-          <div class="batch-block">
-            <h3>1. 上传默认值</h3>
-            <div class="toolbar">
-              <span class="muted">用途</span>
-              <select v-model="importPurpose" :disabled="active"><option value="interaction">互动</option><option value="idle">待机</option><option value="transition">衔接</option></select>
-              <input v-model="batchCategory" placeholder="动作类别" maxlength="20" :disabled="active">
-              <span class="muted">情绪</span>
-              <select v-model="batchEmotion" multiple :disabled="active"><option v-for="e in ['平静','开心','安慰','疑问','惊讶']">{{e}}</option></select>
-              <select v-model="batchStart" :disabled="active"><option value="">首帧：不指定（稍后手动）</option><option v-for="p in poses" :value="p.id">{{p.name}}</option></select>
-              <select v-model="batchEnd" :disabled="active"><option value="">尾帧：不指定（稍后手动）</option><option v-for="p in poses" :value="p.id">{{p.name}}</option></select>
-              <label class="check"><input type="checkbox" v-model="autoEnable" :disabled="active">检查通过后自动启用</label>
+          <section class="batch-block">
+            <h3>3. 选择视频并确认</h3>
+            <div class="dropzone" :class="{'dropzone-active':dragging}" @dragover.prevent="dragging=true" @dragleave.prevent="dragging=false" @drop.prevent="dropFiles" @click="openFilePicker">
+              <strong>拖拽视频到这里，或点击选择</strong>
+              <small>支持多选；导入时自动转25fps标准代理，原片保留用于预览</small>
+              <input ref="fileInput" type="file" multiple accept=".mp4,.m4v,.mov,.mkv,.webm,.avi,.wmv,.flv,.mpeg,.mpg,.mts,.m2ts,.3gp,.ogv" hidden @change="chooseFiles">
             </div>
-            <div class="toolbar">
-              <label class="upload primary-upload">选择视频并上传<input type="file" multiple accept=".mp4,.m4v,.mov,.mkv,.webm,.avi,.wmv,.flv,.mpeg,.mpg,.mts,.m2ts,.3gp,.ogv" :disabled="active||busy" @change="upload"></label>
-              <button :disabled="busy" @click="resetBatch()">新批次</button>
-              <span class="muted">支持多选；上传后依次排队、转码、缓存。</span>
+            <div v-if="pendingFiles.length" class="pending-list">
+              <p class="muted">待上传 {{pendingFiles.length}} 个视频</p>
+              <article v-for="f in pendingFiles" :key="f.id"><span>{{f.file.name}}</span><small>{{formatSize(f.file.size)}}</small><button @click="removePending(f.id)">移除</button></article>
+              <div class="toolbar"><button class="primary" :disabled="busy" @click="run(startUpload)">开始上传 {{pendingFiles.length}} 个视频</button><button :disabled="busy" @click="pendingFiles=[]">清空</button></div>
             </div>
-          </div>
-          <div class="batch-block">
-            <h3>2. 上传后批量修改本批次</h3>
-            <div class="toolbar">
-              <button :disabled="active||busy||!batchId" @click="run(()=>applyBatch(false))">仅补充未修改字段</button>
-              <button :disabled="active||busy||!batchId" @click="run(()=>applyBatch(true))">强制覆盖所有字段…</button>
-              <span class="muted">只修改当前批次已在列表中的素材，不会新增或上传视频。</span>
-            </div>
-          </div>
-          <label>上传到视频组<select v-model="importGroup" :disabled="active||busy" @change="chooseUploadGroup"><option value="">每个视频自动新建独立组</option><option v-for="g in videoGroups" :key="g.id" :value="g.id">{{g.name}}（{{g.member_count}}个视频）</option></select></label><p v-if="importGroup" class="muted">上传后采用所选组的用途、动作、情绪、首尾姿态与允许说话规则，统一调整请编辑视频组。</p><p class="muted">默认未启用。导入时自动转为25fps标准代理，原片保留用于预览；批量选择的首/尾帧姿态参考图会应用到本批素材；点击“检查”可提取实际端点并建议姿态，最终需人工确认。手动设置优先。保存后即可直接启停用，检查为选填。</p>
+            <p v-else class="muted">还未选择视频。选好文件后可先核对名称和大小，再开始上传。</p>
+          </section>
           <div v-if="uploadResults.length" class="batch-results">
-            <p v-for="r in uploadResults">{{r.filename}} · {{labels[r.status]||r.status}} <template v-if="r.media_state">· {{mediaLabels[r.media_state]||r.media_state}}</template> {{r.error}} <button v-if="r.status==='failed'" @click="run(()=>retry(r))">重试</button></p>
+            <div class="toolbar"><strong>本批次 {{uploadResults.length}} 个视频</strong><span>{{uploadDone}} / {{uploadResults.length}}</span><button @click="run(showUploadBatch)">只看本次上传</button><button @click="showAllVideos">显示全部</button></div>
+            <article v-for="r in uploadResults" :key="r.id" class="upload-result">
+              <div><strong>{{r.filename}}</strong><small>{{labels[r.status]||r.status}}<template v-if="r.media_state"> · {{mediaLabels[r.media_state]||r.media_state}}</template><template v-if="r.lip_cache_state"> · 口型 {{lipLabels[r.lip_cache_state]||r.lip_cache_state}}</template><template v-if="r.enabled"> · 已启用</template></small><small class="error">{{r.error}}</small></div>
+              <div class="toolbar"><button v-if="r.status==='failed'" :disabled="busy" @click="run(()=>retry(r))">重试</button><button v-if="uploadAsset(r)" @click="editUpload(r)">编辑</button><button v-if="uploadAsset(r)" :disabled="busy" @click="run(()=>checkUpload(r))">检查</button><button v-if="uploadAsset(r)" @click="previewUpload(r)">预览</button></div>
+            </article>
           </div>
         </div>
-        <section class="panel"><h2>视频组</h2><p class="muted">同一动作的多个视频放在同组。调度先评分选组，再在组内评分选视频；各视频保留独立时长、裁剪与媒体缓存。</p><div class="toolbar"><input v-model="newGroupName" maxlength="50" placeholder="新视频组名称"><button :disabled="active||busy||!newGroupName.trim()" @click="run(createGroup)">新建视频组</button><button @click="run(()=>selectGroup(''))">显示全部视频</button></div><table><thead><tr><th>组名</th><th>编排规则</th><th>视频数</th><th>操作</th></tr></thead><tbody><tr v-for="g in videoGroups.slice((groupPage-1)*20,groupPage*20)" :key="g.id"><td>{{g.name}}<small>{{g.id}}</small></td><td>{{g.purpose}} · {{g.category}}<small>{{g.start||'?'}} → {{g.end||'?'}} · {{g.emotions?.join(' / ')}}</small></td><td>{{g.member_count}}</td><td><button @click="run(()=>selectGroup(g.id))">查看视频</button><button :disabled="active||busy" @click="groupEdit=JSON.parse(JSON.stringify(g))">编辑组</button></td></tr></tbody></table><p v-if="!videoGroups.length">暂无视频组；上传新视频时可自动建立独立组</p><footer><button :disabled="groupPage<=1" @click="groupPage--">上一页</button>{{groupPage}} / {{Math.max(1,Math.ceil(videoGroups.length/20))}}<button :disabled="groupPage*20>=videoGroups.length" @click="groupPage++">下一页</button></footer></section><h2>{{groupFilter?(videoGroups.find(g=>g.id===groupFilter)?.name||'所选组')+' · 组内视频':'全部视频'}}</h2><div class="panel table-wrap"><table><thead><tr><th>素材 / 编号</th><th>用途 · 动作</th><th>端点</th><th>媒体参数</th><th>检查 / 启用</th><th>操作</th></tr></thead><tbody><tr v-for="a in assets" :key="a.id"><td><img v-if="a.head" :src="objectUrl(a.head)" class="thumb"><strong>{{a.name||a.filename}}</strong><small>组：{{a.group_name||a.group_id||'待初始化'}}</small><small>{{a.code||a.id}}</small></td><td>{{a.purpose}}<small>{{a.category}} · {{a.emotions?.join(' / ')}}</small></td><td>{{a.start||'?'}} → {{a.end||'?'}}</td><td>{{a.duration?.toFixed(2)}}s<small>{{a.width}}×{{a.height}} · 运行 {{a.fps}}fps</small><small>分辨率预设：{{resolutionLabel(a.resolution)}}</small><small v-if="a.source_fps && a.source_fps!==a.fps">原片 {{a.source_width}}×{{a.source_height}} · {{a.source_fps}}fps</small></td><td>{{labels[a.status]||a.status}} · {{a.enabled?'已启用':'未启用'}}<small v-if="a.media_state">媒体：{{mediaLabels[a.media_state]||a.media_state}}<template v-if="a.lip_cache_state"> · 口型：{{lipLabels[a.lip_cache_state]||a.lip_cache_state}}</template></small><small>{{a.allow_speech?'对口型时自动处理':'仅静音使用'}}</small><small class="error">{{a.error}}</small><small v-for="w in a.warnings">预警：{{w}}</small></td><td><button @click="preview=a">预览</button><button :disabled="active||!a.object" @click="openAsset(a)">编辑</button><button :disabled="active||busy||!a.object" @click="run(()=>checkAsset(a))">检查</button><button v-if="a.media_state && (a.media_state!=='ready' || a.lip_cache_state==='failed')" :disabled="active||busy" @click="run(()=>cacheAsset(a))">重建缓存</button><button :disabled="active||busy" @click="run(()=>toggle(a))">{{a.enabled?'停用':'启用'}}</button><button :disabled="active||busy" @click="run(()=>remove(a))">移除</button></td></tr></tbody></table><p v-if="!assets.length" class="empty">{{query||purpose?'暂无匹配结果':'请导入待机、普通说话及互动视频'}}</p><footer><button :disabled="page<=1" @click="page--;run(refreshAssets)">上一页</button>{{page}} / {{Math.max(1,Math.ceil(total/20))}}<button :disabled="page*20>=total" @click="page++;run(refreshAssets)">下一页</button></footer></div>
-        <div class="panel"><h2>状态管理</h2><div class="toolbar"><input v-model="poseName" maxlength="30" placeholder="新姿态名称"><button :disabled="active" @click="run(()=>addPose())">新建状态</button></div><div class="pose-list"><article v-for="p in poses"><img v-if="p.reference" :src="objectUrl(p.reference)" class="thumb"><strong>{{p.id}} · {{p.name}}</strong><small>参考版本 {{p.version}} {{p.reference?'':'未绑定'}}</small><input type="file" accept="image/*" :disabled="active" @change="e=>run(()=>bindReference(p.id,e))"><button :disabled="active" @click="run(async()=>{await api('/pose-states/'+p.id,'DELETE');await refreshAssets()})">删除</button></article></div></div>
+        <section class="panel"><h2>视频组</h2><p class="muted">同一动作的多个视频放在同组。调度先评分选组，再在组内评分选视频；各视频保留独立时长、裁剪与媒体缓存。</p><div class="toolbar"><input v-model="newGroupName" maxlength="50" placeholder="新视频组名称"><button :disabled="active||busy||!newGroupName.trim()" @click="run(createGroup)">新建视频组</button><button @click="showAllVideos">显示全部视频</button><span class="muted">已选 {{selectedGroups.length}} 组</span><button :disabled="!selectedGroups.length||active||busy" @click="openGroupBatchEdit">批量编辑组</button><button v-if="selectedGroups.length" @click="selectedGroups=[]">清除选择</button></div><table><thead><tr><th class="select-col"><input type="checkbox" :checked="allGroupsSelected" @change="toggleAllGroups"></th><th>组名</th><th>编排规则</th><th>视频数</th><th>操作</th></tr></thead><tbody><template v-for="g in groupPageGroups" :key="g.id"><tr><td class="select-col"><input type="checkbox" :checked="selectedGroups.includes(g.id)" @change="toggleGroupSelection(g.id)"></td><td>{{g.name}}<small>{{g.id}}</small><small>{{g.description}}</small></td><td>{{g.purpose}} · {{g.category}}<small>{{g.start||'?'}} → {{g.end||'?'}} · {{g.emotions?.join(' / ')}}</small></td><td>{{g.member_count}}</td><td><button @click="run(()=>toggleGroupAssets(g.id))">{{expandedGroup===g.id?'收起视频':'查看视频'}}</button><button :disabled="active||busy" @click="groupEdit=JSON.parse(JSON.stringify(g))">编辑组</button></td></tr><tr v-if="expandedGroup===g.id"><td colspan="5"><div class="group-assets" @scroll="groupAssetsScroll"><table><thead><tr><th>素材 / 编号</th><th>用途 · 动作</th><th>端点</th><th>媒体参数</th><th>检查 / 启用</th><th>操作</th></tr></thead><tbody><tr v-for="a in groupAssets" :key="a.id"><td><img v-if="a.head" :src="objectUrl(a.head)" class="thumb"><strong>{{a.name||a.filename}}</strong><small>组：{{a.group_name||a.group_id||'待初始化'}}</small><small>{{a.code||a.id}}</small></td><td>{{a.purpose}}<small>{{a.category}} · {{a.emotions?.join(' / ')}}</small></td><td>{{a.start||'?'}} → {{a.end||'?'}}</td><td>{{a.duration?.toFixed(2)}}s<small>{{a.width}}×{{a.height}} · 运行 {{a.fps}}fps</small><small>分辨率预设：{{resolutionLabel(a.resolution)}}</small><small v-if="a.source_fps && a.source_fps!==a.fps">原片 {{a.source_width}}×{{a.source_height}} · {{a.source_fps}}fps</small></td><td>{{labels[a.status]||a.status}} · {{a.enabled?'已启用':'未启用'}}<small v-if="a.media_state">媒体：{{mediaLabels[a.media_state]||a.media_state}}<template v-if="a.lip_cache_state"> · 口型：{{lipLabels[a.lip_cache_state]||a.lip_cache_state}}</template></small><small>{{a.allow_speech?'对口型时自动处理':'仅静音使用'}}</small><small class="error">{{a.error}}</small><small v-for="w in a.warnings">预警：{{w}}</small></td><td><button @click="preview=a">预览</button><button :disabled="active||!a.object" @click="openAsset(a)">编辑</button><button :disabled="active||busy||!a.object" @click="run(()=>checkAsset(a))">检查</button><button v-if="a.media_state && (a.media_state!=='ready' || a.lip_cache_state==='failed')" :disabled="active||busy" @click="run(()=>cacheAsset(a))">重建缓存</button><button :disabled="active||busy" @click="run(()=>toggle(a))">{{a.enabled?'停用':'启用'}}</button><button :disabled="active||busy" @click="run(()=>remove(a))">移除</button></td></tr></tbody></table><p v-if="groupAssetsLoading">加载中…</p><p v-else-if="!groupAssets.length">该组暂无视频</p><p v-else-if="groupAssets.length>=groupAssetTotal">已显示全部 {{groupAssetTotal}} 条</p></div></td></tr></template></tbody></table><p v-if="!videoGroups.length">暂无视频组；上传新视频时可自动建立独立组</p><footer><button :disabled="groupPage<=1" @click="groupPage--">上一页</button>{{groupPage}} / {{Math.max(1,Math.ceil(videoGroups.length/20))}}<button :disabled="groupPage*20>=videoGroups.length" @click="groupPage++">下一页</button></footer></section><h2 v-if="!expandedGroup">全部视频</h2><div v-if="!expandedGroup" class="panel table-wrap"><table><thead><tr><th>素材 / 编号</th><th>用途 · 动作</th><th>端点</th><th>媒体参数</th><th>检查 / 启用</th><th>操作</th></tr></thead><tbody><tr v-for="a in assets" :key="a.id"><td><img v-if="a.head" :src="objectUrl(a.head)" class="thumb"><strong>{{a.name||a.filename}}</strong><small>组：{{a.group_name||a.group_id||'待初始化'}}</small><small>{{a.code||a.id}}</small></td><td>{{a.purpose}}<small>{{a.category}} · {{a.emotions?.join(' / ')}}</small></td><td>{{a.start||'?'}} → {{a.end||'?'}}</td><td>{{a.duration?.toFixed(2)}}s<small>{{a.width}}×{{a.height}} · 运行 {{a.fps}}fps</small><small>分辨率预设：{{resolutionLabel(a.resolution)}}</small><small v-if="a.source_fps && a.source_fps!==a.fps">原片 {{a.source_width}}×{{a.source_height}} · {{a.source_fps}}fps</small></td><td>{{labels[a.status]||a.status}} · {{a.enabled?'已启用':'未启用'}}<small v-if="a.media_state">媒体：{{mediaLabels[a.media_state]||a.media_state}}<template v-if="a.lip_cache_state"> · 口型：{{lipLabels[a.lip_cache_state]||a.lip_cache_state}}</template></small><small>{{a.allow_speech?'对口型时自动处理':'仅静音使用'}}</small><small class="error">{{a.error}}</small><small v-for="w in a.warnings">预警：{{w}}</small></td><td><button @click="preview=a">预览</button><button :disabled="active||!a.object" @click="openAsset(a)">编辑</button><button :disabled="active||busy||!a.object" @click="run(()=>checkAsset(a))">检查</button><button v-if="a.media_state && (a.media_state!=='ready' || a.lip_cache_state==='failed')" :disabled="active||busy" @click="run(()=>cacheAsset(a))">重建缓存</button><button :disabled="active||busy" @click="run(()=>toggle(a))">{{a.enabled?'停用':'启用'}}</button><button :disabled="active||busy" @click="run(()=>remove(a))">移除</button></td></tr></tbody></table><p v-if="!assets.length" class="empty">{{query||purpose?'暂无匹配结果':'请导入待机、普通说话及互动视频'}}</p><footer><button :disabled="page<=1" @click="page--;run(refreshAssets)">上一页</button>{{page}} / {{Math.max(1,Math.ceil(total/20))}}<button :disabled="page*20>=total" @click="page++;run(refreshAssets)">下一页</button></footer></div>
+        <div class="panel"><h2>状态管理</h2><div class="toolbar"><input v-model="poseName" maxlength="30" placeholder="新姿态名称"><input v-model="poseDescription" maxlength="500" placeholder="姿态说明（可选，供素材策划继承）"><button :disabled="active" @click="run(()=>addPose())">新建状态</button></div><div class="pose-list"><article v-for="p in poses"><img v-if="p.reference" :src="objectUrl(p.reference)" class="thumb"><strong>{{p.id}} · {{p.name}}</strong><small>参考版本 {{p.version}} {{p.reference?'':'未绑定'}}</small><textarea v-model="p.description" maxlength="500" placeholder="姿态说明（素材策划默认继承）" :disabled="active" @change="run(()=>savePose(p))"></textarea><input type="file" accept="image/*" :disabled="active" @change="e=>run(()=>bindReference(p.id,e))"><button :disabled="active" @click="run(async()=>{await api('/pose-states/'+p.id,'DELETE');await refreshAssets()})">删除</button></article></div></div>
       </section>
       <LivePlatforms v-if="tab===tabs[5]" :api="api" />
       <PlanningWorkspace v-if="tab===tabs[6]" :api="api" :avatar-id="avatarId" :avatars="avatars" @select-avatar="switchPlanningAvatar" @edit-asset="row=>run(()=>editPlannedAsset(row))" />
@@ -505,8 +623,9 @@ window.addEventListener('storage', e => {
     </main>
   </div>
   <div v-if="rollDialog" class="modal"><section class="dialog form"><h2>音色抽卡</h2><p class="muted">按 TTS 接口字段生成一次语音。满意后点“采用并保存”，会把 seed 与实际音色标签写入人设，后续请求沿用这些参数。</p><template v-if="roll"><div class="grid"><label>音色<select v-model="roll.params.voice"><option value="">按标签自动</option><option v-for="v in (voiceCatalog.preset && voiceCatalog.preset.items) || []" :key="v.id" :value="v.id">{{v.id}} · {{v.description}}</option></select></label><label>语言<select v-model="roll.params.language"><option>Chinese</option><option>English</option><option>Japanese</option><option>Korean</option><option>Auto</option></select></label><label>性别<select v-model="roll.params.gender"><option value="">不限</option><option value="female">female</option><option value="male">male</option></select></label><label>年龄<select v-model="roll.params.age"><option value="">不限</option><option value="child">child</option><option value="teen">teen</option><option value="young">young</option><option value="middle">middle</option><option value="senior">senior</option></select></label><label>seed<input v-model.number="roll.params.seed" type="number" min="0"></label><label>temperature<input v-model.number="roll.params.temperature" type="number" step="0.05" min="0.1" max="2"></label><label>top_k<input v-model.number="roll.params.top_k" type="number" min="1" max="200"></label><label>top_p<input v-model.number="roll.params.top_p" type="number" step="0.01" min="0.01" max="1"></label></div><label>情感/风格指令<input v-model="roll.params.instruct" maxlength="200"></label></template><label>试听文本<input v-model="rollText" maxlength="200"></label><div v-if="rollResolved" class="notice">实际音色：{{rollResolved.voice}} · {{rollResolved.gender}}/{{rollResolved.age}} · {{decodeHeader(rollResolved.accent)}} · seed {{rollResolved.seed}}</div><div class="toolbar"><button :disabled="busy" @click="run(rollVoice)">随机参数</button><button :disabled="busy||!roll" @click="run(previewRoll)">生成试听</button><button :disabled="busy||!roll" @click="adoptVoice">采用并保存</button><button @click="rollDialog=false">关闭</button></div><audio v-if="rollAudio" :src="rollAudio" controls></audio></section></div>
-  <div v-if="groupEdit" class="modal"><section class="dialog form"><h2>编辑视频组</h2><label>组名<input v-model="groupEdit.name" maxlength="50"></label><label>用途<select v-model="groupEdit.purpose"><option value="idle">待机</option><option value="interaction">互动</option><option value="transition">衔接</option></select></label><label>动作类别<input v-model="groupEdit.category" maxlength="20"></label><label>情绪<select v-model="groupEdit.emotions" multiple><option v-for="e in ['平静','开心','安慰','疑问','惊讶']">{{e}}</option></select></label><label v-for="side in ['start','end']" :key="side">{{side==='start'?'起始':'结束'}}姿态<select v-model="groupEdit[side]"><option value="">请选择</option><option v-for="p in poses" :key="p.id" :value="p.id">{{p.id}} · {{p.name}}</option></select></label><label class="check"><input v-model="groupEdit.allow_speech" type="checkbox">允许说话</label><p class="muted">编排规则变更会同步组内所有视频，取消确认与启用，需逐项重审。仅改组名不影响视频授权。</p><p class="error">{{error}}</p><footer><button :disabled="busy" @click="run(saveGroup)">保存视频组</button><button @click="groupEdit=null">取消</button></footer></section></div>
-  <div v-if="edit" class="modal"><section class="dialog form"><h2>编辑素材 · {{edit.name}}</h2><label>所属视频组<select v-model="videoGroupTarget"><option value="">移出为新的独立组</option><option v-for="g in videoGroups" :key="g.id" :value="g.id">{{g.name}}</option></select></label><button :disabled="busy||active" @click="run(moveVideoGroup)">应用归组（按已保存属性校验）</button><p class="muted">同组视频的用途、动作、情绪、首尾姿态、允许说话必须一致；多视频组请从“编辑组”统一调整，或先移出为独立组。</p><p class="muted">请对照实际视频端点和所选姿态参考图。识别分数仅用于候选排序，不代表正确率；背景相同但动作差异小的候选可能需要手动选择。确认首尾后再保存。</p><div v-if="edit.endpoint_recognition" class="panel"><strong>首尾姿态识别建议（待人工确认）</strong><div class="grid"><div v-for="side in ['start','end']" :key="side"><p>{{side==='start'?'首帧':'尾帧'}} · {{edit.endpoint_recognition[side].applied?'已预填建议':'保留手动选择或待选择'}}</p><img class="thumb" :src="objectUrl(edit.endpoint_recognition[side].frame)"><small>视频位置 {{edit.endpoint_recognition[side].time.toFixed(3)}}s</small><p v-if="!edit.endpoint_recognition[side].pose_id" class="error">候选接近或证据不足，请手动判断</p><small v-for="c in edit.endpoint_recognition[side].candidates" :key="c.pose_id">{{c.pose_id}} · {{poses.find(p=>p.id===c.pose_id)?.name}} · 相似分 {{c.score.toFixed(3)}}</small></div></div></div><div class="endpoints"><div><img v-if="edit.head" :src="objectUrl(edit.head)"><p>实际首帧</p><input type="file" accept="image/*" @change="run(()=>uploadEndpoint('start',$event))"></div><div><img v-if="edit.tail" :src="objectUrl(edit.tail)"><p>实际尾帧</p><input type="file" accept="image/*" @change="run(()=>uploadEndpoint('end',$event))"></div></div><label>名称<input v-model="edit.name" maxlength="50"></label><div class="grid"><label>用途<select v-model="edit.purpose"><option value="idle">待机</option><option value="interaction">互动</option><option value="transition">衔接</option></select></label><label>动作类别<input v-model="edit.category" maxlength="20"></label></div><label>情绪<select v-model="edit.emotions" multiple><option v-for="e in ['平静','开心','安慰','疑问','惊讶']">{{e}}</option></select></label><label>描述<textarea v-model="edit.description" maxlength="500"></textarea></label><div class="grid"><div v-for="side in ['start','end']"><label>{{side==='start'?'起始':'结束'}}姿态<select v-model="edit[side]"><option value="">请选择</option><option v-for="p in poses" :value="p.id">{{p.id}} · {{p.name}}</option></select></label><img class="thumb" v-if="poses.find(p=>p.id===edit![side])?.reference" :src="objectUrl(poses.find(p=>p.id===edit![side])?.reference)"><input v-model="poseName" placeholder="新姿态名称"><button @click="run(()=>addPose(edit!,side))">用当前端点新建</button></div></div><label class="check"><input v-model="edit.allow_speech" type="checkbox">允许说话（首次对口型时自动处理并缓存）</label><details><summary>高级设置</summary><div class="grid"><label>裁剪起点<input v-model.number="edit.trim_start" type="number" min="0" step="0.04"></label><label>裁剪终点<input v-model.number="edit.trim_end" type="number" min="0" step="0.04"></label><label>最低速度<input v-model.number="edit.speed_min" type="number" min="0.9" max="1.1" step="0.01"></label><label>最高速度<input v-model.number="edit.speed_max" type="number" min="0.9" max="1.1" step="0.01"></label><label>循环起点<input v-model.number="edit.loop_start" type="number" min="0" step="0.04"></label><label>循环终点<input v-model.number="edit.loop_end" type="number" min="0" step="0.04"></label></div><label>安全结束位置（秒，逗号分隔）<input v-model="safeEndsText" placeholder="例如：1.2, 2.4；留空仅片段末尾"></label><label class="check"><input v-model="edit.allow_self_loop" type="checkbox">允许完整片段自循环</label><label class="check"><input v-model="edit.natural_loop_confirmed" type="checkbox">实际首尾帧已确认可自然回绕</label><label class="check"><input v-model="edit.advanced_confirmed" type="checkbox">已对照实际帧确认内部循环/安全结束点的姿态</label><p class="muted">循环区间须满足 0≤起点＜终点≤有效时长且至少一帧；安全结束点只能是人工确认过的实际帧位置。修改裁剪会清空这些高级点，需重新对照确认。未标记安全结束点时仍完整播放已选动作。</p></details><p class="error">{{error}}</p><footer><button :disabled="busy" class="primary" @click="run(saveAsset)">确认首尾并保存</button><button @click="edit=null">取消</button></footer></section></div>
+  <div v-if="groupEdit" class="modal"><section class="dialog form"><h2>编辑视频组</h2><label>组名<input v-model="groupEdit.name" maxlength="50"></label><label>用途<select v-model="groupEdit.purpose"><option value="idle">待机</option><option value="interaction">互动</option><option value="transition">衔接</option></select></label><label>动作类别<input v-model="groupEdit.category" maxlength="20"></label><label>动作描述<textarea v-model="groupEdit.description" maxlength="500"></textarea></label><label>情绪<select v-model="groupEdit.emotions" multiple><option v-for="e in ['平静','开心','安慰','疑问','惊讶']">{{e}}</option></select></label><label v-for="side in ['start','end']" :key="side">{{side==='start'?'起始':'结束'}}姿态<select v-model="groupEdit[side]"><option value="">请选择</option><option v-for="p in poses" :key="p.id" :value="p.id">{{p.id}} · {{p.name}}</option></select></label><label class="check"><input v-model="groupEdit.allow_speech" type="checkbox">允许说话</label><p class="muted">编排规则变更会同步组内所有视频，取消确认与启用，需逐项重审。仅改组名不影响视频授权。</p><p class="error">{{error}}</p><footer><button :disabled="busy" @click="run(saveGroup)">保存视频组</button><button @click="groupEdit=null">取消</button></footer></section></div>
+  <div v-if="groupBatchEdit" class="modal"><section class="dialog form"><h2>批量编辑 {{selectedGroups.length}} 个视频组</h2><p class="muted">组名不批量修改；共享规则会覆盖所选组，并取消成员确认与启用。</p><label>用途<select v-model="groupBatchEdit.purpose"><option value="idle">待机</option><option value="interaction">互动</option><option value="transition">衔接</option></select></label><label>动作类别<input v-model="groupBatchEdit.category" maxlength="20"></label><label>情绪<select v-model="groupBatchEdit.emotions" multiple><option v-for="e in ['平静','开心','安慰','疑问','惊讶']">{{e}}</option></select></label><label>动作描述<textarea v-model="groupBatchEdit.description" maxlength="500"></textarea></label><label v-for="side in ['start','end']" :key="side">{{side==='start'?'起始':'结束'}}姿态<select v-model="groupBatchEdit[side]"><option value="">不指定</option><option v-for="p in poses" :key="p.id" :value="p.id">{{p.id}} · {{p.name}}</option></select></label><label class="check"><input v-model="groupBatchEdit.allow_speech" type="checkbox">允许说话</label><p class="error">{{error}}</p><footer><button :disabled="busy" @click="run(saveGroupBatch)">保存到所选组</button><button @click="groupBatchEdit=null">取消</button></footer></section></div>
+  <div v-if="edit" class="modal"><section class="dialog form"><h2>编辑素材 · {{edit.name}}</h2><label>所属视频组<select v-model="videoGroupTarget"><option value="">移出为新的独立组</option><option v-for="g in videoGroups" :key="g.id" :value="g.id">{{g.name}}</option></select></label><button :disabled="busy||active" @click="run(moveVideoGroup)">应用归组（按已保存属性校验）</button><p class="muted">同组视频的用途、动作、情绪、首尾姿态、允许说话必须一致；多视频组请从“编辑组”统一调整，或先移出为独立组。</p><p class="muted">请对照实际视频端点和所选姿态参考图。识别分数仅用于候选排序，不代表正确率；背景相同但动作差异小的候选可能需要手动选择。确认首尾后再保存。</p><div v-if="edit.endpoint_recognition" class="panel"><strong>首尾姿态识别建议（待人工确认）</strong><div class="grid"><div v-for="side in ['start','end']" :key="side"><p>{{side==='start'?'首帧':'尾帧'}} · 识别建议仅供参考</p><img class="thumb" :src="objectUrl(edit.endpoint_recognition[side].frame)"><small>视频位置 {{edit.endpoint_recognition[side].time.toFixed(3)}}s</small><p v-if="!edit.endpoint_recognition[side].pose_id" class="error">候选接近或证据不足，请手动判断</p><small v-for="c in edit.endpoint_recognition[side].candidates" :key="c.pose_id">{{c.pose_id}} · {{poses.find(p=>p.id===c.pose_id)?.name}} · 相似分 {{c.score.toFixed(3)}}</small></div></div></div><div class="endpoints"><div><img v-if="edit.head" :src="objectUrl(edit.head)"><p>实际首帧</p><input type="file" accept="image/*" @change="run(()=>uploadEndpoint('start',$event))"></div><div><img v-if="edit.tail" :src="objectUrl(edit.tail)"><p>实际尾帧</p><input type="file" accept="image/*" @change="run(()=>uploadEndpoint('end',$event))"></div></div><label>名称<input v-model="edit.name" maxlength="50"></label><div class="panel group-summary"><strong>共享规则（由所属视频组统一设置）</strong><p>{{edit.purpose}} · {{edit.category}} · {{edit.emotions?.join(' / ')}} · {{edit.start||'?'}} → {{edit.end||'?'}} · {{edit.allow_speech?'允许说话':'仅静音'}}</p><p class="muted">{{edit.group_description||'暂无组说明'}}</p><button :disabled="busy||!edit.group_id" @click="editGroupById(edit.group_id)">编辑所属视频组</button></div><details><summary>高级设置</summary><div class="grid"><label>裁剪起点<input v-model.number="edit.trim_start" type="number" min="0" step="0.04"></label><label>裁剪终点<input v-model.number="edit.trim_end" type="number" min="0" step="0.04"></label><label>最低速度<input v-model.number="edit.speed_min" type="number" min="0.9" max="1.1" step="0.01"></label><label>最高速度<input v-model.number="edit.speed_max" type="number" min="0.9" max="1.1" step="0.01"></label><label>循环起点<input v-model.number="edit.loop_start" type="number" min="0" step="0.04"></label><label>循环终点<input v-model.number="edit.loop_end" type="number" min="0" step="0.04"></label></div><label>安全结束位置（秒，逗号分隔）<input v-model="safeEndsText" placeholder="例如：1.2, 2.4；留空仅片段末尾"></label><label class="check"><input v-model="edit.allow_self_loop" type="checkbox">允许完整片段自循环</label><label class="check"><input v-model="edit.natural_loop_confirmed" type="checkbox">实际首尾帧已确认可自然回绕</label><label class="check"><input v-model="edit.advanced_confirmed" type="checkbox">已对照实际帧确认内部循环/安全结束点的姿态</label><p class="muted">循环区间须满足 0≤起点＜终点≤有效时长且至少一帧；安全结束点只能是人工确认过的实际帧位置。修改裁剪会清空这些高级点，需重新对照确认。未标记安全结束点时仍完整播放已选动作。</p></details><p class="error">{{error}}</p><footer><button :disabled="busy" class="primary" @click="run(saveAsset)">保存素材并确认</button><button @click="edit=null">取消</button></footer></section></div>
   <div v-if="preview" class="modal"><section class="dialog"><h2>{{preview.name}} · 原片预览</h2><video :src="objectUrl(preview.object)" ref="previewVideo" controls muted playsinline @loadedmetadata="previewLoaded" @timeupdate="previewTick"></video><p>原片默认静音；此预览不调用模型。已标记内部循环区间时在区间内回放。</p><button @click="preview=null">关闭</button></section></div>
   <div v-if="detail" class="modal"><section class="dialog"><h2>记录详情</h2><pre>{{JSON.stringify(detail,null,2)}}</pre><h3>事件时序</h3><pre>{{JSON.stringify(events,null,2)}}</pre><button @click="detail=null">关闭</button></section></div>
   <div v-if="unsavedDialog" class="modal"><section class="dialog"><h2>有未保存改动</h2><footer><button @click="leave(true)">保存并离开</button><button @click="leave(false)">放弃改动</button><button @click="unsavedDialog=false">继续编辑</button></footer><p class="error">{{error}}</p></section></div>

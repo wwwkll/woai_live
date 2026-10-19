@@ -21,7 +21,7 @@ def catalog_assets():
                  description=('完整介绍' * 50) + str(i)) for i in range(35)]
 
 
-def test_full_catalog_keeps_all_groups_members_descriptions_and_only_public_metadata():
+def test_full_catalog_keeps_all_groups_members_and_group_description():
     assets = catalog_assets()
     assets += [edge('another', group_id='g0', name='同组另一条', description='独有的第二段介绍',
                     object={'url': 'private'}, proxy={'key': 'private'}, enabled=False),
@@ -30,8 +30,11 @@ def test_full_catalog_keeps_all_groups_members_descriptions_and_only_public_meta
     groups = build_catalog(assets)
     assert len(groups) == 36
     videos = {v['id']: v for g in groups for v in g['videos']}
-    assert len(videos) == 37 and videos['34']['description'] == assets[34]['description']
-    assert videos['another']['description'] == '独有的第二段介绍'
+    assert len(videos) == 37
+    assert 'description' not in videos['34']
+    assert next(g for g in groups if g['id'] == 'g34')['description'] == assets[34]['description']
+    assert next(g for g in groups if g['id'] == 'g0')['description'] == assets[0]['description']
+    assert next(g for g in groups if g['id'] == 't')['description'] == '衔接介绍'
     assert not videos['another']['reply_selectable'] and not videos['transition']['reply_selectable']
     assert len(next(g for g in groups if g['id'] == 'g0')['videos']) == 2
     assert 'private' not in json.dumps(groups) and assets == original
@@ -53,15 +56,16 @@ def test_accepted_task_freezes_full_current_avatar_catalog(client):
     videos = {v['id']: v for g in snapshot['actions'] for v in g['videos']}
     assert len(videos) == 36
     assert 'foreign-video' not in videos and 'removed-video' not in videos
-    assert videos['full-34']['description'].endswith('34')
+    assert 'description' not in videos['full-34']
+    assert next(g for g in snapshot['actions'] if 'full-34' in [v['id'] for v in g['videos']])['description'].endswith('34')
     with client.service.db.transaction() as db:
         asset = db.get(Entity, 'full-34')
         client.service.db.change(asset, {**asset.data, 'description': '新介绍'})
-    assert videos['full-34']['description'] != '新介绍'
+    assert next(g for g in snapshot['actions'] if 'full-34' in [v['id'] for v in g['videos']])['description'] != '新介绍'
 
 
 @pytest.mark.parametrize('action', [{'group_id': 'g34'}, {'category': '挥手'}])
-def test_deepseek_receives_all_descriptions_and_accepts_group_or_category(monkeypatch, action):
+def test_deepseek_receives_full_group_catalog_and_accepts_group_or_category(monkeypatch, action):
     sent = []
     catalog = build_catalog(catalog_assets())
     def handle(request):

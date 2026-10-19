@@ -63,9 +63,31 @@ class Service:
             asset_id, resolution = job if isinstance(job, tuple) else (job, None)
             try:
                 self.process_media(asset_id, resolution)
+                self.auto_check_ready(asset_id, resolution)
             except Exception:
                 # 单个素材失败不能终止后续队列；process_media会写失败状态。
                 pass
+
+    def auto_check_ready(self, id, resolution=None):
+        """批次勾选自动启用时，转码与缓存全部就绪后自动检查并按结果启用。"""
+        with self.lock, self.db.transaction() as db:
+            row = db.get(Entity, id)
+            if row is None or row.kind != 'asset' or row.status == 'removed':
+                return
+            if resolution and row.data.get('resolution') != resolution:
+                return
+            batch = db.get(Entity, row.parent) if row.parent else None
+            if batch is None or batch.kind != 'batch' or not batch.data.get('auto_enable'):
+                return
+            if row.data.get('enabled') or row.data.get('media_state') != 'ready':
+                return
+            if row.data.get('allow_speech') and row.data.get('lip_cache_state') not in ('ready', 'skipped'):
+                return
+        try:
+            self.check_asset(id)
+        except Exception:
+            # 媒体已就绪但检查失败时保留未启用状态，用户仍可手动检查。
+            pass
 
     def shutdown(self):
         self.closed = True
@@ -277,7 +299,16 @@ class Service:
                 continue
             item = dump(row)
             group = db.get(VideoGroup, row.group_id) if row.group_id else None
-            item['group_name'] = group.name if group else None
+            if group:
+                common = shared(group.data)
+                if 'description' not in group.data:
+                    common['description'] = item.get('description', '')
+                item = {**item, **common}
+                item['group_name'] = group.name
+                item['group_description'] = common['description']
+            else:
+                item['group_name'] = None
+                item['group_description'] = item.get('description', '')
             item.setdefault('code', self.asset_code(row.id))
             result.append(self.public_asset(item))
         return result
@@ -289,12 +320,45 @@ class Service:
         speaking = [a['id'] for a in usable(assets, True)]
         return idle, speaking
 
+    def _group_data(self, db, group):
+        data = shared(group.data)
+        if 'description' not in group.data:
+            existing = members(db, group.id)
+            data['description'] = existing[0].data.get('description', '') if existing else ''
+        return data
+
+    def _group_dict(self, db, group):
+        data = self._group_data(db, group)
+        return {'id': group.id, 'avatar_id': group.avatar_id, 'name': group.name, 'version': group.version,
+                **data, 'member_count': len(members(db, group.id))}
+
     def video_groups(self, db, avatar_id=None):
         owner = self.avatar(db, avatar_id).id
         rows = list(db.scalars(select(VideoGroup).where(VideoGroup.avatar_id == owner)
                               .order_by(VideoGroup.created, VideoGroup.id)))
-        return [{'id': g.id, 'avatar_id': g.avatar_id, 'name': g.name, 'version': g.version,
-                 **g.data, 'member_count': len(members(db, g.id))} for g in rows]
+        return [self._group_dict(db, g) for g in rows]
+
+    def _apply_group(self, db, group, common):
+        if group.data != common:
+            for asset in members(db, group.id):
+                data = {**asset.data, **common, 'confirmed': False, 'enabled': False, 'lip_ready': False,
+                        'overrides': sorted(set(asset.data.get('overrides', [])) | set(GROUP_FIELDS))}
+                data['endpoint_recognition'] = None
+                if common['start'] != common['end']:
+                    data.update(allow_self_loop=False, natural_loop_confirmed=False)
+                self.db.change(asset, data, 'incomplete')
+            group.data = common
+            group.version, group.updated = group.version + 1, time.time()
+
+    def _group_common(self, db, owner, base, fields):
+        common = shared({**base, **{k: fields[k] for k in GROUP_FIELDS if k in fields}})
+        checked = AssetEdit(name='视频组', **common).model_dump()
+        common = shared(checked)
+        for side in ('start', 'end'):
+            pose = db.get(Entity, common[side]) if common[side] else None
+            if common[side] and (pose is None or pose.kind != 'pose' or self.owner_id(db, pose.data) != owner):
+                raise ValueError('组首尾姿态必须属于当前数字人')
+        return common
 
     def save_video_group(self, values, group_id=None):
         if set(values) - {'name', 'avatar_id', *GROUP_FIELDS}:
@@ -308,32 +372,39 @@ class Service:
             group = db.get(VideoGroup, group_id) if group_id else None
             if group_id and (group is None or group.avatar_id != owner):
                 raise ValueError('视频组不存在或不属于当前数字人')
-            common = shared({**(group.data if group else {}),
-                             **{k: values[k] for k in GROUP_FIELDS if k in values}})
-            checked = AssetEdit(name=name, **common).model_dump()
-            common = shared(checked)
-            for side in ('start', 'end'):
-                pose = db.get(Entity, common[side]) if common[side] else None
-                if common[side] and (pose is None or pose.kind != 'pose' or self.owner_id(db, pose.data) != owner):
-                    raise ValueError('组首尾姿态必须属于当前数字人')
+            common = self._group_common(db, owner, group.data if group else {}, values)
             if group is None:
                 group = VideoGroup(avatar_id=owner, name=name, data=common)
                 db.add(group)
                 db.flush()
             else:
-                if group.data != common:
-                    for asset in members(db, group.id):
-                        data = {**asset.data, **common, 'confirmed': False, 'enabled': False, 'lip_ready': False,
-                                'overrides': sorted(set(asset.data.get('overrides', [])) | set(GROUP_FIELDS))}
-                        data['endpoint_recognition'] = None
-                        if common['start'] != common['end']:
-                            data.update(allow_self_loop=False, natural_loop_confirmed=False)
-                        self.db.change(asset, data, 'incomplete')
-                group.name, group.data = name, common
-                group.version, group.updated = group.version + 1, time.time()
+                group.name = name
+                self._apply_group(db, group, common)
             self.db.event(db, 'video_group.saved', {'group_id': group.id, 'avatar_id': owner})
-            return {'id': group.id, 'name': group.name, 'avatar_id': owner, **group.data,
-                    'member_count': len(members(db, group.id))}
+            return self._group_dict(db, group)
+
+    def batch_save_video_groups(self, values):
+        ids = values.get('ids') or []
+        fields = values.get('fields') or {}
+        if not isinstance(ids, list) or not ids:
+            raise ValueError('请选择至少一个视频组')
+        if set(fields) - set(GROUP_FIELDS):
+            raise ValueError('批量修改字段非法')
+        with self.lock, self.db.transaction() as db:
+            self.unlocked(db)
+            owner = self.avatar(db, values.get('avatar_id')).id
+            groups = []
+            for id in ids:
+                group = db.get(VideoGroup, id)
+                if group is None or group.avatar_id != owner:
+                    raise ValueError('视频组不存在或不属于当前数字人')
+                groups.append(group)
+            common = self._group_common(db, owner, groups[0].data, fields)
+            for group in groups:
+                self._apply_group(db, group, common)
+            self.db.event(db, 'video_group.batch_saved', {'group_ids': [g.id for g in groups],
+                                                          'avatar_id': owner})
+            return [self._group_dict(db, g) for g in groups]
 
     def assign_video_group(self, asset_id, group_id=None):
         with self.lock, self.db.transaction() as db:
@@ -622,7 +693,12 @@ class Service:
                 if target_group_id:
                     if target_group is None or target_group.avatar_id != avatar_id:
                         raise ValueError('上传视频组不存在或不属于当前数字人')
-                    defaults = {**defaults, **target_group.data}
+                    target_shared = shared(target_group.data)
+                    if 'description' not in target_group.data:
+                        existing = members(db, target_group.id)
+                        target_shared['description'] = (existing[0].data.get('description', '')
+                                                        if existing else defaults.get('description', ''))
+                    defaults = {**defaults, **target_shared}
                 # 批量选择的起/终姿态参考图直接作为本批素材的首/尾帧。
                 references = {}
                 for side in ('start', 'end'):
@@ -973,8 +1049,16 @@ class Service:
             if v['confirmed']:
                 manual.update(('start', 'end'))
             old = row.data
-            for field in ('name','purpose','category','emotions','description','start','end','allow_speech'):
-                if v[field]!=old.get(field):manual.add(field)
+            group = db.get(VideoGroup, row.group_id) if row.group_id else None
+            if group:
+                common = shared(group.data)
+                if 'description' not in group.data:
+                    common['description'] = old.get('description', '')
+                # 多成员组的共享字段只能从组编辑；单视频组仍允许通过素材编辑并同步回组。
+                if len(members(db, group.id)) > 1:
+                    for field in GROUP_FIELDS:
+                        v[field] = common[field]
+            if v['name']!=old.get('name'):manual.add('name')
             for field, default in (('loop_start',0),('loop_end',None),('safe_ends',[]),('advanced_confirmed',False)):
                 if v[field]!=old.get(field,default):manual.add(field)
             if v['purpose']!=old['purpose'] and 'allow_speech' not in set(old.get('overrides',[]))|manual:

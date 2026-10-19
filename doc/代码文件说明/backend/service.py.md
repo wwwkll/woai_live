@@ -39,6 +39,12 @@ tts同时支持mimo_tts、qwen3_tts和模拟后端。tts_client统一构造真�
 
 真实模式改用stream_performance逐自然句发布。media_chunks携带index/offset/final、局部plan、音频与video；任务plan与segments仅追加已发布内容，末句发布及API成功渲染后设置generation_complete；不能只凭流描述发布就宣称全部生成完成。首句ready即可转current，后句继续生成；当前任务未生成完前不占用第二个准备位。最多两句未消费，生产者按消费PTS背压；生成和背压均有期限。逐句ack使用累计PTS及chunk_index，不能跳过前句、倒退或超出已发布范围；generation_complete之前不会完成任务或提交完整记忆。后段失败将当前会话置故障，保留已播句段；取消与停机拒绝迟到结果。后句未及时就绪时仅在预留合法出口转待机，等待超过model_first_chunk_seconds按无进展故障处理；结束会话时未生成完的当前回复使用hard limit，不以首句长度误判排空期限。playing_chunk_index避免后句预生成导致弹幕提前显示。工作线程有界跟踪并在shutdown中停止后续发布。
 
+## 视频组说明、批量编辑与自动启用（2026-10-19）
+
+`GROUP_FIELDS`新增`description`。`assets()`把组共享字段合并进素材视图，旧组缺说明时回退首个成员的说明，并输出`group_description`供动作目录使用。`video_groups()`、`save_video_group()`和新增的`batch_save_video_groups()`统一返回组字典；批量编辑不修改组名，修改共享规则会同步全部成员并取消确认/启用。多成员组禁止通过单视频编辑修改共享字段；单视频组仍兼容素材API并同步回组。`import_item()`加入已有组时用组规则覆盖批次默认值，新组尚无成员时说明回退批次默认说明。
+
+媒体流水线在转码和口型缓存就绪后调用`auto_check_ready()`；仅当批次`auto_enable`为真、素材未启用且媒体/口型状态均为ready/skipped时自动调用`check_asset()`。检查无错误则启用，存在错误或缓存失败保持未启用并保留原因。该路径不在事务内重复持锁，避免与素材编辑/检查请求相互阻塞。
+
 
 ## 流式与动作完整性修正（2026-10-17）
 

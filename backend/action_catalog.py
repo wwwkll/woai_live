@@ -12,10 +12,11 @@ def build_catalog(assets):
             'id': id, 'name': asset.get('group_name') or asset.get('name') or '',
             'category': asset.get('category') or '普通说话',
             'emotions': asset.get('emotions', []), 'purpose': asset.get('purpose'),
+            'description': asset.get('group_description') or asset.get('description') or '',
+            'start': asset.get('start', ''), 'end': asset.get('end', ''),
             'reply_selectable': False, 'videos': []})
-        video = {key: asset.get(key) for key in ('id', 'name', 'code', 'description', 'duration',
-                 'speed_min', 'speed_max', 'start', 'end', 'enabled', 'status', 'allow_speech')}
-        video['description'] = asset.get('description') or ''
+        video = {key: asset.get(key) for key in ('id', 'name', 'code', 'duration',
+                 'speed_min', 'speed_max', 'enabled', 'status', 'allow_speech')}
         video['reply_selectable'] = asset['id'] in selectable
         group['videos'].append(video)
         group['reply_selectable'] |= video['reply_selectable']

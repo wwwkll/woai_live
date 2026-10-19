@@ -11,7 +11,7 @@ import pytest
 from backend.adapters import DeepSeek
 from backend.database import Entity, VideoGroup
 from backend.planning import Brief
-from test_core import client, seed, started
+from test_core import client, edge, seed, started
 
 
 def create(client, **extra):
@@ -62,6 +62,28 @@ def confirmed(client):
     data = turn(client, batch['id'], 'expand', selected)
     card = action(client, data['cards'][0], 'confirm')
     return batch, card
+
+
+def test_strategy_card_list_filters_and_includes_assets(client):
+    batch, card = confirmed(client)
+    second = create(client, title='第二批策略')
+    turn(client, second['id'])
+    data = client.get('/api/planning/cards', params={'avatar_id': 'avatar'}).json()
+    assert data['total'] == 2 and len(data['items']) == 2
+    assert {item['batch_title'] for item in data['items']} == {'第一批轻动作', '第二批策略'}
+    data = client.get('/api/planning/cards', params={'avatar_id': 'avatar', 'batch_id': batch['id']}).json()
+    assert data['total'] == 1 and data['items'][0]['id'] == card['id']
+    data = client.get('/api/planning/cards', params={'avatar_id': 'avatar', 'q': '第二批'}).json()
+    assert data['total'] == 1 and data['items'][0]['batch_title'] == '第二批策略'
+    data = client.get('/api/planning/cards', params={'avatar_id': 'avatar', 'has_asset': 'false'}).json()
+    assert data['total'] == 2
+    with client.service.db.transaction() as db:
+        asset_data = {key: value for key, value in edge().items() if key not in ('id', 'status', 'version')}
+        client.service.db.add(db, 'asset', {**asset_data, 'avatar_id': 'avatar'}, 'available', id='planned-asset')
+        client.service.db.add(db, 'planning_asset', {'asset_id': 'planned-asset',
+            'script_revision': card['script_revision'], 'status': 'review'}, 'review', parent=card['id'])
+    data = client.get('/api/planning/cards', params={'avatar_id': 'avatar', 'has_asset': 'true'}).json()
+    assert data['total'] == 1 and data['items'][0]['assets'][0]['asset']['id'] == 'planned-asset'
 
 
 def test_end_to_end_mock_selection_expand_edit_version_confirm_export(client):
@@ -282,7 +304,13 @@ def test_target_group_must_match_owner_and_shared_rules(client):
 def test_planning_writes_require_control_auth_and_empty_candidate_cannot_confirm(client):
     batch = create(client)
     card = turn(client, batch['id'])['cards'][0]
-    response = client.post('/api/planning/cards/' + card['id'] + '/state', json={'version': card['version'], 'action': 'confirm'})
+    with client.service.db.transaction() as db:
+        row = db.get(Entity, card['id'])
+        client.service.db.change(row, {**row.data, 'script': {**row.data['script'],
+                                                             'prompt': '', 'group_description': ''}})
+    updated = detail(client, batch['id'])['cards'][0]
+    response = client.post('/api/planning/cards/' + card['id'] + '/state',
+                           json={'version': updated['version'], 'action': 'confirm'})
     assert response.status_code == 409
     denied = client.post('/api/planning/batches/' + batch['id'] + '/messages', json={'text': '生成'},
                          headers={'x-control-token': 'wrong', 'Idempotency-Key': 'unauthorized'})

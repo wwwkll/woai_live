@@ -19,6 +19,12 @@ WebSocket握手必须为对象、token为字符串、after为非负整数；畸�
 
 pool-options 返回 `purpose` 和 `allow_speech`，供后台筛选初始待机动作和显示自动候选数量；不再返回 lip_ready 作为选材门槛，仍仅列出已启用、非导入失败/已移除素材。sessions/check 的诊断 ok 不再决定是否允许开始，新增 can_start 与 warnings；未检查不拒绝开始或恢复。
 
+视频组API新增`POST /api/video-groups/batch`，接收ids、avatar_id和共享字段，批量修改用途、类别、说明、情绪、首尾姿态与允许说话但不改组名；`/api/assets`新增`batch_id`筛选，供上传结果“只看本次上传”。`PUT /api/import-batches/{id}`的批次默认字段增加description和allow_speech，写入批次默认值供后续导入使用。
+
+素材策划新增`GET /api/planning/cards`，按当前人物跨批次返回策略卡片和关联成品，支持q/status/purpose/category/emotion/batch_id/has_asset筛选及分页；沿用既有控制鉴权，只读不触发模型。
+
+姿态新增`PUT /api/pose-states/{id}`，可更新名称和说明，校验当前人物、名称长度和重名；说明变化不撤销素材确认或启用。`GET /api/planning/cards`与素材策划列表配合，固定批次时按当前对话展示策略/视频。
+
 
 task.video通过既有对象引用授权接口返回video/mp4；HTTP仍只开放数据库实际引用的checksum，不接受客户端任意绝对路径。sessions/current增加idle_clips、task_error和queues，供真实待机视频、可见错误及回答/语音/渲染队列展示。`/api/live-media`首块（index=0）使用`model_cold_start_seconds`（默认90秒）代理MuseTalk fMP4，后续块使用`model_first_chunk_seconds`（默认30秒）；此前首块也用30秒，MuseTalk冷启动超过30秒时代理截断HTTP流，工作台报`InvalidDataError`并触发整体fault。
 

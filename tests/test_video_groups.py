@@ -299,3 +299,49 @@ def test_real_alembic_upgrade_is_repeatable_and_old_schema_backup_works(tmp_path
         engine.dispose()
         archive.unlink(missing_ok=True)
         database_path.unlink(missing_ok=True)
+
+
+def test_batch_group_edit_updates_selected_groups_members_and_description(client):
+    seed(client)
+    service = client.service
+    first = client.post('/api/video-groups', json={'name': '第一组', 'avatar_id': 'avatar',
+        'purpose': 'interaction', 'category': '普通说话'}).json()['id']
+    second = client.post('/api/video-groups', json={'name': '第二组', 'avatar_id': 'avatar',
+        'purpose': 'idle', 'category': '其他'}).json()['id']
+    service.assign_video_group('a', first)
+    fields = {'purpose': 'idle', 'category': '颔首', 'emotions': ['开心'],
+              'description': '统一组说明', 'start': 'A', 'end': 'A', 'allow_speech': False}
+    response = client.post('/api/video-groups/batch', json={'ids': [first, second],
+                                                             'avatar_id': 'avatar', 'fields': fields})
+    assert response.status_code == 200, response.text
+    rows = {row['id']: row for row in response.json()}
+    assert set(rows) == {first, second}
+    assert rows[first]['name'] == '第一组' and rows[second]['name'] == '第二组'
+    for row in rows.values():
+        assert row['description'] == '统一组说明' and row['purpose'] == 'idle'
+    with service.db.transaction() as db:
+        for group_id in (first, second):
+            group = db.get(VideoGroup, group_id)
+            assert group.data['description'] == '统一组说明'
+            assert group.data['category'] == '颔首'
+        asset = db.get(Entity, 'a')
+        assert asset.data['description'] == '统一组说明'
+        assert asset.data['enabled'] is False and asset.data['confirmed'] is False
+
+
+def test_auto_check_ready_enables_after_media_and_cache_are_ready(client):
+    import io
+    seed(client)
+    service = client.service
+    obj = service.store.put(io.BytesIO(b'auto'), 100)
+    with service.db.transaction() as db:
+        batch = service.db.add(db, 'batch', {'auto_enable': True, 'defaults': {'purpose': 'idle'},
+                                             'avatar_id': 'avatar'}, 'open')
+        service.db.add(db, 'asset', {**edge(enabled=False), 'avatar_id': 'avatar', 'object': obj,
+                                     'media_state': 'ready', 'lip_cache_state': 'skipped'},
+                       'incomplete', parent=batch.id, id='auto-check')
+    service.auto_check_ready('auto-check')
+    with service.db.transaction() as db:
+        row = db.get(Entity, 'auto-check')
+        assert row.data['enabled'] is True
+        assert row.status == 'available'
