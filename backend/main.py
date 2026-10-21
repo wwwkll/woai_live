@@ -17,6 +17,7 @@ from .database import Entity, Event, VideoGroup, dump, uid
 from .video_groups import sync_singleton
 from .schemas import Avatar, AvatarCreate, StartSession, ResolutionSetting, Service as ServiceSchema, AssetEdit, Message, TestPlan, PlaybackAck, PlaybackMetric, IdleSelection, VoicePreview, VoiceRoll, VoiceDesignPreview, PlaybackSettings
 from .service import Service
+from .schemas import WhiteBalanceSettings
 from .choreography import plan, media_ready
 from . import media
 from .diagnostics import Diagnostics
@@ -290,7 +291,10 @@ def create_app(config=None, background=True):
     @app.get('/api/avatars')
     def avatars():
         with service.db.transaction() as db:
-            return [{'id': row.id, 'name': row.data.get('name') or '未命名数字人', 'created': row.created}
+            return [{'id': row.id, 'name': row.data.get('name') or '未命名数字人', 'created': row.created,
+                     'scene_id': row.data.get('scene_id', ''),
+                     'scene_name': (db.get(Entity, row.data['scene_id']).data.get('name', '场景不存在')
+                                    if row.data.get('scene_id') and db.get(Entity, row.data['scene_id']) else '历史待整理')}
                     for row in service.avatars(db)]
 
     @app.post('/api/avatars')
@@ -317,7 +321,7 @@ def create_app(config=None, background=True):
 
     @app.put('/api/avatar')
     def save_avatar(values: Avatar, avatar_id: str | None = None):
-        return service.save_avatar(values.model_dump(), avatar_id)
+        return service.save_avatar(values.model_dump(exclude_unset=True), avatar_id)
 
     @app.get('/api/playback-settings')
     def playback_settings():
@@ -409,7 +413,33 @@ def create_app(config=None, background=True):
         with service.db.transaction() as db:
             avatar = service.avatar(db, avatar_id)
             return [dump(r) for r in service.db.list(db, 'pose')
-                    if service.owner_id(db, r.data) == avatar.id]
+                    if service.owner_id(db, r.data) == avatar.id
+                    and r.data.get('scene_id', '') == service.scene_id(db, avatar.id)]
+
+    @app.get('/api/scenes')
+    def scenes(avatar_id: str):
+        with service.db.transaction() as db:
+            return {'items': service.scenes(db, avatar_id), 'selected': service.scene_id(db, avatar_id)}
+
+    @app.post('/api/scenes')
+    def create_scene(values: dict):
+        return service.save_scene(values.get('avatar_id'), values.get('name', ''))
+
+    @app.put('/api/scenes/{id}')
+    def edit_scene(id: str, values: dict):
+        return service.save_scene(values.get('avatar_id'), values.get('name', ''), id)
+
+    @app.post('/api/avatars/{id}/scene')
+    def select_scene(id: str, values: dict):
+        return service.select_scene(id, str(values.get('scene_id') or ''))
+
+    @app.post('/api/assets/{id}/scene')
+    def move_scene(id: str, values: dict):
+        return service.move_scene(id, str(values.get('scene_id') or ''))
+
+    @app.post('/api/assets/{id}/white-balance')
+    def white_balance(id: str, values: WhiteBalanceSettings | None = None):
+        return service.request_color(id, force=True, **(values.model_dump() if values else {}))
 
     @app.post('/api/pose-states')
     def create_pose(values: dict):
@@ -419,6 +449,7 @@ def create_app(config=None, background=True):
             name = str(values.get('name', '')).strip()
             if not 1 <= len(name) <= 30 or any(
                     service.owner_id(db, p.data) == avatar.id and p.data['name'] == name
+                    and p.data.get('scene_id', '') == service.scene_id(db, avatar.id)
                     for p in service.db.list(db, 'pose')):
                 raise ValueError('姿态名必填、≤30字且不能重名')
             reference = None
@@ -426,9 +457,12 @@ def create_app(config=None, background=True):
                 asset = entity(db, values['asset_id'], 'asset')
                 if service.owner_id(db, asset.data) != avatar.id:
                     raise ValueError('素材不属于当前数字人')
+                if asset.data.get('scene_id', '') != service.scene_id(db, avatar.id):
+                    raise ValueError('素材不属于当前场景')
                 reference = asset.data['head' if values.get('side') == 'start' else 'tail']
             row = service.db.add(db, 'pose', {'name': name, 'description': str(values.get('description', ''))[:500],
-                                            'reference': reference, 'avatar_id': avatar.id}, id='P' + uid()[:12])
+                                            'reference': reference, 'avatar_id': avatar.id,
+                                            'scene_id': service.scene_id(db, avatar.id)}, id='P' + uid()[:12])
             service.db.event(db, 'pose.created', {'pose_id': row.id, 'avatar_id': avatar.id})
             return dump(row)
 
@@ -442,7 +476,8 @@ def create_app(config=None, background=True):
             description = str(values.get('description', row.data.get('description', '')))[:500]
             if not 1 <= len(name) <= 30:
                 raise ValueError('姿态名必填且≤30字')
-            if any(p.id != id and service.owner_id(db, p.data) == owner and p.data['name'] == name
+            if any(p.id != id and service.owner_id(db, p.data) == owner
+                   and p.data.get('scene_id', '') == row.data.get('scene_id', '') and p.data['name'] == name
                    for p in service.db.list(db, 'pose')):
                 raise ValueError('姿态名不能重名')
             service.db.change(row, {**row.data, 'name': name, 'description': description})
@@ -460,6 +495,8 @@ def create_app(config=None, background=True):
             for a in service.db.list(db, 'asset'):
                 if a.data.get('start') == id or a.data.get('end') == id:
                     service.db.change(a, {**a.data, 'confirmed': False, 'enabled': False, 'lip_ready': False}, 'incomplete')
+                    if service.color_request(db, a):
+                        service.pipeline.put((a.id, a.data.get('resolution')))
                     affected.append(a.id)
             service.db.event(db, 'asset.reference_changed', {'pose_id': id, 'assets': affected})
             return dump(row)
@@ -488,8 +525,11 @@ def create_app(config=None, background=True):
                 group = db.get(VideoGroup, group_id)
                 if group is None or group.avatar_id != avatar.id:
                     raise ValueError('上传视频组不存在或不属于当前数字人')
+                if group.data.get('scene_id', '') != service.scene_id(db, avatar.id):
+                    raise ValueError('上传视频组不属于当前场景')
             row = service.db.add(db, 'batch', {'defaults': {'purpose': purpose}, 'auto_enable': False,
-                                               'avatar_id': avatar.id, 'group_id': group_id}, 'open')
+                                               'avatar_id': avatar.id, 'group_id': group_id,
+                                               'scene_id': service.scene_id(db, avatar.id)}, 'open')
             service.db.event(db, 'import.batch_created', {'batch_id': row.id, 'avatar_id': avatar.id,
                                                           'purpose': purpose})
             return dump(row)
@@ -511,6 +551,8 @@ def create_app(config=None, background=True):
                 pose=db.get(Entity,defaults.get(side)) if defaults.get(side) else None
                 if pose and (pose.kind != 'pose' or service.owner_id(db, pose.data) != service.owner_id(db, batch.data)):
                     raise ValueError('批量姿态必须属于当前数字人')
+                if defaults.get(side) and (pose is None or pose.data.get('scene_id', '') != batch.data.get('scene_id', '')):
+                    raise ValueError('批量姿态必须属于批次场景')
                 refs[side]=pose.data.get('reference') if pose and pose.kind=='pose' else None
             for row in service.db.list(db,'asset',id):
                 if row.status in ('removed','failed'):continue
@@ -529,6 +571,8 @@ def create_app(config=None, background=True):
                     data.update(confirmed=False,enabled=False,lip_ready=False)
                     service.db.change(row,data,'incomplete')
                     sync_singleton(db, row)
+                    if service.color_request(db, row):
+                        service.pipeline.put((row.id, row.data.get('resolution')))
             auto=values.get('auto_enable',batch.data.get('auto_enable',False))
             if not isinstance(auto,bool):raise ValueError('自动启用须为布尔值')
             # 保留批次已有的 avatar_id 等归属字段；只合并默认值和自动启用标记。
@@ -568,16 +612,18 @@ def create_app(config=None, background=True):
 
     @app.get('/api/assets')
     def assets(q: str = '', purpose: str = '', status: str = '', page: int = 1,emotion:str='',enabled:bool|None=None,
-               avatar_id: str | None = None, group_id: str = '', batch_id: str = ''):
+               avatar_id: str | None = None, group_id: str = '', batch_id: str = '', color_warning: bool = False):
         with service.db.transaction() as db:
             rows = [r for r in service.assets(db, avatar_id) if (q.lower() in (r.get('name', '') + r['id']).lower())
                     and (not group_id or r.get('group_id') == group_id)
                     and (not batch_id or r.get('parent') == batch_id)
                     and (not purpose or r.get('purpose') == purpose) and (not status or r['status'] == status)
-                    and (not emotion or emotion in r.get('emotions',[])) and (enabled is None or r.get('enabled')==enabled)]
+                    and (not emotion or emotion in r.get('emotions',[])) and (enabled is None or r.get('enabled')==enabled)
+                    and (not color_warning or (r.get('color_analysis') or {}).get('warnings'))]
             rows.sort(key=lambda r: r['updated'], reverse=True)
             offset = max(0, page - 1) * 20
-            return {'total': len(rows), 'items': rows[offset:offset + 20]}
+            return {'total': len(rows), 'items': rows[offset:offset + 20],
+                    'color_warning_count': sum(bool((r.get('color_analysis') or {}).get('warnings')) for r in rows)}
 
     @app.get('/api/pool-options')
     def pool_options(avatar_id: str | None = None):
@@ -671,7 +717,8 @@ def create_app(config=None, background=True):
 
     @app.post('/api/sessions/start')
     def start(values: StartSession | None = None, idempotency_key: str | None = Header(None)):
-        return service.start(key(idempotency_key), values.avatar_id if values else None)
+        return service.start(key(idempotency_key), values.avatar_id if values else None,
+                             values.scene_id if values else None)
 
     @app.post('/api/sessions/{action}')
     def command(action: str):

@@ -39,6 +39,7 @@ ApplicationWindow {
         RowLayout { Layout.fillWidth:true
             Label { text:"开播数字人" }
             ComboBox { id:startAvatar; Layout.preferredWidth:170; model:root.avatarList; textRole:"name"; valueRole:"id"; enabled:!root.session && root.state.connected && !root.state.pending }
+            Label { textFormat:Text.PlainText; text:"场景：" + (root.avatarList[startAvatar.currentIndex]?.scene_name || "历史待整理") + "（后台切换）" }
             Button { text:"开始会话"; enabled:!root.session && root.state.connected && !root.state.pending && !!startAvatar.currentValue; onClicked:bridge.startSession(startAvatar.currentValue) }
             Button { text:root.session && ["paused","faulted"].indexOf(root.session.status)>=0 ? "恢复" : "暂停"; enabled:root.session && ["running","paused","faulted"].indexOf(root.session.status)>=0 && !root.state.pending; onClicked:bridge.command(root.session.status==="paused" || root.session.status==="faulted" ? "resume" : "pause") }
             Button { text:"结束会话"; enabled:root.session && root.session.status!=="ending"; onClicked:endDialog.open() }

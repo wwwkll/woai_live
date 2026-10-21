@@ -6,13 +6,14 @@ from sqlalchemy import select
 from .database import Entity, VideoGroup
 
 
-GROUP_FIELDS = ('purpose', 'category', 'emotions', 'description', 'start', 'end', 'allow_speech')
+GROUP_FIELDS = ('purpose', 'category', 'emotions', 'description', 'start', 'end', 'allow_speech', 'scene_id')
 DEFAULTS = {'purpose': 'interaction', 'category': '普通说话', 'emotions': ['平静'], 'description': '',
-            'start': '', 'end': '', 'allow_speech': True}
+            'start': '', 'end': '', 'allow_speech': True, 'scene_id': ''}
 
 
 def shared(data):
     values = {key: data.get(key, DEFAULTS[key]) for key in GROUP_FIELDS}
+    values['scene_id'] = values['scene_id'] or ''
     values['emotions'] = sorted(values['emotions'])
     return values
 
@@ -52,7 +53,7 @@ def sync_singleton(db, asset):
     if group is None:
         raise ValueError('视频组不存在')
     values = shared(asset.data)
-    if values != group.data:
+    if values != shared(group.data):
         if len(members(db, group.id)) > 1:
             raise ValueError('同组视频编排字段必须一致，请在视频组中统一修改或先移到单独组')
         group.data, group.version, group.updated = values, group.version + 1, time.time()

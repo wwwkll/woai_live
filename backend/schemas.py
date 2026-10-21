@@ -9,6 +9,7 @@ class Strict(BaseModel):
 
 
 class Avatar(Strict):
+    scene_id: str = Field(default='', max_length=64)
     name: str = Field(default='', max_length=30)
     persona: str = Field(default='', max_length=10000)
     voice: str = Field(default='', max_length=100)
@@ -32,10 +33,23 @@ class AvatarCreate(Strict):
 class StartSession(Strict):
     """开播时冻结所选数字人；省略时使用当前默认数字人。"""
     avatar_id: str | None = Field(default=None, max_length=64)
+    scene_id: str | None = Field(default=None, max_length=64)
 
 
 class ResolutionSetting(Strict):
     resolution: str = Field(pattern=RESOLUTION_PATTERN, max_length=32)
+
+
+class WhiteBalanceSettings(Strict):
+    centers: list[tuple[float, float]] | None = Field(default=None, min_length=4, max_length=4)
+    pose_id: str | None = Field(default=None, max_length=64)
+    reference_checksum: str | None = Field(default=None, min_length=64, max_length=64)
+
+    @field_validator('centers', mode='before')
+    @classmethod
+    def valid_regions(cls, value):
+        from .color_matching import regions
+        return list(regions(value)) if value is not None else None
 
 
 class Service(Strict):
@@ -82,6 +96,7 @@ class PlaybackSettings(Strict):
 
 
 class AssetEdit(Strict):
+    scene_id: str | None = Field(default=None, max_length=64)
     name: str = Field(min_length=1, max_length=50)
     purpose: Literal['idle', 'interaction', 'transition'] = 'interaction'
     category: str = Field(default='普通说话', min_length=1, max_length=20)

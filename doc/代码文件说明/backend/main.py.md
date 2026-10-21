@@ -75,3 +75,16 @@ live-media代理将timeouts.model_first_chunk_seconds传入stream_bytes，保持
 ## 素材策划API与生命周期
 
 create_app持有Planning实例并暴露app.state.planning；服务初始化后恢复未完成策划状态，关闭时先停止策划工作再关闭服务资源。/api/planning提供人物批次分页/保存/详情、异步消息、卡片版本编辑/状态、历史/导出、成品上传准备与验收。写操作沿用控制鉴权；消息与上传准备要求Idempotency-Key，编辑要求version。请求结构在planning.py定义，异常沿用统一处理；不会通过策划接口自动触发TTS或外部视频服务。tests/test_planning.py覆盖鉴权、路由与状态流程。
+
+
+## 场景与白平衡
+
+场景接口提供列表、新建/改名、人物场景选择及整组素材归类；white-balance接口显式重校准，单条检查、批次修改、参考图首次补齐均可自动提交首次校准。姿态/视频组/素材按所选场景隔离，assets支持color_warning筛选及当前查询告警数。avatars附当前scene_id/scene_name；开播核对客户端看到的scene_id。旧Avatar请求省略场景时沿用已有选择；所有写入口沿用本机令牌与会话只读。
+
+依据同版《场景与素材白平衡方案》，验证及边界见《白平衡验证报告》。真实目标机及MuseTalk缓存性能未验收。
+
+## 自定义采样位置
+
+POST /api/assets/{id}/white-balance兼容无请求体的既有重试，新增可选WhiteBalanceSettings传入自定义位置及参考图来源；沿用活动会话只读检查，委托request_color校验和排队。
+
+素材查询可同时使用batch_id、group_id与color_warning，保持当前场景隔离。姿态新建与更新都只在同人物同场景内检查名称唯一，允许不同场景使用同名动作并编辑其说明。

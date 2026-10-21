@@ -221,7 +221,8 @@ class Bridge(QObject):
         return json.dumps(self.avatars, ensure_ascii=False)
 
     def got_avatars(self, rows):
-        rows = [{'id': r['id'], 'name': r.get('name') or '未命名数字人'} for r in rows]
+        rows = [{'id': r['id'], 'name': r.get('name') or '未命名数字人',
+                 'scene_id': r.get('scene_id', ''), 'scene_name': r.get('scene_name', '历史待整理')} for r in rows]
         if rows != self.avatars:
             self.avatars = rows
             self.avatarsChanged.emit()
@@ -1214,7 +1215,9 @@ class Bridge(QObject):
             self.error = ''
             self.start_receipt = None
             self.poll()
-        self.request('/sessions/start', 'POST', {'avatar_id': avatar_id}, complete, key=self.start_receipt)
+        selected = next((a for a in self.avatars if a['id'] == avatar_id), {})
+        self.request('/sessions/start', 'POST', {'avatar_id': avatar_id, 'scene_id': selected.get('scene_id', '')},
+                     complete, key=self.start_receipt)
 
     @Slot(str)
     def send(self, text):

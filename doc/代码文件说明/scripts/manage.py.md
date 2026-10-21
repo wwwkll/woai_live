@@ -27,3 +27,10 @@ validate_archive在创建恢复目录前验证重复成员名、内容寻址key/
 迁移目标head包含0003；migrate根据显式--simulation参数设定环境，正式--config不会被遗留WOAI_SIMULATION=1覆盖；备份/恢复允许0001～0003。ensure_stopped仅查询旧schema已有kind/status，支持用新代码先备份没有group_id的旧库。新增check-video-groups，只读输出asset总数、组总数、缺组、跨人物与未移除成员共享规则不一致列表，发现问题失败退出，不自动修复；支持同现有命令的--config/--simulation语义。组说明加入共享字段后，旧组缺description时跳过该字段的一致性比较，避免把尚未回填的成员说明判为迁移失败。
 
 依据：[视频组与评分调度](../../版本/v0.5/技术方案/视频组与评分调度.md)。验证见tests/test_video_groups.py及既有核心/流式回归；运行环境初始化及真实播放仍待执行。
+
+
+## 场景与白平衡
+
+check-video-groups用shared同时归一化成员与视频组JSON，缺失scene_id的历史0003数据仍能只读核验，不修改迁移历史或运行数据；check-docs继续验证所有受管代码对应说明及本地链接。
+
+依据同版《场景与素材白平衡方案》，验证及边界见《白平衡验证报告》。真实目标机及MuseTalk缓存性能未验收。

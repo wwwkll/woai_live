@@ -55,17 +55,30 @@ def resolution_label(value):
     return str(value)
 
 
-def normalize(source, target, timeout=900, resolution='1080p'):
+def normalize(source, target, timeout=900, resolution='1080p', color=None):
     """把任意可解码视频转成项目统一的25fps CFR H.264代理（无音轨）。"""
     box = resolution_box(resolution)
     if box:
         scale = (f"scale='min({box[0]},iw)':'min({box[1]},ih)':force_original_aspect_ratio=decrease,")
     else:
         scale = ''
-    filters = f"fps=25,{scale}scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1"
+    color_filter = ''
+    if color:
+        from .color_matching import lut_filters
+        matrix = color.get('matrix', 'bt601')
+        if matrix not in ('bt601', 'bt709'):
+            raise ValueError('不支持的校色色彩矩阵')
+        color_filter = (f'scale=in_color_matrix={matrix},format=rgb24,'
+                        + lut_filters(color['gain'], color.get('transfer', 'srgb')) + ',')
+    filters = f"{color_filter}fps=25,{scale}scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1"
+    if color:
+        filters += ',scale=out_color_matrix=bt709:out_range=tv,format=yuv420p'
     command = [ffmpeg(), '-y', '-v', 'error', '-i', str(source), '-map', '0:v:0',
                '-vf', filters, '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20',
                '-pix_fmt', 'yuv420p', '-fps_mode', 'cfr', '-movflags', '+faststart', str(target)]
+    if color:
+        command[-1:-1] = ['-colorspace', 'bt709', '-color_primaries', 'bt709',
+                         '-color_trc', 'iec61966-2-1', '-color_range', 'tv']
     try:
         result = subprocess.run(command, capture_output=True, timeout=timeout)
     except subprocess.TimeoutExpired as exc:
@@ -104,14 +117,12 @@ def endpoint(path, seconds, store):
 
 def image(stream, store):
     try:
-        picture = Image.open(stream)
-        if picture.width * picture.height > 20_000_000:
-            raise ValueError('参考图片过大')
-        picture.load()
+        from .color_matching import standard_image
+        picture = standard_image(stream)
         picture.thumbnail((1280, 1280))
         output = io.BytesIO()
         picture.convert('RGB').save(output, 'PNG')
         output.seek(0)
-        return store.put(output, 10 * 1024**2)
+        return {**store.put(output, 10 * 1024**2), 'color_space': 'srgb'}
     except (OSError, Image.DecompressionBombError) as exc:
         raise ValueError('参考图片不可读取') from exc
