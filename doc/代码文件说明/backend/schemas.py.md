@@ -41,3 +41,14 @@ PlaybackAck.player_state为可省略PlayerState结构，包含固定实现revisi
 新增ScoreWeights/SelectionWeights，分别配置group/video的llm/freshness/duration，默认60/25/15，有限0～100且每阶段总和>0，拒绝未知字段。PlaybackSettings增加selection_weights；TestPlan支持group_id；IdleSelection增加selection_id和choice证据用于去重与审计。既有请求缺字段按兼容默认补齐。
 
 依据：[视频组与评分调度](../../版本/v0.5/技术方案/视频组与评分调度.md)。验证见tests/test_video_groups.py及既有核心/流式回归；运行环境初始化及真实播放仍待执行。
+
+
+## 场景与白平衡
+
+Avatar增加可兼容的scene_id；AssetEdit.scene_id省略时保留旧归属，跨场景移动必须走整组归类接口；StartSession接受可选scene_id以校验开播时所见场景。字段存在性不表示引用合法，归属和锁由Service/Materials核验。
+
+依据同版《场景与素材白平衡方案》，验证及边界见《白平衡验证报告》。真实目标机及MuseTalk缓存性能未验收。
+
+## 自定义采样位置
+
+WhiteBalanceSettings为白平衡可选请求体：centers为四组坐标或None，复用regions校验；pose_id及64字符reference_checksum用于防止旧图点击提交。非法坐标422，引用一致性由Service返回409。

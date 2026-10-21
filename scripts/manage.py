@@ -58,7 +58,7 @@ def check_video_groups(args):
                     missing.append(asset.id)
                 elif group.avatar_id != (asset.data.get('avatar_id') or default):
                     wrong_owner.append(asset.id)
-                elif asset.status != 'removed' and shared(asset.data) != group.data:
+                elif asset.status != 'removed' and shared(asset.data) != shared(group.data):
                     inconsistent.append(asset.id)
             report = {'assets': len(assets), 'groups': len(groups), 'missing_group': missing,
                       'wrong_owner': wrong_owner, 'inconsistent_rules': inconsistent}

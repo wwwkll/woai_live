@@ -129,3 +129,10 @@ prepare以会话`cursor`（上次任务结束姿态）作为规划起点，以�
 ## 策划成品上传关联
 
 import_item从批次defaults额外预填description，仍由原链路处理实际视频。落库事务中调用planning.record_upload，按planning_card_id与planning_script_revision保存成品关联，浏览器关闭后也可恢复验收入口。策划批次auto_enable=false，预填首尾不能替代真实端点检查与人工confirmed。共享组规则继续由原归组检查保证。相关验证见tests/test_planning.py的上传、来源/版本和人工验收测试。
+
+
+## 场景与白平衡
+
+Service继承Materials；assets/poses/groups/候选按选中场景过滤，会话冻结scene_id。新导入素材自动标记颜色管理，编辑首次补选、裁剪和检查识别落库后提交颜色待办；已成功后改动作不重复校色。后台队列超时轮询持久化待办，启动恢复color_building中断任务；颜色素材由process_color_media完整发布，未启用颜色管理的历史素材继续旧流水线。分辨率变体校验color_fingerprint，旧色不被复用；场景、起始动作和批次均校验人物归属。
+
+依据同版《场景与素材白平衡方案》，验证及边界见《白平衡验证报告》。真实目标机及MuseTalk缓存性能未验收。

@@ -147,6 +147,7 @@ class Planning:
         for id in brief.pose_ids:
             pose = db.get(Entity, id)
             if (not pose or pose.kind != 'pose' or self.service.owner_id(db, pose.data) != brief.avatar_id
+                    or pose.data.get('scene_id', '') != self.service.scene_id(db, brief.avatar_id)
                     or not pose.data.get('reference')):
                 raise ValueError('请选择当前人物已绑定参考图的姿态')
             result.append({'id': id, 'name': pose.data['name'], 'description': brief.pose_notes.get(id)
@@ -158,11 +159,12 @@ class Planning:
             original = next((p for p in card.data['references'] if p['id'] == id), None)
             pose = db.get(Entity, id)
             if (not original or not pose or pose.kind != 'pose' or self.service.owner_id(db, pose.data) != batch.data['avatar_id']
+                    or pose.data.get('scene_id', '') != batch.data.get('scene_id', '')
                     or not pose.data.get('reference') or pose.data['reference']['checksum'] != original['reference']['checksum']):
                 raise ValueError('剧本参考图已变化或移除，请重审并重新生成该剧本')
 
-    def group_rules(self, script):
-        return shared({**script, 'emotions': [script['emotion']]})
+    def group_rules(self, script, scene_id=''):
+        return shared({**script, 'emotions': [script['emotion']], 'scene_id': scene_id})
 
     def validate_script(self, db, script, brief):
         if script.start not in brief.pose_ids or script.end not in brief.pose_ids:
@@ -171,7 +173,9 @@ class Planning:
             raise ValueError('剧本用途或期望时长超出本批次范围')
         if script.group_id:
             group = db.get(VideoGroup, script.group_id)
-            if not group or group.avatar_id != brief.avatar_id or group.data != self.group_rules(script.model_dump()):
+            pose = db.get(Entity, script.start)
+            scene_id = pose.data.get('scene_id', '') if pose else ''
+            if not group or group.avatar_id != brief.avatar_id or shared(group.data) != self.group_rules(script.model_dump(), scene_id):
                 raise ValueError('目标视频组不属于当前人物或编排规则不一致；请改为新建组或调整剧本')
 
     def create(self, brief):
@@ -179,6 +183,7 @@ class Planning:
             self.service.avatar(db, brief.avatar_id)
             refs = self.references(db, brief)
             row = self.service.db.add(db, 'planning_batch', {'avatar_id': brief.avatar_id,
+                'scene_id': self.service.scene_id(db, brief.avatar_id),
                 'brief': brief.model_dump(), 'references': refs, 'error': ''}, 'open', brief.avatar_id)
             return dump(row)
 
@@ -397,15 +402,16 @@ class Planning:
             if not group_id:
                 group_id = card.data.get('import_group_id')
                 group = db.get(VideoGroup, group_id) if group_id else None
-                if group and group.data != self.group_rules(script.model_dump()): group_id = None
+                if group and shared(group.data) != self.group_rules(script.model_dump(), batch.data.get('scene_id', '')): group_id = None
                 if not group_id:
                     group_id = uid()
                     db.add(VideoGroup(id=group_id, avatar_id=batch.data['avatar_id'], name=script.name,
-                                      data=self.group_rules(script.model_dump())))
+                                      data=self.group_rules(script.model_dump(), batch.data.get('scene_id', ''))))
                     db.flush()
             row = self.service.db.add(db, 'batch', {'avatar_id': batch.data['avatar_id'], 'group_id': group_id,
+                'scene_id': batch.data.get('scene_id', ''),
                 'planning_card_id': id, 'planning_script_revision': card.data['script_revision'], 'auto_enable': False,
-                'defaults': {**self.group_rules(script.model_dump()), 'description': script.group_description}}, 'open')
+                'defaults': {**self.group_rules(script.model_dump(), batch.data.get('scene_id', '')), 'description': script.group_description}}, 'open')
             self.service.db.change(card, {**card.data, 'import_group_id': group_id}, 'review')
             result = {'batch_id': row.id, 'group_id': group_id, 'card_id': id}
             db.add(Receipt(scope='plan_import:' + id, key=key, result=result))
@@ -427,7 +433,7 @@ class Planning:
                 if (revision != card.data['script_revision'] or card.data.get('confirmed_revision') != revision
                         or not asset.data.get('confirmed') or asset.status in ('failed', 'removed')
                         or asset.group_id != (card.data['script']['group_id'] or card.data.get('import_group_id'))
-                        or shared(asset.data) != self.group_rules(card.data['script'])):
+                        or shared(asset.data) != self.group_rules(card.data['script'], batch.data.get('scene_id', ''))):
                     raise ValueError('请先在素材编辑中确认实际首尾与本版剧本规则，旧版结果不可冒充新版通过')
             link_id = hashlib.sha256(('planning_asset:' + values.asset_id).encode()).hexdigest()
             link = db.get(Entity, link_id)

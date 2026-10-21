@@ -20,6 +20,7 @@ from .config import project_path
 from .adapters import MockModels, DeepSeek, LocalLipSync, LocalTTS, PROMPT_VERSION, QWEN_VOICES, VOICE_INSTRUCTS, resample_wav
 from . import media
 from . import pose_matching
+from .materials import Materials
 from .action_catalog import build_catalog
 from .adapters import ContextBudgetError
 from .generation import PerformanceEngine, PerformanceRequest
@@ -30,7 +31,7 @@ ACTIVE = {'running', 'pausing', 'paused', 'ending', 'faulted'}
 TERMINAL = {'completed', 'failed', 'cancelled', 'skipped'}
 
 
-class Service:
+class Service(Materials):
     def __init__(self, config):
         self.config = config
         self.db = Database(config)
@@ -43,6 +44,7 @@ class Service:
         self.preview_active = False
         self.heartbeat = 0.0
         self.closed = False
+        self.materials_ready = False
         self.suspended = False
         self.error_sink=lambda task_id:None
         self.workers = set()
@@ -57,7 +59,21 @@ class Service:
 
     def _pipeline_loop(self):
         while not self.closed:
-            job = self.pipeline.get()
+            try:
+                job = self.pipeline.get(timeout=2)
+            except queue.Empty:
+                if self.materials_ready:
+                    try:
+                        with self.lock, self.db.transaction() as db:
+                            if not self.active(db):
+                                for row in self.db.list(db, 'asset'):
+                                    if (row.status != 'removed' and (row.data.get('color_pending') or row.data.get('color_media_pending'))
+                                            and not row.data.get('color_building')):
+                                        self.pipeline.put((row.id, row.data.get('resolution')))
+                    except Exception:
+                        # 持久化暂时不可用不终止素材线程，主服务诊断负责报告存储故障。
+                        pass
+                continue
             if job is None:
                 break
             asset_id, resolution = job if isinstance(job, tuple) else (job, None)
@@ -148,6 +164,11 @@ class Service:
                         self.db.change(asset, data)
         for job in queued:
             self.pipeline.put(job)
+        with self.lock, self.db.transaction() as db:
+            for row in self.db.list(db, 'asset'):
+                if row.data.get('color_building'):
+                    self.db.change(row, {**row.data, 'color_building': False, 'color_pending': True})
+        self.materials_ready = True
 
     def active(self, db):
         return next((s for s in self.db.list(db, 'session') if s.status in ACTIVE), None)
@@ -271,9 +292,11 @@ class Service:
     def assets(self, db, avatar_id=None):
         avatar_id = self.avatar(db, avatar_id).id
         default_id = self.db.list(db, 'avatar')[0].id
+        selected_scene = self.scene_id(db, avatar_id)
         result = []
         for row in self.db.list(db, 'asset'):
-            if row.status == 'removed' or (row.data.get('avatar_id') or default_id) != avatar_id:
+            if (row.status == 'removed' or (row.data.get('avatar_id') or default_id) != avatar_id
+                    or row.data.get('scene_id', '') != selected_scene):
                 continue
             item = dump(row)
             group = db.get(VideoGroup, row.group_id) if row.group_id else None
@@ -291,13 +314,15 @@ class Service:
 
     def video_groups(self, db, avatar_id=None):
         owner = self.avatar(db, avatar_id).id
+        selected_scene = self.scene_id(db, owner)
         rows = list(db.scalars(select(VideoGroup).where(VideoGroup.avatar_id == owner)
                               .order_by(VideoGroup.created, VideoGroup.id)))
         return [{'id': g.id, 'avatar_id': g.avatar_id, 'name': g.name, 'version': g.version,
-                 **g.data, 'member_count': len(members(db, g.id))} for g in rows]
+                 **g.data, 'member_count': len(members(db, g.id))} for g in rows
+                if g.data.get('scene_id', '') == selected_scene]
 
     def save_video_group(self, values, group_id=None):
-        if set(values) - {'name', 'avatar_id', *GROUP_FIELDS}:
+        if set(values) - {'name', 'avatar_id', 'scene_id', *GROUP_FIELDS}:
             raise ValueError('视频组字段非法')
         name = str(values.get('name') or '').strip()
         if not 1 <= len(name) <= 50:
@@ -312,16 +337,19 @@ class Service:
                              **{k: values[k] for k in GROUP_FIELDS if k in values}})
             checked = AssetEdit(name=name, **common).model_dump()
             common = shared(checked)
+            common['scene_id'] = (group.data.get('scene_id', '') if group else self.scene_id(db, owner))
             for side in ('start', 'end'):
                 pose = db.get(Entity, common[side]) if common[side] else None
                 if common[side] and (pose is None or pose.kind != 'pose' or self.owner_id(db, pose.data) != owner):
                     raise ValueError('组首尾姿态必须属于当前数字人')
+                if pose and pose.data.get('scene_id', '') != common['scene_id']:
+                    raise ValueError('组首尾姿态必须属于同一场景')
             if group is None:
                 group = VideoGroup(avatar_id=owner, name=name, data=common)
                 db.add(group)
                 db.flush()
             else:
-                if group.data != common:
+                if shared(group.data) != common:
                     for asset in members(db, group.id):
                         data = {**asset.data, **common, 'confirmed': False, 'enabled': False, 'lip_ready': False,
                                 'overrides': sorted(set(asset.data.get('overrides', [])) | set(GROUP_FIELDS))}
@@ -329,6 +357,8 @@ class Service:
                         if common['start'] != common['end']:
                             data.update(allow_self_loop=False, natural_loop_confirmed=False)
                         self.db.change(asset, data, 'incomplete')
+                        if self.color_request(db, asset):
+                            self.pipeline.put((asset.id, asset.data.get('resolution')))
                 group.name, group.data = name, common
                 group.version, group.updated = group.version + 1, time.time()
             self.db.event(db, 'video_group.saved', {'group_id': group.id, 'avatar_id': owner})
@@ -346,8 +376,10 @@ class Service:
                 group = db.get(VideoGroup, group_id)
                 if group is None or group.avatar_id != owner:
                     raise ValueError('视频组不存在或不属于当前数字人')
+                if group.data.get('scene_id', '') != asset.data.get('scene_id', ''):
+                    raise ValueError('不同场景的视频不能归到同组')
                 others = [a for a in members(db, group.id) if a.id != asset_id]
-                if others and shared(asset.data) != group.data:
+                if others and shared(asset.data) != shared(group.data):
                     raise ValueError('组内用途、动作、情绪、首尾姿态和允许说话必须一致，请先统一编排字段')
                 if not others:
                     group.data = shared(asset.data)
@@ -365,13 +397,16 @@ class Service:
     def save_avatar(self, values, avatar_id=None):
         with self.lock, self.db.transaction() as db:
             row = self.avatar(db, avatar_id)
-            values = Avatar.model_validate(values).model_dump()
+            values = Avatar.model_validate({**values, 'scene_id': values.get('scene_id', row.data.get('scene_id', ''))}).model_dump()
+            self.validate_scene(db, values['scene_id'], row.id)
+            if values['scene_id'] != row.data.get('scene_id', ''):
+                self.unlocked(db)
             session = self.active(db)
             def changed(key):
                 default = '1080p' if key == 'render_resolution' else ''
                 return (values.get(key) or default) != (row.data.get(key) or default)
             if session and session.data.get('avatar_id') == row.id and any(
-                    changed(k) for k in ('name', 'initial_idle', 'render_resolution')):
+                    changed(k) for k in ('name', 'initial_idle', 'render_resolution', 'scene_id')):
                 raise ValueError('会话期间名称、初始待机动作及统一分辨率只读')
             tts = db.get(Entity, 'tts')
             if (values['voice'] or tts.data['provider'] == 'mimo_tts') and values['voice_service_version'] != tts.version:
@@ -635,6 +670,7 @@ class Service:
                 if field in defaults:values[field]=defaults[field]
             values.pop('manual_overrides',None)
             values['avatar_id'] = avatar_id
+            values['scene_id'] = batch.data.get('scene_id', '')
             queued = False
             try:
                 if Path(filename).suffix.lower() not in media.VIDEO_SUFFIXES:
@@ -687,9 +723,10 @@ class Service:
                     row = self.db.add(db, 'asset', data, status, parent=batch_id, id=item_id)
                 from .planning import record_upload
                 record_upload(self, db, batch, row)
+                self.color_request(db, row)
                 if target_group_id:
                     target_group = db.get(VideoGroup, target_group_id)
-                    if target_group is None or target_group.avatar_id != avatar_id or shared(data) != target_group.data:
+                    if target_group is None or target_group.avatar_id != avatar_id or shared(data) != shared(target_group.data):
                         raise ValueError('上传期间视频组编排已变化，请重试')
                     row.group_id = target_group_id
                 else:
@@ -703,6 +740,8 @@ class Service:
 
     def process_media(self, id, resolution=None):
         """后台串行：原片→指定分辨率25fps代理→MuseTalk素材缓存；旧分辨率变体保留。"""
+        if self.process_color_media(id, resolution):
+            return
         with self.lock, self.db.transaction() as db:
             row = db.get(Entity, id)
             if row is None or row.kind != 'asset' or row.status == 'removed':
@@ -935,10 +974,12 @@ class Service:
                 variants = dict(asset.data.get('variants') or {})
                 variant = dict(variants.get(resolution) or {})
                 ready = (variant.get('media_state') == 'ready'
+                         and variant.get('color_fingerprint') == (asset.data.get('color_version') or {}).get('fingerprint')
                          and (not asset.data.get('allow_speech')
                               or variant.get('lip_cache_state') in ('ready', 'skipped')))
                 restore_enabled = bool(asset.data.get('restore_enabled') or asset.data.get('enabled'))
-                data = {**asset.data, 'resolution': resolution, 'variants': variants}
+                data = {**asset.data, 'resolution': resolution, 'variants': variants,
+                        'color_media_pending': bool(asset.data.get('color_managed') and not ready)}
                 if ready:
                     data.update({k: variant.get(k) for k in variant_fields})
                     data.update(media_state='ready', media_error=None, error=None,
@@ -969,6 +1010,9 @@ class Service:
             if row is None or row.kind != 'asset' or not row.data.get('object'):
                 raise ValueError('素材不存在或导入失败')
             v = values.model_dump()
+            v['scene_id'] = old_scene = row.data.get('scene_id', '') if v.get('scene_id') is None else v['scene_id']
+            if old_scene != row.data.get('scene_id', ''):
+                raise ValueError('请通过场景归类操作移动整个视频组')
             manual=set(v.pop('manual_overrides',[]))
             if v['confirmed']:
                 manual.update(('start', 'end'))
@@ -1013,6 +1057,8 @@ class Service:
                 if p:
                     if p.kind != 'pose' or self.owner_id(db, p.data) != self.owner_id(db, old):
                         raise ValueError('首尾姿态必须属于当前数字人')
+                    if p.data.get('scene_id', '') != old.get('scene_id', ''):
+                        raise ValueError('首尾姿态必须属于素材场景')
                     references[side] = p.version
             head, tail = old.get('head'), old.get('tail')
             if changed_trim:
@@ -1035,6 +1081,8 @@ class Service:
             ensure_group(db, row, self.owner_id(db, data))
             sync_singleton(db, row)
             self.db.event(db, 'asset.endpoint_confirmed' if v['confirmed'] else 'asset.edited', {'asset_id': id, 'version': row.version})
+            if self.color_request(db, row, force=changed_trim):
+                self.pipeline.put((id, row.data.get('resolution')))
             return dump(row)
 
     def upload_endpoint(self, id, side, stream):
@@ -1073,7 +1121,8 @@ class Service:
             version = row.version
             owner = self.owner_id(db, snapshot)
             poses = [{'id': p.id, 'version': p.version, 'data': copy.deepcopy(p.data)}
-                     for p in self.db.list(db, 'pose') if self.owner_id(db, p.data) == owner]
+                     for p in self.db.list(db, 'pose') if self.owner_id(db, p.data) == owner
+                     and p.data.get('scene_id', '') == snapshot.get('scene_id', '')]
         if not snapshot.get('confirmed'):
             try:
                 recognition = pose_matching.recognize(
@@ -1088,7 +1137,8 @@ class Service:
             if row is None or row.kind != 'asset' or not row.data.get('object'):
                 raise ValueError('素材不存在')
             current_poses = [(p.id, p.version) for p in self.db.list(db, 'pose')
-                             if self.owner_id(db, p.data) == owner]
+                             if self.owner_id(db, p.data) == owner
+                             and p.data.get('scene_id', '') == snapshot.get('scene_id', '')]
             if row.version != version or sorted(current_poses) != sorted((p['id'], p['version']) for p in poses):
                 raise ValueError('识别期间素材或姿态参考图已变化，请重新检查')
             updates = {}
@@ -1150,7 +1200,7 @@ class Service:
             ensure_group(db, row, owner)
             # 多成员组的端点是共享规则，只给建议，不单独改变某成员的规则。
             group = db.get(VideoGroup, row.group_id)
-            if len(members(db, group.id)) > 1 and shared(row.data) != group.data:
+            if len(members(db, group.id)) > 1 and shared(row.data) != shared(group.data):
                 corrected = {**row.data, **group.data}
                 if recognition:
                     for side in ('start', 'end'):
@@ -1161,9 +1211,11 @@ class Service:
             self.db.event(db, 'asset.checked', {'asset_id': id, 'errors': errors,
                           'recognition': recognition, 'recognition_error': recognition_error,
                           'simulation': self.simulation})
+            if self.color_request(db, row):
+                self.pipeline.put((id, row.data.get('resolution')))
             return dump(row)
 
-    def start(self, key, avatar_id=None):
+    def start(self, key, avatar_id=None, scene_id=None):
         with self.lock, self.db.transaction() as db:
             receipt = db.scalar(select(Receipt).where(Receipt.scope == 'start', Receipt.key == key))
             if receipt:
@@ -1173,6 +1225,8 @@ class Service:
             if self.active(db):
                 raise ValueError('已有活动会话')
             avatar = self.avatar(db, avatar_id)
+            if scene_id is not None and scene_id != avatar.data.get('scene_id', ''):
+                raise ValueError('当前场景已变化，请刷新开播选择后重试')
             ready = self.readiness(db, avatar.id)
             idle_pool, speaking_pool = self.auto_pools(db, avatar)
             entry = ready['library']['entry']
@@ -1189,6 +1243,7 @@ class Service:
             now = time.time()
             row = self.db.add(db, 'session', {'epoch': uid(), 'entry': entry, 'cursor': entry,
                              'avatar_id': avatar.id, 'avatar_name': avatar.data.get('name', ''),
+                             'scene_id': avatar.data.get('scene_id', ''),
                              'idle_pool': idle_pool, 'speaking_pool': speaking_pool, 'initial_idle': initial,
                              'memory': [], 'recent': [], 'usage': {}, 'current': None, 'next': None, 'queue': [], 'end_deadline': None,
                              'simulation': self.simulation, 'started_at': now, 'warnings': warnings}, 'running')
