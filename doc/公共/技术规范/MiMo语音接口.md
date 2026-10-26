@@ -1,5 +1,7 @@
 # MiMo 云端语音接入
 
+2026-10-26语气增量：正式句段可带模型生成的`tts_instruct`（1～180字），与保存的instruct风格拼接后传入现有接口；缺省仍用枚举情绪生成指令。模型参考视频组情绪标签及动作介绍，标签和编排逻辑保留。2000字保存风格加180字句段指令不超过现有2200字接口上限；台词、voice及VoiceDesign描述规则不变。仅离线契约验证，实际语气效果待试听。
+
 适用版本：v0.5。接口依据：2026-10-17 阅读的[语音合成官方文档](https://mimo.mi.com/docs/zh-CN/quick-start/usage-guide/audio/speech-synthesis-v2.5)和[首次调用 API](https://mimo.mi.com/docs/zh-CN/quick-start/summary/first-api-call)。已实现适配与133项离线回归；用户提供凭据后，预置模型完成本机真实短句播放，VoiceDesign目前仅离线验证。
 
 ## 后台配置与音色

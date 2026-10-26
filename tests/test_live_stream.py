@@ -4,6 +4,7 @@ import copy
 import struct
 import threading
 import time
+import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import av
@@ -15,6 +16,139 @@ from backend.choreography import plan
 from backend.runtime_media import prepare_speech, stream_performance, stable_lip_source
 from test_core import client, edge, eventually, send
 from test_streaming import setup_real, pending_stream, offered, consume, video, wav
+
+
+@pytest.mark.parametrize('fail_at', [None, 2, 'wait', 'close'])
+def test_multi_asset_speech_splits_pcm_and_reuses_original_sources(client, tmp_path, fail_at):
+    from array import array
+    from backend.runtime_media import cached_lip_parts
+    path = tmp_path / 'five-seconds.mp4'
+    video(path, 125)
+    with path.open('rb') as handle:
+        obj = client.service.store.put(handle, 1024**2)
+    assets = [edge('a', 'A', 'B', object=obj, duration=5, frame_count=125),
+              edge('b', 'B', 'A', object=obj, duration=5, frame_count=125)]
+    pcm = array('h', (i % 30000 for i in range(13 * 48000))).tobytes()
+    raw = io.BytesIO()
+    with wave.open(raw, 'wb') as output:
+        output.setparams((1, 2, 48000, 0, 'NONE', 'not compressed'))
+        output.writeframes(pcm)
+    audio = client.service.store.put(io.BytesIO(raw.getvalue()), 2 * 1024**2)
+    calls, cancelled, waited = [], [], []
+    class Lips:
+        def start_stream(self, source, audio, cancel, report, speed):
+            if fail_at == len(calls) + 1:
+                raise ValueError('submission failed')
+            with wave.open(str(audio), 'rb') as reader:
+                piece = reader.readframes(reader.getnframes())
+            calls.append((source, audio, speed, piece))
+            return 'job-' + str(len(calls))
+        def wait_stream(self, job, *args):
+            assert all(c[1].exists() for c in calls)
+            waited.append(job)
+            if fail_at == 'wait' and len(waited) == 2:
+                raise ValueError('render failed')
+        def cancel_stream(self, job): cancelled.append(job)
+    request = PerformanceRequest('test', 1, 'voice', [
+        {'id': 1, 'text': '完整台词', 'emotion': '平静', 'action': {'category': '普通说话'}}],
+        'A', 'A', 5)
+    stream = stream_performance(request, {}, assets, {'speaking': ['a', 'b']}, object(), Lips(),
+                                client.service.store, tmp_path / 'cache', prepared_audio=[(audio, 624000)])
+    if fail_at == 2:
+        with pytest.raises(ValueError, match='submission failed'):
+            list(stream)
+        assert cancelled == ['job-1']
+        assert not calls[0][1].exists()
+        return
+    chunk = next(stream)
+    if fail_at == 'close':
+        stream.close()
+        assert cancelled == ['job-' + str(i + 1) for i in range(len(calls))]
+        assert all(not c[1].exists() for c in calls)
+        return
+    if fail_at == 'wait':
+        with pytest.raises(ValueError, match='render failed'):
+            list(stream)
+        assert cancelled == ['job-' + str(i + 1) for i in range(1, len(calls))]
+        assert all(not c[1].exists() for c in calls)
+        return
+    parts = chunk['lip_parts']
+    assert len(parts) >= 3
+    assert all(source == client.service.store.path(obj['key']) for source, *_ in calls)
+    joined = b''.join(c[3] for c in calls)
+    assert joined[:len(pcm)] == pcm
+    assert set(joined[len(pcm):]) <= {0}
+    assert len(joined) - len(pcm) < 1920 * 2
+    assert not (tmp_path / 'cache' / 'lip-sources').exists()
+    assert all(.9 <= c[2] <= 1.1 for c in calls)
+    assert all(a['last_frame'] == b['first_frame'] for a, b in zip(parts, parts[1:]))
+    assert chunk['segments'][0]['sample_count'] == 624000
+    assert list(stream) == [{'kind': 'render_complete', 'index': 0}]
+    assert len(waited) == len(calls) and not cancelled
+    assert all(not c[1].exists() for c in calls)
+    # 裁剪不是自然前缀，拒绝伪称可以复用原代理。
+    assets[0]['trim_start'] = .4
+    assert cached_lip_parts(chunk['plan'], assets, client.service.store,
+                            (chunk['lip_first_frame'], chunk['lip_last_frame'])) == []
+
+
+def test_player_decodes_each_lip_part_on_one_continuous_timeline(tmp_path, monkeypatch):
+    import queue
+    monkeypatch.setenv('QT_QPA_PLATFORM', 'offscreen')
+    from PySide6.QtGui import QGuiApplication
+    from workbench.video import VideoFrames
+    app = QGuiApplication.instance() or QGuiApplication([])
+    base = tmp_path / 'base.mp4'
+    video(base, 10)
+    bodies = []
+    for color in ('red', 'blue'):
+        buffer = io.BytesIO()
+        with av.open(buffer, 'w', format='mp4') as output:
+            s = output.add_stream('libx264', rate=25)
+            s.width, s.height, s.pix_fmt = 64, 48, 'yuv420p'
+            for _ in range(5):
+                for packet in s.encode(av.VideoFrame.from_image(Image.new('RGB', (64, 48), color))):
+                    output.mux(packet)
+            for packet in s.encode(None): output.mux(packet)
+        bodies.append(buffer.getvalue())
+    requested = []
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args): pass
+        def do_GET(self):
+            part = int(self.path.rsplit('&part=', 1)[1])
+            requested.append(part)
+            body = bodies[part]
+            self.send_response(200)
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+    server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    frames, errors, decoded = VideoFrames(), [], []
+    frames.failure.connect(lambda generation, reason: errors.append(reason))
+    try:
+        frames.open(base, duration=.4, stream_url=f'http://127.0.0.1:{server.server_port}/stream?epoch=x',
+                    speech_frames=(0, 10), stream_parts=[{'first_frame': 0, 'last_frame': 5},
+                                                       {'first_frame': 5, 'last_frame': 10}])
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            app.processEvents()
+            try:
+                item = frames.frames.get(timeout=.02)
+            except queue.Empty:
+                continue
+            if item is None: break
+            decoded.append(item)
+        assert not errors
+        assert requested == [0, 1]
+        assert [pts for pts, image in decoded] == list(range(0, 19200, 1920))
+        assert all(image.pixelColor(0, 0).red() > 200 for pts, image in decoded[:5])
+        assert all(image.pixelColor(0, 0).blue() > 200 for pts, image in decoded[5:])
+        assert frames.decoded_end and frames.available_until == 19200
+    finally:
+        frames.stop()
+        server.shutdown()
+        server.server_close()
 
 
 def test_gfpgan_service_setting_persists_freezes_and_locks(client):
@@ -589,10 +723,14 @@ def test_controlled_stream_rejects_old_epoch_and_unreferenced_job(client, tmp_pa
         row = db.get(Entity, task['id'])
         data = copy.deepcopy(row.data)
         data['media_chunks'][0]['lip_job'] = 'job1'
+        data['media_chunks'][0]['lip_parts'] = [
+            {'job': 'job1', 'first_frame': 0, 'last_frame': 5},
+            {'job': 'job2', 'first_frame': 5, 'last_frame': 10}]
         client.service.db.change(row, data)
-    observed_timeouts = []
+    observed_timeouts, observed_jobs = [], []
     def stream_bytes(self, job, timeout=30):
         observed_timeouts.append(timeout)
+        observed_jobs.append(job)
         return iter([b'fragment1', b'fragment2'])
     client.service.config['timeouts']['model_cold_start_seconds'] = 47
     monkeypatch.setattr('backend.adapters.LocalLipSync.stream_bytes', stream_bytes)
@@ -601,6 +739,10 @@ def test_controlled_stream_rejects_old_epoch_and_unreferenced_job(client, tmp_pa
     assert client.get(url + session['epoch'], headers={'x-control-token': ''}).status_code == 403
     assert client.get(url + session['epoch']).content == b'fragment1fragment2'
     assert observed_timeouts == [47]
+    assert client.get(url + session['epoch'] + '&part=1').content == b'fragment1fragment2'
+    assert observed_jobs == ['job1', 'job2']
+    assert client.get(url + session['epoch'] + '&part=-1').status_code == 409
+    assert client.get(url + session['epoch'] + '&part=2').status_code == 409
     assert client.get('/api/live-media/' + task['id'] + '/9?epoch=' + session['epoch']).status_code == 409
 
 

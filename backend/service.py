@@ -20,9 +20,14 @@ from .config import project_path
 from .adapters import MockModels, DeepSeek, LocalLipSync, LocalTTS, PROMPT_VERSION, QWEN_VOICES, VOICE_INSTRUCTS, resample_wav
 from . import media
 from . import pose_matching
+from .endpoint_policy import trusted_updates
+from .asset_updates import AssetUpdates
+from .lip_cache import LipCache, evidence as cache_evidence
 from .materials import Materials
 from .action_catalog import build_catalog
 from .adapters import ContextBudgetError
+from .adapters import decision_messages, validate_decision, ModelRequestError
+from .prompts import current as current_prompt
 from .generation import PerformanceEngine, PerformanceRequest
 from .runtime_media import prepare_speech, render_performance, stream_performance
 from .mimo_tts import MiMoTTS, MIMO_MODELS, MIMO_VOICES, validate_endpoint, validate_voice
@@ -54,6 +59,8 @@ class Service(Materials):
         self.speech_lock = threading.Lock()
         # 上传后的转码/口型缓存串行执行；MuseTalk单卡不能并发准备素材。
         self.pipeline = queue.Queue()
+        self.asset_updates = AssetUpdates(self)
+        self.lip_cache = LipCache(self)
         self.pipeline_thread = threading.Thread(target=self._pipeline_loop, daemon=True)
         self.pipeline_thread.start()
 
@@ -64,6 +71,9 @@ class Service(Materials):
             except queue.Empty:
                 if self.materials_ready:
                     try:
+                        if self.asset_updates.dispatch_next():
+                            continue
+                        self.lip_cache.tick()
                         with self.lock, self.db.transaction() as db:
                             if not self.active(db):
                                 for row in self.db.list(db, 'asset'):
@@ -80,15 +90,26 @@ class Service(Materials):
             try:
                 self.process_media(asset_id, resolution)
                 self.auto_check_ready(asset_id, resolution)
-            except Exception:
+                with self.db.transaction() as db:
+                    row = db.get(Entity, asset_id)
+                    pending = row and row.status != 'removed' and row.data.get('process_check_pending')
+                if pending:
+                    self.check_asset(asset_id)
+                self.asset_updates.reconcile(asset_id)
+            except Exception as exc:
                 # 单个素材失败不能终止后续队列；process_media会写失败状态。
-                pass
+                try:
+                    self.asset_updates.fail(asset_id, exc)
+                except Exception:
+                    pass
 
     def auto_check_ready(self, id, resolution=None):
         """批次勾选自动启用时，转码与缓存全部就绪后自动检查并按结果启用。"""
         with self.lock, self.db.transaction() as db:
             row = db.get(Entity, id)
             if row is None or row.kind != 'asset' or row.status == 'removed':
+                return
+            if row.data.get('process_force_pending'):
                 return
             if resolution and row.data.get('resolution') != resolution:
                 return
@@ -158,9 +179,10 @@ class Service(Materials):
                 variant_fields = ('proxy', 'width', 'height', 'fps', 'duration', 'frame_count',
                                   'media_state', 'media_error', 'lip_cache_state', 'lip_cache_key',
                                   'lip_cache_error', 'lip_cache_frames', 'lip_cache_fps',
-                                  'lip_cache_seconds', 'lip_cache_service_version')
+                                  'lip_cache_seconds', 'lip_cache_service_version',
+                                  'lip_cache_cached', 'lip_cache_rebuilt', 'lip_cache_generation')
                 for asset in self.db.list(db, 'asset'):
-                    if asset.status == 'removed' or not asset.data.get('object'):
+                    if asset.status == 'removed' or not (asset.data.get('object') or asset.data.get('reverse_job')):
                         continue
                     owner = asset.data.get('avatar_id') or avatars[0].id
                     resolution = asset.data.get('resolution') or avatar_resolution.get(owner, '1080p')
@@ -190,6 +212,7 @@ class Service(Materials):
             for row in self.db.list(db, 'asset'):
                 if row.data.get('color_building'):
                     self.db.change(row, {**row.data, 'color_building': False, 'color_pending': True})
+        self.asset_updates.initialize()
         self.materials_ready = True
 
     def active(self, db):
@@ -267,6 +290,8 @@ class Service(Materials):
             for pose in self.db.list(db, 'pose'):
                 if self.owner_id(db, pose.data) == id:
                     db.delete(pose)
+            for image in self.db.list(db, 'avatar_image', id):
+                db.delete(image)
             self.db.event(db, 'avatar.deleted', {'avatar_id': id, 'name': row.data.get('name', '')})
             db.delete(row)
             return {'ok': True}
@@ -301,6 +326,25 @@ class Service(Materials):
         return 'VID-' + hashlib.sha256(str(id).encode('utf-8')).hexdigest()[:12].upper()
 
     @staticmethod
+    def needs_color_review(item):
+        """本片校准失败才需人工处理，参考图之间的诊断提示不撤销已通过结果。"""
+        if (item.get('color_review') or {}).get('applied'):
+            return False
+        if any(item.get(key) for key in ('color_pending', 'color_building', 'color_media_pending')):
+            return False
+        report = item.get('color_analysis') or {}
+        step = (item.get('media_steps') or {}).get('white_balance') or {}
+        if step.get('state') in ('review', 'failed'):
+            return True
+        if report.get('state') in ('applied', 'unchanged'):
+            return False
+        if report.get('state') in ('review', 'failed', 'waiting_reference'):
+            return True
+        if report.get('state') in ('queued', 'analyzing', 'matched'):
+            return False
+        return bool(report.get('warnings'))
+
+    @staticmethod
     def public_asset(item):
         """列表只暴露变体摘要，避免多分辨率代理对象把响应放大。"""
         variants = item.pop('variants', None) or {}
@@ -309,18 +353,23 @@ class Service(Materials):
                   'width': value.get('width'), 'height': value.get('height')}
             for key, value in variants.items()
         }
+        item['color_needs_review'] = Service.needs_color_review(item)
         return item
 
     def assets(self, db, avatar_id=None):
         avatar_id = self.avatar(db, avatar_id).id
         default_id = self.db.list(db, 'avatar')[0].id
         selected_scene = self.scene_id(db, avatar_id)
+        from .reversing import relations, eligibility
+        all_assets = self.db.list(db, 'asset')
+        reverse_relations = relations(all_assets)
         result = []
-        for row in self.db.list(db, 'asset'):
+        for row in all_assets:
             if (row.status == 'removed' or (row.data.get('avatar_id') or default_id) != avatar_id
                     or row.data.get('scene_id', '') != selected_scene):
                 continue
             item = dump(row)
+            item['enable_block_reason'] = self.enable_block_reason(db, row)
             group = db.get(VideoGroup, row.group_id) if row.group_id else None
             if group:
                 common = shared(group.data)
@@ -333,6 +382,7 @@ class Service(Materials):
                 item['group_name'] = None
                 item['group_description'] = item.get('description', '')
             item.setdefault('code', self.asset_code(row.id))
+            item.update(eligibility(row, reverse_relations))
             result.append(self.public_asset(item))
         return result
 
@@ -368,6 +418,8 @@ class Service(Materials):
                 data = {**asset.data, **common, 'confirmed': False, 'enabled': False, 'lip_ready': False,
                         'overrides': sorted(set(asset.data.get('overrides', [])) | set(GROUP_FIELDS))}
                 data['endpoint_recognition'] = None
+                if any(asset.data.get(k) != common.get(k) for k in ('start', 'end', 'scene_id')):
+                    data['endpoint_confirmation_invalidated'] = True
                 if common['start'] != common['end']:
                     data.update(allow_self_loop=False, natural_loop_confirmed=False)
                 self.db.change(asset, data, 'incomplete')
@@ -472,7 +524,7 @@ class Service(Materials):
             values = Avatar.model_validate({**values, 'scene_id': values.get('scene_id', row.data.get('scene_id', ''))}).model_dump()
             self.validate_scene(db, values['scene_id'], row.id)
             if values['scene_id'] != row.data.get('scene_id', ''):
-                self.unlocked(db)
+                raise ValueError('请使用场景切换入口，避免覆盖其他场景的初始待机设置')
             session = self.active(db)
             def changed(key):
                 default = '1080p' if key == 'render_resolution' else ''
@@ -493,6 +545,14 @@ class Service(Materials):
                     raise ValueError('初始待机动作必须是已启用、媒体就绪的待机或衔接素材')
             # 池成员不再由后台手动维护，保存时按当前素材自动生成。
             values['idle_pool'], values['speaking_pool'] = self.auto_pools(db, row)
+            if 'legacy_scene' in row.data:
+                values['legacy_scene'] = row.data['legacy_scene']
+            if values['scene_id']:
+                scene = db.get(Entity, values['scene_id'])
+                if scene.data.get('initial_idle', '') != values.get('initial_idle', ''):
+                    self.db.change(scene, {**scene.data, 'initial_idle': values.get('initial_idle', '')})
+            else:
+                values['legacy_scene'] = {**values.get('legacy_scene', {}), 'initial_idle': values.get('initial_idle', '')}
             self.db.add(db, 'config_version', {'config_version': row.version + 1, **values}, parent=row.id)
             self.db.change(row, values)
             self.db.event(db, 'avatar.saved', {'config_version': row.version, 'avatar_id': row.id,
@@ -503,6 +563,17 @@ class Service(Materials):
         avatar = self.avatar(db, avatar_id)
         idle, speaking = self.auto_pools(db, avatar)
         return inspect_pools(self.assets(db, avatar.id), idle, speaking)
+
+    def start_blockers(self, db):
+        """与创建会话共用操作冲突，不把素材风险升级为开播门槛。"""
+        errors = []
+        if self.test_active:
+            errors.append('请先退出编排测试')
+        if self.preview_active:
+            errors.append('请先结束音色试听')
+        if self.active(db):
+            errors.append('已有活动会话，请先结束当前会话')
+        return errors
 
     def readiness(self, db, avatar_id=None):
         avatar = self.avatar(db, avatar_id)
@@ -531,8 +602,9 @@ class Service(Materials):
                     self.db.change(a, {**a.data, 'error': '源文件缺失', 'lip_ready': False}, 'unavailable')
         library = self.check_library(db, avatar.id)
         errors.extend(library['errors'])
-        return {'ok': not errors and not library['warnings'], 'can_start': True,
-                'errors': [], 'warnings': errors, 'library': library, 'simulation': self.simulation}
+        blockers = self.start_blockers(db)
+        return {'ok': not blockers and not errors and not library['warnings'], 'can_start': not blockers,
+                'errors': blockers, 'warnings': errors, 'library': library, 'simulation': self.simulation}
 
     def check_service(self, id):
         with self.lock, self.db.transaction() as db:
@@ -718,7 +790,8 @@ class Service(Materials):
                     raise ValueError('上传编号不属于该批次')
                 if old and old.status != 'failed':
                     return dump(old)
-                if not old and len(self.db.list(db, 'asset', batch_id)) >= self.config['imports']['max_batch_files']:
+                if not old and len([a for a in self.db.list(db, 'asset', batch_id)
+                                    if not a.data.get('reverse_job')]) >= self.config['imports']['max_batch_files']:
                     raise ValueError('批次文件数超限')
                 avatar_id = batch.data.get('avatar_id') or self.avatar(db).id
                 owner = db.get(Entity, avatar_id)
@@ -740,6 +813,8 @@ class Service(Materials):
                 for side in ('start', 'end'):
                     pose = db.get(Entity, defaults.get(side)) if defaults.get(side) else None
                     references[side] = pose.data.get('reference') if pose and pose.kind == 'pose' else None
+                if batch.data.get('comfy_job_id'):
+                    references = copy.deepcopy(batch.data['generation_reference_snapshots'])
             purpose = defaults.get('purpose', 'interaction')
             values = AssetEdit(name=filename.rsplit('.', 1)[0][:50], purpose=purpose,
                                allow_speech=purpose != 'transition').model_dump()
@@ -747,13 +822,16 @@ class Service(Materials):
                 if field in defaults:values[field]=defaults[field]
             values.pop('manual_overrides',None)
             values['avatar_id'] = avatar_id
-            values['scene_id'] = batch.data.get('scene_id', '')
+            values['scene_id'] = defaults.get('scene_id', batch.data.get('scene_id', ''))
             queued = False
             try:
                 if Path(filename).suffix.lower() not in media.VIDEO_SUFFIXES:
                     raise ValueError('不支持的视频格式：' + Path(filename).suffix.lower())
                 obj = self.store.put(stream, self.config['imports']['max_file_mb'] * 1024**2)
                 source_metadata = media.probe(self.store.path(obj['key']))
+                if not source_metadata.get('has_audio_track', True):
+                    values.update(has_original_audio=False, original_audio_types=[],
+                                  original_audio_description='原片无音轨', original_audio_source='no_track')
                 # 上传不触发识别；优先用批量参考图，实际端点可在单条检查时提取。
                 data = {**values, 'code': self.asset_code(item_id), 'resolution': render_resolution,
                         'variants': {}, **source_metadata,
@@ -771,6 +849,7 @@ class Service(Materials):
                         'endpoint_source': 'batch_pose' if references['start'] or references['end'] else None,
                         'enabled': False, 'lip_ready': False,
                         'simulation': self.simulation, 'filename': filename, 'overrides': []}
+                data.update(trusted_updates(data, batch.data))
                 status = 'incomplete'
                 queued = True
             except Exception as exc:
@@ -808,15 +887,28 @@ class Service(Materials):
                     row.group_id = target_group_id
                 else:
                     ensure_group(db, row, avatar_id)
+                reverse_row = None
+                if queued and batch.data.get('reverse_group_id'):
+                    from .reversing import enqueue
+                    reverse_group = db.get(VideoGroup, batch.data['reverse_group_id'])
+                    if not reverse_group or reverse_group.avatar_id != avatar_id:
+                        raise ValueError('关联的反向视频组不存在，请恢复关联后重试')
+                    reverse_id = hashlib.sha256(('plan_reverse:'+item_id).encode()).hexdigest()
+                    reverse_row = enqueue(self, db, row, reverse_group, id=reverse_id, batch=batch)
                 self.db.event(db, 'import.item_' + status, {'batch_id': batch_id, 'asset_id': item_id,
                                                             'avatar_id': avatar_id})
                 result = dump(row)
             if queued:
                 self.pipeline.put((item_id, render_resolution))
+                if reverse_row:
+                    self.pipeline.put((reverse_row.id, render_resolution))
             return result
 
     def process_media(self, id, resolution=None):
         """后台串行：原片→指定分辨率25fps代理→MuseTalk素材缓存；旧分辨率变体保留。"""
+        from .reversing import prepare
+        if not prepare(self, id):
+            return
         if self.process_color_media(id, resolution):
             return
         with self.lock, self.db.transaction() as db:
@@ -898,7 +990,8 @@ class Service(Materials):
             variant.update(proxy=proxy, **metadata, media_state='caching', media_error=None,
                            lip_cache_state='pending' if row.data.get('allow_speech') else 'skipped',
                            lip_cache_key=None, lip_cache_error=None, lip_cache_frames=None,
-                           lip_cache_fps=None, lip_cache_seconds=None, lip_cache_service_version=None)
+                           lip_cache_fps=None, lip_cache_seconds=None, lip_cache_service_version=None,
+                           lip_cache_cached=None, lip_cache_rebuilt=None, lip_cache_generation=None)
             variants[requested] = variant
             data = {**row.data, **source, 'variants': variants, 'trim_end': trim_end}
             active = row.data.get('resolution') == requested
@@ -907,7 +1000,8 @@ class Service(Materials):
                              ('proxy', 'width', 'height', 'fps', 'duration', 'frame_count',
                               'media_state', 'media_error', 'lip_cache_state', 'lip_cache_key',
                               'lip_cache_error', 'lip_cache_frames', 'lip_cache_fps',
-                              'lip_cache_seconds', 'lip_cache_service_version')})
+                              'lip_cache_seconds', 'lip_cache_service_version',
+                              'lip_cache_cached', 'lip_cache_rebuilt', 'lip_cache_generation')})
                 data['error'] = None
             status = ('incomplete' if row.status == 'failed' else row.status) if active else row.status
             self.db.change(row, data, status)
@@ -936,13 +1030,16 @@ class Service(Materials):
         try:
             key = self.vault.get(lip_data['key_ref']) if lip_data.get('key_ref') else None
             client = LocalLipSync(lip_data.get('endpoint'), key)
-            result = client.prepare_avatar(self.store.path(proxy['key']))
+            with self.db.transaction() as db:
+                force_cache = bool(db.get(Entity, id).data.get('process_force_pending'))
+            result = self.lip_cache.prepare(client, self.store.path(proxy['key']), id, requested,
+                                            proxy, lip_data, force=force_cache)
             with self.lock, self.db.transaction() as db:
                 row = db.get(Entity, id)
                 if row and row.status != 'removed':
                     variants = dict(row.data.get('variants') or {})
                     variant = dict(variants.get(requested) or {})
-                    variant.update(media_state='ready', lip_cache_state='ready',
+                    variant.update(**cache_evidence(result), media_state='ready', lip_cache_state='ready',
                                    lip_cache_key=str(result.get('key') or ''),
                                    lip_cache_frames=result.get('frames'), lip_cache_fps=result.get('fps'),
                                    lip_cache_seconds=result.get('seconds'),
@@ -954,6 +1051,7 @@ class Service(Materials):
                         data.update({k: variant.get(k) for k in
                                      ('media_state', 'lip_cache_state', 'lip_cache_key', 'lip_cache_frames',
                                       'lip_cache_fps', 'lip_cache_seconds', 'lip_cache_service_version',
+                                      'lip_cache_cached', 'lip_cache_rebuilt', 'lip_cache_generation',
                                       'lip_cache_error', 'media_error')})
                         if row.data.get('restore_enabled'):
                             data['enabled'] = True
@@ -961,6 +1059,8 @@ class Service(Materials):
                     self.db.change(row, data)
                     self.db.event(db, 'asset.media_ready', {'asset_id': id, 'resolution': requested,
                                                             'lip_cache': 'ready',
+                                                            'force': force_cache,
+                                                            **cache_evidence(result),
                                                             'cached': bool(result.get('cached'))})
         except Exception as exc:
             with self.lock, self.db.transaction() as db:
@@ -980,6 +1080,66 @@ class Service(Materials):
                     self.db.change(row, data, 'failed' if row.data.get('resolution') == requested else row.status)
                     self.db.event(db, 'asset.cache_failed', {'asset_id': id, 'resolution': requested,
                                                              'error': message})
+
+    def enable_block_reason(self, db, row):
+        if row.status == 'failed':
+            return '导入或媒体处理失败，请先处理素材'
+        if not media_ready(row.data):
+            return row.data.get('media_error') or row.data.get('lip_cache_error') or '转码或口型缓存尚未完成，请先处理素材'
+        return ''
+
+    def _force_process_asset(self, id):
+        """重新派发选中素材的完整处理，保留原片与历史版本。"""
+        with self.lock, self.db.transaction() as db:
+            self.unlocked(db)
+            row = db.get(Entity, id)
+            if row is None or row.kind != 'asset' or row.status == 'removed' or not row.data.get('object'):
+                raise ValueError('素材不存在或缺少原片，请重新上传')
+            if row.data.get('color_building') or row.data.get('media_state') in ('queued', 'transcoding', 'caching'):
+                raise ValueError('该视频正在处理，请等待完成后再强制更新')
+            was_enabled = bool(row.data.get('enabled') or row.data.get('restore_enabled'))
+            self.color_request(db, row, force=True)
+            self.db.change(row, {**row.data, 'enabled': False, 'restore_enabled': was_enabled,
+                'media_candidate': None, 'media_state': 'queued', 'media_error': None,
+                'lip_cache_state': 'pending' if row.data.get('allow_speech') else 'skipped',
+                'lip_cache_error': None, 'process_check_pending': True, 'process_force_pending': True,
+                'asset_check': {'state': 'pending', 'errors': [], 'warnings': []},
+                'media_steps': {'transcode': {'state': 'pending'}, 'white_balance': {'state': 'pending'},
+                                'lip_cache': {'state': 'pending'}}, 'error': None}, 'unchecked')
+            self.db.event(db, 'asset.force_process', {'asset_id': id, 'resolution': row.data.get('resolution')})
+            resolution = row.data.get('resolution')
+        self.pipeline.put((id, resolution))
+        with self.db.transaction() as db:
+            return dump(db.get(Entity, id))
+
+    def process_asset(self, id, force=False):
+        """默认补全缺失步骤；显式force重新执行完整处理，发布后自动检查。"""
+        if force:
+            return self._force_process_asset(id)
+        with self.lock, self.db.transaction() as db:
+            self.unlocked(db)
+            row = db.get(Entity, id)
+            if row is None or row.kind != 'asset':
+                raise ValueError('素材不存在')
+            if row.status == 'removed' or not row.data.get('object'):
+                raise ValueError('素材不存在或缺少原片，请重新上传')
+            ready = media_ready(row.data)
+            checked = row.status == 'available' and (row.data.get('asset_check') or {}).get('state') == 'passed'
+            color_finished = (ready and not row.data.get('color_media_pending')
+                              and (row.data.get('media_steps') or {}).get('white_balance', {}).get('state') in ('ready', 'review', 'skipped'))
+            color_queued = False if color_finished or self.reusable_media_candidate(row.data) else self.color_request(db, row)
+            pending = color_queued or row.data.get('color_pending') or row.data.get('color_building') or row.data.get('color_media_pending')
+            if pending or not ready:
+                self.db.change(row, {**row.data, 'process_check_pending': True})
+        if pending:
+            if color_queued and not row.data.get('color_building'):
+                self.pipeline.put((id, row.data.get('resolution')))
+        elif not ready:
+            self.retry_media(id)
+        elif not checked:
+            self.check_asset(id)
+        with self.db.transaction() as db:
+            return dump(db.get(Entity, id))
 
     def retry_media(self, id):
         with self.lock, self.db.transaction() as db:
@@ -1042,7 +1202,8 @@ class Service(Materials):
             variant_fields = ('proxy', 'width', 'height', 'fps', 'duration', 'frame_count',
                               'media_state', 'media_error', 'lip_cache_state', 'lip_cache_key',
                               'lip_cache_error', 'lip_cache_frames', 'lip_cache_fps',
-                              'lip_cache_seconds', 'lip_cache_service_version')
+                              'lip_cache_seconds', 'lip_cache_service_version',
+                              'lip_cache_cached', 'lip_cache_rebuilt', 'lip_cache_generation')
             for asset in self.db.list(db, 'asset'):
                 if asset.status == 'removed' or self.owner_id(db, asset.data) != avatar.id:
                     continue
@@ -1087,6 +1248,13 @@ class Service(Materials):
             if row is None or row.kind != 'asset' or not row.data.get('object'):
                 raise ValueError('素材不存在或导入失败')
             v = values.model_dump()
+            from .original_audio import FIELDS as AUDIO_FIELDS
+            # 普通素材编辑没有提交声音字段时保留已有独立确认，不以缺省值清空。
+            for field in AUDIO_FIELDS:
+                if field not in values.model_fields_set and field in row.data:
+                    v[field] = row.data[field]
+            if set(values.model_fields_set) & set(AUDIO_FIELDS):
+                v['original_audio_source'] = 'manual' if v.get('has_original_audio') is not None else 'unknown'
             v['scene_id'] = old_scene = row.data.get('scene_id', '') if v.get('scene_id') is None else v['scene_id']
             if old_scene != row.data.get('scene_id', ''):
                 raise ValueError('请通过场景归类操作移动整个视频组')
@@ -1157,6 +1325,10 @@ class Service(Materials):
             data = {**old, **v, 'trim_end': end, 'duration': end - v['trim_start'], 'head': head, 'tail': tail,
                     'pose_versions': references, 'enabled': False, 'lip_ready': False,
                     'overrides': sorted(set(old.get('overrides',[]))|manual), 'error': None}
+            if changed_trim or any(old.get(k) != v.get(k) for k in ('start', 'end')):
+                data['endpoint_confirmation_invalidated'] = True
+                if v['confirmed']:
+                    data['endpoint_source'] = 'manual'
             if changed_trim:
                 for field in ('endpoint_recognition', 'observed_head', 'observed_tail',
                               'auto_pose_sides', 'auto_endpoint_sides'):
@@ -1185,6 +1357,7 @@ class Service(Materials):
             self.unlocked(db)
             row = db.get(Entity, id)
             data = {**row.data, key: ref, 'endpoint_source': 'manual', 'confirmed': False,
+                    'endpoint_confirmation_invalidated': True,
                     'manual_endpoint_sides': sorted(set(row.data.get('manual_endpoint_sides', [])) | {side}),
                     'auto_endpoint_sides': sorted(set(row.data.get('auto_endpoint_sides', [])) - {side}),
                     'enabled': False, 'lip_ready': False}
@@ -1203,12 +1376,14 @@ class Service(Materials):
             if row is None or row.kind != 'asset' or not row.data.get('object'):
                 raise ValueError('素材不存在')
             snapshot = copy.deepcopy(row.data)
-            version = row.version
+            snapshot_group_id = row.group_id
             owner = self.owner_id(db, snapshot)
+            batch = db.get(Entity, row.parent) if row.parent else None
+            generation_updates = trusted_updates(snapshot, batch.data if batch and batch.kind == 'batch' else None)
             poses = [{'id': p.id, 'version': p.version, 'data': copy.deepcopy(p.data)}
                      for p in self.db.list(db, 'pose') if self.owner_id(db, p.data) == owner
                      and p.data.get('scene_id', '') == snapshot.get('scene_id', '')]
-        if not snapshot.get('confirmed'):
+        if not snapshot.get('confirmed') and not generation_updates:
             try:
                 recognition = pose_matching.recognize(
                     self.store.path(snapshot['object']['key']), snapshot.get('trim_start', 0),
@@ -1224,9 +1399,15 @@ class Service(Materials):
             current_poses = [(p.id, p.version) for p in self.db.list(db, 'pose')
                              if self.owner_id(db, p.data) == owner
                              and p.data.get('scene_id', '') == snapshot.get('scene_id', '')]
-            if row.version != version or sorted(current_poses) != sorted((p['id'], p['version']) for p in poses):
+            # 缓存/白平衡进度也会增加version，但不改变原片识别输入。
+            # 合并到当前row.data以保留这些进度；人工编排、端点、源片或归组变化仍拒绝。
+            check_fields = set(AssetEdit.model_fields) | {'object', 'avatar_id', 'overrides', 'head', 'tail',
+                'auto_pose_sides', 'auto_endpoint_sides', 'endpoint_recognition', 'observed_head', 'observed_tail'}
+            if (row.status == 'removed' or row.group_id != snapshot_group_id
+                    or any(row.data.get(k) != snapshot.get(k) for k in check_fields)
+                    or sorted(current_poses) != sorted((p['id'], p['version']) for p in poses)):
                 raise ValueError('识别期间素材或姿态参考图已变化，请重新检查')
-            updates = {}
+            updates = dict(generation_updates)
             if recognition_error:
                 updates['endpoint_recognition'] = None
             if recognition is not None:
@@ -1266,7 +1447,7 @@ class Service(Materials):
                 except Exception:
                     errors.append('源文件缺失，请重新导入' if field == 'object'
                                   else '运行时代理缺失，请重新导入或重建代理')
-            if not row.data.get('confirmed'):
+            if not updates.get('confirmed', row.data.get('confirmed')):
                 warnings.append('实际首尾与姿态参考图尚未确认')
             if row.data.get('purpose') == 'idle' and row.data.get('duration', 0) > 3:
                 warnings.append('待机片段超过3秒，建议裁剪以减少回复切入等待')
@@ -1276,8 +1457,11 @@ class Service(Materials):
                 elif row.data.get('allow_speech') and row.data.get('lip_cache_state') not in (None, 'ready', 'skipped'):
                     errors.append('口型素材尚未完成缓存，请稍后重试')
             batch=db.get(Entity,row.parent) if row.parent else None
-            auto_enable=bool(batch and batch.data.get('auto_enable'))
+            auto_enable=bool(batch and batch.data.get('auto_enable') and not row.data.get('process_force_pending'))
             data = {**row.data, **updates, 'error': '；'.join(errors), 'warnings': warnings,
+                    'asset_check': {'state': 'failed' if errors else 'passed', 'errors': errors, 'warnings': warnings},
+                    'process_check_pending': False,
+                    'process_force_pending': False,
                     'lip_ready': not errors and self.simulation and row.data.get('allow_speech', False),
                     'enabled':not errors and (row.data.get('enabled', False) or auto_enable),
                     'simulation': self.simulation, 'cache_key': f'{id}-{row.version}-mock-1' if self.simulation else None}
@@ -1305,10 +1489,9 @@ class Service(Materials):
             receipt = db.scalar(select(Receipt).where(Receipt.scope == 'start', Receipt.key == key))
             if receipt:
                 return receipt.result
-            if self.test_active or self.preview_active:
-                raise ValueError('请先退出编排测试')
-            if self.active(db):
-                raise ValueError('已有活动会话')
+            blockers = self.start_blockers(db)
+            if blockers:
+                raise ValueError('；'.join(blockers))
             avatar = self.avatar(db, avatar_id)
             if scene_id is not None and scene_id != avatar.data.get('scene_id', ''):
                 raise ValueError('当前场景已变化，请刷新开播选择后重试')
@@ -1507,9 +1690,13 @@ class Service(Materials):
                     m = candidates[0]
                     avatar = self.avatar(db)
                     snapshot = {**copy.deepcopy(avatar.data), 'config_version': avatar.version}
+                    snapshot.update(self.live_context(db, avatar))
                     snapshot['actions'] = build_catalog(self.assets(db, avatar.id))
                     snapshot['action_catalog_version'] = 2
                     snapshot['llm_input_budget_bytes'] = self.config['models']['llm'].get('input_budget_bytes', 32000)
+                    prompt = current_prompt(db, 'live')
+                    snapshot['llm_system_prompt'] = prompt['content']
+                    snapshot['prompt_version'] = prompt['prompt_version']
                     lip = db.get(Entity, 'lip_sync')
                     snapshot['lip_sync_options'] = {'gfpgan': lip.data.get('gfpgan', False),
                                                     'render_fps': lip.data.get('render_fps', 25)}
@@ -1517,7 +1704,7 @@ class Service(Materials):
                     snapshot['fit_speed_max'] = self.playback_settings(db)['fit_speed_max']
                     snapshot['selection_weights'] = self.playback_settings(db)['selection_weights']
                     task = self.db.add(db, 'task', {'message_id': m.id, 'text': m.data['text'], 'snapshot': snapshot,
-                                                  'accepted_at': time.time(), 'prompt_version': PROMPT_VERSION,
+                                                  'accepted_at': time.time(), 'prompt_version': prompt['prompt_version'],
                                                   'depends_on': (queue[-1] if queue else data.get('current')),
                                                   'played_pts': 0, 'played_segments': []}, 'deciding', s.id)
                     self.db.change(m, status='deciding')
@@ -1606,23 +1793,42 @@ class Service(Materials):
                 model = DeepSeek(info['llm']['endpoint'], info['llm']['model'], self.vault.get(info['llm']['key_ref']))
                 provider, model_name = 'deepseek', info['llm']['model']
             decision = None
+            decision_snapshot = copy.deepcopy(values['snapshot'])
             for attempt in range(2):
                 started=time.monotonic()
                 try:
-                    decision = model.decide(values['text'], values['snapshot'], memory)
+                    messages = decision_messages(values['text'], decision_snapshot, memory,
+                                                 enforce_budget=not self.simulation)
+                    with self.lock, self.db.transaction() as db:
+                        captured = db.get(Entity, task_id)
+                        if captured.status != 'deciding':
+                            return
+                        self.db.change(captured, {**captured.data, 'prompt_messages': messages,
+                                                 'prompt_simulation': self.simulation})
+                    decision = model.decide(values['text'], decision_snapshot, memory)
+                    # 适配器/替身也必须经过同一边界，不能把未验证内容交给语音和编排。
+                    decision = validate_decision(decision, values['snapshot'].get('actions', [])
+                        if values['snapshot'].get('action_catalog_version') == 2 else None)
                     with self.db.transaction() as db:
                         self.db.add(db,'model_call',{'provider':provider,'model':model_name,'config_version':values['snapshot']['config_version'],
-                                      'attempt':attempt+1,'duration_ms':round((time.monotonic()-started)*1000),'prompt_version':PROMPT_VERSION,
+                                      'attempt':attempt+1,'duration_ms':round((time.monotonic()-started)*1000),'prompt_version':values.get('prompt_version', PROMPT_VERSION),
                                       'usage':None,'cache_usage':None},'completed',task_id)
                     break
                 except ValueError as exc:
                     budget_error = isinstance(exc, ContextBudgetError)
+                    retry = attempt == 0 and not budget_error and not isinstance(exc, ModelRequestError)
                     with self.db.transaction() as db:
                         self.db.add(db,'model_call',{'provider':provider,'attempt':attempt+1,'duration_ms':round((time.monotonic()-started)*1000),
-                                     'error_code':'CONTEXT_BUDGET_EXCEEDED' if budget_error else 'MODEL_RESULT_INVALID'},'failed',task_id)
-                        self.db.event(db,'llm.retrying' if attempt==0 and not budget_error else 'llm.failed',{'attempt':attempt+1},task_id=task_id,session_id=task.parent)
-                    if attempt or budget_error:
+                                     'error_code':'CONTEXT_BUDGET_EXCEEDED' if budget_error else getattr(exc, 'code', 'MODEL_RESULT_INVALID')},'failed',task_id)
+                        self.db.event(db,'llm.retrying' if retry else 'llm.failed',{'attempt':attempt+1},task_id=task_id,session_id=task.parent)
+                    if not retry:
                         raise
+                    decision_snapshot['decision_validation_feedback'] = {
+                        'attempt': attempt + 1,
+                        'instruction': '上一轮结果格式或内容校验未通过。请重新返回完整JSON对象，只用decision/reason/segments；'
+                            'reply须有1～8段且总字数不超过800，每段id为不同正整数，text为非空文本，'
+                            'emotion使用规定枚举，action只选actions目录中的group_id或category；'
+                            'before只选可用无声动作。skip的segments须为空。不要输出解释、重复字段或非有限数字。'}
             with self.lock, self.db.transaction() as db:
                 task = db.get(Entity, task_id)
                 if task.status != 'deciding':
@@ -1763,7 +1969,9 @@ class Service(Materials):
                     return
                 s = db.get(Entity, task.parent)
                 self.db.change(task, {**task.data, 'segments': segments, 'plan': timeline,
-                                     'video': performance.get('video'),
+                                     'video': performance.get('video'), 'playback_audio': performance.get('playback_audio'),
+                                     'audio_layout': performance.get('audio_layout'),
+                                     'original_audio_regions': performance.get('original_audio_regions', []),
                                      'ready_at': time.time(), 'simulation': self.simulation}, 'ready')
                 message = db.get(Entity, task.data['message_id'])
                 self.db.change(message, status='ready')
@@ -1802,13 +2010,16 @@ class Service(Materials):
                 raise ValueError('句段发布顺序错误')
             offset, local = chunk['offset'], chunk['plan']
             chunks.append({k: chunk[k] for k in ('index', 'offset', 'final', 'plan', 'segments', 'video')})
-            chunks[-1].update({k: chunk[k] for k in ('lip_job','lip_first_frame','lip_last_frame','render_complete') if k in chunk})
+            chunks[-1].update({k: chunk[k] for k in ('lip_job','lip_parts','lip_first_frame','lip_last_frame','render_complete','playback_audio','audio_layout','original_audio_regions') if k in chunk})
             chunks[-1]['submitted_at'] = time.time()
             timeline = copy.deepcopy(data.get('plan', local))
             if offset:
                 timeline['segments'] += [{**p, 'pts': p['pts'] + offset} for p in local['segments']]
                 timeline['choices'] += local['choices']
                 timeline['degraded'] += local['degraded']
+                gap = offset + local['speech_start'] - timeline['speech_end']
+                if gap > 2 * 48000:
+                    timeline['degraded'].append(f'第{chunk["index"] + 1}段前无声间隔{gap/48000:.2f}秒，超过建议2秒；保留完整动作与合法衔接')
             timeline.update(end_pts=offset + local['end_pts'], speech_end=offset + local['speech_end'],
                             end=local['end'], duration=(offset + local['end_pts']) / 48000)
             segments = data.get('segments', []) + [
@@ -2040,5 +2251,7 @@ class Service(Materials):
                     'initial_idle': s.data.get('initial_idle', '') if s else '',
                     'avatar': dump(self.avatar(db)),
                     'idle_clips': [{k: a.get(k) for k in ('id','object','proxy','start','end','trim_start',
-                                                          'duration','allow_self_loop','purpose','group_id')}
+                                                          'duration','allow_self_loop','purpose','group_id','reverse_job',
+                                                          'has_original_audio','original_audio_types',
+                                                          'original_audio_description','original_audio_source')}
                                    for a in all_assets if a['id'] in idle_ids]}

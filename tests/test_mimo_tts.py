@@ -64,6 +64,26 @@ def test_mimo_runtime_contract_and_pcm_normalization(remote, design):
         assert reader.getnframes() == count and count > 0
 
 
+@pytest.mark.parametrize('design', [False, True])
+def test_model_tone_preserves_voice_style_and_text(remote, design):
+    client = MiMoTTS('https://api.xiaomimimo.com/v1',
+                    'mimo-v2.5-tts' + ('-voicedesign' if design else ''), 'test-secret')
+    params = {'instruct': '自然清晰'}
+    if design:
+        params['description'] = '年轻中文女声'
+    SpeechModels(client, {'voice_mode': 'design' if design else 'preset', 'voice_params': params}).speech(
+        '原样台词。', '' if design else '茉莉', '开心', tts_instruct='带一点笑意，语速稍慢')
+    body = json.loads(remote['requests'][0].content)
+    assert body['messages'][-1] == {'role': 'assistant', 'content': '原样台词。'}
+    style = body['messages'][0]['content']
+    assert '自然清晰；带一点笑意，语速稍慢' in style
+    assert '用开心的语气说。' not in style
+    if design:
+        assert '年轻中文女声' in style
+    else:
+        assert body['audio']['voice'] == '茉莉'
+
+
 @pytest.mark.parametrize('body', [{}, {'choices': []}, {'choices': [{'message': {'audio': {'data': '!!!'}}}]},
                                  {'choices': [{'message': {'audio': {'data': base64.b64encode(b'not wav').decode()}}}]}])
 def test_mimo_rejects_invalid_audio_without_leaking_body(remote, body):

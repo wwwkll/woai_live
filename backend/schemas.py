@@ -40,6 +40,11 @@ class ResolutionSetting(Strict):
     resolution: str = Field(pattern=RESOLUTION_PATTERN, max_length=32)
 
 
+class WhiteBalanceReview(Strict):
+    version: int = Field(ge=1)
+    mode: Literal['current', 'original']
+
+
 class WhiteBalanceSettings(Strict):
     centers: list[tuple[float, float]] | None = Field(default=None, min_length=4, max_length=4)
     pose_id: str | None = Field(default=None, max_length=64)
@@ -95,7 +100,23 @@ class PlaybackSettings(Strict):
     selection_weights: SelectionWeights = Field(default_factory=SelectionWeights)
 
 
-class AssetEdit(Strict):
+class OriginalAudioFields(Strict):
+    has_original_audio: bool | None = Field(default=None, strict=True)
+    original_audio_types: list[Literal['person', 'environment', 'effect', 'other']] = Field(default_factory=list, max_length=4)
+    original_audio_description: str = Field(default='', max_length=500)
+
+    @model_validator(mode='after')
+    def valid_original_audio(self):
+        if len(set(self.original_audio_types)) != len(self.original_audio_types):
+            raise ValueError('原声类型不能重复')
+        if self.has_original_audio is True and (not self.original_audio_types or not self.original_audio_description):
+            raise ValueError('有原声时必须填写类型和声音描述')
+        if self.has_original_audio is False and self.original_audio_types:
+            raise ValueError('无原声时不能指定声音类型')
+        return self
+
+
+class AssetEdit(OriginalAudioFields):
     scene_id: str | None = Field(default=None, max_length=64)
     name: str = Field(min_length=1, max_length=50)
     purpose: Literal['idle', 'interaction', 'transition'] = 'interaction'
@@ -117,6 +138,10 @@ class AssetEdit(Strict):
     speed_min: float = Field(default=0.9, ge=0.9, le=1.1)
     speed_max: float = Field(default=1.1, ge=0.9, le=1.1)
     manual_overrides: list[str] = Field(default_factory=list,max_length=20)
+
+
+class OriginalAudioEdit(OriginalAudioFields):
+    version: int = Field(ge=1)
 
 
 class VoicePreview(Strict):

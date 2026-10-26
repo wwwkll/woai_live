@@ -43,14 +43,8 @@ def maintain(service,now=None):
         if service.active(db) or service.test_active or service.preview_active:return {'sessions_removed':removed}
         references.clear()
         for row in db.scalars(select(Entity)):scan(row.data)
-        if isinstance(service.store,LocalStore) and service.store.root.is_relative_to(ROOT/'data'):
-            root=service.store.root/'sha256'
-            if root.is_dir():
-                for file in root.iterdir():
-                    if file.is_symlink() or not file.is_file():continue
-                    key='sha256/'+file.name
-                    if key not in references and file.stat().st_mtime<now-86400:
-                        service.store.delete(key)
+        # 当前数据库无引用不能证明文件无主：另一运行库可能共用对象目录。
+        # 在有可验证的存储所有权之前，定时维护禁止物理回收原始对象。
         cache=project_path(service.config['cache']['root'])
         if cache.is_relative_to(ROOT/'data') and cache.is_dir():
             files=[p for p in cache.rglob('*') if p.is_file() and not p.is_symlink() and p.resolve().is_relative_to(cache)]

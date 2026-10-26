@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
 import QtMultimedia
+import QtQuick.Dialogs
 
 ApplicationWindow {
     id: root
@@ -16,6 +17,9 @@ ApplicationWindow {
     property var session: state.session
     property var current: state.current
     property var next: state.next
+    property var overlayStyle: JSON.parse(bridge.overlayStyleJson)
+    property var overlayRect: JSON.parse(bridge.overlayRectJson)
+    property bool positionEditing: false
     onClosing: function(close) { if (session && !closingAllowed) { close.accepted=false; exitDialog.open() } }
     Connections { target: bridge; function onSent() { message.clear() } }
     header: Rectangle {
@@ -48,9 +52,31 @@ ApplicationWindow {
         }
         RowLayout { Layout.fillWidth:true; Layout.fillHeight:true; spacing:18
             ColumnLayout { Layout.fillWidth:true; Layout.fillHeight:true
-                Rectangle { Layout.fillWidth:true; Layout.fillHeight:true; color:"#152d3c"; radius:8
-                    Image { anchors.fill:parent; fillMode:Image.PreserveAspectFit; cache:false; source:"image://frames/"+root.state.frame_id }
+                RowLayout { Layout.fillWidth:true
+                    Button { text:"回应弹幕样式"; onClicked: { bridge.refreshOverlayPreview(); styleDialog.open() } }
+                    Button { text:root.positionEditing ? "完成位置调整" : "拖动弹幕位置"; checkable:true; checked:root.positionEditing; onClicked:{root.positionEditing=!root.positionEditing;bridge.refreshOverlayPreview()} }
+                    Label { text:root.positionEditing ? "拖动框选区域，松开后保存" : ""; color:"#587184" }
                 }
+                Rectangle { Layout.fillWidth:true; Layout.fillHeight:true; color:"#152d3c"; radius:8
+                    Image { id:preview; anchors.fill:parent; fillMode:Image.PreserveAspectFit; cache:false; source:"image://frames/"+root.state.frame_id }
+                    Item { id:videoArea; objectName:"overlayVideoArea"; width:preview.paintedWidth; height:preview.paintedHeight; anchors.centerIn:parent
+                        Rectangle { visible:root.positionEditing; x:root.overlayRect.x*videoArea.width; y:root.overlayRect.y*videoArea.height
+                            width:root.overlayRect.width*videoArea.width; height:root.overlayRect.height*videoArea.height
+                            color:"#2257b6a5"; border.color:"#57b6a5"; border.width:2
+                            Label { visible:!root.state.overlay; anchors.centerIn:parent; text:"拖动当前回应弹幕区域"; color:"white" }
+                            MouseArea { anchors.fill:parent; cursorShape:Qt.SizeAllCursor
+                                property point startMouse
+                                property real startX
+                                property real startY
+                                onPressed:function(mouse) { startMouse=mapToItem(videoArea,mouse.x,mouse.y);startX=root.overlayRect.x;startY=root.overlayRect.y }
+                                onPositionChanged:function(mouse) { if(pressed && videoArea.width>0 && videoArea.height>0) { let p=mapToItem(videoArea,mouse.x,mouse.y);bridge.moveOverlay(startX+(p.x-startMouse.x)/videoArea.width,startY+(p.y-startMouse.y)/videoArea.height) } }
+                                onReleased:bridge.saveOverlayStyle(bridge.overlayStyleJson)
+                                onCanceled:bridge.saveOverlayStyle(bridge.overlayStyleJson)
+                            }
+                        }
+                    }
+                }
+                Label { visible:!!bridge.overlayWarning; text:bridge.overlayWarning; color:"#b23d3d"; wrapMode:Text.Wrap; Layout.fillWidth:true }
                 Label { text:"最终画布 · 原片声音不混入输出 · 镜像不重复出声"; color:"#6d8291"; font.pixelSize:12 }
                 TextArea { id:message; Layout.fillWidth:true; Layout.preferredHeight:105; placeholderText:"输入手动弹幕，Ctrl+Enter 发送；Enter 换行"; wrapMode:TextEdit.Wrap; enabled:root.session && root.session.status==="running" && root.state.connected; onTextChanged:if(text.length>500)text=text.slice(0,500)
                     Keys.onPressed: function(event) { if ((event.modifiers & Qt.ControlModifier) && (event.key===Qt.Key_Return || event.key===Qt.Key_Enter)) { if(message.text.trim().length)bridge.send(message.text);event.accepted=true } }
@@ -126,6 +152,59 @@ ApplicationWindow {
     }
     Window { id:mirror; visible:false; width:960; height:540; title:"Woai Live · 纯画面"; color:"black"
         Image { anchors.fill:parent; fillMode:Image.PreserveAspectFit; cache:false; source:mirror.visible ? "image://frames/"+root.state.frame_id : "" }
+    }
+    component StyleNumber: RowLayout {
+        required property string caption
+        required property string field
+        required property int low
+        required property int high
+        Label { text:caption; Layout.preferredWidth:130 }
+        SpinBox { from:low; to:high; value:styleDialog.draft[field]; editable:true; onValueModified:styleDialog.edit(field,value) }
+    }
+    component StyleColor: RowLayout {
+        required property string caption
+        required property string field
+        Label { text:caption; Layout.preferredWidth:130 }
+        Rectangle { width:26; height:26; color:styleDialog.draft[field]; border.color:"#8194a1"; radius:4 }
+        Button { text:styleDialog.draft[field]; onClicked:{colorPicker.field=field;colorPicker.selectedColor=styleDialog.draft[field];colorPicker.open()}
+        }
+    }
+    ColorDialog { id:colorPicker; property string field; title:"选择弹幕颜色"; onAccepted:styleDialog.edit(field,selectedColor.toString()) }
+    FontDialog { id:fontPicker; title:"选择弹幕字体"; onAccepted:styleDialog.edit("font",selectedFont.family) }
+    Dialog { id:styleDialog; objectName:"overlayStyleDialog"; title:"当前回应弹幕样式"; modal:true; anchors.centerIn:parent; width:660; height:Math.min(root.height-40,740)
+        property var draft: Object.assign({},root.overlayStyle)
+        function edit(key,value) { let updated=Object.assign({},draft);updated[key]=value;draft=updated }
+        onOpened:draft=Object.assign({},root.overlayStyle)
+        ColumnLayout { anchors.fill:parent
+            Label { text:"预览示例只在此处显示；点击保存后用于最终画面。字号以720像素画布高度为基准。"; wrapMode:Text.Wrap; Layout.fillWidth:true }
+            Image { Layout.fillWidth:true; Layout.preferredHeight:160; fillMode:Image.PreserveAspectFit; cache:false; source:styleDialog.opened ? "image://frames/overlay-sample-"+root.state.frame_id : "" }
+            ScrollView { Layout.fillWidth:true; Layout.fillHeight:true; clip:true
+                ColumnLayout { width:styleDialog.availableWidth-24; spacing:8
+                    RowLayout { Label { text:"字体"; Layout.preferredWidth:130 }
+                        TextField { text:styleDialog.draft.font||""; onTextEdited:styleDialog.edit("font",text) }
+                        Button { text:"选择"; onClicked:fontPicker.open() }
+                    }
+                    StyleNumber { caption:"字号"; field:"size"; low:12; high:96 }
+                    CheckBox { text:"加粗"; checked:styleDialog.draft.bold===true; onToggled:styleDialog.edit("bold",checked) }
+                    StyleColor { caption:"文字颜色"; field:"color" }
+                    StyleColor { caption:"描边颜色"; field:"outline_color" }
+                    StyleNumber { caption:"描边粗细（0关闭）"; field:"outline"; low:0; high:8 }
+                    StyleColor { caption:"背景颜色"; field:"background" }
+                    StyleNumber { caption:"背景不透明度 %"; field:"opacity"; low:0; high:100 }
+                    StyleNumber { caption:"背景圆角"; field:"radius"; low:0; high:60 }
+                    StyleNumber { caption:"内边距"; field:"padding"; low:0; high:48 }
+                    StyleNumber { caption:"区域宽度 %"; field:"width"; low:15; high:100 }
+                    RowLayout { Label { text:"文字对齐"; Layout.preferredWidth:130 }
+                        ComboBox { model:["左对齐","居中","右对齐"]; currentIndex:["left","center","right"].indexOf(styleDialog.draft.align); onActivated:styleDialog.edit("align",["left","center","right"][currentIndex]) }
+                    }
+                }
+            }
+            Label { visible:!!bridge.overlayWarning; text:bridge.overlayWarning; color:"#b23d3d"; wrapMode:Text.Wrap; Layout.fillWidth:true }
+            RowLayout {
+                Button { text:"保存并预览"; onClicked:bridge.saveOverlayStyle(JSON.stringify(styleDialog.draft)) }
+                Button { text:"关闭"; onClicked:styleDialog.close() }
+            }
+        }
     }
     Dialog { id:liveDialog; title:"平台接收与推流输出"; modal:true; anchors.centerIn:parent; width:720; height:600
         ColumnLayout { anchors.fill:parent; spacing:12

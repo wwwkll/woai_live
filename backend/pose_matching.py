@@ -1,12 +1,13 @@
 """轻量端点姿态建议；分数不是概率，所有结果仍需人工确认。"""
 import io
 import math
+import numpy as np
 
 import av
 from PIL import Image, ImageFilter, ImageOps
 
 
-ALGORITHM = 'regional-structure-v1'
+ALGORITHM = 'regional-structure-v2'
 MIN_SCORE = 0.80
 MIN_MARGIN = 0.035
 
@@ -47,17 +48,16 @@ def prepare(picture):
 
 
 def _region_score(a, b):
-    x, y = list(a.getdata()), list(b.getdata())
-    n = len(x)
-    mx, my = sum(x) / n, sum(y) / n
-    vx = sum((v - mx) ** 2 for v in x) / n
-    vy = sum((v - my) ** 2 for v in y) / n
+    x, y = np.asarray(a, dtype=np.float32), np.asarray(b, dtype=np.float32)
+    x, y = x - x.mean(), y - y.mean()
+    vx, vy = float(np.mean(x*x)), float(np.mean(y*y))
     if min(vx, vy) < 12:
         return None  # 平坦背景不提供姿态证据。
-    cov = sum((u - mx) * (v - my) for u, v in zip(x, y)) / n
+    cov = float(np.mean(x*y))
     correlation = max(0, cov / math.sqrt(vx * vy))
     # 去除均值以容忍曝光变化，但不独立移动每个身体部位。
-    residual = sum(abs((u - mx) - (v - my)) for u, v in zip(x, y)) / n
+    gain = min(1.5, max(.65, math.sqrt(vx / vy)))
+    residual = float(np.mean(np.abs(x - y * gain)))
     return .65 * correlation + .35 * max(0, 1 - residual / 45)
 
 
@@ -68,15 +68,17 @@ def similarity(frame, reference):
         return 0.0  # 不拉伸明显不同的构图来制造匹配。
     best = 0.0
     # 仅整体小幅平移，避免把不同姿势的局部对齐成同一姿势。
-    for dx in (-2, 0, 2):
-        for dy in (-2, 0, 2):
+    for scale in (.96, 1.0, 1.04):
+        aligned = b if scale == 1 else b.transform((64, 64), Image.Transform.AFFINE,
+            (scale, 0, 32*(1-scale), 0, scale, 32*(1-scale)), Image.Resampling.BICUBIC)
+        for dx, dy in ((x, y) for x in (-4, -2, 0, 2, 4) for y in (-4, -2, 0, 2, 4)):
             scores = []
             # 主体及手臂/躯干权重高于整图；背景与人脸一致不能决定动作。
             for box, weight in (((4, 4, 60, 60), .20),
                                 ((12, 8, 52, 60), .30),
                                 ((4, 24, 60, 60), .50)):
                 moved = tuple(v + (dx if i % 2 == 0 else dy) for i, v in enumerate(box))
-                score = _region_score(a.crop(box), b.crop(moved))
+                score = _region_score(a.crop(box), aligned.crop(moved))
                 if score is not None:
                     scores.append((score, weight))
             if scores:

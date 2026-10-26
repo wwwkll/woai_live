@@ -1,5 +1,40 @@
 # service.py
 
+## 当前行为（2026-10-26）
+
+enable_block_reason由素材列表和启用API共享，只检查普通素材失败及媒体就绪条件，移除策划采用门槛。process_asset保留已完成步骤，缺失媒体通过串行队列补齐；process_check_pending持久化，媒体线程发布后执行检查。健康白平衡不重复请求，候选允许缓存单步重试。后台检查不会替用户人工确认实际首尾。
+
+依据：视频素材交互与统一处理需求及方案（doc/版本/v0.5）。既有段落中的策划采用门槛、折叠明细和分散检查按钮由本节覆盖。
+
+## 离线ComfyUI关联
+
+2026-10-26：start取消活动comfy_job拦截，生成、未知、恢复和回收失败均不拒绝新开播；会话仍冻结开播时的现有素材池，ComfyQueue在活动会话期间暂缓推进，新成品不加入本次会话。import_item遇到带comfy_job_id的批次时使用generation_reference_snapshots，避免生成期间姿态参考变化后把当前图冒作原生成输入；媒体、反向派生、Planning关联及人工采用流程沿用。需求及恢复边界见[队列方案](../../版本/v0.5/技术方案/ComfyUI视频生成队列方案.md)；生成/恢复实机验收未执行。
+
+2026-10-25相关验证补充：首尾检查按原片、AssetEdit业务字段、归组、实际端点和姿态参考版本判断识别期间是否改变，不再因单纯媒体/口型缓存进度增加Entity.version而误报冲突。采用当前row.data合并识别结果，保留新缓存状态；源片/裁剪/姿态/人工元数据变化及已移除仍拒绝旧结果。
+
+## 反向视频与策划上传（2026-10-25）
+
+代码路径：`backend/service.py`。适用v0.5；依据《反向视频与策划上传需求/方案》。
+
+导入batch带reverse_group_id时，在同一落库事务新增稳定ID反向成员和策划关联，再分别入队；派生视频不计外部上传文件数上限。上传按目标组当前共享规则及场景填充，不重写组资料。process_media先执行reversing.prepare，再走独立白平衡/代理/口型缓存；真实模式initialize恢复带reverse_job但尚无object的未完成成员。失败重试复用原成员，自动派生组不自动启用。
+
+
+2026-10-25直播场景上下文：tick接纳直播task时，在同一事务将live_context结果放入snapshot，后续设置变更不影响旧任务；原动作目录/提示词版本/配置冻结顺序保持。
+
+## 当前场景与策划增量（2026-10-24）
+
+save_avatar仅保存当前场景，跨场景须使用专用切换接口；在原有可用素材校验后同步scene.initial_idle或legacy_scene入口，保留历史场景说明。avatar.initial_idle是当前场景兼容镜像，直播快照和既有调度继续读取该字段。
+
+当前依据：场景与策划上下文需求/方案；专项tests/test_planning_scene_h3.py及既有回归。真实模型和目标机效果待验收。
+
+人物人设图与avatar.data分离，不进入配置快照；delete_avatar在既有锁/事务内同时删除parent为该人物的avatar_image记录，底层共享对象仍由引用回收管理。上传不修改人物版本、不触发会话或生成处理。依据[人物人设图上传方案](../../版本/v0.5/技术方案/人物人设图上传方案.md)，tests/test_avatar_images.py验证。
+
+提示词管理：tick在接纳直播任务时冻结当前live模板正文与版本到snapshot；prepare按该快照和实际裁剪记忆构造prompt_messages，在调用前持久化并标记模拟状态。model_call记录任务冻结版本，不用当前全局修订替换旧任务。真实模式预算不变，模拟模式保存解释性快照不新增供应商预算失败门槛。消息正文不写普通诊断事件，随任务保留期清理；依据[方案](../../版本/v0.5/技术方案/提示词管理方案.md)，验证tests/test_prompts.py。
+
+## 多段编排间隔诊断
+
+publish_chunk合并逐句计划时，以本句全局speech_start减前句speech_end统计全部无声间隔，包含上句收尾、before和自动衔接；超过2秒在degraded中注明实际秒数及保留完整动作原因。原audio_start映射与媒体分块消费/完成规则保持。依据[多段台词与动作编排方案](../../版本/v0.5/技术方案/多段台词与动作编排方案.md)；相关核心与流式回归，真实模型短间隔效果待验收。
+
 代码路径：`backend/service.py`。适用业务版本：v0.5（MVP）。涉及媒体时协议版本为1.0。
 
 ## 职责与依据
@@ -144,3 +179,52 @@ Service继承Materials；assets/poses/groups/候选按选中场景过滤，会�
 依据同版《场景与素材白平衡方案》，验证及边界见《白平衡验证报告》。真实目标机及MuseTalk缓存性能未验收。
 
 组编辑与批量编辑共用_group_common/_apply_group，保留description与scene_id，首尾姿态必须与组同场景；批量请求拒绝其他场景组，整批事务回滚。共享规则改变后提交color_request，首次补齐参考图触发校准，已有成功版本不重复处理。
+
+## 列表反向资格
+
+assets先一次获取全部asset并调用reversing.relations，再做当前人物/场景过滤，每条结果附加can_reverse、reverse_disabled_reason和reverse_asset_ids；只在返回JSON中派生，不持久化。关联不受组、分页及启用状态影响。策划上传由enqueue统一写原片关联，不再在上传分支重复写reverse_asset_id；删除后重新查询自动恢复资格，无额外历史标志迁移。相关反向/视频组及生产回收专项使用隔离库，不访问运行媒体。
+
+## 可用性检查记录
+
+check_asset新增asset_check={state,errors,warnings}，state由现有文件/媒体/缓存就绪错误决定，非画质模型结果；顶层available/unavailable与原启用逻辑不变。错误明细供列表说明前置处理为何未就绪。人工编辑仍按原status失效规则处理，旧asset_check不独自作为可用许可。后台处理阶段进度字段继续不参与端点识别输入冲突判断；相关姿态回归覆盖。
+
+## 原片音效叠加（2026-10-26）
+
+播放音轨：完整任务和media_chunks发布可选playback_audio对象；保留segments中的原始TTS及语音时标。idle_clips额外携带reverse_job冻结来源，供工作台恢复既有反向视频音效。
+
+本轮专项与播放回归验证见业务/技术主文档；真实设备和目标机仍待验收。
+
+## 决策边界与有限返修
+
+prepare对所有模型适配器的decide结果统一调用validate_decision，按冻结目录校验后才记录完成并进入语音/编排。格式失败最多两次，第二次在临时快照加入decision_validation_feedback并由decision_messages写入user上下文，任务原快照不变，prompt_messages保留实际返修请求。ContextBudgetError和ModelRequestError不重试，model_call保留对应错误码，llm.retrying只在确实还有一次格式返修时记录。专项验证畸形结果只失败当前未开播任务、下一条消息仍ready且失败内容不入记忆，见tests/test_model_boundaries.py。
+
+## 开播条件检查
+
+start_blockers提取test_active、preview_active及已有活动会话的真实冲突；readiness返回can_start及errors，start在幂等回执之后复用相同规则。warnings/library保留配置素材诊断，ok保留完整诊断语义；预警本身不阻止开播。音色试听与编排测试使用各自明确说明。tests/test_core.py验证检查与真正开始拒绝原因一致、占用释放后可开始及已有会话阻塞。
+
+
+## 自动校正通过后的人工处理提示
+
+新增静态needs_color_review作为本片是否需要人工处理的统一判断：已人工接受及在制先排除，白平衡步骤review/failed优先提示；applied/unchanged不因保留的参考图诊断再报警；review/failed/waiting_reference待人工处理，queued/analyzing/matched等待处理或应用；旧缺状态记录有warnings时保守保留告警。public_asset新增派生color_needs_review，不改数据库和原始warnings。
+
+导入策划批次视频时调用endpoint_policy.trusted_updates，完整参考和原规则满足则写confirmed及planning_generation来源；check_asset对历史合格素材补记并跳过recognize，仍检查文件/媒体/缓存。参考快照不会随图库换图改变。组首尾/场景、视频首尾/裁剪、手动端点上传会设置endpoint_confirmation_invalidated，避免旧授权复活。更新确认后不再产生未确认警告。
+
+强制更新入口：process_asset(id,force=True)分派_force_process_asset；事务中校验素材/会话和在途处理，color_request(force=True)更新代次、清空复用候选，标记完整媒体/检查待办并排队。处理暂时停用，restore_enabled记录原状态，成功媒体发布后恢复；process_force_pending阻止旧批次auto_enable再次启用原本停用的视频，最终check_asset清除标记。普通处理保留原补缺逻辑；原片、首尾来源/人工确认、自然循环授权不重置。事件asset.force_process记录提交，不代表完成。
+
+统一更新队列：构造AssetUpdates但不另起线程，材料初始化后恢复等待记录/标记重启中断；媒体线程空闲派发一个持久化任务，成功派发后直接消费已有pipeline，避免颜色待办重复加入。媒体发布和check_asset之后reconcile，异常调用fail标记对应任务；持久化异常不会结束媒体线程。队列入口复用普通/force处理，未改变单视频接口。
+
+
+## 多素材口型描述
+
+publish_chunk原样持久化生成端lip_parts；自然句仍只有一个media_chunk和原始segments音频，所有子作业由runtime_media统一完成后再调用complete_chunk。原有消费背压仍按句段，render队列条目仍代表未完成自然句，不是服务端子job数量。首次流式判断继续使用lip_job兼容标识，不以首子job成功提前结束整个自然句。
+
+
+## 声音资料保存及分轨发布
+
+导入无音轨资料标记为no_track。普通素材编辑未提交声音字段时保留旧值，显式提交时记录人工确认或未知。完整任务与media_chunks发布保留audio_layout和original_audio_regions，播放状态将成员原声字段提供给待机选择；成员资料不随组共享字段同步。媒体、启用、口型缓存不因独立声音资料保存失效。
+
+依据：[原声控制方案](../../版本/v0.5/技术方案/原声标记与播放控制方案.md)。验证以相关隔离回归和前端类型/构建为准；真实设备、模型声音和目标机听感待验收。
+
+## 强制缓存与安全释放调度
+
+Service初始化LipCache；既有素材线程空闲时调用tick，沿用单线程串行处理。旧process_media路径同样通过LipCache.prepare传递process_force_pending，保存缓存命中/重建/代次及media_ready事件证据；初始化兼容变体和切换分辨率同步这些字段。颜色路径由Materials负责。清理独立失败不恢复已删视频，直播等占用时暂停；具体引用与重试见[lip_cache.py](lip_cache.py.md)。无新增GPU线程或数据库表。缓存专项、核心与批量回归替身通过，运行服务需重载，真实接口与磁盘回收待验收。

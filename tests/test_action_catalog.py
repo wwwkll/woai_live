@@ -5,11 +5,28 @@ import httpx
 import pytest
 
 from backend.action_catalog import build_catalog
-from backend.adapters import DeepSeek, ContextBudgetError, validate_decision
+from backend.adapters import DeepSeek, ContextBudgetError, validate_decision, SYSTEM
 from backend.choreography import plan
 from backend.config import load, validate
 from backend.database import Entity
 from test_core import client, edge, started, send, ready_task
+
+
+def test_stable_preference_precedes_freshness_but_preserves_explicit_intent():
+    import random
+    from backend.selection import choose_grouped
+    stable = edge('stable')
+    moving = edge('moving', end='B')
+    assets = [stable, moving]
+    picked, trace = choose_grouped(assets, assets, {'stable': 100}, ['stable'], random.Random(1),
+                                  prefer_stable=True)
+    assert picked['id'] == 'stable'
+    assert trace['candidates'] == ['stable', 'moving']
+    picked, _ = choose_grouped(assets, assets, {}, [], random.Random(1), prefer_stable=True,
+                              llm_score=lambda a: float(a['id'] == 'moving'))
+    assert picked['id'] == 'moving'
+    picked, _ = choose_grouped([moving], assets, {}, [], random.Random(1), prefer_stable=True)
+    assert picked['id'] == 'moving'
 
 
 def decision(action):
@@ -109,7 +126,8 @@ def test_budget_drops_old_complete_memory_but_retains_full_directory(monkeypatch
     monkeypatch.setattr(httpx, 'Client', lambda *a, **k: original(*a, transport=httpx.MockTransport(handle), **k))
     catalog = build_catalog([edge(description='完整介绍')])
     DeepSeek('http://test', 'model', 'key').decide('你好', {'persona': '', 'memory_rounds': 2,
-        'actions': catalog, 'llm_input_budget_bytes': 8192}, [{'text': '旧' * 5000}, {'text': '新记忆'}])
+        'actions': catalog, 'llm_input_budget_bytes': len(SYSTEM.encode('utf-8')) + 8192},
+        [{'text': '旧' * 5000}, {'text': '新记忆'}])
     data = json.loads(sent[0]['messages'][1]['content'])
     assert data['memory'] == [{'text': '新记忆'}] and data['actions'] == catalog
 

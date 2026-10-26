@@ -31,9 +31,24 @@ def freshness(id, count, recent):
     return penalty / (1 + count)
 
 
-def choose_grouped(options, assets, usage, recent, rng, cost=None, *, target=None, llm_score=None, scoring=None):
+def choose_grouped(options, assets, usage, recent, rng, cost=None, *, target=None, llm_score=None, scoring=None,
+                   prefer_stable=False, prefer_quiet=False):
     if not options:
         raise ValueError('没有合法视频候选')
+    preferred_options = options
+    if prefer_stable:
+        # 明确动作/组/情绪的匹配度先于稳定偏好；不越过调用方的可达性和自循环检查。
+        best_intent = max(llm_score(a) if llm_score else 1.0 for a in preferred_options)
+        stable = [a for a in preferred_options if a.get('start') and a['start'] == a.get('end')
+                  and (llm_score(a) if llm_score else 1.0) == best_intent]
+        if stable:
+            preferred_options = stable
+    if prefer_quiet:
+        quiet = [a for a in preferred_options if a.get('has_original_audio') is False
+                 and a.get('original_audio_source') in ('manual', 'no_track')]
+        if quiet:
+            preferred_options = quiet
+    preferred_ids = {a['id'] for a in preferred_options}
     weights = scoring or DEFAULT_WEIGHTS
     counts = Counter(usage) if usage else Counter(recent)
     identities = {a['id']: group_key(a) for a in assets}
@@ -51,8 +66,9 @@ def choose_grouped(options, assets, usage, recent, rng, cost=None, *, target=Non
                    'freshness': freshness(id, group_counts[id], recent_groups),
                    'duration': max(duration_fit(a, target) for a in values)}
         group_scores[id] = weighted_scores(metrics, weights['group'])
-    best = max(score['total'] for score in group_scores.values())
-    group_ids = sorted(id for id in groups if abs(group_scores[id]['total'] - best) < 1e-9)
+    eligible_groups = [id for id in groups if any(a['id'] in preferred_ids for a in groups[id])]
+    best = max(group_scores[id]['total'] for id in eligible_groups)
+    group_ids = sorted(id for id in eligible_groups if abs(group_scores[id]['total'] - best) < 1e-9)
     if cost and len(group_ids) > 1:
         costs = {id: min(cost(a) for a in groups[id]) for id in group_ids}
         best_cost = min(costs.values())
@@ -64,14 +80,16 @@ def choose_grouped(options, assets, usage, recent, rng, cost=None, *, target=Non
                    'freshness': freshness(asset['id'], counts[asset['id']], recent),
                    'duration': duration_fit(asset, target)}
         video_scores[asset['id']] = weighted_scores(metrics, weights['video'])
-    best = max(score['total'] for score in video_scores.values())
-    candidates = sorted((a for a in groups[selected_group] if abs(video_scores[a['id']]['total'] - best) < 1e-9),
+    eligible = [a for a in groups[selected_group] if a['id'] in preferred_ids]
+    best = max(video_scores[a['id']]['total'] for a in eligible)
+    candidates = sorted((a for a in eligible if abs(video_scores[a['id']]['total'] - best) < 1e-9),
                         key=lambda a: a['id'])
     if cost and len(candidates) > 1:
         best_cost = min(cost(a) for a in candidates)
         candidates = [a for a in candidates if cost(a) == best_cost]
     selected = rng.choice(candidates)
     return selected, {'candidates': [a['id'] for a in options], 'selected': selected['id'],
+        'stable_candidates': [a['id'] for a in preferred_options] if prefer_stable else [],
         'group_candidates': sorted(groups), 'selected_group': selected_group,
         'group_scores': group_scores, 'video_scores': video_scores, 'target_duration': target,
         'group_usage': {id: group_counts[id] for id in sorted(groups)},

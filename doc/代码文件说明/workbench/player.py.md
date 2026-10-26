@@ -1,5 +1,9 @@
 # player.py
 
+## 句间静音
+
+append_segment_audio(buffers, segment, pcm)按相对首句发声的audio_start填充零PCM再追加48kHz单声道S16音频，防止无声插入期间下一句提前发声。缺省偏移兼容旧顺序拼接，非法或重叠偏移报ValueError；调用方负责WAV格式校验。唯一设备与媒体消费时钟不变。专项tests/test_multi_action.py验证零PCM区间、精确时长及重叠拒绝，目标机物理音频仍待验收。依据[编排方案](../../版本/v0.5/技术方案/多段台词与动作编排方案.md)。
+
 代码路径：`workbench/player.py`。适用业务版本：v0.5（MVP）。涉及媒体时协议版本为1.0。
 
 ## 职责与依据
@@ -27,3 +31,19 @@
 ## 直播平台接收与输出（2026-10-19）
 
 新增pcmPresented信号，从消费区间复制48kHz单声道S16含待机零PCM，供推流输出，不增加音频设备。消费计数取单调最大值，修正暂停时刻采样舍入造成的一采样倒退；缓冲消费不前进时不重复发语音。测试见test_live_output及原流式回归。
+
+## 原片音效叠加（2026-10-26）
+
+播放混音：任务含playback_audio时PCM从计划0开始，旧任务继续从speech_start开始；语音展示时间标记保持不变。待机音效也经同一Player/设备和pcmPresented推流副本输出。
+
+本轮专项与播放回归验证见业务/技术主文档；真实设备和目标机仍待验收。
+
+
+## 唯一输出的原声冷却
+
+playback_segments/read_playback_wav识别tts-source-stereo-v1分轨，旧混音回退原始TTS并保留句间偏移。Player.offer在真正开始片段时调用OriginalAudioGate，tick按全局设备消费推进冷却，最终仅单声道PCM进入设备及推流。预加载不更新gate，新会话重建时钟。
+
+依据：[原声控制方案](../../版本/v0.5/技术方案/原声标记与播放控制方案.md)。验证以相关隔离回归和前端类型/构建为准；真实设备、模型声音和目标机听感待验收。
+
+
+同一会话设备重启保留剩余原声冷却，start_session接收稳定session_id；新会话才清空。

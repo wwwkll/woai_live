@@ -2,8 +2,8 @@
 
 把「MuseTalk 对口型 + GFPGAN 人脸修复」封装成本地 HTTP 服务：**入参 = 视频 + 音频，出参 = 渲染后的视频**。
 
-- 代码：`C:\models\musetalk\lipsync_service.py`
-- 启动环境：`C:\models\musetalk\env`
+- 代码：`C:\models\live-services\musetalk\lipsync_service.py`
+- 启动环境：`C:\models\live-services\musetalk\env`
 - 默认地址：`http://127.0.0.1:8770`
 - 交互式文档（FastAPI 自动生成）：`http://127.0.0.1:8770/docs`
 
@@ -21,12 +21,12 @@
 
 ```powershell
 # 1) 显存管理器
-C:\models\tts\env\Scripts\python.exe C:\models\gpu_manager.py ^
+C:\models\live-services\tts\env\Scripts\python.exe C:\models\live-services\gpu_manager.py ^
   --client tts=http://127.0.0.1:8771 ^
   --client musetalk=http://127.0.0.1:8770
 
 # 2) MuseTalk（默认懒加载）
-C:\models\musetalk\env\Scripts\python.exe -u C:\models\musetalk\lipsync_service.py ^
+C:\models\live-services\musetalk\env\Scripts\python.exe -u C:\models\live-services\musetalk\lipsync_service.py ^
   --host 127.0.0.1 --port 8770
 ```
 
@@ -42,15 +42,15 @@ C:\models\musetalk\env\Scripts\python.exe -u C:\models\musetalk\lipsync_service.
 - 被 TTS 抢占时**默认直接释放权重**，下次任务重载约 9–12 秒；启动加 `--offload-to-cpu` 才会保留 CPU 副本（32GB 内存下不推荐）。
 - 单独调试可传 `--preload` 启动即加载；`--gpu-manager ""` 可禁用管理器。
 
-> 日常启停建议用控制台：双击 `C:\models\start_control_panel.bat` → http://127.0.0.1:8773。
+> 日常启停建议用控制台：双击 `C:\models\live-services\start_control_panel.bat` → http://127.0.0.1:8773。
 > 32GB 内存下用“切到视频”独占切换（会先停掉 TTS），避免两个模型争内存；
-> 日志在 `C:\models\logs\musetalk.log`。
+> 日志在 `C:\models\live-services\logs\musetalk.log`。
 
 > 显存管理器把两个服务串行化：同一时刻只有一个模型在 GPU 上，调用顺序任意。
 > MuseTalk 稳态渲染（12fps + GFPGAN）实测 **11.3fps**，与单独运行几乎一致；
 > 模型刚重载后的第一个任务会略慢（约 6–7fps），属于 CUDA/掩码缓存冷启动。
 
-> WebRTC 预览依赖 `aiortc` + `av`（已安装在 `C:\models\musetalk\env`）：
+> WebRTC 预览依赖 `aiortc` + `av`（已安装在 `C:\models\live-services\musetalk\env`）：
 > `pip install aiortc`。未安装时服务仍可启动，仅 `/webrtc` 返回 501。
 
 ### 1.2 最简调用（本机路径）
@@ -89,7 +89,7 @@ curl -X POST http://127.0.0.1:8770/v1/jobs/upload \
 - 勾选「流式预览」后，页面用 **WebRTC** 边渲染边播，浏览器原生保证音画同步，并实时显示：渲染进度 / 服务端已写入字节 / 预览帧率
 - 渲染慢于 25fps 时服务端按实测吞吐降速推流（音轨用 `atempo` 同步拉伸），预览是慢动作但不会卡顿或错位
 - 预览结束（渲染完成）后不自动跳回开头，点「回看成品（含音轨）」以 1x 全分辨率重看
-- 页面源码：`C:\models\musetalk\static\index.html`
+- 页面源码：`C:\models\live-services\musetalk\static\index.html`
 
 ### 1.5 预缓存视频素材（可选，加速后续任务）
 
@@ -108,7 +108,7 @@ curl -X POST http://127.0.0.1:8770/v1/avatars/upload -F "video=@face.mp4"
 ```json
 {"ok":true,"key":"76175dc960d27b1b","cached":false,"seconds":58.57,
  "frames":120,"latents":120,"fps":25.0,
- "dir":"C:\\models\\musetalk\\service_data\\avatars\\76175dc960d27b1b"}
+ "dir":"C:\\models\\live-services\\musetalk\\service_data\\avatars\\76175dc960d27b1b"}
 ```
 
 - `cached: true` 表示之前已缓存过，本次**未加载模型、未占显存**，通常 100–200ms 返回。
@@ -307,7 +307,7 @@ curl -X POST http://127.0.0.1:8770/v1/avatars/upload -F "video=@face.mp4"
   "frames": 120,
   "latents": 120,
   "fps": 25.0,
-  "dir": "C:\\models\\musetalk\\service_data\\avatars\\76175dc960d27b1b"
+  "dir": "C:\\models\\live-services\\musetalk\\service_data\\avatars\\76175dc960d27b1b"
 }
 ```
 
@@ -339,6 +339,43 @@ curl -X POST http://127.0.0.1:8770/v1/avatars/upload -F "video=@face.mp4"
 ```
 
 只读目录，不加载权重；`frames` 为 `frames/` 下的文件数。
+
+#### 2026-10-26 缓存代次与引用扩展
+
+`GET /v1/capabilities` 顶层新增 `avatar_prepare_force`、`avatar_cache_inventory`、`avatar_cache_delete`，均为 true。
+
+本机路径 prepare 请求示例：
+
+```json
+{"video_path":"C:\\videos\\face.mp4","force":true,"owner_id":"woai","reference_id":"asset:123:proxy:v2"}
+```
+
+`force` 只接受 JSON 布尔，默认 false；未知字段返回 422。`owner_id` 与 `reference_id` 必须同时提供或同时省略。引用登记幂等，一个 key 可以登记多个引用。调用方身份由现有服务 Bearer 鉴权控制，owner_id 是协作客户端命名空间，不是独立账号认证凭据。
+
+成功响应保留旧字段，新增 `rebuilt`、`cache_generation`。同内容 force 保持 key，完整执行提帧、关键点/bbox、VAE 和 raw 帧构建，新代次发布成功后才返回 `cached=false, rebuilt=true`；普通命中返回原代次及 `cached=true, rebuilt=false`。旧格式无代次返回 null，不宣称已重建。
+
+构建独立代次目录，校验帧/bbox/latent/raw 一致性，原子替换 current.json；失败保留旧成功代次。当前实现等待渲染完成再重建，GPU 租约及 render_lock 等待分别限制 120 秒（不限制模型实际计算时间）。旧代次在成功发布后回收，失败的磁盘删除及崩溃遗留由每 5 秒回收器重试，重启后继续。仅支持单服务进程/单 worker 独占 data_dir，不允许多个进程共用写入。
+
+算法身份升级意味着旧算法 key 不再由普通请求自动复用；旧记录仍列入清单，归属未知，不自动删除。首次新算法请求会重新准备。原始 key 不包含 speed、文件名和路径。
+
+`GET /v1/avatars` 返回完整列表，不分页，保留 count/items；`complete=true, next_cursor=null`，扫描与缓存写入串行。每项包含 source_sha1、parameters、cache_generation、created/cached 与 last_used 时间、size_bytes、retired_bytes、total_bytes、references、ownership、delete_pending、state。总占用包含全部代次及临时构建，`statistics_complete=false`、`runtime_references=null` 明确表示暂不提供精确运行引用计数；扫描会等待正在构建的请求。服务不加载模型。历史源摘要/参数未知时返回 null。
+
+释放调用方精确引用并尝试删除：
+
+```http
+DELETE /v1/avatars/76175dc960d27b1b
+Content-Type: application/json
+
+{"cache_generation":"32位代次字符串","owner_id":"woai","reference_id":"asset:123:proxy:v2"}
+```
+
+返回 `ok,key,status,freed_bytes`。status 为 deleted、not_found、retained_shared、deferred_in_use、conflict 或 failed；冲突及失败为 ok=false。代次比较先于引用释放；释放最后一个引用后，渲染忙则持久化待删并由回收器重试，新 prepare 原子取消待删。磁盘失败不虚报 freed_bytes。unknown 归属始终保留，可通过 retained_shared 的 unknown_ownership 诊断。
+
+不带归属的 prepare/upload 和现行 jobs 客户端持久保护为 unknown（包括入队时保护已存在缓存），因此不能被其他 owner 的删除请求回收。要实现平台使用 jobs 后也能自动释放全部业务引用，还需双方扩展 jobs 的 owner/reference 契约；本版不会猜测归属或自动认领历史缓存。本平台force透传、引用映射及安全释放已按源码对齐，详见[MuseTalk缓存交接](MuseTalk强制重建素材缓存需求.md)第6、7节；真实服务启动后仍需验收。
+
+验证：test_avatar_cache.py 使用替身构建器，覆盖普通命中、强制代次、并发、失败保留、重载、共享、延迟及冲突；不代表真实 GPU 重建或吞吐验收。服务需重启后新接口才生效。
+
+本平台核对补充：prepare响应不提供reference_registered或owner/reference回显，登记结果从完整清单的references确认；其格式为[[owner_id,reference_id],...]。capabilities不提供avatar_cache_references字段。删除冲突及失败当前均可返回HTTP 200，须检查ok/status，失败原因字段为reason。
 
 ### 2.6 错误码
 
@@ -567,7 +604,7 @@ GET  /jobs/{id}/result -> 取产物
 ### 5.5 目录与产物
 
 ```
-C:\models\musetalk\
+C:\models\live-services\musetalk\
 ├── lipsync_service.py          # 服务本体
 ├── LIPSYNC_API.md              # 本文档
 ├── face_restore_fast.py        # 单独的脸部修复 CLI（复用同一套快链路）

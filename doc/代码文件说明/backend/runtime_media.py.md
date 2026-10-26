@@ -1,5 +1,11 @@
 # runtime_media.py
 
+SpeechModels.speech新增可选tts_instruct，与人物保存风格拼接；缺省仍生成“用{emotion}的语气说”。prepare_speech的串行/并行和stream_performance的逐句预取均传递本段指令；常规文件生成经PerformanceEngine传递。MiMo音色、设计描述与台词不变，指令不用于plan。test_multi_action与test_mimo_tts验证链路及旧字段兼容，真实听感待验收。
+
+## 多段无声编排
+
+依据[多段台词与动作编排方案](../../版本/v0.5/技术方案/多段台词与动作编排方案.md)。stream_performance从request.previous_asset_id开始保护跨任务重复；逐句传递上一段真实pose，中间句return_to_end=false，只有末句按请求收尾。每句before无声前缀由PerformanceEngine纳入完整底片，但位于该句speech_start之前，不送入口型服务。完整MP4和fMP4两条接口均由tests/test_multi_action.py替身覆盖，仍保留既有背压、取消、临时输入目录至任务终态的生命周期。真实模型与目标机未验收。
+
 代码路径：`backend/runtime_media.py`。适用业务版本：v0.5（MVP）。状态：逐句fMP4桥与有界句内缓冲已实现，生产共享媒体桥尚未完成。
 
 ## 职责与入口
@@ -10,7 +16,7 @@
 
 编排前复制并核对素材真实视频轨帧数，校正信息只进入计划，不静默修改持久素材版本。使用PerformanceEngine与同一编排器，真实调用保留动作随机及硬约束；逐句路径启用`minimize_tail=True`，优先选时长更接近语音的素材，并只把语音结束后的底片尾段在`choreography.fit_speed_max`内加速，口型段保持原速。跨句记录上一片段，防止未批准的同片段直接回绕。
 
-`write_plan`按source_indices解码，25fps编码；支持frame_range，仅生成发声区间底片，或replacement，把口型帧放回同一时间线。口型输入只含语音及不足一帧的对齐前缀静音；长前置过渡与无声收尾由原素材画面补全，不交神经网络处理。最终音频仍是原始逐句TTS，绝不重复或延长来填充画面。视频编码线程2、解码线程1，尺寸不同时等比留边。
+`write_plan`按source_indices解码，25fps编码；支持frame_range，仅生成发声区间底片，或replacement，把口型帧放回同一时间线。口型输入只含语音及不足一帧的对齐前缀静音；长前置过渡与无声收尾由原素材画面补全，不交神经网络处理。口型输入仍是原始逐句TTS，绝不重复或延长来填充画面；最终播放使用原片音效与TTS的独立混音。视频编码线程2、解码线程1，尺寸不同时等比留边。
 
 `pad_result_tail`核对25fps和实际帧数；仅差一帧可补末帧、不超过40ms，并写degraded；更大缺帧失败。render_performance兼容路径在完整句MP4与WAV写入BlobStore后发布；stream_performance真实路径先发布原底片和WAV，再经fMP4渐进覆盖口型帧。临时目录在缓存根下，直到API任务终态后回收。
 
@@ -94,3 +100,18 @@ Service对本地单线程TTS仍不预合成整条回复，避免首句被后句T
 逐句生成的临时usage/recent计入时间线所有实际片段（含静音连接），后续句段传递同一评分快照；不把临时计划预约写成实际消费。底片仍按具体视频与版本取帧，组不持有媒体缓存。
 
 依据：[视频组与评分调度](../../版本/v0.5/技术方案/视频组与评分调度.md)。验证见tests/test_video_groups.py及既有核心/流式回归；运行环境初始化及真实播放仍待执行。
+
+## 原片音效叠加（2026-10-26）
+
+原片音效：完整及fMP4路径在口型提交后调用attach_playback_audio生成独立playback_audio WAV；口型输入仍仅为TTS，缓存键和无声底片不变。流式混音失败走原有取消job及临时目录清理。
+
+本轮专项与播放回归验证见业务/技术主文档；真实设备和目标机仍待验收。
+
+
+## 多素材缓存复用
+
+`cached_lip_parts`仅对多段自然25fps代理生成子段映射；校验trim_start、源帧自然推进和完整语音帧范围。实际编码累积帧数确定音频切点，不能用未对齐40ms的变速pts代替。stream_performance将整句48kHz PCM切为子WAV，各自提交原代理及speed，末子段模型输入仅补不足一帧零PCM；原始播放音频不变。lip_parts保存job及半开帧范围，lip_job保留首任务兼容标识。所有子任务成功后只发布一次句段完成；共享临时目录保留至所有子任务终态，异常/取消请求回收其余任务。非法自然映射回退既有派生路径，不冒充命中。完整MP4路径未改。
+
+验证：test_live_stream的13秒真实小视频替身验证PCM逐字节重拼、合法速度、原代理路径、无派生文件和中途提交失败清理；真实MuseTalk三子任务未触发landmark准备。主观接缝和目标机实时性待验证。
+
+补充验证：分段等待第二个job失败及生成器发布后关闭时，均取消其余未完成子任务并清理共享输入；先请求所有取消，再删除对应目录。

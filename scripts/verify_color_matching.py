@@ -94,14 +94,16 @@ def run(inputs, output):
         result = colors.analyze(video, inputs/ref)
         entry = {'video': video.name, 'reference': ref, 'matching': match, 'analysis': result}
         if result['usable']:
-            color = {**result, 'matrix': 'bt601'}
+            with av.open(str(video)) as container:
+                matrix = 'bt709' if int(container.streams.video[0].codec_context.colorspace) == 1 else 'bt601'
+            color = {**result, 'matrix': matrix}
             target = output/f'real-{index+1}-corrected.mp4'
             media.normalize(video, target, resolution='original', color=color)
-            checked = colors.analyze(target, inputs/ref, centers=result['centers'])
+            checked = colors.verify_encoded(video, target, inputs/ref, result['centers'], result['gain'])
             entry['encoded'] = checked
             entry['clipping'] = colors.clipping(video, result['gain'])
-            entry['publishable'] = max(entry['clipping'].values()) <= .005
-            entry['preview_only_reason'] = None if entry['publishable'] else '新增高光裁切超过保护阈值；仅供诊断对照，生产流水线保留原片并告警'
+            entry['publishable'] = checked['usable'] and max(entry['clipping'].values()) <= .005
+            entry['preview_only_reason'] = (None if entry['publishable'] else '编码复检或新增裁切保护未通过；仅供诊断对照，生产流水线保留原片并告警')
             sheet(refs[ref], first(video), first(target), output/f'real-{index+1}.jpg', f'Real {index+1} - diagnostic preview; safety check required')
         report['real'].append(entry)
         print(f'real {index+1}: {result["state"]}', flush=True)
@@ -119,9 +121,9 @@ def run(inputs, output):
             entry['passed'] &= entry['gain_error'] < .06
             target = output/f'{mode}-corrected.mp4'
             media.normalize(video, target, resolution='original', color={**result, 'matrix': 'bt601'})
-            checked = colors.analyze(target, inputs/reference_name, centers=result['centers'])
+            checked = colors.verify_encoded(video, target, inputs/reference_name, result['centers'], result['gain'])
             entry['encoded'] = checked
-            entry['passed'] &= checked.get('before_delta_e76', 100) < 3
+            entry['passed'] &= checked['usable'] and checked['encoded_delta_e76'] < 3
             sheet(refs[reference_name], first(video), first(target), output/f'{mode}.jpg', mode)
         report['synthetic'].append(entry)
         print(f'{mode}: {result["state"]} pass={entry["passed"]}', flush=True)

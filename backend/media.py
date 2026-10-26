@@ -3,6 +3,8 @@ import io
 import re
 import subprocess
 import tempfile
+import shutil
+import time
 from pathlib import Path
 import imageio_ffmpeg
 import av
@@ -68,11 +70,13 @@ def normalize(source, target, timeout=900, resolution='1080p', color=None):
         matrix = color.get('matrix', 'bt601')
         if matrix not in ('bt601', 'bt709'):
             raise ValueError('不支持的校色色彩矩阵')
-        color_filter = (f'scale=in_color_matrix={matrix},format=rgb24,'
-                        + lut_filters(color['gain'], color.get('transfer', 'srgb')) + ',')
+        color_filter = (f'scale=in_color_matrix={matrix},format=gbrp16le,'
+                        + lut_filters(color['gain'], color.get('transfer', 'srgb'), bit_depth=16) + ',')
     filters = f"{color_filter}fps=25,{scale}scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1"
     if color:
-        filters += ',scale=out_color_matrix=bt709:out_range=tv,format=yuv420p'
+        # 编码器会读取帧级色彩元数据；仅命令行标记无法覆盖继承的BT.709传递函数。
+        filters += (',scale=in_range=pc:out_color_matrix=bt709:out_range=tv,format=yuv420p'
+                    ',setparams=range=limited:color_primaries=bt709:color_trc=iec61966-2-1:colorspace=bt709')
     command = [ffmpeg(), '-y', '-v', 'error', '-i', str(source), '-map', '0:v:0',
                '-vf', filters, '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20',
                '-pix_fmt', 'yuv420p', '-fps_mode', 'cfr', '-movflags', '+faststart', str(target)]
@@ -103,7 +107,61 @@ def probe(path):
         if not 0 < fps <= 240 or not 0 < duration <= 3600 or width * height > 3840 * 2160:
             raise ValueError('素材超出MVP媒体限制')
         return {'width': width, 'height': height, 'fps': fps, 'source_duration': duration,
-                'duration': duration, 'frame_count': count}
+                'duration': duration, 'frame_count': count, 'has_audio_track': bool(container.streams.audio)}
+
+
+def reverse_video(source, target, *, start=0, end=None, timeout=900, cancelled=lambda: False):
+    """磁盘暂存25fps原始帧后逐帧逆序编码；内存只持有单帧，不倒放音轨。"""
+    import numpy as np
+    info = probe(source)
+    with av.open(str(source)) as source_container:
+        source_context = source_container.streams.video[0].codec_context
+        source_transfer = int(source_context.color_trc)
+        source_primaries = int(source_context.color_primaries)
+    end = info['duration'] if end is None else min(end, info['duration'])
+    if not 0 <= start < end:
+        raise ValueError('倒放裁剪范围无效')
+    width, height = info['width'] // 2 * 2, info['height'] // 2 * 2
+    frame_bytes = width * height * 3
+    deadline = time.monotonic() + timeout
+    with tempfile.TemporaryDirectory(prefix='reverse-', dir=Path(target).parent) as temp:
+        raw = Path(temp) / 'frames.rgb'
+        if shutil.disk_usage(temp).free < frame_bytes * (int((end-start)*25)+2) * 1.2:
+            raise ValueError('倒放暂存磁盘空间不足，请缩短素材或释放缓存磁盘空间')
+        command = [ffmpeg(), '-y', '-v', 'error', '-ss', str(start), '-i', str(source),
+                   '-t', str(end-start), '-map', '0:v:0', '-vf', f'fps=25,scale={width}:{height},setsar=1',
+                   '-an', '-pix_fmt', 'rgb24', '-f', 'rawvideo', str(raw)]
+        try:
+            result = subprocess.run(command, capture_output=True, timeout=timeout)
+        except subprocess.TimeoutExpired as exc:
+            raise ValueError('倒放解码超时') from exc
+        if result.returncode:
+            raise ValueError('倒放解码失败：'+result.stderr.decode('utf-8', 'replace')[-200:])
+        count = raw.stat().st_size // frame_bytes
+        if not count or raw.stat().st_size % frame_bytes:
+            raise ValueError('倒放帧数据不完整')
+        with raw.open('rb') as handle, av.open(str(target), 'w') as output:
+            stream = output.add_stream('libx264', rate=25)
+            stream.width, stream.height, stream.pix_fmt = width, height, 'yuv420p'
+            stream.codec_context.colorspace = 1
+            stream.codec_context.color_trc = source_transfer
+            stream.codec_context.color_primaries = source_primaries
+            stream.codec_context.color_range = 1
+            stream.options = {'crf': '20', 'preset': 'veryfast'}
+            for index in range(count-1, -1, -1):
+                if cancelled() or time.monotonic() > deadline:
+                    raise ValueError('倒放已取消或超时，可重建缓存重试')
+                handle.seek(index * frame_bytes)
+                frame = av.VideoFrame.from_ndarray(np.frombuffer(handle.read(frame_bytes), dtype=np.uint8)
+                                                  .reshape(height, width, 3), format='rgb24')
+                frame = frame.reformat(format='yuv420p', dst_colorspace='ITU709',
+                                       src_color_range='JPEG', dst_color_range='MPEG')
+                frame.colorspace = 1
+                frame.color_range = 1
+                frame.pts = count-1-index
+                for packet in stream.encode(frame): output.mux(packet)
+            for packet in stream.encode(): output.mux(packet)
+    return probe(target)
 
 
 def endpoint(path, seconds, store):

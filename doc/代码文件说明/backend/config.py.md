@@ -1,5 +1,9 @@
 # config.py
 
+ComfyUI增量：validate调用comfy_runtime.settings核对可选comfyui配置。本机HTTP地址、布尔开关、GPU编号、有限正数监控窗口及启动参数结构非法时拒绝；旧配置缺少该段兼容并默认关闭生成。完整默认值及语义见[队列方案](../../版本/v0.5/技术方案/ComfyUI视频生成队列方案.md)。
+
+2026-10-24隔离修正：development=True（--simulation）除了SQLite和local存储，还固定使用data/simulation/objects及data/simulation/cache，避免模拟空库与正式MySQL共用原始媒体/运行缓存。不自动移动旧模拟数据；正式配置路径不变。依据[媒体目录隔离与误删防护](../../版本/v0.5/技术方案/媒体目录隔离与误删防护.md)，test_core验证隔离路径。
+
 代码路径：`backend/config.py`。适用业务版本：v0.5（MVP）。涉及媒体时协议版本为1.0。
 
 ## 职责与依据
@@ -20,3 +24,5 @@ load、validate、database_url；默认值来自config/config.example.json。相
 ## F06完整目录与输入预算
 
 models.llm.input_budget_bytes为可选基础设施字段，旧配置缺省32000；明确填写时只接受8192～4194304整数，不接受布尔/小数。运行中不热重载，后续接纳任务冻结配置；字节预算不是供应商token容量。 验证见tests/test_action_catalog.py及原核心/评分回归；真实模型和目标机待验收。
+
+validate增加models.llm.planning_timeout_seconds，可省略回退120；必须为30～600整数，拒绝布尔/小数/字符串。只影响后续策划HTTP等待，不改直播默认30秒或输入预算。样例与公共配置说明同步，私有配置未修改；测试覆盖边界非法值。

@@ -1,5 +1,23 @@
 # materials.py
 
+## 当前行为（2026-10-26）
+
+reusable_media_candidate校验原片、裁剪、分辨率、颜色代次与请求签名并确认对象存在。转码和编码后复检完成即持久化候选代理/参数/颜色/步骤；缓存失败后复用候选，输入改变重新计算；完整发布后清除候选。既有递归引用扫描覆盖候选，失败保持旧成功版本且记录具体阶段。
+
+依据：视频素材交互与统一处理需求及方案（doc/版本/v0.5）。既有段落中的策划采用门槛、折叠明细和分散检查按钮由本节覆盖。
+
+## 真实功能验收修复（2026-10-25）
+
+显式重建缓存失败时，即使保存旧proxy，也必须将新queued/transcoding任务结束为media_state=failed、写media_error/error；允许对口型的成员同时lip_cache_state=failed。从ready发起的白平衡重校准失败仍保留旧完整成功状态和文件。实际服务不可达复现永久queued，新增回归覆盖恢复行为；真实运行服务修复待用户重启。
+
+2026-10-25直播场景上下文：新增live_context供直播预览和真实接纳任务共用，按当前数字人与冻结开播场景返回身份、场景名称/服装外貌/背景、当前场景姿态文字；历史场景读legacy_scene。不附带图片对象或URL。
+
+## 当前场景与策划增量（2026-10-24）
+
+场景保存支持appearance/background（各4000字符）、名称校验、同人物重名检查及可选实体version冲突检查；__legacy__编辑历史场景说明。select_scene按场景保存并恢复initial_idle，旧历史入口保留在avatar.legacy_scene，避免切换清空。场景编辑仍受会话锁约束，媒体归类/白平衡链路沿用原实现。
+
+当前依据：场景与策划上下文需求/方案；专项tests/test_planning_scene_h3.py及既有回归。真实模型和目标机效果待验收。
+
 代码路径：`backend/materials.py`。适用版本：v0.5。状态：已实现开发版，真实MuseTalk与目标机待验收。
 
 ## 职责与依据
@@ -20,6 +38,27 @@
 
 同场景重复归类是无副作用操作，不清空组规则。
 
-## 自定义采样位置
+## 场景统一采样位置
 
-自定义位置保存在素材color_centers；request_color保存前校验四点、当前已保存起始动作及reference_checksum，缺少或过期引用409且不更改代次。显式改点强制从原片重建，输入签名和版本指纹含位置，完成后原子发布；事件asset.color_regions_saved。跨场景移动清空位置，会话只读和失败保留旧版本继续适用。
+`scene_color_centers`按人物/场景读取共享位置，历史场景读avatar.legacy_scene；`color_request`将共享位置冻结到素材color_centers及请求签名，已发布成功版本仍不因普通图片/动作编辑而改变。`save_scene_sampling`一次事务核对四点、人物/场景、展示图pose_id/reference_checksum、会话锁及全场景在制状态，保存共享设置并给全部未移除成员强制写重校准待办，提交后逐个排队。无图成员保留waiting_reference并走原色处理。新上传和单条重试均读取共享位置；旧独立改点请求409，单条无请求体重试保留。事件scene.color_regions_saved不含凭据。
+
+批量保存逐成员原子发布，不保证全场景同时完成；部分失败保留该成员旧完整版本。全帧/中央主体过曝保护仍有效。覆盖共享更新、未来导入、跨场景不改、过期图回滚、默认恢复、会话只读及旧入口拒绝；用户当前样片、真实模型/目标机效果待复验。
+
+## 分阶段结果与复检
+
+process_color_media独立保存media_steps（white_balance/transcode/store_proxy/lip_cache/publish）与media_failure_stage，步骤由pending/processing到ready/review/skipped/failed，转码published区分候选完成与已发布，白平衡verified区分仅分析与已复检。progress在短事务内核对素材未移除和当前代次后更新步骤；耗时工作仍在锁外。
+
+编码后调用verify_encoded，沿用源PTS及可靠区域，不再对代理重新拟合筛帧；报告保存encoded_delta_e76/encoded_p95/encoding_error_p95/encoded_invalid_ratio/encoded_frames。转码/缓存异常只标对应步骤，不把白平衡报告统一改成failed；复检失败才标白平衡失败，原有review原因保留。aggregate media_state仍表示整套是否可用，旧成功版本不受新候选失败破坏，不发布半套文件；事件asset.color_failed附stage。无新增DDL、模型服务调用或配置开关。真实缓存停用由用户保留，本轮验证只使用替身及离线文件。
+
+## 人工接受与原色继续
+
+review_color(asset_id,version,mode)在锁/事务内核对会话、版本、实体/源文件及无处理待办；current要求ready代理并stat文件，保存color_review后沿用完整旧版本；original若ready原色可复用则直接接受，否则写color_media_pending并排队无color转码，完整发布后置applied。失败原子回退不变，不自动启用。color_review_key绑定源对象/场景/裁剪/场景centers；普通检查跳过已接受输入，force或输入变更清除选择，跨场景移动明确清空。color_analysis仍保存原失败/告警；事件asset.color_reviewed记录处置。version过期或在制返回409，无新DDL。专项覆盖接受后启用/不重试、原色不走分析、输入失效、会话/过期/在制拒绝及坏文件不可绕过。
+
+
+## v7首尾色调保护
+
+color_request除起始图外冻结同人物/场景结束姿态图片到color_end_reference，待办签名覆盖end及end_reference。新分析传end_reference，生成color_version保存冻结结束图，编码复检使用该快照而非查询当前结束图。没有结束图时兼容旧入口，不伪造双端验证；成功版本仍不因图片编辑自动重算，force才重建，直播会话保护保持。
+
+## 颜色媒体口型缓存接入
+
+process_color_media通过LipCache.prepare登记代理引用，并按冻结snapshot.process_force_pending传递force；已转码候选重试同样保留强制语义。发布的当前版本及分辨率variant保存lip_cache_cached/rebuilt/generation，color_published事件带证据；skipped时证据置空，不把模拟当重建。prepare异常沿用既有失败/旧版本保留与候选重试规则。tests/test_lip_cache.py隔离候选验证，真实服务待联调。

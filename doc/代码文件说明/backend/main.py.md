@@ -1,5 +1,45 @@
 # main.py
 
+## 当前行为（2026-10-26）
+
+素材GET新增group_counts与abnormal筛选；启用读取Service统一阻塞原因，策划来源不再检查采用状态。新增单条/批量process接口及asset_ids交集；批量启用跳过状态已一致项。原check/cache接口兼容保留。删除沿用原活动会话和兜底保护，策划页复用同一入口。
+
+依据：视频素材交互与统一处理需求及方案（doc/版本/v0.5）。既有段落中的策划采用门槛、折叠明细和分散检查按钮由本节覆盖。
+
+## 素材批量处理与概览（2026-10-25）
+
+新增`POST /api/assets/batch/check`、`/api/assets/batch/cache`、`/api/assets/batch/enabled`。三者共用`batch_scope_rows`，按`avatar_id`、关键词、用途、可用状态、情绪、启用筛选、批次、白平衡告警及可选`group_ids`重新解析素材范围，不接收前端素材编号清单，避免绕过筛选或陈旧勾选。批量检查逐条调用既有`check_asset`，单条异常只记入`failed`；批量缓存只对`needs_media_rebuild`命中的素材调用`retry_media`，已就绪缓存计入`skipped`；批量启停校验布尔值后逐条复用`enabled`，被拒绝原因放入`skipped`。`GET /api/assets`在原返回中增加`counts`（总数、已启用、待检查、待缓存、白平衡需复查），并把共用判定抽为`needs_media_rebuild`/`has_color_warning`。
+
+白平衡诊断与告警不参与启用判断：`enabled`仍只校验导入失败、媒体就绪及策划采用等既有条件。批量接口按范围串行执行，长任务仍由后台流水线处理，不声称事务原子。
+
+## 无人工策略确认与前端生产闭环（2026-10-25）
+
+策划cards查询新增exclude_discarded布尔参数（默认false兼容旧客户端），新前端日常查询传true；stable batch_index及分页按过滤后的数据返回。import-batch兼容无body旧请求，支持新body {version}，通过ImportPrepare严格校验实体版本，幂等回执绑定请求版本。
+
+策划成品enabled=true增加来源批次/当前策略修订、素材实际confirmed和planning_asset accepted检查；采用不隐式启用，普通外部素材原启用规则保留。未改控制鉴权、服务生命周期或真实生成配置。Planning/ComfyQueue的生产校验已取消人工confirmed_revision前置，仍完整校验当前内容及快照；接口替身闭环见tests/test_planning_production.py。
+
+
+## ComfyUI后端队列
+
+2026-10-25新增ComfyQueue实例与/api/comfyui路由，app.state.comfy_queue供隔离测试。生命周期在Service/Planning初始化后恢复队列，enabled且background时启动独立执行及显卡线程；停止时先等待ComfyQueue退出再关闭Service数据库。所有写接口沿用控制令牌和Origin/Host检查。前端接入见顶部更新；默认不启用生成，预检只读，真实提交及恢复未执行。依据[队列方案](../../版本/v0.5/技术方案/ComfyUI视频生成队列方案.md)，tests/test_comfyui.py验证接口及权限。
+
+## 反向视频与策划上传（2026-10-25）
+
+代码路径：`backend/main.py`。适用v0.5；依据《反向视频与策划上传需求/方案》。
+
+POST /api/assets/{id}/reverse使用ReverseRequest严格字段验证，调用reversing.create只创建倒放任务、独立组并入队，沿用控制令牌与直播编辑锁；实际耗时处理在后台。既有import-batch/upload/cache路由复用，不新增视频生成外部接口。
+
+
+## 当前场景与策划增量（2026-10-24）
+
+场景POST/PUT接收appearance/background和编辑version，__legacy__为历史说明编辑标识；策划批次列表与卡片列表按数字人/当前场景隔离。既有模型调用仍由Planning管理，不在HTTP路由直接生成视频。
+
+当前依据：场景与策划上下文需求/方案；专项tests/test_planning_scene_h3.py及既有回归。真实模型和目标机效果待验收。
+
+人物人设图：GET/POST /api/avatars/{id}/images提供列表与单张原样上传，多选由前端逐张提交；GET /api/avatars/{id}/images/{image_id}/file在核对人物归属后返回原图及实际MIME，使用inline文件名响应。复用已有控制令牌，不调用参考姿态图片转码入口。依据[人物人设图上传方案](../../版本/v0.5/技术方案/人物人设图上传方案.md)，tests/test_avatar_images.py验证。
+
+提示词管理入口：GET /api/prompts返回两套模板与辅助说明，PUT /api/prompts/{id}保存带版本的修订，GET history查最近50版，POST preview只做本地拼接，GET traces及单记录详情展示调用前消息快照。复用现有Host/Origin和写入控制令牌，不创建新模型或读取供应商密钥。id白名单与请求字段由prompts的Pydantic类型校验，业务ValueError沿用409。依据[提示词管理方案](../../版本/v0.5/技术方案/提示词管理方案.md)，专项tests/test_prompts.py；真实部署待验收。
+
 代码路径：`backend/main.py`。适用业务版本：v0.5（MVP）。涉及媒体时协议版本为1.0。
 
 ## 职责与依据
@@ -85,6 +125,47 @@ create_app持有Planning实例并暴露app.state.planning；服务初始化后�
 
 ## 自定义采样位置
 
-POST /api/assets/{id}/white-balance兼容无请求体的既有重试，新增可选WhiteBalanceSettings传入自定义位置及参考图来源；沿用活动会话只读检查，委托request_color校验和排队。
+POST /api/assets/{id}/white-balance保留无请求体重试，携带centers的旧独立改点请求返回409。POST /api/avatars/{id}/scenes/{scene_id}/white-balance使用WhiteBalanceSettings设置四个统一位置，委托save_scene_sampling核对人物/场景、展示图校验和、会话锁及在制状态后批量排队；历史场景路径__legacy__映射空scene_id，缺少centers返回409，坐标格式错误返回422。
 
 素材查询可同时使用batch_id、group_id与color_warning，保持当前场景隔离。姿态新建与更新都只在同人物同场景内检查名称唯一，允许不同场景使用同名动作并编辑其说明。
+
+## 白平衡人工处理接口
+
+POST /api/assets/{id}/white-balance/review使用WhiteBalanceReview，传version及current/original，委托review_color保存人工选择或排队原色处理。现有enabled入口不新增白平衡门槛，仍检查导入失败、媒体就绪及策划采用等；人工处理不修改这些门槛。assets的color_warning筛选/计数改为未人工接受的告警，普通列表保留诊断和color_review字段。409表示会话只读、过期或处理状态冲突，422表示输入格式不合法。
+
+
+## 换图后使用最新参考图
+
+姿态换图接口跳过removed视频，防止逻辑删除的素材复活；相关策划通过Planning.current_refs同步新首尾图，保留状态和文字修订。其他端点已无效的历史策划不阻断换图保存，下次生产仍拒绝缺图。不会改写已提交任务快照。
+
+
+## 自动校正通过后的人工处理提示
+
+has_color_warning改为调用Service.needs_color_review。顶部counts.color_warning、color_warning_count、白平衡告警筛选、available/abnormal及批量范围采用同一语义；自动已应用/无需校正的参考图诊断提示不再计作本视频未处理异常，已人工接受仍排除。不重校色、不改启用。
+
+批量处理新增force严格布尔参数，true必须显式传非空asset_ids/group_ids，不能以空选择触发全库。选中项继续与当前筛选及人物/场景取交集，逐项记录processed/failed。GET assets的force_process_supported能力标记供前端阻止向旧后端提交会被忽略的force。普通请求保持兼容。
+
+统一批量更新：POST /assets/batch/process的queue:true需要Idempotency-Key，范围解析后调用asset_updates.submit返回持久化批次回执；queue类型严格校验，省略保留旧客户端直调。GET /assets/update-queue读取真实状态、批次进度及历史；GET assets增加update_queue_supported能力标记，防止旧后端忽略新参数。force的显式选中要求和筛选交集仍适用。
+
+
+## 多素材口型子流
+
+受控live_media接口新增可选整数part，仅索引已接纳media_chunk.lip_parts；负数、越界和缺失列表拒绝，仍校验控制令牌、当前/next、代次与会话故障状态。无part保留lip_job单流行为。不得将客户端参数作为上游job或URL。专项测试验证旧代次/缺令牌拒绝及part映射。
+
+
+## 原声独立保存与补齐接口
+
+PUT /api/assets/{id}/original-audio按OriginalAudioEdit版本、停播及源文件存在检查保存视频级资料，写审计/旧元数据，不触发媒体或口型重建。POST /api/assets/original-audio/backfill限当前人物/场景、停播后补齐。沿用控制鉴权、Origin/Host约束与原事务处理；旧版本或已移除视频明确失败。
+
+依据：[原声控制方案](../../版本/v0.5/技术方案/原声标记与播放控制方案.md)。验证以相关隔离回归和前端类型/构建为准；真实设备、模型声音和目标机听感待验收。
+
+
+## 网页直接启动与窗口复用
+
+新增POST /api/workbench/open，通过app.state.workbench_launcher调用固定启动器，沿用Host/Origin/本机令牌限制。存储故障状态仍可打开工作台查看，不调用service.unlocked，不修改会话或触发模型。
+
+依据：[开发部署说明](../../版本/v0.5/技术方案/开发部署说明.md)。输入输出、依赖和异常按上文入口约定；18项启动/稳定性回归通过，前端类型/构建通过，真实Windows前台展示及目标机待验收。
+
+## 口型缓存诊断与释放API
+
+新增GET /api/lip-cache（当前服务完整远端清单及本库绑定）、GET /api/lip-cache/bindings（只读本库状态，服务离线也可查看）、POST /api/lip-cache/reconcile（至多执行一个安全引用释放/未知结果恢复）。复用现有本地控制令牌保护；不接受任意key或服务URL来删除，操作对象只来自平台已登记绑定。模拟模式不查询/删除真实缓存；远端无能力明确失败。已按迁移后服务源码快照对齐实际字段，待运行服务联调；接口暂未新增前端页面。

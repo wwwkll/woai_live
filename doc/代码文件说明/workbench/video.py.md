@@ -23,3 +23,8 @@ open新增stream_url、headers、speech_frames和startup_ms。以ExitStack管理
 开流与读取共用open的stream_timeout参数（默认30秒），避免PyAV探测等待首个媒体包时被固定5秒提前中断；等待仍有界。
 
 流式调用传入计划duration。完整解码后最后一帧覆盖计划出口不足一帧的余量，并将available_until对齐计划终点；缺口大于1920采样则报底片缺帧，禁止将明显截断冒充完整。
+
+
+## 多子段解码
+
+open可选stream_parts：校验半开帧范围连续且覆盖speech_frames，按底片帧号进入对应子段时给受控URL追加part索引，关闭前一HTTP容器、重置该段last_lip及缺帧计数，打开下一独立视频轨。帧输出PTS继续使用原底片，整句启动阈值、像素预算和唯一音频来源不变。各子段只允许末尾缺一帧，明显缺帧失败；不在素材边界重复整个音视频或插待机。test_live_stream用两个独立HTTP视频轨验证红/蓝帧与1920tick连续PTS；真实主观嘴形接缝待验收。

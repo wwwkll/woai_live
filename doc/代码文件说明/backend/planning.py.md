@@ -1,5 +1,55 @@
 # planning.py
 
+## 当前行为（2026-10-26）
+
+cards与detail排除已removed的视频，成品计数及has_asset按存续视频计算，删除后两处列表同步。asset_summary也拒绝移除素材。旧planning_asset与采用接口保留历史兼容，当前前端没有采用/不采用和启停操作，旧状态不作为素材启用条件。
+
+依据：视频素材交互与统一处理需求及方案（doc/版本/v0.5）。既有段落中的策划采用门槛、折叠明细和分散检查按钮由本节覆盖。
+
+## 生产校验与人工确认解耦（2026-10-25）
+
+production_script统一执行场景、废弃、参考图、Script字段/组及完整FL2VA校验，export/import_batch/review及ComfyQueue复用。confirmed_revision保留仅供旧客户端/历史读取，不再是生产门槛；旧confirm/select/waiting仍兼容，但新前端不调用confirm。新restore只恢复discarded为draft，恢复后由用户决定是否生成。
+
+discard_waiting在已有服务锁/事务内移除该卡queued任务并更新全局队列version；人工废弃和模型deletes均调用，后续事务失败会连同取消一起回滚，ACTIVE任务仍禁止废弃。cards可选排除废弃，索引不复用。
+
+import_batch可选version防止多窗口旧成品落到新版；新Receipt存request.version与response，同键异参拒绝，并兼容既有无包装回执。导入批次记录内容修订，固定正反组追加保持原规则。采用仍要求素材实际确认、来源修订等于当前修订及当前组一致，不自动启用。测试使用隔离库及真实小MP4/远端替身，非目标机验收。
+
+
+## 真实功能验收修复（2026-10-25）
+
+真实功能验收修复：asset_summary为策划列表/详情中的成品提供当前group_name/group_description，不依赖页面缓存目录；旧组已编辑时显示最新资料。缺失组仍返回空名，未关联素材仍兼容。
+
+## ComfyUI生成锁
+
+2026-10-25起，revise、人工action和模型删除调用comfy_queue.assert_card_editable。准备/提交/回执未知/执行/回收/回收失败/恢复中的卡片不可修改或放弃，模型整批修改仍原子回滚；queued卡片修订后由队列执行前拒绝旧版本。Planning本身继续只负责策划及导入，远端生成由独立队列负责。现有import_batch被队列复用，生成批次另冻结首尾参考图；需求、API与验证见[队列方案](../../版本/v0.5/技术方案/ComfyUI视频生成队列方案.md)。
+
+## 反向视频与策划上传（2026-10-25）
+
+代码路径：`backend/planning.py`。适用v0.5；依据《反向视频与策划上传需求/方案》。
+
+Script增加reversible及reverse_name/description/category/emotion/allow_speech；缺省兼容旧卡片，可反向时验证独立反向资料及衔接组禁说话。import_group_id/reverse_group_id持久固定弱关联；首次创建采用策略元数据，后续只追加，不比较原策略资料决定是否重建。上传batch快照保存双组ID。review按来源批次两个组之一与当前共享字段核对，仍检查人物、实际端点确认及剧本确认版本。模型上下文提供双组关联，返修和落库校验识别已有弱关联。initialize追加反向协议到已保存自定义提示词并通过PromptEdit/save保留历史、幂等升级，不覆盖其原正文。
+
+
+2026-10-25错误兼容修正：normalize_model_result仅移除顶层且精确值为json_object的type传输标记，返回新对象不改原始结果；其余未知顶层/嵌套字段仍由Strict拒绝。validation_attempts保留原result和normalizations，供审计。字段错误反馈改为路径明确的中文，模式/总数错误分开说明。
+
+本轮原始清单复核补齐：旧记录无prompt_format且prompt/说明为空、reason含中文时，同样保存原版本后将理由整理为group_description，完整文本留legacy_description；避免仅由界面回退显示，保留幂等迁移与新版确认规则。
+
+## 当前直播首尾帧适配（2026-10-25）
+
+运行规范改为doc/公共/提示词规范/直播素材首尾帧策划技能.md及配套模板，旧短剧原文只保留追溯。默认版本planning-06-live-fl2va；不传图片，所有底素材无对白/旁白/演唱，allow_speech仅控制后续直播对口型。首行明确Picture 1=0.00秒首帧、Picture 2=实际总时长尾帧，三个字段为integrated_multimodal_description、overall_soundscape、non_diegetic_music，不再要求分镜表/语速/六字段。校验顺序、时间一致、两个端点、单一Shot 1、锁定与无对白/禁乐标记，保留最多两次返修。旧脚本不自动改写；导出复核新格式，附generation_mode=FL2VA及frame_inputs两个角色槽位，同一姿态也保留首尾两个槽位。该说明覆盖下文旧原文注入/六字段约定。对应专项测试与前端构建验证，真实H3效果待人工验收。
+
+## 当前场景与策划增量（2026-10-24）
+
+当前协议增加edit_one和deletes，统一avatar/scene/全部场景姿态文字及工具说明，不向模型传图片、URL或对象元数据。允许端点仍由brief限定。模型结果先检查模式/目标/版本、Script及H3，真实模式最多两次返修，validation_attempts记录结果/错误/实际反馈；传输失败不重试。整批事务落库、删除置discarded并保留历史和媒体，单条修改只能更新指定id。旧无H3标记中文提示词一次迁移为说明，原文及版本完整保留，清除确认；新卡片/修订带prompt_format，避免重启误改新草稿。详情/列表提供validation_errors，确认阶段强制H3检查，人工可暂存空prompt。
+
+当前依据：场景与策划上下文需求/方案；专项tests/test_planning_scene_h3.py及既有回归。真实模型和目标机效果待验收。
+
+当前对话列表修改：auto允许新增/修改/删除混合，edit_list只修改/删除，PlanResult.updates元素为card_id/version/完整Script。接纳上下文提供稳定batch_index及冻结版本；详情与筛选列表提供相同序号。结果在单事务内验证范围、重复、快照/当前版本、合法字段及数量（总增删改≤10/新增≤批次候选数/批次≤100），复用revise原位更新并保留历史；已确认或已有成品的策略变为draft、清除确认，成品文件与原版本链接不变。原expand/revise范围不扩大。mock模式明确模拟当前首条修改，非语义理解证据。tests/test_planning.py覆盖多条/历史/确认/跨对话/冲突/原子回滚与混合新增。
+
+H3短剧增量：SYSTEM由planning_prompt导入，保持原导出接口。Script.prompt最大20000字符，仍与group_description分离，不增加结构字段、图片输入或外部生成调用；卡片保存、确认、版本与成品关联保持原流程。默认策划规则升级及源模板适配见[短剧H3策划规则](../../公共/提示词规范/短剧H3策划规则.md)，tests/test_planning.py验证新默认与长文稿读写。模拟输出仍是明确标识的流程替身，不冒充H3模型生成。
+
+提示词管理：launch读取planning当前模板并随planning_job冻结prompt_content、prompt_version、完整system/user消息和prompt_simulation；run从该任务读取正文传给DeepSeek.structured，因此运行中编辑不改写旧请求。用户上下文与原策划字段保持，旧记录缺省回退内置SYSTEM；任务快照不包含凭据，模拟消息明确不代表真实调用。依据[方案](../../版本/v0.5/技术方案/提示词管理方案.md)，tests/test_prompts.py验证运行中编辑与实际传参一致。
+
 代码路径：backend/planning.py。适用版本：v0.5已确认F03；开发实现，真实模型质量待验证。
 
 ## 职责与依据
@@ -34,3 +84,24 @@ tests/test_planning.py共15项覆盖状态、引用、版本、幂等、并发�
 依据同版《场景与素材白平衡方案》，验证及边界见《白平衡验证报告》。真实目标机及MuseTalk缓存性能未验收。
 
 group_rules同时纳入剧本group_description与批次scene_id，保持生成提示词、组动作描述的区分，并按冻结场景校验既有组及成品。
+
+新任务冻结request_timeout_seconds（models.llm.planning_timeout_seconds缺省120）；run按快照创建DeepSeek，普通直播请求不受影响。失败保存安全error_code、异常类型及cause类型，已知ModelRequestError显示具体消息；ContextBudgetError单独标CONTEXT_BUDGET_EXCEEDED，未知内部异常固定脱敏。传输错误不进入3次内容返修循环、不自动HTTP重试、不写半份策略；原消息/策略保留。旧任务通用错误不能反推出原异常。测试使用隔离库与Fake Vault/MockTransport，生产只做一次轻量服务检查，未重试用户实际策划。
+
+
+## 换图后使用最新参考图
+
+current_refs在人物、场景、首尾姿态及图片存在校验后，将卡片使用的首尾参考图同步为姿态最新图片；仅实际图片对象变化时保存planning_revision并更新references，不改文字、script_revision或废弃状态。导出持有service.lock及事务。原引用快照留在历史修订，已提交ComfyUI任务仍读取自己的冻结快照。缺图、跨人物/场景继续拒绝。
+
+
+## 安静稳定素材规则
+
+inventory读取当前人物/场景跨批次策划及非移除素材，按组折叠关联，只发送基础字段、当前版成品数和未知声音标记。普通策划省略当前卡片prompt/process/constraints；显式编辑保留原稿。跨批次仅只读，不改变原编辑授权、预算和事务校验。
+
+验证：相关策划、提示词、动作目录回归；真实模型与目标机效果待验收。
+
+
+## 声音库存与精确版本补齐
+
+Script含预期原声字段。record_upload、initialize/backfill_audio通过生成任务snapshot或精确script_revision读声音意图，无法匹配不采用新稿。无音轨可确认，提示词永远只标推断；失败/移除记录跳过，人工值保留。补齐写asset_audio_revision而不改文件、状态或启用。inventory组内按成员提供四字段摘要，未归组策划提供预期，不传完整声音剧本文稿。
+
+依据：[原声控制方案](../../版本/v0.5/技术方案/原声标记与播放控制方案.md)。验证以相关隔离回归和前端类型/构建为准；真实设备、模型声音和目标机听感待验收。

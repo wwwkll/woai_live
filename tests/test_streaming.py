@@ -113,6 +113,7 @@ def test_first_sentence_plays_before_second_tts_finishes(client, tmp_path, monke
         eventually(lambda: pending_stream(client, message))
         task = offered(client)
         assert not task['generation_complete'] and len(task['media_chunks']) == 1
+        assert task['media_chunks'][0]['playback_audio']['checksum']
         assert consume(client, session, task, task['media_chunks'][0]).status_code == 200
         assert client.service.status()['current']['status'] == 'playing'
         assert client.service.status()['session']['memory'] == []
@@ -358,6 +359,8 @@ def test_workbench_consumes_each_sentence_once_with_local_timestamps(client, tmp
     bridge.timer.stop()
     original_offer = bridge.player.offer
     def offer(task, pcm):
+        if 'chunk_index' not in task:
+            return original_offer(task, pcm)
         started.append(task['chunk_index'])
         if task['chunk_index'] == 0:
             # 确认工作台已经开始首句之后，才允许后句TTS返回。
@@ -507,6 +510,7 @@ def test_workbench_does_not_restart_idle_after_staged_task_activates(client, tmp
         bridge.staged_ready_flag = True
         bridge.idle_clip = {'id': 'idle', 'start': 'P', 'end': 'P', 'duration': 10}
         bridge.idle_started = time.monotonic() - 11
+        bridge.player.played = 11 * 48000
         bridge.video_mode = 'idle'
         bridge.video.done = True
         calls = []
@@ -557,7 +561,12 @@ def test_workbench_returns_to_idle_after_playback_failure(client, tmp_path, monk
         monkeypatch.setattr(bridge, 'load_object', lambda obj, callback: callback(Path('idle.mp4')))
         stopped = []
         monkeypatch.setattr(bridge.video, 'stop', lambda: stopped.append(1))
+        import numpy as np
         bridge.fail('流式口型缓冲超时')
+        deadline = time.monotonic() + 2
+        while bridge.video_mode != 'idle' and time.monotonic() < deadline:
+            app.processEvents()
+            time.sleep(.01)
         assert bridge.task_id is None and bridge.video_mode == 'idle'
         assert bridge.idle_clip and bridge.idle_clip['id'] == 'idle' and not stopped
         assert bridge.state['overlay'] == ''

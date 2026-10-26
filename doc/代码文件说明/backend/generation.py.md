@@ -1,5 +1,7 @@
 # generation.py
 
+句段可选tts_instruct仅传给models.speech，保留在输出句段；缺省继续三参数调用以兼容旧适配。plan仍只使用原emotion/action，语气文字不参与评分。test_multi_action验证语气逐段传递且同种子计划与原逻辑一致；真实听感待验收。
+
 代码路径：`backend/generation.py`。适用业务版本：v0.5（MVP）。涉及媒体时协议版本为1.0。
 
 ## 职责与依据
@@ -12,7 +14,7 @@ PerformanceRequest包含配置版本、音色、句段、起止状态与随机�
 
 ## 验证与限制
 
-取消在句段边界及规划前检查，迟到结果由业务层再校验。独立调用测试不创建会话/任务或记忆。PerformanceEngine按一次请求内的首段动作/情绪和recent调用编排器；多段请求的逐段动作由runtime_media逐句调用plan完成，不能在完整表演兼容路径中声称每段都采用各自动作。逐句lip_jobs的帧数与音频对齐；真实口型通过runtime_media在完整时间线上生成后播放。
+取消在句段边界及规划前检查，迟到结果由业务层再校验。独立调用测试不创建会话/任务或记忆。PerformanceEngine按每段动作/情绪与实际音频时长逐次调用编排器，支持段前before无声动作，维护真实姿态、近期成员与使用次数。中间句不强制回待机，末句根据return_to_end收尾；相邻姿态不匹配拒绝计划。逐句lip_jobs的帧数与音频对齐，静音不计入语音样本；真实口型仍由runtime_media逐句生成后播放。
 
 ## 编排输入与近期片段（2026-10-17）
 
@@ -29,3 +31,5 @@ PerformanceRequest 增加 previous_asset_id，跨句保护禁止自行回绕的�
 PerformanceRequest新增可选scoring配置快照，generate透传给plan。请求action支持组意图；返回时间线保留组编号和两层评分证据。独立调用缺省使用默认权重；不从播放设备推断已播。
 
 依据：[视频组与评分调度](../../版本/v0.5/技术方案/视频组与评分调度.md)。验证见tests/test_video_groups.py及既有核心/流式回归；运行环境初始化及真实播放仍待执行。
+
+多段增量依据：[多段台词与动作编排方案](../../版本/v0.5/技术方案/多段台词与动作编排方案.md)。PerformanceRequest.return_to_end缺省true；plan.speech_start/end为整条发声外包区间，audio_start含真实无声间隔，lip_jobs逐句保存PTS而非把空隙当语音。长于2秒的句间间隔记录degraded。专项tests/test_multi_action.py，真实模型与目标机未验收。

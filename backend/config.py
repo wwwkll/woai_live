@@ -19,14 +19,21 @@ def load(path=None, development=False):
         config['app']['mode'] = 'simulation'
         config['database'] = {'driver': 'sqlite', 'path': './data/development.sqlite3'}
         config['storage']['driver'] = 'local'
+        config['storage']['local_root'] = './data/simulation/objects'
+        config['cache']['root'] = './data/simulation/cache'
     validate(config)
     return config
 
 
 def validate(config):
+    from .comfy_runtime import settings as comfy_settings
+    comfy_settings(config)
     budget = config['models']['llm'].get('input_budget_bytes', 32000)
     if type(budget) is not int or not 8192 <= budget <= 4194304:
         raise ValueError('models.llm.input_budget_bytes须为8192～4194304的整数')
+    planning_timeout = config['models']['llm'].get('planning_timeout_seconds', 120)
+    if type(planning_timeout) is not int or not 30 <= planning_timeout <= 600:
+        raise ValueError('models.llm.planning_timeout_seconds须为30～600秒的整数')
     counts={'imports':('max_batch_files','concurrency'),'scheduler':('candidate_limit','prepare_slots','render_ahead'),
             'logging':('queue_capacity',),'app':('port',),
             'media':('width','height','video_slots','audio_slots','fps_num','fps_den','sample_rate','channels',

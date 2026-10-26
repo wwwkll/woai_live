@@ -329,6 +329,28 @@ def test_empty_install_and_security(client):
     assert client.get('/api/avatar',headers={'Host':'evil.example'}).status_code==403
 
 
+@pytest.mark.parametrize('occupied,reason', [('test_active', '请先退出编排测试'),
+                                           ('preview_active', '请先结束音色试听')])
+def test_start_check_reports_the_same_blocker_as_start(client, occupied, reason):
+    seed(client)
+    setattr(client.service, occupied, True)
+    try:
+        check = client.get('/api/sessions/check').json()
+        assert not check['can_start'] and check['errors'] == [reason]
+        result = client.post('/api/sessions/start', headers={'Idempotency-Key': 'blocked-check'})
+        assert result.status_code == 409 and reason in result.text
+    finally:
+        setattr(client.service, occupied, False)
+    assert client.get('/api/sessions/check').json()['can_start']
+
+
+def test_start_check_reports_existing_session(client):
+    started(client)
+    check = client.get('/api/sessions/check').json()
+    assert not check['can_start'] and any('已有活动会话' in e for e in check['errors'])
+    assert client.post('/api/sessions/start', headers={'Idempotency-Key': 'second'}).status_code == 409
+
+
 def test_multiple_avatars_isolate_data_and_freeze_session(client):
     seed(client)
     default = client.get('/api/avatars').json()[0]
@@ -862,6 +884,23 @@ def test_retention_preserves_assets_and_active_session(client):
         assert db.get(Entity,'a') is not None and db.get(Entity,new['id']).status=='running'
 
 
+def test_simulation_storage_isolated_and_maintenance_keeps_foreign_objects(client, tmp_path, monkeypatch):
+    import os
+    from backend import maintenance
+    from backend.storage import LocalStore
+    cfg = load(development=True)
+    assert cfg['storage']['local_root'] == './data/simulation/objects'
+    assert cfg['cache']['root'] == './data/simulation/cache'
+    monkeypatch.setattr(maintenance, 'ROOT', tmp_path)
+    store = LocalStore(tmp_path / 'data' / 'objects')
+    client.service.store = store
+    obj = store.put(io.BytesIO(b'object-referenced-by-another-database'), 100)
+    old = time.time() - 3 * 86400
+    os.utime(store.path(obj['key']), (old, old))
+    maintenance.maintain(client.service)
+    assert store.path(obj['key']).read_bytes() == b'object-referenced-by-another-database'
+
+
 def test_logging_error_does_not_block_safe_end(client):
     started(client)
     client.app.state.runtime_error='模拟日志故障'
@@ -991,7 +1030,7 @@ def test_overlay_toggle_and_silent_tail_do_not_complete_early(client):
 
 def test_fault_ack_retains_latest_fully_consumed_segment(client,monkeypatch):
     session=started(client)
-    segments=[{'id':i,'text':'完整句子','emotion':'平静','action':{}} for i in (1,2)]
+    segments=[{'id':i,'text':'完整句子','emotion':'平静','action':{'category':'普通说话'}} for i in (1,2)]
     monkeypatch.setattr(client.service.mock,'decide',lambda *args,**kwargs:{'decision':'reply','segments':segments})
     send(client);task=ready_task(client);client.service.tick()
     first_end=task['plan']['speech_start']+task['segments'][0]['sample_count']

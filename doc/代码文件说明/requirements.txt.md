@@ -10,6 +10,8 @@
 
 固定FastAPI/SQLAlchemy/Alembic/PySide6/FFmpeg/PyAV等版本；不包含GPU模型的整套依赖。安装到本项目.venv。
 
+MySQL使用PyMySQL[rsa]==1.1.2，安装其cryptography认证支持，兼容MySQL的sha256_password/caching_sha2_password完整认证流程；缺少该依赖会在启动数据库连接时失败。锁定文件同时固定cryptography/cffi/pycparser的已解析版本。2026-10-24已补齐本机环境并验证现有配置只读连接与数据库修订0003；不改变数据库账号或认证方式。
+
 ## 验证与限制
 
 已安装并执行API测试、Vue外的Python功能与Qt启动检查；完整已解析依赖在requirements.lock.txt，模型独立环境尚未锁定。

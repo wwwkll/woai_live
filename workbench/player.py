@@ -5,6 +5,33 @@ import struct
 import time
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtMultimedia import QAudioFormat, QAudioSink, QMediaDevices, QtAudio
+from backend.original_audio import OriginalAudioGate, AUDIO_LAYOUT, COOLDOWN_SAMPLES
+
+
+def playback_segments(task):
+    """新双通道对象保留分轨；旧混音不可安全拆开，回退原始TTS。"""
+    if task.get('playback_audio') and task.get('audio_layout') == AUDIO_LAYOUT:
+        task['_tts_only'] = False
+        return [{'audio': task['playback_audio']}]
+    task['_tts_only'] = True
+    return list(task.get('segments', []))
+
+
+def read_playback_wav(wav, task):
+    channels = 2 if task.get('audio_layout') == AUDIO_LAYOUT and not task.get('_tts_only') else 1
+    if (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) != (48000, channels, 2):
+        raise ValueError('播放音频格式不兼容')
+    return wav.readframes(wav.getnframes())
+
+
+def append_segment_audio(buffers, segment, pcm):
+    """句段相对首句音频的偏移包含显式静音，不能直接拼接并提前念下一句。"""
+    filled = sum(len(part) for part in buffers) // 2
+    start = segment.get('audio_start', filled)
+    if type(start) is not int or start < filled:
+        raise ValueError('句段音频时间重叠或偏移非法')
+    buffers.append(b'\0' * ((start - filled) * 2))
+    buffers.append(pcm)
 
 
 class Player(QObject):
@@ -34,18 +61,29 @@ class Player(QObject):
         self.processed_us = None
         self.video_limit = None
         self.output_consumed = 0
+        self.original_audio_gate = OriginalAudioGate()
+        self.audio_session_id = None
+        self.audio_restart_deadline = None
         self.timer = QTimer(self)
         self.timer.setInterval(20)
         self.timer.timeout.connect(self.tick)
 
-    def start_session(self):
+    def start_session(self, session_id=None):
         if self.running:
             return
+        if session_id != self.audio_session_id:
+            self.audio_restart_deadline = None
+        self.audio_session_id = session_id
         self.started = time.monotonic()
         self.submitted = 0
         self.base = 0
         self.played = 0
         self.output_consumed = 0
+        self.original_audio_gate = OriginalAudioGate()
+        if self.audio_restart_deadline is not None:
+            remaining = max(0, self.audio_restart_deadline - time.monotonic())
+            if remaining:
+                self.original_audio_gate.last_end = round(remaining * 48000) - COOLDOWN_SAMPLES
         if not self.software_clock:
             fmt = QAudioFormat()
             fmt.setSampleRate(48000)
@@ -75,7 +113,13 @@ class Player(QObject):
         self.audio = pcm
         # 已提交窗口不可撤回；任务从下一可写位置开始，不覆盖旧PCM。
         self.base = self.submitted if not self.software_clock else round((time.monotonic() - self.started) * 48000)
-        self.audio_start = task['plan']['speech_start']
+        self.audio_start = 0 if task.get('playback_audio') else task['plan']['speech_start']
+        if task.get('_tts_only'):
+            self.audio_start = task['plan']['speech_start']
+        elif task.get('audio_layout') == AUDIO_LAYOUT:
+            self.audio, task['original_audio_decisions'] = self.original_audio_gate.mix(
+                pcm, task.get('original_audio_regions', []), self.base, self.output_consumed, self.submitted)
+            self.audio_start = 0
         self.played = 0
         self.last_advance = time.monotonic()
 
@@ -145,6 +189,7 @@ class Player(QObject):
                 self.submitted += written // 2
         # 暂停时刻与累计暂停时长分别取样，软件钟舍入可能差一个采样；消费位置不得倒退。
         consumed = max(self.output_consumed, consumed)
+        self.original_audio_gate.observe(consumed)
         # 输出副本取设备已经消费的样本区间，不能重播底片原音轨或另开TTS。
         # 缓冲暂停时消费位置不前移，推流端保持画面并填明确静音。
         begin, end = self.output_consumed, consumed
@@ -190,6 +235,9 @@ class Player(QObject):
                 'sink_error': self.sink.error().value if self.sink else None}
 
     def stop(self):
+        if self.running and self.original_audio_gate.last_end is not None:
+            remaining = max(0, self.original_audio_gate.last_end + COOLDOWN_SAMPLES - self.output_consumed)
+            self.audio_restart_deadline = time.monotonic() + remaining / 48000
         self.timer.stop()
         if self.sink:
             self.sink.reset()

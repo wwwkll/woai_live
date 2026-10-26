@@ -16,14 +16,17 @@ from PySide6.QtGui import QGuiApplication, QDesktopServices, QImage, QPainter, Q
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkRequest, QNetworkReply
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickImageProvider
+from concurrent.futures import ThreadPoolExecutor
 from backend.config import ROOT
 from backend.protocol import SharedRing
 from backend.selection import choose_grouped
 from backend.video_groups import group_key
-from .player import Player
+from .player import Player, append_segment_audio, playback_segments, read_playback_wav
 from .video import VideoFrames
 from .ownership import PlayerOwner, PlayerBusy
+from .activation import serve_activation
 from .streaming import StreamOutput
+from . import overlay as overlay_style
 
 
 class Frames(QQuickImageProvider):
@@ -31,9 +34,10 @@ class Frames(QQuickImageProvider):
         super().__init__(QQuickImageProvider.Image)
         self.image = QImage(1280, 720, QImage.Format_ARGB32)
         self.image.fill(QColor('#172c3b'))
+        self.sample = self.image.copy()
 
     def requestImage(self, id, size, requestedSize):
-        return self.image.copy()
+        return (self.sample if id.startswith('overlay-sample') else self.image).copy()
 
 
 class Bridge(QObject):
@@ -45,6 +49,9 @@ class Bridge(QObject):
     def __init__(self, frames, software_clock=False):
         super().__init__()
         self.frames = frames
+        self.overlay_path = ROOT / 'data' / 'workbench-overlay.json'
+        self.overlay_style, self.overlay_warning = overlay_style.load(self.overlay_path)
+        self.overlay_rect = dict(x=.05, y=.72, width=.9, height=.12)
         self.ring = None
         self.network = QNetworkAccessManager(self)
         self.token = ''
@@ -402,7 +409,7 @@ class Bridge(QObject):
             self.changed.emit()
             return
         if session and session['status'] != 'faulted':
-            self.player.start_session()
+            self.player.start_session((self.state.get('session') or {}).get('id'))
         if not session or session['status'] == 'faulted':
             self.player.stop()
             self.task_id = None
@@ -412,7 +419,7 @@ class Bridge(QObject):
             self.loading = True
             # 完整模拟句段的受控WAV对象；不经JSON传PCM。
             buffers = []
-            segments = list(task['segments'])
+            segments = playback_segments(task)
             def fetch_next():
                 if not segments:
                     self.task_id = task['id']
@@ -422,9 +429,7 @@ class Bridge(QObject):
                 segment = segments.pop(0)
                 def got(content):
                     with wave.open(io.BytesIO(content), 'rb') as wav:
-                        if (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) != (48000, 1, 2):
-                            raise ValueError('音频格式不兼容')
-                        buffers.append(wav.readframes(wav.getnframes()))
+                        append_segment_audio(buffers, segment, read_playback_wav(wav, task))
                     fetch_next()
                 self.request('/objects/' + segment['audio']['checksum'], callback=got, raw=True)
             fetch_next()
@@ -466,8 +471,10 @@ class Bridge(QObject):
                 self.mayClose.emit()
             return
         if session['status'] == 'faulted':
-            # 运行故障按业务规则尽量保持可用待机；保留错误提示，允许检查后恢复或结束。
-            self.player.stop()
+            # 故障待机也使用设备消费时钟；不能每次轮询重置其音轨。
+            if self.task_id or self.epoch != session['epoch']:
+                self.player.stop()
+            self.player.start_session((self.state.get('session') or {}).get('id'))
             self.drop_staged()
             self.drop_next()
             self.pending_media = self.stream_active = self.stream_id = self.task_id = None
@@ -491,7 +498,7 @@ class Bridge(QObject):
             self.idle_recent, self.idle_use = [], {}
             self.loading = False
             self.idle_pose = session['cursor']
-        self.player.start_session()
+        self.player.start_session((self.state.get('session') or {}).get('id'))
         if not task and self.next_ready:
             # 当前回复已消费完，服务端正在把下一条提升为current；保持最后画面，不插待机。
             QTimer.singleShot(80, self.poll)
@@ -515,7 +522,7 @@ class Bridge(QObject):
                 self.fail('真实任务缺少口型视频')
                 return
             def video_loaded(path):
-                buffers, segments = [], list(task['segments'])
+                buffers, segments = [], playback_segments(task)
                 def fetch_next():
                     if not self.valid_media(task, epoch):
                         self.loading = False
@@ -528,9 +535,7 @@ class Bridge(QObject):
                     segment = segments.pop(0)
                     def audio_loaded(audio):
                         with wave.open(str(audio), 'rb') as wav:
-                            if (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) != (48000, 1, 2):
-                                raise ValueError('真实音频格式不兼容')
-                            buffers.append(wav.readframes(wav.getnframes()))
+                            append_segment_audio(buffers, segment, read_playback_wav(wav, task))
                         fetch_next()
                     self.load_object(segment['audio'], audio_loaded)
                 fetch_next()
@@ -584,13 +589,13 @@ class Bridge(QObject):
             chunk = chunks[self.stream_next]
             view = {**task, 'plan': chunk['plan'], 'segments': chunk['segments'],
                     'video': chunk['video'], 'chunk_index': chunk['index'], 'chunk_offset': chunk['offset']}
-            view.update({k: chunk[k] for k in ('lip_job', 'lip_first_frame', 'lip_last_frame') if k in chunk})
+            view.update({k: chunk[k] for k in ('lip_job', 'lip_parts', 'lip_first_frame', 'lip_last_frame', 'playback_audio', 'audio_layout', 'original_audio_regions') if k in chunk})
             self.loading = True
             epoch, begin = self.epoch, time.monotonic()
             def loaded_video(path):
                 if not self.valid_media(view, epoch):
                     return
-                buffers, segments = [], list(view['segments'])
+                buffers, segments = [], playback_segments(view)
                 def fetch_next():
                     if not self.valid_media(view, epoch):
                         return
@@ -609,9 +614,7 @@ class Bridge(QObject):
                     segment = segments.pop(0)
                     def audio_loaded(audio):
                         with wave.open(str(audio), 'rb') as wav:
-                            if (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) != (48000, 1, 2):
-                                raise ValueError('真实音频格式不兼容')
-                            buffers.append(wav.readframes(wav.getnframes()))
+                            append_segment_audio(buffers, segment, read_playback_wav(wav, view))
                         fetch_next()
                     self.load_object(segment['audio'], audio_loaded)
                 fetch_next()
@@ -688,14 +691,14 @@ class Bridge(QObject):
             return
         view = {**pending, 'plan': chunk['plan'], 'segments': chunk['segments'],
                 'video': chunk['video'], 'chunk_index': chunk['index'], 'chunk_offset': chunk['offset']}
-        view.update({k: chunk[k] for k in ('lip_job', 'lip_first_frame', 'lip_last_frame') if k in chunk})
+        view.update({k: chunk[k] for k in ('lip_job', 'lip_parts', 'lip_first_frame', 'lip_last_frame', 'playback_audio', 'audio_layout', 'original_audio_regions') if k in chunk})
         epoch = self.epoch
         self.next_loading = True
         def loaded_video(path):
             if not self.valid_next(view, epoch):
                 self.drop_next()
                 return
-            buffers, segments = [], list(view['segments'])
+            buffers, segments = [], playback_segments(view)
             def fetch_next():
                 if not self.valid_next(view, epoch):
                     self.drop_next()
@@ -708,9 +711,7 @@ class Bridge(QObject):
                 segment = segments.pop(0)
                 def audio_loaded(audio):
                     with wave.open(str(audio), 'rb') as wav:
-                        if (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) != (48000, 1, 2):
-                            raise ValueError('真实音频格式不兼容')
-                        buffers.append(wav.readframes(wav.getnframes()))
+                        append_segment_audio(buffers, segment, read_playback_wav(wav, view))
                     fetch_next()
                 self.load_object(segment['audio'], audio_loaded)
             fetch_next()
@@ -738,6 +739,7 @@ class Bridge(QObject):
         staged.open(path, stream_url=url, headers='x-control-token: ' + self.token + '\r\n',
                     duration=task['plan']['end_pts'] / 48000,
                     speech_frames=(task['lip_first_frame'], task['lip_last_frame']),
+                    stream_parts=task.get('lip_parts'),
                     startup_ms=stream_settings.get('startup_ms', 1000),
                     stream_timeout=stream_timeout)
 
@@ -782,6 +784,7 @@ class Bridge(QObject):
         staged.open(path, stream_url=url, headers='x-control-token: ' + self.token + '\r\n',
                     duration=task['plan']['end_pts'] / 48000,
                     speech_frames=(task['lip_first_frame'], task['lip_last_frame']),
+                    stream_parts=task.get('lip_parts'),
                     startup_ms=stream_settings.get('startup_ms', 1000),
                     stream_timeout=stream_timeout)
         return True
@@ -891,12 +894,13 @@ class Bridge(QObject):
         identities = [{'id': id, **value} for id, value in labels.items()] or clips
         clip, trace = choose_grouped(options, identities, usage, self.idle_recent, random,
             cost=(lambda a: (a.get('purpose') != 'transition', a['duration'])) if bridging else None,
-            target=3.0, scoring=self.state.get('selection_weights'))
+            target=3.0, scoring=self.state.get('selection_weights'), prefer_stable=True, prefer_quiet=True)
         clip, epoch = {**clip, 'selection_id': uuid.uuid4().hex, 'choice': trace}, self.epoch
         self.idle_clip, self.idle_started = clip, None
         def loaded(path):
             if self.epoch != epoch or self.idle_clip != clip:
                 return
+            clip['_pcm'] = b'\0' * (round(clip['duration'] * 48000) * 2)
             self.video_mode = 'idle'
             self.video.open(path, clip.get('trim_start') or 0, clip['duration'])
         self.load_object(clip.get('proxy') or clip['object'], loaded)
@@ -905,6 +909,8 @@ class Bridge(QObject):
         if generation != self.video.generation:
             return
         if self.video_mode == 'idle':
+            if not self.idle_clip or '_pcm' not in self.idle_clip:
+                return
             if self.idle_started is None and self.idle_clip:
                 clip = self.idle_clip
                 usage = (self.state.get('session') or {}).get('usage', {})
@@ -915,6 +921,8 @@ class Bridge(QObject):
                         'start': clip['start'], 'end': clip['end'], 'duration': clip['duration'],
                         'selection_id': clip['selection_id'], 'choice': clip['choice']})
             self.idle_started = time.monotonic()
+            self.player.start_session((self.state.get('session') or {}).get('id'))
+            self.player.offer({'plan': {'speech_start': 0, 'end_pts': round(self.idle_clip['duration'] * 48000)}}, self.idle_clip.pop('_pcm', b''))
             self.media_warning = ''
         elif self.pending_media and self.video_mode == 'task' and self.staged_video is None:
             task, pcm, _, epoch = self.pending_media
@@ -953,10 +961,10 @@ class Bridge(QObject):
         if self.state.get('simulation') is not False or not self.epoch or self.task_id:
             return
         if self.idle_clip and self.idle_started is not None:
-            pts = round((time.monotonic() - self.idle_started) * 48000)
+            pts = self.player.played
             self.video.present(pts)
             self.draw(pts)
-            if self.video.done and pts >= self.idle_clip['duration'] * 48000:
+            if self.video.done and pts >= round(self.idle_clip['duration'] * 48000):
                 self.idle_pose = self.idle_clip['end']
                 self.last_idle = self.idle_clip['id']
                 self.idle_clip = None
@@ -1088,15 +1096,14 @@ class Bridge(QObject):
         else:
             painter.drawText(margin, round(100 * scale), '静音待机模拟' if self.state.get('session') else '尚未开始 · 请先完成后台配置')
         overlay = self.state.get('overlay', '')
+        # 示例单独绘制，不进入最终输出、镜像或推流。
+        self.frames.sample = image.copy()
+        sample_painter = QPainter(self.frames.sample)
+        self.overlay_rect = overlay_style.paint(sample_painter, overlay or '弹幕样式预览：今天有什么优惠？',
+                                               width, height, self.overlay_style)
+        sample_painter.end()
         if overlay:
-            top = round(260 * scale)
-            box = max(24, min(round(80 * scale), height - top - 8))
-            painter.fillRect(margin - 2, top, width - 2 * (margin - 2), box, QColor(0, 0, 0, 170))
-            painter.setPen(QColor('white'))
-            inset = max(4, round(10 * scale))
-            painter.drawText(margin + inset, top + max(3, round(9 * scale)),
-                             width - 2 * margin - 2 * inset, box - max(3, round(9 * scale)),
-                             0x1000, overlay)
+            self.overlay_rect = overlay_style.paint(painter, overlay, width, height, self.overlay_style)
         painter.end()
         # 全分辨率画布按需扩容共享槽位；镜像只读取安全显示副本。
         need = width * height * 4
@@ -1109,6 +1116,42 @@ class Bridge(QObject):
         self.frames.image = QImage(pixels, width, height, QImage.Format_ARGB32).copy()
         self.ring.release(descriptor)
         self.frame_id += 1
+
+    @Property(str, notify=changed)
+    def overlayStyleJson(self):
+        return json.dumps(self.overlay_style, ensure_ascii=False)
+
+    @Property(str, notify=changed)
+    def overlayRectJson(self):
+        return json.dumps(self.overlay_rect)
+
+    @Property(str, notify=changed)
+    def overlayWarning(self):
+        return self.overlay_warning
+
+    @Slot(str)
+    def saveOverlayStyle(self, payload):
+        try:
+            value = overlay_style.normalize(json.loads(payload))
+            self.overlay_style = overlay_style.save(self.overlay_path, value)
+            self.overlay_warning = ''
+            self.draw(self.player.played)
+        except (OSError, ValueError, TypeError, AttributeError) as exc:
+            self.overlay_warning = '弹幕样式保存失败：' + str(exc)
+        self.changed.emit()
+
+    @Slot(float, float)
+    def moveOverlay(self, x, y):
+        self.overlay_style = overlay_style.normalize({**self.overlay_style,
+            'x': max(0, min(1 - self.overlay_rect['width'], x)),
+            'y': max(0, min(1 - self.overlay_rect['height'], y))})
+        self.draw(self.player.played)
+        self.changed.emit()
+
+    @Slot()
+    def refreshOverlayPreview(self):
+        self.draw(self.player.played)
+        self.changed.emit()
 
     def progress(self, pts, quality):
         current, session = self.state.get('current'), self.state.get('session')
@@ -1301,9 +1344,11 @@ def run(args):
         bridge.close()
         return 1
     bridge.mayClose.connect(app.quit)
+    activation = serve_activation(ROOT, engine.rootObjects()[0], app)
     if args.smoke_test:
         QTimer.singleShot(1500, app.quit)
     code = app.exec()
+    activation.close()
     bridge.close()
     return code
 

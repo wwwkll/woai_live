@@ -21,6 +21,7 @@ from PIL import ImageOps
 from .adapters import resample_wav
 from .generation import PerformanceEngine
 from .media import probe
+from .source_audio import attach_playback_audio
 from .mimo_tts import validate_voice
 
 
@@ -42,7 +43,7 @@ class SpeechModels:
     def __init__(self, tts, snapshot, report=lambda *args: None):
         self.tts, self.snapshot, self.report = tts, snapshot, report
 
-    def speech(self, text, voice, emotion):
+    def speech(self, text, voice, emotion, tts_instruct=None):
         params = self.snapshot.get('voice_params', {})
         options = {k: params[k] for k in ('gender', 'age', 'language', 'seed', 'temperature',
                    'top_k', 'top_p', 'repetition_penalty', 'do_sample') if k in params}
@@ -54,7 +55,7 @@ class SpeechModels:
             actual_voice, style = voice, params.get('instruct')
         with stage(self.report, 'tts.request'):
             data, _ = self.tts.synthesize(text, voice=actual_voice or None,
-                                         instruct='；'.join(filter(None, [style, '用' + emotion + '的语气说。'])), **options)
+                                         instruct='；'.join(filter(None, [style, tts_instruct or '用' + emotion + '的语气说。'])), **options)
         with stage(self.report, 'audio.resample'):
             wav = resample_wav(data)
         with wave.open(io.BytesIO(wav), 'rb') as reader:
@@ -197,6 +198,38 @@ def stable_lip_source(timeline, assets, store, cache_root, frame_range, cancelle
     return path, 1.0
 
 
+def cached_lip_parts(timeline, assets, store, frame_range):
+    """按底片实际输出帧拆分多素材口型；不改变语音或动作路径。
+
+    仅接受每段从代理第0帧自然推进的25fps素材。返回空列表时沿用兼容路径；
+    裁剪/内部循环等不能冒充原代理映射。边界以write_plan累加的帧数为准，
+    不能用变速后未必对齐40ms的segment.pts代替实际编码帧边界。
+    """
+    by_id = {a['id']: a for a in assets}
+    parts, cursor = [], 0
+    for segment in timeline['segments']:
+        indices = segment.get('source_indices') or []
+        begin, end = max(cursor, frame_range[0]), min(cursor + len(indices), frame_range[1])
+        if begin < end:
+            asset = by_id[segment['asset_id']]
+            speed = float(segment.get('speed', 1))
+            count = end - cursor
+            last = int(asset.get('frame_count') or 0) - 1
+            expected = [min(last, int(n * speed + 1e-9)) for n in range(count)]
+            if (segment.get('mode') != 'lip' or begin != cursor or last < 0
+                    or abs(float(asset.get('fps') or 0) - 25) > 1e-6
+                    or asset.get('trim_start', 0) != 0 or indices[:count] != expected):
+                return []
+            parts.append({'source': Path(store.path(media_object(asset)['key'])),
+                          'speed': speed, 'first_frame': begin, 'last_frame': end})
+        cursor += len(indices)
+    if (len(parts) < 2 or parts[0]['first_frame'] != frame_range[0]
+            or parts[-1]['last_frame'] != frame_range[1]
+            or any(a['last_frame'] != b['first_frame'] for a, b in zip(parts, parts[1:]))):
+        return []
+    return parts
+
+
 def pad_result_tail(data, timeline):
     expected = (timeline['end_pts'] + 1919) // 1920
     with av.open(io.BytesIO(data)) as source:
@@ -300,7 +333,7 @@ def render_performance(request, snapshot, assets, pools, tts, lips, store, cache
                 result = final.read_bytes()
         with stage(report, 'media.store'):
             performance['video'] = store.put(io.BytesIO(result), 500 * 1024**2)
-        return performance
+        return attach_playback_audio(performance, assets, store, cancelled)
 
 
 def prepare_speech(request, snapshot, tts, store, cancelled=lambda: False,
@@ -322,7 +355,8 @@ def prepare_speech(request, snapshot, tts, store, cancelled=lambda: False,
         def sentence_report(name, values):
             report(name, {**values, 'segment_id': segment['id'], 'chunk_index': index})
         return SpeechModels(tts, snapshot, sentence_report).speech(
-            segment['text'], request.voice, segment['emotion'])
+            segment['text'], request.voice, segment['emotion'], **(
+                {'tts_instruct': segment['tts_instruct']} if 'tts_instruct' in segment else {}))
     if workers <= 1:
         waves = [run(index) for index in range(len(segments))]
     else:
@@ -352,7 +386,7 @@ def stream_performance(request, snapshot, assets, pools, tts, lips, store, cache
     if prepared_audio is not None and len(prepared_audio) != len(request.segments):
         raise ValueError('预合成语音数量与句段不一致')
     offset = 0
-    previous = None
+    previous = request.previous_asset_id
     pose = request.start
     recent = list(request.recent)
     usage = dict(request.usage)
@@ -371,7 +405,8 @@ def stream_performance(request, snapshot, assets, pools, tts, lips, store, cache
         segment = request.segments[index]
         def run():
             wav, samples = SpeechModels(tts, snapshot, make_report(index)).speech(
-                segment['text'], request.voice, segment['emotion'])
+                segment['text'], request.voice, segment['emotion'], **(
+                    {'tts_instruct': segment['tts_instruct']} if 'tts_instruct' in segment else {}))
             obj = store.put(io.BytesIO(wav), 30 * 1024**2)
             return obj, samples
         futures[index] = executor.submit(run)
@@ -381,13 +416,16 @@ def stream_performance(request, snapshot, assets, pools, tts, lips, store, cache
     def discard(entry):
         shutil.rmtree(entry['directory'], ignore_errors=True)
     def cancel_pending():
+        directories = set()
         while pending:
             entry = pending.pop(0)
+            directories.add(entry['directory'])
             try:
                 lips.cancel_stream(entry['job'])
             except Exception:
                 pass
-            discard(entry)
+        for directory in directories:
+            shutil.rmtree(directory, ignore_errors=True)
     try:
         for index, segment in enumerate(request.segments):
             if cancelled():
@@ -405,7 +443,8 @@ def stream_performance(request, snapshot, assets, pools, tts, lips, store, cache
                     if ahead < len(request.segments):
                         submit_tts(ahead)
             sentence = replace(request, segments=[segment], seed=request.seed + index, previous_asset_id=previous,
-                               start=pose, recent=tuple(recent), usage=tuple(sorted(usage.items())))
+                               start=pose, recent=tuple(recent), usage=tuple(sorted(usage.items())),
+                               return_to_end=index == len(request.segments) - 1 and request.return_to_end)
             if not hasattr(lips, 'start_stream'):
                 result = render_performance(sentence, snapshot, assets, pools, tts, lips, store, cache_root,
                                             cancelled, sentence_report, fit_speed_max=fit_speed_max)
@@ -435,9 +474,8 @@ def stream_performance(request, snapshot, assets, pools, tts, lips, store, cache
             directory = tempfile.mkdtemp(prefix='live-', dir=cache_root)
             root = Path(directory)
             base, source, audio = root / 'base.mp4', root / 'speech.mp4', root / 'speech.wav'
-            job = None
+            jobs, lip_parts = [], []
             try:
-                source, lip_speed = stable_lip_source(timeline, checked, store, cache_root, (first, last), cancelled)
                 with wave.open(str(audio), 'wb') as output:
                     output.setparams((1, 2, 48000, 0, 'NONE', 'not compressed'))
                     output.writeframes(b'\0' * ((timeline['speech_start'] - first * 1920) * 2))
@@ -445,7 +483,31 @@ def stream_performance(request, snapshot, assets, pools, tts, lips, store, cache
                         with store.get(seg['audio']['key']) as handle, wave.open(handle, 'rb') as reader:
                             output.writeframes(reader.readframes(reader.getnframes()))
                 # 先提交口型任务，让GPU开始渲染；底片编码随后在CPU并行完成。
-                job = lips.start_stream(source.resolve(), audio.resolve(), cancelled, sentence_report, lip_speed)
+                parts = cached_lip_parts(timeline, checked, store, (first, last))
+                if parts:
+                    with wave.open(str(audio), 'rb') as reader:
+                        pcm = reader.readframes(reader.getnframes())
+                    for part_index, part in enumerate(parts):
+                        if cancelled():
+                            raise InterruptedError('分段口型已取消')
+                        part_audio = root / f'speech-{part_index}.wav'
+                        begin = (part['first_frame'] - first) * 1920
+                        end = (part['last_frame'] - first) * 1920
+                        with wave.open(str(part_audio), 'wb') as output:
+                            output.setparams((1, 2, 48000, 0, 'NONE', 'not compressed'))
+                            # 模型按整帧输出；仅口型输入末尾补不足40ms的零样本，
+                            # 播放仍使用未切分的原始PCM，不延长声音或计划。
+                            piece = pcm[begin * 2:end * 2]
+                            output.writeframes(piece.ljust((end - begin) * 2, b'\0'))
+                        job = lips.start_stream(part['source'].resolve(), part_audio.resolve(),
+                                                cancelled, sentence_report, part['speed'])
+                        jobs.append(job)
+                        lip_parts.append({k: part[k] for k in ('first_frame', 'last_frame')})
+                        lip_parts[-1]['job'] = job
+                    sentence_report('lipsync.split', {'parts': len(parts)})
+                else:
+                    source, lip_speed = stable_lip_source(timeline, checked, store, cache_root, (first, last), cancelled)
+                    jobs.append(lips.start_stream(source.resolve(), audio.resolve(), cancelled, sentence_report, lip_speed))
                 with stage(sentence_report, 'video.encode_input'):
                     direct = direct_base_object(timeline, checked)
                     if direct:
@@ -458,17 +520,23 @@ def stream_performance(request, snapshot, assets, pools, tts, lips, store, cache
                                    preset='veryfast', crf=20)
                         with base.open('rb') as handle:
                             result['video'] = store.put(handle, 500 * 1024**2)
+                with stage(sentence_report, 'audio.source_mix'):
+                    attach_playback_audio(result, checked, store, cancelled)
             except BaseException:
-                if job and hasattr(lips, 'cancel_stream'):
-                    try:
-                        lips.cancel_stream(job)
-                    except Exception:
-                        pass
+                for job in jobs:
+                    if hasattr(lips, 'cancel_stream'):
+                        try:
+                            lips.cancel_stream(job)
+                        except Exception:
+                            pass
                 shutil.rmtree(directory, ignore_errors=True)
                 raise
-            result.update(lip_job=job, lip_first_frame=first, lip_last_frame=last, render_complete=False)
-            pending.append({'index': index, 'job': job, 'directory': directory,
-                            'report': sentence_report})
+            result.update(lip_job=jobs[0], lip_first_frame=first, lip_last_frame=last, render_complete=False)
+            if lip_parts:
+                result['lip_parts'] = lip_parts
+            for job_index, job in enumerate(jobs):
+                pending.append({'index': index, 'job': job, 'directory': directory,
+                                'report': sentence_report, 'last_part': job_index == len(jobs) - 1})
             yield {**result, 'index': index, 'offset': offset,
                    'final': index == len(request.segments) - 1}
             offset += timeline['end_pts']
@@ -478,9 +546,17 @@ def stream_performance(request, snapshot, assets, pools, tts, lips, store, cache
             entry = pending.pop(0)
             try:
                 lips.wait_stream(entry['job'], cancelled, entry['report'])
-                yield {'kind': 'render_complete', 'index': entry['index']}
+                if entry['last_part']:
+                    yield {'kind': 'render_complete', 'index': entry['index']}
+            except BaseException:
+                try:
+                    lips.cancel_stream(entry['job'])
+                except Exception:
+                    pass
+                raise
             finally:
-                discard(entry)
+                if not any(p['directory'] == entry['directory'] for p in pending):
+                    discard(entry)
     finally:
         cancel_pending()
         if executor is not None:

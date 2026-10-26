@@ -45,3 +45,10 @@ GFPGAN测试验证服务持久化、旧客户端省略兼容、布尔类型与�
 ## 流式编码参数与服务端阶段（2026-10-18）
 
 `test_fmp4_submission_uses_selected_face_enhancement`新增断言`options.preset='veryfast'`、`options.crf=20`，确认平台不再使用MuseTalk默认的`medium/crf12`。新增`test_stream_wait_reports_server_stage_metrics`：MockTransport返回`queue_wait_s/elapsed/unet_s/post_s`，断言`wait_stream`分别记录为`lipsync.server_queue/render/unet/postprocess`毫秒阶段，同时保留`lipsync.wait`总等待。测试不调用真实MuseTalk，不能证明目标机编码吞吐。
+
+
+## 多素材语音拆分验证
+
+test_multi_asset_speech_splits_pcm_and_reuses_original_sources使用13秒非零PCM与5秒真实小MP4：检查原代理路径、原速度范围、切片PCM重拼逐字节相同、仅末帧零填充、无lip-sources派生、所有job完成才发一次自然句完成，以及第二次提交失败时取消首job并清理输入。裁剪映射拒绝自然复用。test_player_decodes_each_lip_part_on_one_continuous_timeline使用独立HTTP红/蓝视频，验证两个子流分别解码、10帧PTS连续、最终供给完整；受控接口用例覆盖part越界/负数、合法映射及原安全校验。属于小视频/软件时钟测试，不代表真实GPU或目标机实时性验收。
+
+补充验证：分段等待第二个job失败及生成器发布后关闭时，均取消其余未完成子任务并清理共享输入；先请求所有取消，再删除对应目录。

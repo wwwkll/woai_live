@@ -52,3 +52,12 @@ Avatar增加可兼容的scene_id；AssetEdit.scene_id省略时保留旧归属，
 ## 自定义采样位置
 
 WhiteBalanceSettings为白平衡可选请求体：centers为四组坐标或None，复用regions校验；pose_id及64字符reference_checksum用于防止旧图点击提交。非法坐标422，引用一致性由Service返回409。
+
+WhiteBalanceReview为单视频人工处置输入：version为≥1整数，mode仅current/original，继承Strict拒绝未知字段；不支持force增益或忽略其他就绪门槛。实际文件、会话、版本和在制检查由Materials完成。测试见test_color_matching.py人工处理用例。
+
+
+## 原声字段契约
+
+OriginalAudioFields供AssetEdit与策划Script复用has_original_audio严格bool/null、最多四种不重复原声类型和≤500字描述；有原声必须有类型/描述，无原声不能有类型。OriginalAudioEdit增加实体version；来源由服务端赋值，不允许客户端伪造确认来源。
+
+依据：[原声控制方案](../../版本/v0.5/技术方案/原声标记与播放控制方案.md)。验证以相关隔离回归和前端类型/构建为准；真实设备、模型声音和目标机听感待验收。

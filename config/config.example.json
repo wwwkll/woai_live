@@ -34,9 +34,26 @@
     "playback_no_progress_seconds": 2
   },
   "models": {
-    "llm": {"provider": "deepseek", "base_url": "https://api.deepseek.com", "model": "", "api_key_env": "WOAI_LLM_API_KEY", "thinking": false, "input_budget_bytes": 32000, "max_output_tokens": 1024, "max_segments": 8, "max_reply_chars": 800},
+    "llm": {"provider": "deepseek", "base_url": "https://api.deepseek.com", "model": "", "api_key_env": "WOAI_LLM_API_KEY", "thinking": false, "input_budget_bytes": 131072, "planning_timeout_seconds": 120, "max_output_tokens": 1024, "max_segments": 8, "max_reply_chars": 800},
     "tts": {"provider": "qwen3_tts", "endpoint": "http://127.0.0.1:8771", "model_path": "./models/Qwen3-TTS-12Hz-1.7B-CustomVoice", "voice": "", "device": "cuda:0"},
-    "lip_sync": {"provider": "musetalk", "endpoint": "http://127.0.0.1:8767", "model_path": "./models/MuseTalk-1.5", "device": "cuda:0", "fps": 25, "batch_size": 4}
+    "lip_sync": {"provider": "musetalk", "endpoint": "http://127.0.0.1:8770", "model_path": "./models/MuseTalk-1.5", "device": "cuda:0", "fps": 25, "batch_size": 4}
+  },
+  "comfyui": {
+    "enabled": false,
+    "endpoint": "http://127.0.0.1:8190",
+    "workflow_path": "D:/ComfyUI-aki-v1.5/user/default/workflows/minimax 二采工作流 补充武打和去油lora.json",
+    "comfy_root": "D:/ComfyUI-aki-v1.5",
+    "gpu_index": 0,
+    "poll_seconds": 2,
+    "gpu_warmup_seconds": 30,
+    "gpu_window_seconds": 60,
+    "gpu_utilization_threshold": 90,
+    "gpu_power_threshold_w": 120,
+    "interrupt_grace_seconds": 20,
+    "restart_timeout_seconds": 180,
+    "task_timeout_seconds": 7200,
+    "allow_restart": true,
+    "launch_args": ["--port", "8190", "--lowvram", "--disable-cuda-malloc", "--disable-smart-memory", "--reserve-vram", "5", "--use-sage-attention", "--enable-triton-backend", "--disable-async-offload", "--preview-method", "none"]
   },
   "logging": {
     "level": "INFO", "root": "./logs", "format": "jsonl", "rotate_mb": 20,

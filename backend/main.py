@@ -17,14 +17,19 @@ from .database import Entity, Event, VideoGroup, dump, uid
 from .video_groups import sync_singleton
 from .schemas import Avatar, AvatarCreate, StartSession, ResolutionSetting, Service as ServiceSchema, AssetEdit, Message, TestPlan, PlaybackAck, PlaybackMetric, IdleSelection, VoicePreview, VoiceRoll, VoiceDesignPreview, PlaybackSettings
 from .service import Service
-from .schemas import WhiteBalanceSettings
+from .schemas import WhiteBalanceSettings, WhiteBalanceReview
+from .schemas import OriginalAudioEdit
+from .workbench_launcher import WorkbenchLauncher
 from .choreography import plan, media_ready
 from . import media
 from .diagnostics import Diagnostics
 from .maintenance import maintain
 from .live_platforms import LiveInputs, LiveConnection
 from .live_output import StreamSettings, settings as stream_settings
-from .planning import Planning, Brief as PlanningBrief, Turn as PlanningTurn, CardEdit, CardAction, AssetReview
+from .planning import Planning, Brief as PlanningBrief, Turn as PlanningTurn, CardEdit, CardAction, AssetReview, ImportPrepare
+from . import prompts
+from . import avatar_images
+from .comfy_queue import ComfyQueue, router as comfy_router
 
 
 def create_app(config=None, background=True):
@@ -32,6 +37,7 @@ def create_app(config=None, background=True):
     service = Service(config)
     live_inputs = LiveInputs(service)
     planning = Planning(service)
+    comfy_queue = ComfyQueue(service, planning)
     token = secrets.token_urlsafe(32)
     allowed_origin = f"http://127.0.0.1:{config['app']['port']}"
 
@@ -39,6 +45,7 @@ def create_app(config=None, background=True):
     async def lifespan(app):
         service.initialize()
         planning.initialize()
+        comfy_queue.initialize(background=background)
         diagnostics = Diagnostics(project_path(config['logging']['root']), config['logging'])
         app.state.diagnostics = diagnostics
         diagnostics.cleanup()
@@ -111,6 +118,7 @@ def create_app(config=None, background=True):
         try:
             yield
         finally:
+            await asyncio.to_thread(comfy_queue.shutdown)
             await asyncio.to_thread(planning.shutdown)
             await asyncio.to_thread(live_inputs.shutdown)
             if task:
@@ -128,8 +136,41 @@ def create_app(config=None, background=True):
     app.state.service = service
     app.state.live_inputs = live_inputs
     app.state.planning = planning
+    app.state.comfy_queue = comfy_queue
+    app.include_router(comfy_router(comfy_queue))
     app.state.token = token
     app.state.runtime_error = None
+    app.state.workbench_launcher = WorkbenchLauncher(ROOT)
+
+    @app.post('/api/workbench/open')
+    def open_workbench():
+        return app.state.workbench_launcher.open()
+
+    @app.get('/api/prompts')
+    def prompt_list():
+        with service.db.transaction() as db:
+            return {'items': [prompts.current(db, id) for id in ('live', 'planning')],
+                    'auxiliary': prompts.auxiliary()}
+
+    @app.get('/api/prompts/traces')
+    def prompt_traces():
+        return prompts.traces(service)
+
+    @app.get('/api/prompts/traces/{record_id}')
+    def prompt_trace(record_id: str):
+        return prompts.traces(service, record_id)
+
+    @app.put('/api/prompts/{id}')
+    def prompt_save(id: prompts.PromptId, value: prompts.PromptEdit):
+        return prompts.save(service, id, value)
+
+    @app.get('/api/prompts/{id}/history')
+    def prompt_history(id: prompts.PromptId):
+        return prompts.history(service, id)
+
+    @app.post('/api/prompts/{id}/preview')
+    def prompt_preview(id: prompts.PromptId, value: prompts.PromptPreview):
+        return prompts.preview(service, id, value)
 
     @app.exception_handler(ValueError)
     async def invalid(request, exc):
@@ -155,7 +196,7 @@ def create_app(config=None, background=True):
             if request.method not in ('GET', 'HEAD') or request.url.path.startswith('/api/live-media/'):
                 if not secrets.compare_digest(request.headers.get('x-control-token', ''), token):
                     return JSONResponse({'detail': '缺少本地控制令牌'}, status_code=403)
-                if app.state.runtime_error and request.url.path not in ('/api/sessions/end','/api/playback/ack'):
+                if app.state.runtime_error and request.url.path not in ('/api/sessions/end','/api/playback/ack','/api/workbench/open'):
                     return JSONResponse({'detail': app.state.runtime_error}, status_code=503)
         response = await call_next(request)
         response.headers['X-Content-Type-Options'] = 'nosniff'
@@ -178,15 +219,18 @@ def create_app(config=None, background=True):
     def planning_batches(avatar_id: str, page: int = 1):
         with service.db.transaction() as db:
             service.avatar(db, avatar_id)
-            rows = list(db.scalars(select(Entity).where(Entity.kind == 'planning_batch', Entity.parent == avatar_id)
-                .order_by(Entity.created.desc(), Entity.id.desc()).offset((max(1, page) - 1) * 20).limit(21)))
+            selected = service.scene_id(db, avatar_id)
+            rows = [r for r in reversed(service.db.list(db, 'planning_batch', avatar_id))
+                    if r.data.get('scene_id', '') == selected]
+            offset = (max(1, page) - 1) * 20
+            rows = rows[offset:offset + 21]
             return {'items': [dump(r) for r in rows[:20]], 'has_more': len(rows) > 20}
 
     @app.get('/api/planning/cards')
     def planning_cards(avatar_id: str, page: int = 1, q: str = '', status: str = '',
                        purpose: str = '', category: str = '', emotion: str = '',
-                       batch_id: str = '', has_asset: bool | None = None):
-        return planning.cards(avatar_id, page, q, status, purpose, category, emotion, batch_id, has_asset)
+                       batch_id: str = '', has_asset: bool | None = None, exclude_discarded: bool = False):
+        return planning.cards(avatar_id, page, q, status, purpose, category, emotion, batch_id, has_asset, exclude_discarded)
 
     @app.post('/api/planning/batches')
     def planning_create(values: PlanningBrief):
@@ -224,8 +268,8 @@ def create_app(config=None, background=True):
         return planning.export(id)
 
     @app.post('/api/planning/cards/{id}/import-batch')
-    def planning_import(id: str, idempotency_key: str | None = Header(None)):
-        return planning.import_batch(id, key(idempotency_key))
+    def planning_import(id: str, values: ImportPrepare | None = None, idempotency_key: str | None = Header(None)):
+        return planning.import_batch(id, key(idempotency_key), values.version if values else None)
 
     @app.post('/api/planning/cards/{id}/assets')
     def planning_review(id: str, values: AssetReview):
@@ -287,6 +331,20 @@ def create_app(config=None, background=True):
         return {'token': token, 'simulation': service.simulation, 'version': '0.5',
                 'warning': '模拟后端：测试音与合成画面，不是真实TTS或口型' if service.simulation else '真实模式尚需模型准备',
                 'runtime_error': app.state.runtime_error}
+
+    @app.get('/api/avatars/{id}/images')
+    def avatar_image_list(id: str):
+        return avatar_images.listing(service, id)
+
+    @app.post('/api/avatars/{id}/images')
+    def avatar_image_upload(id: str, file: UploadFile = File(...)):
+        return avatar_images.upload(service, id, file)
+
+    @app.get('/api/avatars/{id}/images/{image_id}/file')
+    def avatar_image_file(id: str, image_id: str):
+        data = avatar_images.image_file(service, id, image_id)
+        return FileResponse(service.store.path(data['object']['key']), media_type=data['mime'],
+                            filename=data['name'], content_disposition_type='inline')
 
     @app.get('/api/avatars')
     def avatars():
@@ -423,11 +481,13 @@ def create_app(config=None, background=True):
 
     @app.post('/api/scenes')
     def create_scene(values: dict):
-        return service.save_scene(values.get('avatar_id'), values.get('name', ''))
+        return service.save_scene(values.get('avatar_id'), values.get('name', ''),
+                                  appearance=values.get('appearance'), background=values.get('background'))
 
     @app.put('/api/scenes/{id}')
     def edit_scene(id: str, values: dict):
-        return service.save_scene(values.get('avatar_id'), values.get('name', ''), id)
+        return service.save_scene(values.get('avatar_id'), values.get('name', ''), id,
+                                  appearance=values.get('appearance'), background=values.get('background'), version=values.get('version'))
 
     @app.post('/api/avatars/{id}/scene')
     def select_scene(id: str, values: dict):
@@ -440,6 +500,17 @@ def create_app(config=None, background=True):
     @app.post('/api/assets/{id}/white-balance')
     def white_balance(id: str, values: WhiteBalanceSettings | None = None):
         return service.request_color(id, force=True, **(values.model_dump() if values else {}))
+
+    @app.post('/api/assets/{id}/white-balance/review')
+    def review_white_balance(id: str, values: WhiteBalanceReview):
+        return service.review_color(id, values.version, values.mode)
+
+    @app.post('/api/avatars/{id}/scenes/{scene_id}/white-balance')
+    def scene_white_balance(id: str, scene_id: str, values: WhiteBalanceSettings):
+        if values.centers is None:
+            raise ValueError('请选择四个统一采样位置')
+        return service.save_scene_sampling(id, '' if scene_id == '__legacy__' else scene_id,
+                                           values.centers, values.pose_id, values.reference_checksum)
 
     @app.post('/api/pose-states')
     def create_pose(values: dict):
@@ -493,11 +564,22 @@ def create_app(config=None, background=True):
             service.db.change(row, {**row.data, 'reference': obj})
             affected = []
             for a in service.db.list(db, 'asset'):
-                if a.data.get('start') == id or a.data.get('end') == id:
+                if a.status != 'removed' and (a.data.get('start') == id or a.data.get('end') == id):
                     service.db.change(a, {**a.data, 'confirmed': False, 'enabled': False, 'lip_ready': False}, 'incomplete')
                     if service.color_request(db, a):
                         service.pipeline.put((a.id, a.data.get('resolution')))
                     affected.append(a.id)
+            for card in service.db.list(db, 'planning_card'):
+                script = card.data.get('script', {})
+                if id in (script.get('start'), script.get('end')):
+                    batch = db.get(Entity, card.parent)
+                    if batch and batch.data.get('avatar_id') == service.owner_id(db, row.data):
+                        # 保留废弃状态与文字修订；已提交任务的快照不随换图改写。
+                        try:
+                            planning.current_refs(db, card, batch)
+                        except ValueError:
+                            # 其他端点已删除的历史策划保留，不能阻止本次换图保存。
+                            pass
             service.db.event(db, 'asset.reference_changed', {'pose_id': id, 'assets': affected})
             return dump(row)
 
@@ -592,6 +674,12 @@ def create_app(config=None, background=True):
         with service.db.transaction() as db:
             return service.video_groups(db, avatar_id)
 
+    from .reversing import ReverseRequest, create as create_reverse
+
+    @app.post('/api/assets/{id}/reverse')
+    def reverse_asset(id: str, values: ReverseRequest):
+        return create_reverse(service, id, values)
+
     @app.post('/api/video-groups')
     def create_video_group(values: dict):
         return service.save_video_group(values)
@@ -610,20 +698,66 @@ def create_app(config=None, background=True):
             raise ValueError('视频归组字段非法')
         return service.assign_video_group(id, values.get('group_id'))
 
+    def needs_media_rebuild(asset):
+        """只把未就绪或明确失败的媒体列入重建范围，避免批量重排健康缓存。"""
+        return (asset.get('media_state') not in (None, 'ready') or bool(asset.get('media_failure_stage'))
+                or (asset.get('allow_speech') and asset.get('lip_cache_state') == 'failed'))
+
+    def has_color_warning(asset):
+        return service.needs_color_review(asset)
+
+    def matches_status(row, status):
+        if status == 'available':
+            return row['status'] == 'available' and not row.get('enable_block_reason') and not has_color_warning(row)
+        if status == 'abnormal':
+            return row['status'] != 'available' or bool(row.get('enable_block_reason')) or has_color_warning(row)
+        return not status or row['status'] == status
+
+    def batch_scope_rows(values):
+        """按视频组列表一致的筛选解析批量范围；已勾选组作为附加交集。"""
+        q = str(values.get('q') or '').strip().lower()
+        group_ids = values.get('group_ids') or []
+        if not isinstance(group_ids, list) or any(not isinstance(item, str) for item in group_ids):
+            raise ValueError('group_ids必须为编号数组')
+        asset_ids = values.get('asset_ids') or []
+        if not isinstance(asset_ids, list) or any(not isinstance(item, str) for item in asset_ids):
+            raise ValueError('asset_ids必须为编号数组')
+        enabled = values.get('filter_enabled')
+        if enabled is not None and type(enabled) is not bool:
+            raise ValueError('filter_enabled必须为布尔值')
+        with service.db.transaction() as db:
+            return [r for r in service.assets(db, values.get('avatar_id') or None)
+                    if (q in (r.get('name', '') + r['id']).lower())
+                    and (not group_ids or r.get('group_id') in group_ids)
+                    and (not asset_ids or r['id'] in asset_ids)
+                    and (not values.get('purpose') or r.get('purpose') == values.get('purpose'))
+                    and matches_status(r, values.get('status'))
+                    and (not values.get('emotion') or values.get('emotion') in r.get('emotions', []))
+                    and (enabled is None or r.get('enabled') == enabled)
+                    and (not values.get('batch_id') or r.get('parent') == values.get('batch_id'))
+                    and (not values.get('color_warning') or has_color_warning(r))]
+
     @app.get('/api/assets')
     def assets(q: str = '', purpose: str = '', status: str = '', page: int = 1,emotion:str='',enabled:bool|None=None,
                avatar_id: str | None = None, group_id: str = '', batch_id: str = '', color_warning: bool = False):
         with service.db.transaction() as db:
-            rows = [r for r in service.assets(db, avatar_id) if (q.lower() in (r.get('name', '') + r['id']).lower())
+            all_rows = service.assets(db, avatar_id)
+            rows = [r for r in all_rows if (q.lower() in (r.get('name', '') + r['id']).lower())
                     and (not group_id or r.get('group_id') == group_id)
                     and (not batch_id or r.get('parent') == batch_id)
-                    and (not purpose or r.get('purpose') == purpose) and (not status or r['status'] == status)
+                    and (not purpose or r.get('purpose') == purpose) and matches_status(r, status)
                     and (not emotion or emotion in r.get('emotions',[])) and (enabled is None or r.get('enabled')==enabled)
-                    and (not color_warning or (r.get('color_analysis') or {}).get('warnings'))]
+                    and (not color_warning or has_color_warning(r))]
             rows.sort(key=lambda r: r['updated'], reverse=True)
             offset = max(0, page - 1) * 20
-            return {'total': len(rows), 'items': rows[offset:offset + 20],
-                    'color_warning_count': sum(bool((r.get('color_analysis') or {}).get('warnings')) for r in rows)}
+            return {'total': len(rows), 'items': rows[offset:offset + 20], 'force_process_supported': True, 'update_queue_supported': True,
+                    'group_counts': {group: sum(r.get('group_id') == group for r in rows) for group in {r.get('group_id') for r in rows}},
+                    'color_warning_count': sum(has_color_warning(r) for r in rows),
+                    'counts': {'total': len(all_rows),
+                               'enabled': sum(bool(r.get('enabled')) for r in all_rows),
+                               'needs_check': sum(r['status'] in ('unchecked', 'incomplete') for r in all_rows),
+                               'needs_cache': sum(needs_media_rebuild(r) for r in all_rows),
+                               'color_warning': sum(has_color_warning(r) for r in all_rows)}}
 
     @app.get('/api/pool-options')
     def pool_options(avatar_id: str | None = None):
@@ -633,6 +767,32 @@ def create_app(config=None, background=True):
                     for a in service.assets(db, avatar_id) if a.get('enabled') and a['status'] not in ('failed','removed')
                     and media_ready(a)]
 
+    @app.put('/api/assets/{id}/original-audio')
+    def edit_original_audio(id: str, values: OriginalAudioEdit):
+        with service.lock, service.db.transaction() as db:
+            service.unlocked(db)
+            row = entity(db, id, 'asset')
+            if row.status == 'removed' or not row.data.get('object'):
+                raise ValueError('视频已移除或缺少原片')
+            if row.version != values.version:
+                raise ValueError('视频已修改，请刷新后保存原声资料')
+            old = {k: v for k, v in row.data.items() if k.startswith('original_audio') or k == 'has_original_audio'}
+            service.db.add(db, 'asset_audio_revision', {'asset_id': id, 'metadata': old}, 'saved', id)
+            data = values.model_dump(exclude={'version'})
+            data['original_audio_source'] = 'manual' if values.has_original_audio is not None else 'unknown'
+            service.db.change(row, {**row.data, **data})
+            service.db.event(db, 'asset.original_audio_updated', {'asset_id': id, **data})
+            return dump(row)
+
+    @app.post('/api/assets/original-audio/backfill')
+    def backfill_original_audio():
+        with service.lock, service.db.transaction() as db:
+            service.unlocked(db)
+            avatar = service.avatar(db)
+            result = planning.backfill_audio(db, avatar.id, service.scene_id(db, avatar.id))
+            service.db.event(db, 'asset.original_audio_backfill', result)
+            return result
+
     @app.put('/api/assets/{id}')
     def edit_asset(id: str, values: AssetEdit):
         return service.edit_asset(id, values)
@@ -640,6 +800,96 @@ def create_app(config=None, background=True):
     @app.post('/api/assets/{id}/endpoints/{side}')
     def upload_endpoint(id: str, side: str, file: UploadFile = File(...)):
         return service.upload_endpoint(id, side, file.file)
+
+    @app.post('/api/assets/batch/process')
+    def batch_process_assets(values: dict, idempotency_key: str | None = Header(None)):
+        force = values.get('force', False)
+        if type(force) is not bool:
+            raise ValueError('force必须为布尔值')
+        if force and not (values.get('asset_ids') or values.get('group_ids')):
+            raise ValueError('强制批量更新必须先勾选视频或视频组')
+        rows = batch_scope_rows(values)
+        queued = values.get('queue', False)
+        if type(queued) is not bool:
+            raise ValueError('queue必须为布尔值')
+        if queued:
+            return service.asset_updates.submit(rows, force, idempotency_key, values)
+        processed, failed = [], []
+        for row in rows:
+            try:
+                if force:
+                    service.process_asset(row['id'], force=True)
+                else:
+                    service.process_asset(row['id'])
+                processed.append(row['id'])
+            except Exception as exc:
+                failed.append({'id': row['id'], 'error': str(exc)[:160]})
+        return {'total': len(rows), 'processed': processed, 'failed': failed}
+
+    @app.get('/api/assets/update-queue')
+    def asset_update_queue():
+        return service.asset_updates.snapshot()
+
+    @app.post('/api/assets/{id}/process')
+    def process_asset(id: str):
+        return service.process_asset(id)
+
+    @app.post('/api/assets/batch/check')
+    def batch_check_assets(values: dict):
+        rows = batch_scope_rows(values)
+        checked, failed = 0, []
+        for row in rows:
+            try:
+                service.check_asset(row['id'])
+                checked += 1
+            except Exception as exc:
+                failed.append({'id': row['id'], 'error': str(exc)[:160]})
+        return {'total': len(rows), 'checked': checked, 'failed': failed}
+
+    @app.post('/api/assets/batch/cache')
+    def batch_cache_assets(values: dict):
+        rows = batch_scope_rows(values)
+        queued, skipped, failed = [], [], []
+        for row in rows:
+            if not needs_media_rebuild(row):
+                skipped.append(row['id'])
+                continue
+            try:
+                service.retry_media(row['id'])
+                queued.append(row['id'])
+            except Exception as exc:
+                failed.append({'id': row['id'], 'error': str(exc)[:160]})
+        return {'total': len(rows), 'queued': queued, 'skipped': skipped, 'failed': failed}
+
+    @app.post('/api/assets/batch/enabled')
+    def batch_enabled(values: dict):
+        flag = values.get('enabled')
+        if type(flag) is not bool:
+            raise ValueError('enabled必须为布尔值')
+        rows = batch_scope_rows(values)
+        updated, skipped = [], []
+        for row in rows:
+            if bool(row.get('enabled')) == flag:
+                skipped.append({'id': row['id'], 'reason': '状态已一致'})
+                continue
+            try:
+                enabled(row['id'], {'enabled': flag})
+                updated.append(row['id'])
+            except Exception as exc:
+                skipped.append({'id': row['id'], 'reason': str(exc)[:160]})
+        return {'total': len(rows), 'updated': updated, 'skipped': skipped}
+
+    @app.get('/api/lip-cache')
+    def lip_cache_inventory():
+        return {'remote': service.lip_cache.inventory(), 'bindings': service.lip_cache.snapshot()}
+
+    @app.get('/api/lip-cache/bindings')
+    def lip_cache_bindings():
+        return {'items': service.lip_cache.snapshot()}
+
+    @app.post('/api/lip-cache/reconcile')
+    def reconcile_lip_cache():
+        return service.lip_cache.cleanup()
 
     @app.post('/api/assets/{id}/check')
     def check_asset(id: str):
@@ -657,10 +907,9 @@ def create_app(config=None, background=True):
             flag = values.get('enabled')
             if not isinstance(flag, bool):
                 raise ValueError('enabled必须为布尔值')
-            if flag and row.status == 'failed':
-                raise ValueError('导入失败的素材不能启用')
-            if flag and not media_ready(row.data):
-                raise ValueError('素材转码或口型缓存尚未完成，暂不能启用')
+            reason = service.enable_block_reason(db, row) if flag else ''
+            if reason:
+                raise ValueError(reason)
             service.db.change(row, {**row.data, 'enabled': flag})
             service.db.event(db, 'asset.enabled', {'asset_id': id, 'enabled': flag})
             return dump(row)
@@ -745,7 +994,7 @@ def create_app(config=None, background=True):
         return service.acknowledge(values)
 
     @app.get('/api/live-media/{task_id}/{index}')
-    def live_media(task_id: str, index: int, epoch: str):
+    def live_media(task_id: str, index: int, epoch: str, part: int | None = None):
         with service.lock, service.db.transaction() as db:
             session = service.active(db)
             if (not session or session.data['epoch'] != epoch or session.status == 'faulted'
@@ -760,6 +1009,11 @@ def create_app(config=None, background=True):
             key = service.vault.get(info['key_ref']) if info.get('key_ref') else None
             client = LocalLipSync(info['endpoint'], key)
             job = chunks[index]['lip_job']
+            if part is not None:
+                parts = chunks[index].get('lip_parts') or []
+                if not 0 <= part < len(parts):
+                    raise ValueError('流式口型子段不存在')
+                job = parts[part]['job']
         # 首块可能撞上MuseTalk冷启动（模型/素材加载），必须使用与工作台一致的
         # 冷启动宽限；后续块仍用句内首块期限，避免异常任务无限占线程。
         timeout = (service.config['timeouts'].get('model_cold_start_seconds', 90)

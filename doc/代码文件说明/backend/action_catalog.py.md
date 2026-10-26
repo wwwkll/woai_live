@@ -8,4 +8,13 @@ reply_selectable依据usable(...,True)及非transition判断，组为任意成�
 
 actions顶层是视频组，videos只提供该组成员的媒体/可用性补充信息，成员id不是模型独立可选项。模型只选择组或分类，系统选择实际播放视频。
 
+组及成员的silent_selectable由usable(assets)计算，支持允许无声播放但不允许说话的衔接素材；与reply_selectable分开，二者都不承诺当前姿态可达。目录仍使用兼容结构版本2，新增字段不需要数据库迁移。多段无声编排依据[方案](../../版本/v0.5/技术方案/多段台词与动作编排方案.md)，专项tests/test_multi_action.py；真实模型效果待验收。
+
 Service在接纳任务时冻结目录；DeepSeek将完整数据发送并校验组/分类返回。tests/test_action_catalog.py覆盖大量组、组说明、白名单、可用性、人物隔离与快照；真实模型效果待目标机验证。
+
+
+## 视频级原声目录
+
+build_catalog将每个视频的是否有原声、类型、描述、来源传入模型；未填写时显式null/unknown。声音资格与reply_selectable/silent_selectable保持独立，仍不传媒体地址/凭据。
+
+依据：[原声控制方案](../../版本/v0.5/技术方案/原声标记与播放控制方案.md)。验证以相关隔离回归和前端类型/构建为准；真实设备、模型声音和目标机听感待验收。

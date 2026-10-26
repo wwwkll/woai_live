@@ -32,7 +32,7 @@ class VideoFrames(QObject):
         self.head, self.last, self.done = None, None, False
 
     def open(self, path, start=0, duration=None, stream_url=None, headers='', speech_frames=None, startup_ms=1000,
-             stream_timeout=30):
+             stream_timeout=30, stream_parts=None):
         self.stop()
         generation = self.generation
         self.cancel = cancel = threading.Event()
@@ -62,6 +62,14 @@ class VideoFrames(QObject):
                     frames.maxsize = max(4, min(50 if stream_url else 4, budget))
                     count = 0
                     lip_frames, last_lip, missing = None, None, 0
+                    active_part, live = None, None
+                    parts = stream_parts or ([{'first_frame': speech_frames[0],
+                                              'last_frame': speech_frames[1]}] if stream_url else [])
+                    if parts and (parts[0]['first_frame'] != speech_frames[0]
+                                  or parts[-1]['last_frame'] != speech_frames[1]
+                                  or any(p['first_frame'] >= p['last_frame'] for p in parts)
+                                  or any(a['last_frame'] != b['first_frame'] for a, b in zip(parts, parts[1:]))):
+                        raise ValueError('口型子段帧范围不连续')
                     threshold = max(1, min(50, (startup_ms + 39) // 40)) if stream_url else 2
                     signaled = False
                     for index, frame in enumerate(source.decode(video=0)):
@@ -73,14 +81,20 @@ class VideoFrames(QObject):
                         if duration is not None and seconds >= start + duration:
                             break
                         if stream_url and speech_frames[0] <= index < speech_frames[1]:
-                            if lip_frames is None:
-                                live = stack.enter_context(av.open(stream_url, options={
+                            part_index = next(i for i, p in enumerate(parts)
+                                              if p['first_frame'] <= index < p['last_frame'])
+                            if active_part != part_index:
+                                if live is not None:
+                                    live.close()
+                                url = stream_url + '&part=' + str(part_index) if stream_parts else stream_url
+                                live = stack.enter_context(av.open(url, options={
                                     'headers': headers, 'probesize': '4096', 'analyzeduration': '0'},
                                     timeout=(stream_timeout, stream_timeout)))
                                 live.streams.video[0].thread_count = 1
                                 if live.streams.video[0].average_rate != 25:
                                     raise ValueError('流式口型须为25fps')
                                 lip_frames = iter(live.decode(video=0))
+                                active_part, last_lip, missing = part_index, None, 0
                             try:
                                 last_lip = next(lip_frames)
                             except StopIteration:

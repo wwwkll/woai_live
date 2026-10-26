@@ -8,7 +8,6 @@ const props = defineProps<{
   imageUrl: string
   centers?: number[][] | null
   disabled: boolean
-  actionChanged?: boolean
 }>()
 const emit = defineEmits<{ apply: [centers: Point[]] }>()
 const defaults: Point[] = [[.06,.06],[.94,.06],[.06,.94],[.94,.94]]
@@ -29,11 +28,11 @@ watch(() => props.centers, value => {
 }, { deep: true })
 watch(() => props.reference?.checksum, (next, previous) => {
   loaded.value = false
-  if (previous && next !== previous) message.value = '起始动作参考图已变化，请重新核对采样位置后保存。'
+  if (previous && next !== previous) message.value = '显示的参考图已切换；四个位置保持共用，请检查各图是否均为稳定背景。'
 })
 
 function choose(event: MouseEvent) {
-  if (props.disabled || props.actionChanged || !loaded.value) return
+  if (props.disabled || !loaded.value) return
   const image = event.currentTarget as HTMLImageElement
   const rect = image.getBoundingClientRect()
   if (!rect.width || !rect.height) return
@@ -56,27 +55,26 @@ function apply() { emit('apply', copy(points.value)) }
 
 <template>
   <section class="sampling-editor">
-    <h4>本视频的白平衡采样区域</h4>
-    <p>选择区域编号，再点击已保存的起始关键帧调整位置。每处仍取周围一小片的平均色，建议分散选取稳定背景，避开灯光、人物和水印。</p>
-    <p v-if="actionChanged" class="notice">起始动作有未保存修改，请先保存素材并重新打开，再调整采样区域。</p>
-    <p v-if="!reference" class="muted">请先关联有参考图的起始动作并保存素材。</p>
+    <h4>当前场景共用采样区域</h4>
+    <p>选择区域编号，再点击当前参考图片调整位置。每处仍取周围一小片的平均色，建议分散选取稳定背景，避开灯光、人物和水印。</p>
+    <p v-if="!reference" class="muted">请先为当前场景上传参考图片。</p>
     <template v-else>
       <div class="toolbar" role="group" aria-label="选择采样区域">
         <button v-for="(_,i) in points" :key="i" type="button" :aria-pressed="selected===i" :class="{primary:selected===i}"
-          :disabled="disabled||actionChanged" @click="selected=i">区域 {{i+1}}</button>
+          :disabled="disabled" @click="selected=i">区域 {{i+1}}</button>
       </div>
       <div class="sampling-picture">
-        <img :src="imageUrl" alt="起始关键帧：点击设置当前采样区域" draggable="false" @load="loaded=true" @error="loaded=false;message='参考图加载失败，请刷新后重试'" @click="choose">
+        <img :src="imageUrl" alt="参考图片：点击设置所有图片共用的采样区域" draggable="false" @load="loaded=true" @error="loaded=false;message='参考图加载失败，请刷新后重试'" @click="choose">
         <span v-for="(point,i) in points" :key="i" class="sampling-box" :class="{current:selected===i}"
           :style="{left:(point[0]*100-2)+'%',top:(point[1]*100-2)+'%'}"><b>{{i+1}}</b></span>
       </div>
       <div class="toolbar">
-        <button type="button" :disabled="disabled||actionChanged" @click="reset">恢复默认四角</button>
-        <button type="button" class="primary" :disabled="disabled||actionChanged||!loaded" @click="apply">保存采样位置并重新校准</button>
+        <button type="button" :disabled="disabled" @click="reset">恢复默认四角</button>
+        <button type="button" class="primary" :disabled="disabled||!loaded" @click="apply">保存统一位置并重校准本场景</button>
         <span v-if="dirty" class="muted">采样位置尚未保存</span>
       </div>
       <p v-if="message" role="status">{{message}}</p>
-      <small>仅影响本视频。整段视频使用同一组位置和白平衡配置；全画面过曝保护继续生效。</small>
+      <small>影响当前人物、当前场景的所有参考图片与视频。整段视频使用同一组位置和白平衡配置；全画面过曝保护继续生效。</small>
     </template>
   </section>
 </template>

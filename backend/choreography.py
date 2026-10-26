@@ -111,7 +111,7 @@ def inspect_pools(assets, idle_ids, speaking_ids):
 
 
 def plan(assets, pools, start, end, duration, seed, asset_id=None, category=None, emotion=None, recent=(), minimize_tail=False,
-         previous_asset_id=None, usage=(), fit_speed_max=1.3, group_id=None, scoring=None):
+         previous_asset_id=None, usage=(), fit_speed_max=1.3, group_id=None, scoring=None, return_to_end=True):
     if not 0 < duration <= 300:
         raise PlanError('目标时长必须在0～300秒内')
 
@@ -143,8 +143,6 @@ def plan(assets, pools, start, end, duration, seed, asset_id=None, category=None
     transitions = [a for a in all_edges if a['purpose'] == 'transition']
     pool = [a for a in speech_edges if a['id'] in pools['speaking']]
     loop_graph = cycle_edges(pool + [a for a in transitions if a in speech_edges])
-    if not loop_graph:
-        raise PlanError('没有持续说话回路')
     def bridge_path(start_node, end_node):
         # 优先使用用途为衔接的素材；没有时退回完整合法边，保持动作可执行。
         direct = path(transitions, start_node, end_node)
@@ -158,7 +156,9 @@ def plan(assets, pools, start, end, duration, seed, asset_id=None, category=None
     cursor = start
     candidates = [a for a in speech_edges if a['purpose'] != 'transition']
     feasible = [a for a in candidates if bridge_path(start, a['start']) is not None
-                and any(path(speech_edges, a['end'], b['start']) is not None for b in loop_graph)
+                and (a['duration'] / a.get('speed_min', .9) >= duration
+                     or loop_interval(a) is not None
+                     or any(path(speech_edges, a['end'], b['start']) is not None for b in loop_graph))
                 and bridge_path(a['end'], end) is not None]
     feasible = [a for a in feasible if a['id'] != previous_asset_id or a.get('allow_self_loop') or a['start'] != start]
     # 普通说话是默认意图，不应据此把未入说话池的互动素材当作可重复底片。
@@ -202,7 +202,7 @@ def plan(assets, pools, start, end, duration, seed, asset_id=None, category=None
 
     def choose(options, cost=None, target=None):
         selected, trace = choose_grouped(options, assets, counts, selection_recent, rng, cost,
-            target=target or duration, llm_score=llm_score, scoring=scoring)
+            target=target or duration, llm_score=llm_score, scoring=scoring, prefer_stable=True)
         choices.append(trace)
         counts[selected['id']] += 1
         selection_recent.append(selected['id'])
@@ -272,7 +272,7 @@ def plan(assets, pools, start, end, duration, seed, asset_id=None, category=None
         cursor = a['end']
     else:
         raise PlanError('路径搜索达到预算')
-    tail = bridge_path(cursor, end)
+    tail = bridge_path(cursor, end) if return_to_end else []
     if tail is None:
         raise PlanError('没有合法收尾')
     route.extend((a, False, a['duration']) for a in tail)
@@ -374,10 +374,70 @@ def plan(assets, pools, start, end, duration, seed, asset_id=None, category=None
             'excluded':[{'asset_id':a['id'],'reason':'入口/出口/说话续接不可达或硬约束不满足'}
                                              for a in assets if a not in feasible],
             'degraded': reasons, 'segments': timeline, 'speech_start': lead_ticks, 'speech_end': speech_end,
-            'end_pts': pts, 'end': end, 'duration': pts / 48000}
+            'end_pts': pts, 'end': end if return_to_end else cursor, 'duration': pts / 48000}
 
 
 FRAME_TICKS = 1920  # 25fps，一帧在48kHz时间基准下的tick数
+
+
+def silent_prefix(assets, start, actions, previous_asset_id=None):
+    """按模型顺序执行无声动作，自动补最短时长合法路径，不截断动作。"""
+    import heapq
+    from itertools import count
+    edges = usable(assets)
+    serial = count()
+
+    def shortest(node, target, previous):
+        queue = [(0.0, next(serial), node, previous, [])]
+        visited = set()
+        while queue:
+            seconds, _, pose, last, route = heapq.heappop(queue)
+            if pose == target:
+                return route
+            if (pose, last) in visited or len(route) >= 24:
+                continue
+            visited.add((pose, last))
+            for a in edges:
+                if a['start'] != pose or (a['id'] == last and not a.get('allow_self_loop')):
+                    continue
+                rate = max(a.get('speed_min', .9), min(a.get('speed_max', 1.1), 1.0))
+                heapq.heappush(queue, (seconds + a['duration'] / rate, next(serial),
+                                      a['end'], a['id'], route + [a]))
+        return None
+
+    route, cursor, previous = [], start, previous_asset_id
+    for action in actions:
+        candidates = [a for a in edges if
+                      (group_key(a) == action['group_id'] if 'group_id' in action
+                       else a.get('category') == action.get('category'))]
+        options = []
+        for a in candidates:
+            lead = shortest(cursor, a['start'], previous)
+            last = lead[-1]['id'] if lead else previous
+            if lead is None or (last == a['id'] and not a.get('allow_self_loop')):
+                continue
+            selected = lead + [a]
+            cost = sum(e['duration'] / max(e.get('speed_min', .9), min(e.get('speed_max', 1.1), 1.0))
+                       for e in selected)
+            options.append((cost, a['id'], selected))
+        if not options:
+            raise PlanError('插入动作没有合法可达成员：' + str(action))
+        selected = min(options, key=lambda item: item[:2])[2]
+        route.extend(selected)
+        cursor, previous = selected[-1]['end'], selected[-1]['id']
+    timeline, pts = [], 0
+    for a in route:
+        rate = max(a.get('speed_min', .9), min(a.get('speed_max', 1.1), 1.0))
+        frames = math.ceil(a['duration'] / rate * 25)
+        source_start = a.get('trim_start', 0)
+        last = min(a['frame_count'] - 1, math.ceil((source_start + a['duration']) * a['fps'] - 1e-8) - 1)
+        timeline.append({'asset_id': a['id'], 'group_id': group_key(a), 'asset_version': a['version'],
+                         'pts': pts, 'duration_ticks': frames * FRAME_TICKS,
+                         'start': a['start'], 'end': a['end'], 'speed': rate, 'mode': 'silent',
+                         'source_indices': [min(last, int((source_start + n * rate / 25) * a['fps'] + 1e-9))
+                                            for n in range(frames)]})
+        pts += frames * FRAME_TICKS
+    return timeline, cursor, previous
 
 
 def split_speech(timeline, sample_counts):

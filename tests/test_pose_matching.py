@@ -8,6 +8,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter
 from backend import pose_matching as matching
 from backend.database import Entity
 from backend.schemas import AssetEdit
+from backend.endpoint_policy import trusted_updates
 from test_core import client, seed
 
 
@@ -53,6 +54,61 @@ def test_same_person_background_but_arm_pose_differs():
     references = {'A': pose(0), 'B': pose(35)}
     assert matching.rank(pose(35), references)['pose_id'] == 'B'
     assert matching.rank(pose(0), references)['pose_id'] == 'A'
+
+
+def test_compound_shift_and_contrast_do_not_reject_valid_pose():
+    picture = ImageEnhance.Contrast(ImageChops.offset(pose(), 14, -14)).enhance(1.4)
+    result = matching.rank(picture, {'A': pose(), 'B': pose(40)})
+    assert result['pose_id'] == 'A' and result['score'] > .9
+
+
+def test_planning_source_skips_visual_recognition_and_keeps_reference_snapshot(client, tmp_path, monkeypatch):
+    service = prepare_asset(client, tmp_path)
+    head, tail = image_object(service.store, pose()), image_object(service.store, pose(35))
+    with service.db.transaction() as db:
+        batch = service.db.add(db, 'batch', {'avatar_id': 'avatar', 'planning_card_id': 'planning-card',
+            'planning_script_revision': 1, 'defaults': {'start': 'A', 'end': 'B', 'scene_id': ''}}, 'open')
+        row = db.get(Entity, 'a')
+        row.parent = batch.id
+        service.db.change(row, {**row.data, 'avatar_id': 'avatar', 'scene_id': '',
+            'start': 'A', 'end': 'B', 'head': head, 'tail': tail, 'original_duration': 1,
+            'trim_start': 0, 'trim_end': 1, 'endpoint_source': 'batch_pose'})
+    def unexpected(*args):
+        pytest.fail('策划生成视频不得重新做视觉识别')
+    monkeypatch.setattr(matching, 'recognize', unexpected)
+    result = service.check_asset('a')
+    assert result['confirmed'] and result['endpoint_source'] == 'planning_generation'
+    assert not result.get('endpoint_recognition')
+    assert result['head'] == head and result['tail'] == tail
+    assert not any('首尾与姿态参考图尚未确认' in w for w in result['warnings'])
+    with service.db.transaction() as db:
+        ref = db.get(Entity, 'A')
+        service.db.change(ref, {**ref.data, 'reference': tail})
+    # 参考图库后续换图不改写已经生成的视频历史。
+    assert service.check_asset('a')['head'] == head
+    values = AssetEdit(**{key: value for key, value in result.items() if key in AssetEdit.model_fields})
+    values.trim_start = .04
+    cropped = service.edit_asset('a', values)
+    assert not cropped['confirmed'] and cropped['endpoint_confirmation_invalidated']
+    assert not trusted_updates(cropped)
+
+
+@pytest.mark.parametrize('change', [{'trim_start': .1}, {'start': 'C'}, {'scene_id': 'other'},
+                                  {'object': {'key': 'other'}}, {'head': {'key': 'new'}},
+                                  {'endpoint_confirmation_invalidated': True}])
+def test_generated_trust_cannot_survive_changed_inputs(change):
+    data = {'avatar_id': 'avatar', 'scene_id': '', 'start': 'A', 'end': 'B',
+        'trim_start': 0, 'trim_end': 1, 'original_duration': 1, 'object': {'key': 'video'},
+        'head': {'key': 'head'}, 'tail': {'key': 'tail'}, 'endpoint_source': 'batch_pose'}
+    batch = {'avatar_id': 'avatar', 'planning_card_id': 'card',
+             'defaults': {'scene_id': '', 'start': 'A', 'end': 'B'}}
+    data.update(trusted_updates(data, batch))
+    assert data['confirmed']
+    assert not trusted_updates({**data, **change}, batch)
+
+
+def test_ordinary_upload_does_not_inherit_generated_trust():
+    assert not trusted_updates({'endpoint_source': 'batch_pose'}, {'avatar_id': 'avatar'})
 
 
 def test_nearly_identical_poses_need_manual_decision():
@@ -168,6 +224,36 @@ def test_concurrent_asset_change_rejects_stale_result(client, tmp_path, monkeypa
     assert response.status_code == 409
     with service.db.transaction() as db:
         assert db.get(Entity, 'a').data['start'] == 'B'
+
+
+def test_cache_progress_during_recognition_keeps_result_and_new_cache(client, tmp_path, monkeypatch):
+    service = prepare_asset(client, tmp_path)
+    original = matching.recognize
+    def changed(*args):
+        result = original(*args)
+        with service.lock, service.db.transaction() as db:
+            a = db.get(Entity, 'a')
+            service.db.change(a, {**a.data, 'media_state': 'caching', 'lip_cache_key': 'new-independent-key'})
+        return result
+    monkeypatch.setattr(matching, 'recognize', changed)
+    response = client.post('/api/assets/a/check')
+    assert response.status_code == 200, response.text
+    assert response.json()['start'] == 'A'
+    assert response.json()['lip_cache_key'] == 'new-independent-key'
+
+
+def test_removed_during_recognition_does_not_resurrect(client, tmp_path, monkeypatch):
+    service = prepare_asset(client, tmp_path)
+    original = matching.recognize
+    def changed(*args):
+        result = original(*args)
+        with service.lock, service.db.transaction() as db:
+            service.db.change(db.get(Entity, 'a'), status='removed')
+        return result
+    monkeypatch.setattr(matching, 'recognize', changed)
+    assert client.post('/api/assets/a/check').status_code == 409
+    with service.db.transaction() as db:
+        assert db.get(Entity, 'a').status == 'removed'
 
 
 def test_recognition_failure_stays_nonblocking(client):

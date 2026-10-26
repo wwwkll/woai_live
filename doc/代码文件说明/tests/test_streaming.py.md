@@ -46,3 +46,14 @@ Bridge回归补充当前句播放且下一句入口等于当前句出口时提�
 新增`test_wait_generation_returns_after_previous_reply_submitted`：构造`streaming=true、planning_complete=true、generation_complete=false`的上一条任务，`wait_generation`在0.5秒内返回而不是继续等待渲染；若退回旧逻辑会在超时后抛`InterruptedError`，用例可稳定失败。
 
 新增`test_workbench_prefers_shortest_transition_while_bridging`：状态中存在当前任务时，`start_idle`从10秒`idle`和1.2秒`transition`中优先选择1.2秒过渡片段，验证等待下一句时的短衔接策略；普通待机仍走原有避重随机。该用例使用FakeFrames/空回调，不加载真实视频或MuseTalk。
+
+## 原片音效回归
+
+逐句发布断言playback_audio对象随media_chunks保留；待机恢复测试使用替身PCM并等待Qt异步回调，保持任务预开解码与待机隔离验证。真实设备未覆盖。
+
+
+## 安静待机回归适配
+
+播放失败后恢复待机的测试不再替换asset_pcm，因为待机按新规则生成零PCM；继续验证实际失败状态、任务清理和画面恢复。
+
+依据：[原声控制方案](../../版本/v0.5/技术方案/原声标记与播放控制方案.md)。验证以相关隔离回归和前端类型/构建为准；真实设备、模型声音和目标机听感待验收。

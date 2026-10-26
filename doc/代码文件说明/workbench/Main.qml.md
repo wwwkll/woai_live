@@ -1,5 +1,7 @@
 # Main.qml
 
+回应弹幕编辑：预览上方提供“回应弹幕样式”和位置编辑开关。样式弹窗编辑草稿，保存并预览调用Bridge.saveOverlayStyle；提供字体选择、字号/加粗、颜色对话框、描边/背景透明度、圆角、内边距、宽度和对齐。独立overlay-sample图像显示示例，不进入最终输出。鼠标按Image实际painted尺寸及居中位置映射，移动调用moveOverlay，释放后保存；框只在主预览显示。输入/保存错误通过overlayWarning展示。tests/test_overlay.py覆盖QML加载、弹窗及鼠标拖动，真实字体与设备待验收。依据[需求](../../版本/v0.5/业务需求/回应弹幕样式与朗读需求.md)。
+
 代码路径：`workbench/Main.qml`。适用业务版本：v0.5（MVP）。涉及媒体时协议版本为1.0。
 
 ## 职责与依据
