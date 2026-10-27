@@ -105,3 +105,8 @@ avatar_inventory在avatar_cache_inventory能力门槛后单次GET /v1/avatars，
 release_avatar检查avatar_cache_delete，key为16位小写十六进制、代次为32位小写十六进制、owner/reference为1～200字。按key/期望代次/owner/reference发DELETE JSON，HTTP 200也按ok/key/status区分conflict/failed；服务reason映射本地error。保留unknown_ownership及freed_bytes，不把共享保留或延迟当作空间已释放。
 
 协议来源为C:\models\live-services\musetalk源码快照，详见[交接第6、7节](../../公共/技术规范/MuseTalk强制重建素材缓存需求.md)。test_lip_cache验证HTTP替身，test_musetalk_contract显式指定源码目录后使用真实FastAPI路由及替身构建器验证，不启动端口或GPU。迁移完成及真实服务验收尚待确认。
+
+
+## 队列控制与故障诊断（2026-10-27）
+
+prepare_avatar的HTTP503保留服务JSON detail并限制长度/换行，明确管理器不可达、租约等待及渲染锁等待等真实原因；非JSON失败给通用503提示，不再统一误报GPU超时。调用方不绕过租约。

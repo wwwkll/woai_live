@@ -16,6 +16,7 @@ from .config import project_path
 from .database import Entity, Receipt, dump, uid
 from .schemas import Strict
 from .planning import Script, Brief
+from . import planning_variants as variants
 from .comfy_workflow import load_workflow, compile_workflow, render_workflow
 from .comfy_runtime import settings, ComfyClient, GpuWindow, sample_gpu, LocalRecovery, safe_file, ComfyResponseError
 
@@ -33,6 +34,8 @@ def assert_card_editable(db, card_id):
 class Enqueue(Strict):
     version: int = Field(ge=1, strict=True)
     batch_size: int = Field(default=2, ge=1, le=100, strict=True)
+    prompt_version_id: str | None = Field(default=None, max_length=64)
+    target_count: int | None = Field(default=None, ge=1, le=100, strict=True)
 
 
 class JobEdit(Strict):
@@ -194,13 +197,13 @@ class ComfyQueue:
                 'disabled_lora_nodes': template['disabled_lora_nodes'],
                 'queue': self.remote.queue(), 'gpu': sample_gpu(self.config['gpu_index'])}
 
-    def validate_card(self, db, id, version=None):
+    def validate_card(self, db, id, version=None, prompt_version_id=None):
         card = self.planning.entity(db, id, 'planning_card')
         batch = self.planning.batch(db, card.parent, True)
         self.planning.same_scene(db, batch)
         if version is not None and card.version != version:
             raise ValueError('剧本已变化，请刷新')
-        script = self.planning.production_script(db, card, batch)
+        script = self.planning.production_script(db, card, batch, prompt_version_id)
         if int(script.target_seconds) != script.target_seconds or not 2 <= script.target_seconds <= 30:
             raise ValueError('当前MiniMax工作流只接受2～30秒整数时长，请修改剧本')
         return card, batch
@@ -218,22 +221,41 @@ class ComfyQueue:
                     raise ValueError('同一幂等键不能用于不同生成请求')
                 return receipt.result['response']
             self.service.unlocked(db)
-            card, batch = self.validate_card(db, id, value.version)
+            card, batch = self.validate_card(db, id, value.version, value.prompt_version_id)
             pending = [r for r in self.service.db.list(db, 'comfy_job') if r.status not in TERMINAL]
-            if len(pending) >= 100 or any(r.parent == id for r in pending):
+            prompt = variants.selected(self.planning, db, card, value.prompt_version_id)
+            if len(pending) >= 100 or any(r.parent == id and (r.data.get('prompt_version_id') or 'prompt-1') == prompt['id'] for r in pending):
                 raise ValueError('生成队列已满或该剧本已在队列中')
+            count = value.batch_size
+            if value.target_count is not None:
+                existing = set()
+                for link in self.service.db.list(db, 'planning_asset', id):
+                    asset = db.get(Entity, link.data.get('asset_id'))
+                    if (variants.link_prompt(self.planning, db, card, link) == prompt['id']
+                            and asset and asset.status not in ('removed', 'failed')
+                            and asset.data.get('object') and not asset.data.get('reverse_job')):
+                        existing.add(asset.id)
+                count = max(0, value.target_count - len(existing))
+                if not count:
+                    response = {'job_id': None, 'batch_size': 0, 'skipped': True}
+                    db.add(Receipt(scope='comfy_enqueue', key=key, result={'request': request, 'response': response}))
+                    return response
+            snapshot = copy.deepcopy(card.data)
+            snapshot['script']['prompt'] = prompt['content']
             workflow, digest = load_workflow(project_path(self.config['workflow_path']))
             template = compile_workflow(workflow, self.remote.request('GET', '/object_info'))
             job = self.service.db.add(db, 'comfy_job', {
                 'name': card.data['script']['name'], 'avatar_id': batch.data['avatar_id'],
                 'scene_id': batch.data.get('scene_id', ''), 'script_revision': card.data['script_revision'],
-                'batch_size': value.batch_size, 'finished': 0, 'results': [], 'asset_ids': [],
-                'workflow_checksum': digest, 'template': template, 'snapshot': copy.deepcopy(card.data),
+                'prompt_version_id': prompt['id'], 'prompt_revision': prompt['revision'],
+                'prompt_name': prompt['name'], 'target_count': value.target_count,
+                'batch_size': count, 'finished': 0, 'results': [], 'asset_ids': [],
+                'workflow_checksum': digest, 'template': template, 'snapshot': snapshot,
                 'error': None, 'oom': None, 'prompt_id': None, 'attempt': 0,
             }, 'queued', id)
             state = self.state(db)
             self.service.db.change(state, {**state.data, 'order': [*state.data['order'], job.id]})
-            response = {'job_id': job.id, 'batch_size': value.batch_size}
+            response = {'job_id': job.id, 'batch_size': count}
             db.add(Receipt(scope='comfy_enqueue', key=key, result={'request': request, 'response': response}))
             self.service.db.event(db, 'comfy.enqueued', {'job_id': job.id, 'card_id': id}, task_id=job.id)
             return response
@@ -347,8 +369,10 @@ class ComfyQueue:
                         or state.data['order'][:1] != [row.id] or row.version != job['version']):
                     return
                 try:
-                    card, _ = self.validate_card(db, row.parent)
-                    if card.data['script_revision'] != row.data['script_revision']:
+                    card, _ = self.validate_card(db, row.parent, prompt_version_id=row.data.get('prompt_version_id'))
+                    prompt = variants.selected(self.planning, db, card, row.data.get('prompt_version_id'))
+                    if (card.data['script_revision'] != row.data['script_revision']
+                            or prompt['revision'] != row.data.get('prompt_revision', 1)):
                         raise ValueError('排队期间剧本已修订，请重新加入队列')
                 except ValueError as exc:
                     self.service.db.change(row, {**row.data, 'error': str(exc)}, 'failed')
@@ -386,7 +410,7 @@ class ComfyQueue:
             with self.service.lock:
                 if self.live_active():
                     return
-                imported = job.get('import_batch') or self.planning.import_batch(job['parent'], 'comfy:'+job['id'])
+                imported = job.get('import_batch') or self.planning.import_batch(job['parent'], 'comfy:'+job['id'], prompt_version_id=job.get('prompt_version_id'))
             with self.service.lock, self.service.db.transaction() as db:
                 if self.stop.is_set():
                     return

@@ -17,6 +17,7 @@ from .original_audio import metadata as audio_metadata, infer_script
 from .video_groups import shared
 from .prompts import current as current_prompt
 from .planning_prompt import SYSTEM
+from . import planning_variants as variants
 from .h3_validation import errors as h3_errors, mock_prompt
 
 PURPOSE = Literal['idle', 'transition', 'interaction']
@@ -81,12 +82,15 @@ class Turn(Strict):
     text: str = Field(min_length=1, max_length=4000)
     mode: Literal['auto', 'edit_list', 'edit_one', 'recommend', 'expand', 'revise', 'discuss'] = 'recommend'
     card_id: str | None = None
+    visible_card_ids: list[str] = Field(default_factory=list, max_length=20)
 
 
 class CardUpdate(Strict):
     card_id: str = Field(min_length=1, max_length=64)
     version: int = Field(ge=1, strict=True)
     script: Script
+    new_prompts: list[str] = Field(default_factory=list, max_length=10)
+    prompt_updates: list[variants.Variant] = Field(default_factory=list, max_length=100)
 
 
 class PlanResult(Strict):
@@ -119,6 +123,7 @@ class AssetReview(Strict):
 
 class ImportPrepare(Strict):
     version: int = Field(ge=1, strict=True)
+    prompt_version_id: str | None = Field(default=None, max_length=64)
 
 
 def normalize_model_result(raw):
@@ -147,7 +152,9 @@ def record_upload(service, db, batch, asset):
     link_id = hashlib.sha256(('planning_asset:' + asset.id).encode()).hexdigest()
     if not db.get(Entity, link_id):
         service.db.add(db, 'planning_asset', {'asset_id': asset.id,
-            'script_revision': batch.data['planning_script_revision'], 'note': ''}, 'review', card_id, link_id)
+            'script_revision': batch.data['planning_script_revision'],
+            'prompt_version_id': batch.data.get('prompt_version_id'),
+            'prompt_revision': batch.data.get('prompt_revision'), 'note': ''}, 'review', card_id, link_id)
     if asset.data.get('original_audio_source', 'unknown') == 'unknown':
         script = frozen_script(service, db, batch)
         if script:
@@ -159,6 +166,8 @@ def frozen_script(service, db, batch):
     job = db.get(Entity, batch.data.get('comfy_job_id', ''))
     if job and job.data.get('snapshot'):
         return job.data['snapshot'].get('script')
+    if batch.data.get('planning_script'):
+        return batch.data['planning_script']
     card_id = batch.data.get('planning_card_id')
     revision = batch.data.get('planning_script_revision')
     card = db.get(Entity, card_id) if card_id else None
@@ -200,9 +209,16 @@ class Planning:
             for row in self.service.db.list(db, 'planning_batch'):
                 if row.status == 'working':
                     self.service.db.change(row, {**row.data, 'error': '服务重启，策划未完成；未自动重试'}, 'open')
+            for row in self.service.db.list(db, 'planning_check_batch'):
+                if row.status == 'working':
+                    self.service.db.change(row, {**row.data, 'error': '服务重启，剩余检查未执行；请重新选择批量检查'}, 'failed')
             for row in self.service.db.list(db, 'planning_job'):
                 if row.status == 'working':
                     self.service.db.change(row, {**row.data, 'error': '服务重启，未自动重试'}, 'failed')
+            for card in self.service.db.list(db, 'planning_card'):
+                variants.ensure(self, db, card)
+                if card.data.get('prompt_check', {}).get('status') == 'checking':
+                    self.service.db.change(card, {**card.data, 'prompt_check': {'status': 'failed', 'error': '服务重启，检查未完成；未自动重试'}})
             self.backfill_audio(db)
         # 保存独立新修订，保留用户已有规则和完整历史；重启不会重复追加。
         from .planning_prompt import REVERSE_PROTOCOL, PRODUCTION_PROTOCOL
@@ -356,15 +372,19 @@ class Planning:
             row = self.batch(db, id)
             cards = self.service.db.list(db, 'planning_card', id)
             jobs = self.service.db.list(db, 'planning_job', id)
+            for card in cards:
+                variants.ensure(self, db, card)
             links = [r for card in cards for r in self.service.db.list(db, 'planning_asset', card.id)]
             assets = []
             for link in links:
                 asset = db.get(Entity, link.data['asset_id'])
                 if asset is not None and asset.status != 'removed':
-                    assets.append({**dump(link), 'asset': self.asset_summary(db, asset)})
+                    assets.append({**dump(link), 'prompt_version_id': variants.link_prompt(self, db,
+                        self.entity(db, link.parent, 'planning_card'), link), 'asset': self.asset_summary(db, asset)})
             return {'batch': dump(row), 'cards': [{**dump(c), 'batch_index': n,
                         'validation_errors': h3_errors(c.data.get('script', {}).get('prompt', ''), c.data.get('script', {}).get('target_seconds'))} for n, c in enumerate(cards, 1)],
                     'messages': [dump(m) for m in self.service.db.list(db, 'planning_message', id)],
+                    'prompt_check_batches': [dump(r) for r in self.service.db.list(db, 'planning_check_batch', id)],
                     'assets': assets, 'job': dump(jobs[-1]) if jobs else None,
                     'simulation': self.service.simulation}
 
@@ -385,11 +405,12 @@ class Planning:
                 batch = batches.get(card.parent)
                 if batch is None:
                     continue
+                variants.ensure(self, db, card)
                 script = card.data.get('script', {})
                 title = batch.data.get('brief', {}).get('title', '')
                 haystack = ' '.join(str(value or '') for value in (
                     script.get('name'), script.get('prompt'), script.get('group_description'),
-                    script.get('reason'), title))
+                    script.get('reason'), title, ' '.join(p['content'] for p in card.data['prompts'])))
                 if q and q.lower() not in haystack.lower():
                     continue
                 if status and card.status != status:
@@ -409,7 +430,8 @@ class Planning:
                 for link in links:
                     asset = db.get(Entity, link.data.get('asset_id'))
                     if asset is not None and asset.status != 'removed':
-                        assets.append({**dump(link), 'asset': self.asset_summary(db, asset)})
+                        assets.append({**dump(link), 'prompt_version_id': variants.link_prompt(self, db,
+                        self.entity(db, link.parent, 'planning_card'), link), 'asset': self.asset_summary(db, asset)})
                 if has_asset is not None and bool(assets) != has_asset:
                     continue
                 rows.append({**dump(card), 'validation_errors': h3_errors(script.get('prompt', ''), script.get('target_seconds')),
@@ -427,7 +449,7 @@ class Planning:
             batch = self.batch(db, id)
             receipt = db.scalar(select(Receipt).where(Receipt.scope == 'planning:' + id, Receipt.key == key))
             if receipt:
-                if receipt.result['request'] != turn.model_dump():
+                if {'visible_card_ids': [], **receipt.result['request']} != turn.model_dump():
                     raise ValueError('同一幂等键不能用于不同策划请求')
                 return {'job_id': receipt.result['job_id']}
             self.same_scene(db, batch)
@@ -437,6 +459,9 @@ class Planning:
             if len(messages) >= 100:
                 raise ValueError('本批次对话已达100条，请新建批次')
             cards = self.service.db.list(db, 'planning_card', id)
+            known_ids = {c.id for c in cards}
+            if len(set(turn.visible_card_ids)) != len(turn.visible_card_ids) or set(turn.visible_card_ids) - known_ids:
+                raise ValueError('当前页策划范围已变化，请刷新后重试')
             brief = Brief.model_validate(batch.data['brief'])
             if turn.mode == 'recommend' and len(cards) + brief.max_candidates > 100:
                 raise ValueError('本批次候选已达上限，请新建批次，不再扩展组合')
@@ -471,16 +496,23 @@ class Planning:
                            'note': brief.pose_notes.get(p.id, '')} for p in all_poses],
                 'tools': {'generate_materials': {'output': 'cards', 'max': brief.max_candidates},
                           'manage_materials': {'outputs': ['updates', 'deletes'], 'scope': 'current conversation',
-                                               'version_required': True, 'max_total_actions': 10}},
+                                               'version_required': True, 'max_total_actions': 10},
+                          'check_prompt_consistency': {'endpoint': 'POST /planning/cards/{card_id}/prompt-check',
+                              'input': {'version': 'current card version', 'repair': 'boolean'},
+                              'scope': '文字检查；修改重置结论；支持检查并修复后复检'},
+                          'batch_check_prompt_consistency': {'scope': '选中策划，跳过已有有效结论'}},
                 'inventory': inventory,
                 'history': [{'role': m.data['role'], 'text': m.data['text']} for m in messages],
-                'cards': [{'id': c.id, 'version': c.version, 'batch_index': n,
+                'cards': [{'prompts': copy.deepcopy(variants.ensure(self, db, c)),
+                           'prompt_check': copy.deepcopy(c.data.get('prompt_check', {'status': 'unchecked'})),
+                           'id': c.id, 'version': c.version, 'batch_index': n,
                            'script_revision': c.data['script_revision'], 'status': c.status,
                            'import_group_id': c.data.get('import_group_id'), 'reverse_group_id': c.data.get('reverse_group_id'),
-                           'script': (c.data['script'] if turn.mode in ('edit_list', 'edit_one', 'expand', 'revise')
+                           'script': (c.data['script'] if turn.mode in ('auto', 'edit_list', 'edit_one', 'expand', 'revise')
                                       else {k: v for k, v in c.data['script'].items()
                                             if k not in ('prompt', 'process', 'constraints')})}
                           for n, c in enumerate(cards, 1) if c.status != 'discarded'],
+                'visible_rows': [{'row_index': n, 'card_id': card_id} for n, card_id in enumerate(turn.visible_card_ids, 1)],
                 'mode': turn.mode, 'text': turn.text, 'target_card_id': target.id if target else None,
                 'target_card': target.data['script'] if target else None}
             prompt = current_prompt(db, 'planning')
@@ -615,6 +647,17 @@ class Planning:
                         if turn.mode == 'edit_one' and (item.card_id != turn.card_id or result.deletes):
                             issues.append('单条修改只允许更新target_card_id，不得新增、删除或修改其他条目')
                         seen.add(item.card_id)
+                    for update in result.updates:
+                        snapshot = allowed.get(update.card_id, {})
+                        prompt_ids = {p['id'] for p in snapshot.get('prompts', [])}
+                        changed_ids = [p.id for p in update.prompt_updates]
+                        if len(changed_ids) != len(set(changed_ids)) or set(changed_ids) - prompt_ids:
+                            issues.append('提示词修改必须引用当前策划中不重复的提示词id')
+                        for content in [*update.new_prompts, *(p.content for p in update.prompt_updates)]:
+                            issues.extend('提示词变体：' + msg for msg in h3_errors(content, update.script.target_seconds))
+                        if (update.new_prompts or update.prompt_updates) and snapshot.get('script'):
+                            if update.script.model_dump() != Script.model_validate(snapshot['script']).model_dump():
+                                issues.append('提示词变体操作须保持原script全部字段不变，只使用new_prompts/prompt_updates')
                     with self.service.db.transaction() as db:
                         scripts = [(s, None) for s in result.cards] + [
                             (u.script, allowed.get(u.card_id, {}).get('import_group_id')) for u in result.updates]
@@ -673,7 +716,16 @@ class Planning:
                         raise ValueError('策略版本已变化，请刷新后重新提出修改')
                     self.validate_script(db, update.script, brief, target.data.get('import_group_id'))
                     self.require_complete(update.script.model_dump())
-                    self.revise(db, target, update.script.model_dump(), refs)
+                    if update.new_prompts or update.prompt_updates:
+                        from .comfy_queue import assert_card_editable
+                        assert_card_editable(db, target.id)
+                        if update.script.model_dump() != Script.model_validate(target.data['script']).model_dump():
+                            raise ValueError('提示词操作不能同时改公共策划，请保持script原样并使用prompt_updates')
+                        variants.ensure(self, db, target)
+                        self.service.db.add(db, 'planning_revision', copy.deepcopy(target.data), 'saved', target.id)
+                        self.apply_prompt_updates(db, target, update)
+                    else:
+                        self.revise(db, target, update.script.model_dump(), refs)
                 for script in result.cards:
                     self.validate_script(db, script, brief)
                     if turn.mode in ('expand', 'revise'):
@@ -725,16 +777,17 @@ class Planning:
         if issues:
             raise ValueError('H3校验未通过：' + '；'.join(issues[:8]))
 
-    def production_script(self, db, card, batch):
+    def production_script(self, db, card, batch, prompt_version_id=None):
         """生产合法性与人工审核分离；所有生产入口复用当前资料校验。"""
         self.same_scene(db, batch)
         if card.status == 'discarded':
             raise ValueError('策略已废弃，请先恢复')
         self.current_refs(db, card, batch)
-        script = Script.model_validate(card.data['script'])
+        prompt = variants.selected(self, db, card, prompt_version_id)
+        script = Script.model_validate({**card.data['script'], 'prompt': prompt['content']})
         self.validate_script(db, script, Brief.model_validate(batch.data['brief']), card.data.get('import_group_id'))
         self.require_complete(script.model_dump())
-        return script
+        return script.model_copy(update={'prompt': prompt['content']})
 
     def discard_waiting(self, db, card_id):
         """调用方持有服务锁和事务；废弃与移除等待任务原子完成。"""
@@ -752,10 +805,42 @@ class Planning:
     def revise(self, db, card, script, refs):
         from .comfy_queue import assert_card_editable
         assert_card_editable(db, card.id)
+        prompts = copy.deepcopy(variants.ensure(self, db, card))
+        if prompts[0]['content'] != script['prompt']:
+            prompts[0].update(content=script['prompt'], revision=prompts[0]['revision'] + 1)
+        prompts[0]['source_revisions'] = [*prompts[0].get('source_revisions', []), card.data['script_revision'] + 1]
         self.service.db.add(db, 'planning_revision', copy.deepcopy(card.data), 'saved', card.id)
         self.service.db.change(card, {**card.data, 'script': script, 'references': refs,
+            'prompts': prompts, 'prompt_check': {'status': 'unchecked'},
             'script_revision': card.data['script_revision'] + 1, 'confirmed_revision': None,
             'prompt_format': 'fl2va-v1'}, 'draft')
+
+    def apply_prompt_updates(self, db, card, update):
+        prompts = copy.deepcopy(variants.ensure(self, db, card))
+        seen = set()
+        for item in update.prompt_updates:
+            if item.id in seen:
+                raise ValueError('重复修改同一提示词')
+            seen.add(item.id)
+            prompt = next((p for p in prompts if p['id'] == item.id), None)
+            if prompt is None:
+                raise ValueError('模型修改了不存在的提示词')
+            issues = h3_errors(item.content, card.data['script']['target_seconds'])
+            if issues:
+                raise ValueError('提示词校验失败：' + '；'.join(issues[:4]))
+            if prompt['content'] != item.content:
+                prompt.update(content=item.content, revision=prompt['revision'] + 1)
+        for content in update.new_prompts:
+            issues = h3_errors(content, card.data['script']['target_seconds'])
+            if issues:
+                raise ValueError('新增提示词校验失败：' + '；'.join(issues[:4]))
+            prompts.append({'id': uid(), 'name': f'提示词{len(prompts)+1}', 'content': content,
+                            'revision': 1, 'source_revisions': []})
+        if len(prompts) > 100:
+            raise ValueError('每份策划最多100条提示词')
+        self.service.db.change(card, {**card.data, 'prompts': prompts,
+            'script': {**card.data['script'], 'prompt': prompts[0]['content']},
+            'prompt_check': {'status': 'unchecked'}}, 'draft')
 
     def edit_card(self, id, values):
         with self.service.lock, self.service.db.transaction() as db:
@@ -799,11 +884,11 @@ class Planning:
             self.service.db.change(card, data, status)
             return dump(card)
 
-    def export(self, id):
+    def export(self, id, prompt_version_id=None):
         with self.service.lock, self.service.db.transaction() as db:
             card = self.entity(db, id, 'planning_card')
             batch = self.batch(db, card.parent)
-            self.production_script(db, card, batch)
+            script = self.production_script(db, card, batch, prompt_version_id)
             return {'version': 1, 'avatar_id': batch.data['avatar_id'], 'card_id': id,
                     'generation_mode': 'FL2VA',
                     'frame_inputs': [{'role': role, 'picture': 'Picture '+str(n),
@@ -811,10 +896,10 @@ class Planning:
                         'reference': next(p['reference'] for p in card.data['references'] if p['id'] == card.data['script'][side])}
                         for n, (role, side) in enumerate((('first_frame', 'start'), ('last_frame', 'end')), 1)],
                     'script_revision': card.data['script_revision'], 'suggested_filename': 'F03-' + id + '.mp4',
-                    'script': card.data['script'], 'references': [p for p in card.data['references']
+                    'script': script.model_dump(), 'prompt_version_id': variants.selected(self, db, card, prompt_version_id)['id'], 'references': [p for p in card.data['references']
                         if p['id'] in (card.data['script']['start'], card.data['script']['end'])]}
 
-    def import_batch(self, id, key, version=None):
+    def import_batch(self, id, key, version=None, prompt_version_id=None):
         if not key or len(key) > 128: raise ValueError('上传准备须提供幂等键')
         with self.service.lock, self.service.db.transaction() as db:
             self.service.unlocked(db)
@@ -822,12 +907,12 @@ class Planning:
             batch = self.batch(db, card.parent, True)
             receipt = db.scalar(select(Receipt).where(Receipt.scope == 'plan_import:' + id, Receipt.key == key))
             if receipt:
-                if receipt.result.get('request', {'version': None}) != {'version': version}:
+                if receipt.result.get('request', {'version': None}) != {'version': version, **({'prompt_version_id': prompt_version_id} if prompt_version_id else {})}:
                     raise ValueError('同一上传准备幂等键不能用于不同策略版本')
                 return receipt.result.get('response', receipt.result)
             if version is not None and card.version != version:
                 raise ValueError('策略已变化，请刷新后核对再上传成品')
-            script = self.production_script(db, card, batch)
+            script = self.production_script(db, card, batch, prompt_version_id)
             group_id = card.data.get('import_group_id') or script.group_id
             if not group_id:
                 group_id = uid()
@@ -854,12 +939,14 @@ class Planning:
             row = self.service.db.add(db, 'batch', {'avatar_id': batch.data['avatar_id'], 'group_id': group_id,
                 'reverse_group_id': reverse_group_id,
                 'scene_id': batch.data.get('scene_id', ''),
-                'planning_card_id': id, 'planning_script_revision': card.data['script_revision'], 'auto_enable': False,
+                'planning_card_id': id, 'prompt_version_id': variants.selected(self, db, card, prompt_version_id)['id'],
+                'prompt_revision': variants.selected(self, db, card, prompt_version_id)['revision'],
+                'planning_script': script.model_dump(), 'planning_script_revision': card.data['script_revision'], 'auto_enable': False,
                 'defaults': {**self.group_rules(script.model_dump(), batch.data.get('scene_id', '')), 'description': script.group_description}}, 'open')
             self.service.db.change(card, {**card.data, 'import_group_id': group_id, 'reverse_group_id': reverse_group_id}, 'review')
             result = {'batch_id': row.id, 'group_id': group_id, 'reverse_group_id': reverse_group_id, 'card_id': id}
             db.add(Receipt(scope='plan_import:' + id, key=key,
-                           result={'request': {'version': version}, 'response': result}))
+                           result={'request': {'version': version, **({'prompt_version_id': prompt_version_id} if prompt_version_id else {})}, 'response': result}))
             return result
 
     def review(self, id, values):
@@ -884,7 +971,9 @@ class Planning:
             link_id = hashlib.sha256(('planning_asset:' + values.asset_id).encode()).hexdigest()
             link = db.get(Entity, link_id)
             status = {'link': 'review', 'accept': 'accepted', 'reject': 'rejected'}[values.action]
-            data = {'asset_id': asset.id, 'script_revision': revision, 'note': values.note}
+            data = {'asset_id': asset.id, 'script_revision': revision,
+                    'prompt_version_id': source.data.get('prompt_version_id'),
+                    'prompt_revision': source.data.get('prompt_revision'), 'note': values.note}
             if link:
                 if values.action != 'link': self.service.db.change(link, data, status)
             else:

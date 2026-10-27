@@ -26,6 +26,7 @@ from .diagnostics import Diagnostics
 from .maintenance import maintain
 from .live_platforms import LiveInputs, LiveConnection
 from .live_output import StreamSettings, settings as stream_settings
+from . import planning_variants
 from .planning import Planning, Brief as PlanningBrief, Turn as PlanningTurn, CardEdit, CardAction, AssetReview, ImportPrepare
 from . import prompts
 from . import avatar_images
@@ -252,6 +253,22 @@ def create_app(config=None, background=True):
     def planning_card_edit(id: str, values: CardEdit):
         return planning.edit_card(id, values)
 
+    @app.post('/api/planning/batches/{id}/prompt-check')
+    def planning_bulk_prompt_check(id: str, values: planning_variants.BulkCheck):
+        return planning_variants.start_bulk(planning, id, values)
+
+    @app.post('/api/planning/cards/{id}/prompts')
+    def planning_prompt_add(id: str, values: planning_variants.PromptEdit):
+        return planning_variants.edit(planning, id, values)
+
+    @app.put('/api/planning/cards/{id}/prompts/{prompt_id}')
+    def planning_prompt_edit(id: str, prompt_id: str, values: planning_variants.PromptEdit):
+        return planning_variants.edit(planning, id, values, prompt_id)
+
+    @app.post('/api/planning/cards/{id}/prompt-check')
+    def planning_prompt_check(id: str, values: planning_variants.PromptCheck):
+        return planning_variants.start_check(planning, id, values)
+
     @app.post('/api/planning/cards/{id}/state')
     def planning_card_action(id: str, values: CardAction):
         return planning.action(id, values)
@@ -264,12 +281,12 @@ def create_app(config=None, background=True):
             return [dump(r) for r in service.db.list(db, 'planning_revision', id)]
 
     @app.get('/api/planning/cards/{id}/export')
-    def planning_export(id: str):
-        return planning.export(id)
+    def planning_export(id: str, prompt_version_id: str | None = None):
+        return planning.export(id, prompt_version_id)
 
     @app.post('/api/planning/cards/{id}/import-batch')
     def planning_import(id: str, values: ImportPrepare | None = None, idempotency_key: str | None = Header(None)):
-        return planning.import_batch(id, key(idempotency_key), values.version if values else None)
+        return planning.import_batch(id, key(idempotency_key), values.version if values else None, values.prompt_version_id if values else None)
 
     @app.post('/api/planning/cards/{id}/assets')
     def planning_review(id: str, values: AssetReview):
@@ -827,8 +844,12 @@ def create_app(config=None, background=True):
         return {'total': len(rows), 'processed': processed, 'failed': failed}
 
     @app.get('/api/assets/update-queue')
-    def asset_update_queue():
-        return service.asset_updates.snapshot()
+    def asset_update_queue(request_key: str = ''):
+        return service.asset_updates.snapshot(request_key)
+
+    @app.post('/api/assets/update-queue/control')
+    def asset_update_queue_control(values: dict):
+        return service.asset_updates.control(values.get('action'), values.get('job_ids'), values.get('all', False))
 
     @app.post('/api/assets/{id}/process')
     def process_asset(id: str):

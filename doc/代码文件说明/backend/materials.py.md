@@ -62,3 +62,8 @@ color_request除起始图外冻结同人物/场景结束姿态图片到color_end
 ## 颜色媒体口型缓存接入
 
 process_color_media通过LipCache.prepare登记代理引用，并按冻结snapshot.process_force_pending传递force；已转码候选重试同样保留强制语义。发布的当前版本及分辨率variant保存lip_cache_cached/rebuilt/generation，color_published事件带证据；skipped时证据置空，不把模拟当重建。prepare异常沿用既有失败/旧版本保留与候选重试规则。tests/test_lip_cache.py隔离候选验证，真实服务待联调。
+
+
+## 队列控制与故障诊断（2026-10-27）
+
+颜色progress增加取消检查及media_current_stage，结束上一步processing；分析/复检逐帧回调感知停止。发布事务再次检查停止，防止外部prepare晚返回后仍发布；已发布标记交AssetUpdates保留。显式重新校准清除取消墓碑。

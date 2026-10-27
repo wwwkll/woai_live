@@ -8,7 +8,7 @@ export const generationLabels: Row = {
 }
 export const lockedGenerationStates = new Set(['preparing', 'submitting', 'running', 'collecting', 'unknown', 'download_failed', 'recovering'])
 const storageKey = 'woai-generation-intents-v1'
-type Intent = { key: string, body: { version: number, batch_size: number }, jobId?: string }
+type Intent = { key: string, body: { version: number, batch_size: number, prompt_version_id?: string, target_count?: number }, jobId?: string }
 
 export function createGenerationQueue(api: Api) {
   const snapshot = ref<Row>({ enabled: false, version: 0, paused: false, current: null, queued: [], history: [], health: {} })
@@ -16,17 +16,18 @@ export function createGenerationQueue(api: Api) {
   try { intents.value = JSON.parse(sessionStorage.getItem(storageKey) || '{}') } catch { /* 禁用本地存储仍可在当前页核对 */ }
   const jobs = computed<Row[]>(() => [snapshot.value.current, ...snapshot.value.queued, ...snapshot.value.history].filter(Boolean))
   const signature = computed(() => JSON.stringify(jobs.value.map(j => [j.id, j.version, j.status, j.finished, j.asset_ids])))
-  let timer: ReturnType<typeof setTimeout> | undefined, request: Promise<void> | null = null, alive = false, epoch = 0
+  let timer: ReturnType<typeof setTimeout> | undefined, request: Promise<void> | null = null, alive = false, epoch = 0, revision = 0
   function store() { try { sessionStorage.setItem(storageKey, JSON.stringify(intents.value)) } catch { /* 保留内存意图 */ } }
-  function pending(cardId: string) { return jobs.value.find(j => j.parent === cardId && (j.status === 'queued' || lockedGenerationStates.has(j.status))) }
+  function pending(cardId: string, promptId?: string) { return jobs.value.find(j => j.parent === cardId && (!promptId || (j.prompt_version_id || 'prompt-1') === promptId) && (j.status === 'queued' || lockedGenerationStates.has(j.status))) }
   function locked(cardId: string) { return jobs.value.some(j => j.parent === cardId && lockedGenerationStates.has(j.status)) }
   async function refresh() {
     if (request) return request
     const stamp = epoch
+    const readRevision = revision
     request = (async () => {
       try {
         const data = await api('/comfyui/queue')
-        if (stamp !== epoch) return
+        if (stamp !== epoch || readRevision !== revision) return
         snapshot.value = data; loaded.value = true; error.value = ''
         let acknowledged = false
         for (const [id, intent] of Object.entries(intents.value)) {
@@ -52,38 +53,48 @@ export function createGenerationQueue(api: Api) {
   }
   function start() { if (!alive) { epoch++; alive = true; void poll() } }
   function stop() { alive = false; epoch++; if (timer) clearTimeout(timer) }
-  async function generate(card: Row, count: number) {
+  async function generate(card: Row, count: number, targetCount?: number) {
     if (!loaded.value) await refresh()
     if (!snapshot.value.enabled) throw new Error('视频生成未启用，请先完成后台ComfyUI配置；仍可复制资料或上传外部成品。')
     if (!Number.isInteger(count) || count < 1 || count > 100) throw new Error('运行次数必须为1～100整数')
-    if (posting.value.includes(card.id)) return
-    if (pending(card.id)) throw new Error('该策略已在队列中，请查看已有任务')
-    const body = { version: card.version, batch_size: count }
-    const saved = intents.value[card.id]
+    const intentId = card.prompt_version_id ? card.id + ':' + card.prompt_version_id : card.id
+    if (posting.value.includes(intentId)) return
+    if (pending(card.id, card.prompt_version_id)) throw new Error('该策略已在队列中，请查看已有任务')
+    const body = { version: card.version, batch_size: count, ...(card.prompt_version_id ? {prompt_version_id:card.prompt_version_id} : {}), ...(targetCount !== undefined ? {target_count:targetCount} : {}) }
+    const saved = intents.value[intentId]
     if (saved?.jobId) {
       await refresh()
-      if (jobs.value.some(j => j.id === saved.jobId)) { clearIntent(card.id); return { job_id: saved.jobId, batch_size: saved.body.batch_size } }
+      if (jobs.value.some(j => j.id === saved.jobId)) { clearIntent(intentId); return { job_id: saved.jobId, batch_size: saved.body.batch_size } }
       throw new Error('后台已接收上次任务，暂未查到记录，请核对队列历史；不会自动重新生成。')
     }
     if (saved && JSON.stringify(saved.body) !== JSON.stringify(body)) throw new Error('上次提交结果尚未核实。请先在队列核对旧版本/次数，并清除旧提交意图，再发起新请求。')
     const intent = saved || { key: crypto.randomUUID(), body }
-    intents.value[card.id] = intent; store(); posting.value.push(card.id)
+    intents.value[intentId] = intent; store(); posting.value.push(intentId)
     try {
       const result = await api(`/comfyui/cards/${card.id}/generate`, 'POST', intent.body, intent.key)
-      intents.value[card.id] = { ...intent, jobId: result.job_id }; store()
-      try { await refresh(); if (jobs.value.some(j => j.id === result.job_id)) { delete intents.value[card.id]; store() } } catch { /* 入队已成功；查询失败仍保留已接收凭据，禁止重复生成 */ }
+      if (result.skipped) { clearIntent(intentId); return result }
+      intents.value[intentId] = { ...intent, jobId: result.job_id }; store()
+      try { await refresh(); if (jobs.value.some(j => j.id === result.job_id)) { delete intents.value[intentId]; store() } } catch { /* 入队已成功；查询失败仍保留已接收凭据，禁止重复生成 */ }
       return result
     } catch (e) {
-      if (e instanceof ApiError && [401, 403, 409, 422].includes(e.status)) { delete intents.value[card.id]; store() }
+      if (e instanceof ApiError && [401, 403, 409, 422].includes(e.status)) { delete intents.value[intentId]; store() }
       try { await refresh() } catch { /* 原错误优先，仍保留未知提交意图 */ }
       throw e
-    } finally { posting.value = posting.value.filter(id => id !== card.id) }
+    } finally { posting.value = posting.value.filter(id => id !== intentId) }
   }
   function clearIntent(id: string) { delete intents.value[id]; store() }
-  async function edit(body: Row) { snapshot.value = await api('/comfyui/queue', 'PUT', body) }
-  async function control(paused: boolean) { snapshot.value = await api('/comfyui/queue/control', 'PUT', { paused }) }
-  async function recover(id: string, action: 'retry-download' | 'skip-unknown') { snapshot.value = await api(`/comfyui/jobs/${id}/${action}`, 'POST') }
+  async function mutate(url: string, method: string, body?: Row) {
+    const data = await api(url, method, body)
+    revision++; snapshot.value = data
+  }
+  async function edit(body: Row) { await mutate('/comfyui/queue', 'PUT', body) }
+  async function remove(ids: string[]) {
+    try { await edit({ version: snapshot.value.version, delete_ids: [...new Set(ids)] }) }
+    catch (e) { try { await refresh() } catch { /* 保留移除错误，不自动重试写请求 */ }; throw e }
+  }
+  async function control(paused: boolean) { await mutate('/comfyui/queue/control', 'PUT', { paused }) }
+  async function recover(id: string, action: 'retry-download' | 'skip-unknown') { await mutate(`/comfyui/jobs/${id}/${action}`, 'POST') }
   async function preflight() { return api('/comfyui/preflight') }
-  return { snapshot, loaded, error, posting, intents, jobs, signature, refresh, start, stop, pending, locked, generate, clearIntent, edit, control, recover, preflight }
+  return { snapshot, loaded, error, posting, intents, jobs, signature, refresh, start, stop, pending, locked, generate, clearIntent, edit, remove, control, recover, preflight }
 }
 export type GenerationQueue = ReturnType<typeof createGenerationQueue>

@@ -1,5 +1,11 @@
 # comfy_queue.py
 
+## 当前多提示词行为（2026-10-27）
+
+Enqueue 新增 prompt_version_id 与 target_count；去重粒度为策划＋提示词，任务冻结选中内容与 prompt_revision，执行前核对公共及提示词修订。补足按当前提示词存续正向有原片文件计数，排除removed/failed/倒放，达标写幂等跳过回执。导入时携带实际提示词id，原远端prompt_id仍为ComfyUI任务编号。串行、锁、OOM及直播让行不变。
+
+依据：[多提示词与一致性检查需求](../../版本/v0.5/业务需求/多提示词与一致性检查需求.md)。验证使用隔离库、内存模型/队列替身及前端构建；真实模型、生成效果与目标机另验收。以下旧单提示词约定以本节为准。
+
 ## 前端接入与无人工确认（2026-10-25）
 
 validate_card改用Planning.production_script，不再要求confirmed_revision；保留card.version、内容、参考图、当前场景、工作流时长、队列去重与生成锁。任务仍冻结script_revision和完整输入，旧等待任务遇到新内容不会自动替换。

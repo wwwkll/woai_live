@@ -84,4 +84,22 @@ emotion标签、group_description、process和英文prompt的实际动作须一�
 允许极轻的手指或手部姿态变化辅助情绪，但不改变参考端点、触点和空间关系。用于对口型时头部朝向、位置、尺度及躯干稳定；禁止用反复点头、摇头、歪头、耸肩、晃身替代表达。禁止瞪眼、张大嘴、露齿大笑、哭喊、叹气、喘息或哼声；不要为了增加情绪而新增人物原声。撑脸姿态不移动支撑手、不遮嘴。首尾同姿态及实际回绕/声音/口型仍须成品验收。
 '''
 
-SYSTEM = WORKSPACE_PROTOCOL.rstrip() + '\n\n' + RESULT_ENVELOPE_PROTOCOL.rstrip() + '\n\n' + PLATFORM_PROTOCOL.rstrip() + '\n\n' + LIST_EDIT_PROTOCOL.rstrip() + '\n\n' + '\n\n'.join(adapted(name) for name in ACTIVE_FILES) + '\n\n' + REVERSE_PROTOCOL + '\n\n' + PRODUCTION_PROTOCOL + '\n\n' + STABILITY_PROTOCOL + '\n\n' + EMOTION_PROTOCOL
+VARIANT_PROTOCOL = '''【同一策划多提示词与文字差异检查 v1】
+一份策划固定关联同一视频组；prompts是可同时保留并独立编辑/生成的提示词条目，每条关联自己的多个成品。公共名称、用途、分类、情绪、视频说明、首尾姿态及target_seconds共享。增加动作变体应在原策划下增加提示词，不为同一主动作重复创建策划；只有公共规则确需不同才新增策划。
+同一策划各提示词整体动作相近，但须有实际、克制、可描述的细节差异，例如挥手幅度、节奏、次数；只换措辞或随机种子不算。变化仍服从原首尾、时长、人物场景、稳定动作、禁乐和无对白要求。
+manage_materials的updates每项保留card_id/version/script协议，额外允许new_prompts（完整英文文稿字符串数组，最多10）和prompt_updates（[{"id":"已有提示词id","content":"完整英文文稿"}]）。只改指定条目，其余prompt原文保持；script.prompt兼容提示词1，不得用它覆盖其他条目。增加或修改提示词时script公共字段保持原样。mode=auto/edit_list/edit_one可用，edit_one仍只修改target_card_id。
+上下文含全部prompts及prompt_check状态与逐条问题。unchecked未检查、checking检查中、passed文字通过、issues有问题、failed检查请求失败；修改会使结论失效。根据明确要求可修复有问题的条目，不能自称修复后已通过，须再执行独立检查。独立prompt-check工具以card_id/version和repair布尔值调用，repair=true执行检查、修复问题并复检；普通策划回复不能伪造工具调用或检查结论。
+生成次数按每条提示词分别执行；生成到N条按该提示词现存正向成品数补缺，已达标跳过。倒放派生不充当额外正向成品；删除两端同步，历史来源保留。文字检查不能证明实际生成视频有差异，真实效果仍需预览。
+'''
+
+PAGE_INDEX_PROTOCOL = '''【当前页序号定位 v1】
+列表序号为当前页从上到下1～20的位置；上下文提供visible_rows时，用户说“第N条”先按row_index定位card_id，不使用旧batch_index猜测；若未提供当前页或位置不在本页，先澄清。id及version仍原样引用，排序与编号不改变策划身份。
+'''
+
+SILENT_AUDIO_PROTOCOL = '''【预期无原声与声音文字一致性 v1】
+has_original_audio=false表示预期无原声，所有prompt的overall_soundscape及动作描述不得再要求可听见的呼吸、喘息、叹气、哼声、笑声、清嗓、衣物/接触音、环境音或特效音，应明确完整时段静音；自然呼吸仅可描述无声的微小身体变化。此规则覆盖旧模板默认保留自然diegetic音效的示例，不改变H3三个字段、禁乐或其他结构。生成模型仍可能产生底噪或突发声，文字检查通过不代表成品音频已确认。
+动作分类“无声回应”只表示无对白，不能代替has_original_audio；allow_speech/“仅静音”表示对口型资格，也不能代替原声字段。常规、待机、衔接及allow_speech=true底素材禁止要求可听见的人物发声；确需人物非语言发声的例外须与用途、原声类型person和中文描述明确一致，不能借无对白暗含呼吸/叹气。低电平环境声仅在预期有原声且类型、描述一致时允许，不强制已有分类全部绝对静音。
+'''
+
+
+SYSTEM = WORKSPACE_PROTOCOL.rstrip() + '\n\n' + RESULT_ENVELOPE_PROTOCOL.rstrip() + '\n\n' + PLATFORM_PROTOCOL.rstrip() + '\n\n' + LIST_EDIT_PROTOCOL.rstrip() + '\n\n' + '\n\n'.join(adapted(name) for name in ACTIVE_FILES) + '\n\n' + REVERSE_PROTOCOL + '\n\n' + PRODUCTION_PROTOCOL + '\n\n' + STABILITY_PROTOCOL + '\n\n' + EMOTION_PROTOCOL + '\n\n' + VARIANT_PROTOCOL + '\n\n' + PAGE_INDEX_PROTOCOL + '\n\n' + SILENT_AUDIO_PROTOCOL

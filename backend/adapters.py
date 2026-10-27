@@ -479,7 +479,14 @@ class LocalLipSync:
         if response.status_code == 401:
             raise ValueError('对口型服务鉴权失败，请检查密钥')
         if response.status_code == 503:
-            raise ValueError('口型素材缓存等待GPU超时，请稍后重试')
+            try:
+                detail = response.json().get('detail', '')
+            except (ValueError, AttributeError):
+                detail = ''
+            if not isinstance(detail, str):
+                detail = ''
+            detail = detail.replace('\r', ' ').replace('\n', ' ')[:240]
+            raise ValueError('口型素材缓存服务暂不可用（HTTP 503）' + ('：' + detail if detail else '，请检查GPU管理器及服务日志'))
         if response.status_code != 200:
             raise ValueError(f'口型素材缓存失败：HTTP {response.status_code}')
         result = response.json()

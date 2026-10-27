@@ -228,3 +228,8 @@ publish_chunk原样持久化生成端lip_parts；自然句仍只有一个media_c
 ## 强制缓存与安全释放调度
 
 Service初始化LipCache；既有素材线程空闲时调用tick，沿用单线程串行处理。旧process_media路径同样通过LipCache.prepare传递process_force_pending，保存缓存命中/重建/代次及media_ready事件证据；初始化兼容变体和切换分辨率同步这些字段。颜色路径由Materials负责。清理独立失败不恢复已删视频，直播等占用时暂停；具体引用与重试见[lip_cache.py](lip_cache.py.md)。无新增GPU线程或数据库表。缓存专项、核心与批量回归替身通过，运行服务需重载，真实接口与磁盘回收待验收。
+
+
+## 队列控制与故障诊断（2026-10-27）
+
+媒体线程在执行前、媒体返回后、检查前后确认停止，空闲线程收尾待停止项；取消后跳过旧内存任务，显式处理/重试清除取消标记。旧媒体路径在转码及缓存发布边界检查，事务标记media_published。暂停只影响统一队列派发，不新增GPU线程，不强杀外部prepare。

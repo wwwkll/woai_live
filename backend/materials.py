@@ -258,6 +258,7 @@ class Materials:
                 raise ValueError('素材已移除')
             if centers is not None:
                 raise ValueError('请在素材页底部参考图片区统一设置当前场景的白平衡采样位置')
+            self.db.change(row, {**row.data, 'asset_update_cancelled': False})
             queued = self.color_request(db, row, force)
             result = dump(row)
         if queued:
@@ -320,12 +321,16 @@ class Materials:
         stage = 'prepare'
         def progress(next_stage):
             nonlocal stage
+            self.asset_updates.checkpoint(asset_id)
+            if steps.get(stage, {}).get('state') == 'processing':
+                steps[stage] = {**steps[stage], 'state': 'ready'}
             stage = next_stage
             steps[stage] = {'state': 'processing'}
             with self.lock, self.db.transaction() as db:
                 current = db.get(Entity, asset_id)
                 if current and current.status != 'removed' and current.data.get('color_generation', 0) == generation:
-                    self.db.change(current, {**current.data, 'media_steps': copy.deepcopy(steps)})
+                    self.db.change(current, {**current.data, 'media_steps': copy.deepcopy(steps),
+                                             'media_current_stage': stage})
         try:
             root.mkdir(parents=True, exist_ok=True)
             if needs_color:
@@ -337,7 +342,7 @@ class Materials:
                                             end_reference=(self.store.path(snapshot['color_end_reference']['key'])
                                                            if snapshot.get('color_end_reference') else None),
                                             timeout=self.config['imports'].get('normalize_timeout_seconds', 900),
-                                            cancelled=lambda: self.closed)
+                                            cancelled=lambda: self.closed or self.asset_updates.cancelled(asset_id))
                     report['warnings'].extend(colors.compare_references(
                         self.store.path(snapshot['color_reference']['key']),
                         [(label, self.store.path(ref['key'])) for label, ref in other_references],
@@ -348,7 +353,7 @@ class Materials:
                             'image': media.endpoint(self.store.path(snapshot['object']['key']), seconds, self.store)})
                     if report['usable']:
                         safety = colors.clipping(self.store.path(snapshot['object']['key']), report['gain'],
-                                                 cancelled=lambda: self.closed)
+                                                 cancelled=lambda: self.closed or self.asset_updates.cancelled(asset_id))
                         report.update(safety)
                         if max(safety.values()) > .005:
                             report.update(usable=False, state='review', warnings=report['warnings']+['校色会造成新增过曝，请复查'])
@@ -381,7 +386,8 @@ class Materials:
                     if color:
                         progress('white_balance')
                         checked = colors.verify_encoded(self.store.path(snapshot['object']['key']), proxy_path,
-                        self.store.path(color['reference']['key']), color['centers'], color['gain'], cancelled=lambda: self.closed,
+                        self.store.path(color['reference']['key']), color['centers'], color['gain'],
+                        cancelled=lambda: self.closed or self.asset_updates.cancelled(asset_id),
                         end_reference=(self.store.path(color['end_reference']['key']) if color.get('end_reference') else None))
                         report = {**report, **{k: v for k, v in checked.items() if k != 'usable'}}
                         if not checked['usable']:
@@ -418,6 +424,7 @@ class Materials:
                 row = db.get(Entity, asset_id)
                 if row is None or row.status == 'removed':
                     return True
+                self.asset_updates.checkpoint(asset_id)
                 current_lip = db.get(Entity, 'lip_sync')
                 changed_lip = (snapshot.get('allow_speech') and not self.simulation
                                and lip_data.get('provider') == 'musetalk' and current_lip.version != lip_version)
@@ -442,6 +449,7 @@ class Materials:
                     data['color_review'] = {**snapshot['color_review'], 'applied': True,
                                            'input_key': self.color_review_key(db, data)}
                 self.db.change(row, data, 'incomplete' if row.status == 'failed' else row.status)
+                self.asset_updates.published(db, asset_id)
                 self.db.event(db, 'asset.color_published', {'asset_id': asset_id, 'resolution': requested,
                                                           **{k: cache.get(k) for k in ('lip_cache_cached', 'lip_cache_rebuilt', 'lip_cache_generation')},
                                                           'state': data['color_analysis']['state'], 'generation': generation})

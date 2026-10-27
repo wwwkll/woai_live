@@ -49,6 +49,15 @@ def test_ordinary_prepare_preserves_old_payload(monkeypatch):
     assert LocalLipSync('http://lip').prepare_avatar('video')['cached']
 
 
+@pytest.mark.parametrize('detail', ['显存管理器不可用（http://127.0.0.1:8772）',
+                                   'GPU lease timeout', 'avatar/render lock timeout'])
+def test_prepare_503_preserves_actual_service_failure(monkeypatch, detail):
+    transport(monkeypatch, lambda request: httpx.Response(503, json={'detail': detail}))
+    with pytest.raises(ValueError) as error:
+        LocalLipSync('http://lip').prepare_avatar('video')
+    assert 'HTTP 503' in str(error.value) and detail in str(error.value)
+
+
 @pytest.mark.parametrize('bad', [None, 'partial', 'count', 'cursor'])
 def test_inventory_requires_complete_single_scan(monkeypatch, bad):
     def handle(request):

@@ -199,3 +199,151 @@ test('真实Vue队列、策划和完整反向编辑器可渲染，渲染不发�
   assert.ok(editor.includes('反向中文动作说明')); assert.ok(editor.includes('允许后续对口型'));
   assert.equal(calls.length, 1); // 仅显式queue.refresh；SSR没有写入副作用。
 });
+
+
+test('同策划不同提示词独立入队，补足目标交后端计算，达标跳过不留未知意图', async () => {
+  const rt = runtime(), calls = [], jobs = [];
+  const q = rt.load('generationQueue').createGenerationQueue(async (url, method, body) => {
+    if (!method) return snapshot({queued:jobs});
+    calls.push({url,body});
+    if (body.target_count === 2) return {job_id:null,batch_size:0,skipped:true};
+    const job = {id:'job-'+body.prompt_version_id,parent:card.id,prompt_version_id:body.prompt_version_id,status:'queued'};
+    jobs.push(job);return {job_id:job.id,batch_size:body.batch_size};
+  });
+  await q.refresh();
+  await q.generate({...card,prompt_version_id:'a'},2);
+  await q.generate({...card,prompt_version_id:'b'},2,3);
+  assert.equal(jobs.length,2);
+  assert.equal(q.pending(card.id,'a').id,'job-a');
+  assert.equal(q.pending(card.id,'b').id,'job-b');
+  assert.equal(calls[1].body.target_count,3);
+  await assert.rejects(q.generate({...card,prompt_version_id:'a'},2),/已在队列/);
+  const result=await q.generate({...card,prompt_version_id:'c'},2,2);
+  assert.equal(result.skipped,true);
+  assert.equal(q.intents.value[card.id+':c'],undefined);
+});
+
+function mountQueue(rt, queue) {
+  const vue = req('vue');
+  global.document = { activeElement: null };
+  const node = (type, text = '') => ({ type, tagName:type.toUpperCase(), text, children: [], props: {}, parent: null, addEventListener() {}, getAttribute(key) { return this.props[key]; } });
+  const renderer = vue.createRenderer({
+    createElement: type => node(type), createText: text => node('#text', text), createComment: text => node('#comment', text),
+    setText: (n, text) => { n.text = text; }, setElementText: (n, text) => { n.text = text; n.children = []; },
+    patchProp: (n, key, _prev, value) => { n.props[key] = value; },
+    insert(n, parent, anchor) { if (n.parent) n.parent.children.splice(n.parent.children.indexOf(n), 1); n.parent = parent; const i = parent.children.indexOf(anchor); parent.children.splice(i < 0 ? parent.children.length : i, 0, n); },
+    remove(n) { n.parent.children.splice(n.parent.children.indexOf(n), 1); },
+    parentNode: n => n.parent, nextSibling: n => n.parent?.children[n.parent.children.indexOf(n) + 1],
+  });
+  const component = rt.component('GenerationQueue').default;
+  const visible = vue.ref(false), root = node('root'), app = renderer.createApp({ render: () => vue.h(component, { queue, open: visible.value }) });
+  app.mount(root);
+  visible.value = true;
+  const all = (n = root) => [n, ...n.children.flatMap(child => all(child))];
+  return { app, all, button: text => all().find(n => n.type === 'button' && n.text === text), flush: async () => { await new Promise(resolve => setImmediate(resolve)); await vue.nextTick(); } };
+}
+
+test('真实面板单条/批量移除立即PUT，失败不隐藏条目', async () => {
+  for (const bulk of [false, true]) {
+    const rt = runtime(), writes = []; let fail = false;
+    let state = snapshot({queued: ['a','b','c'].map(id => ({id, name:id, version:1, batch_size:2, status:'queued'}))});
+    const q = rt.load('generationQueue').createGenerationQueue(async (_url, method, body) => {
+      if (!method) return state;
+      writes.push(JSON.parse(JSON.stringify(body)));
+      if (fail) throw Error('任务已开始，不能移除');
+      const removed = state.queued.filter(j => body.delete_ids.includes(j.id));
+      state = snapshot({version:state.version+1, queued:state.queued.filter(j => !body.delete_ids.includes(j.id)), history:[...state.history,...removed.map(j => ({...j,status:'cancelled'}))]});
+      return state;
+    });
+    const view = mountQueue(rt, q); await view.flush();
+    const rows = () => view.all().filter(n => n.type === 'article' && n.props.class === 'queue-row');
+    if (bulk) {
+      const a = view.all(rows()[0]).find(n => n.type === 'input');
+      a.props['onUpdate:modelValue'](['a','b']); await view.flush();
+      await view.button('移除所选').props.onClick();
+    } else {
+      await view.all(rows()[0]).find(n => n.type === 'button' && n.text === '移除').props.onClick();
+    }
+    await view.flush();
+    assert.equal(writes.length,1);
+    assert.deepEqual(writes[0],{version:1,delete_ids:bulk?['a','b']:['a']});
+    assert.equal(q.snapshot.value.queued.length, bulk?1:2);
+    assert.ok(view.all().some(n => n.type==='p' && n.text.includes('后续不再调度')));
+    const remaining = rows().find(n => view.all(n).some(child => child.type==='strong' && child.text.startsWith('c')));
+    fail = true;
+    await view.all(remaining).find(n => n.type==='button' && n.text==='移除').props.onClick(); await view.flush();
+    assert.equal(writes.length,2);
+    assert.ok(q.snapshot.value.queued.some(j=>j.id==='c'));
+    assert.ok(view.all().some(n=>n.props.role==='alert' && n.text.includes('不能移除')));
+    view.app.unmount();
+  }
+});
+
+test('移除回执后，先前发出的迟到查询不能把已移除项恢复到等待列表', async () => {
+  const rt = runtime(); let release, reads=0;
+  const before=snapshot({queued:[{id:'a',status:'queued'}]});
+  const after=snapshot({version:2,history:[{id:'a',status:'cancelled'}]});
+  const q=rt.load('generationQueue').createGenerationQueue(async (_url,method)=>{
+    if(method) return after;
+    if(++reads===1) return before;
+    return new Promise(resolve=>{release=resolve;});
+  });
+  await q.refresh(); const read=q.refresh(); await q.remove(['a']); release(before); await read;
+  assert.equal(q.snapshot.value.version,2);
+  assert.equal(q.snapshot.value.queued.length,0);
+});
+
+
+test('队列排序、单条次数、批量次数立即提交；移除保存入口，冲突和非法输入不重放', async () => {
+  const rt = runtime(), writes = []; let reject = false, release;
+  let state = snapshot({queued:['a','b','c'].map(id=>({id,name:id,version:1,batch_size:2,status:'queued'}))});
+  const q = rt.load('generationQueue').createGenerationQueue(async (_url,method,body)=>{
+    if (!method) return state;
+    writes.push(JSON.parse(JSON.stringify(body)));
+    if (reject) { state = {...state,version:state.version+1,queued:state.queued.filter(j=>j.id!=='a')}; throw Error('队列已变化，请刷新后操作'); }
+    if (release === null) await new Promise(resolve=>{release=resolve;});
+    assert.equal(body.version,state.version);
+    const jobs = state.queued.map(job=>{
+      const update=body.updates?.find(u=>u.id===job.id);
+      if(update) { assert.equal(update.version,job.version); return {...job,batch_size:update.batch_size,version:job.version+1}; }
+      return job;
+    });
+    state = {...state,version:state.version+1,queued:body.order?body.order.map(id=>jobs.find(j=>j.id===id)):jobs};
+    return state;
+  });
+  const view=mountQueue(rt,q); await view.flush();
+  const rows=()=>view.all().filter(n=>n.type==='article'&&n.props.class==='queue-row');
+  const button=(index,text)=>view.all(rows()[index]).find(n=>n.type==='button'&&n.text===text);
+  const input=index=>view.all(rows()[index]).find(n=>n.type==='input'&&n.props.type==='number');
+  assert.equal(view.button('保存队列调整'),undefined);
+  await button(0,'下移').props.onClick(); await view.flush();
+  assert.deepEqual(writes[0],{version:1,order:['b','a','c']});
+  await button(1,'上移').props.onClick(); await view.flush();
+  assert.deepEqual(writes[1],{version:2,order:['a','b','c']});
+  const countInput=input(0);
+  countInput.value='7'; await countInput.props.onChange({target:countInput}); await view.flush();
+  assert.deepEqual(writes[2],{version:3,updates:[{id:'a',version:1,batch_size:7}]});
+  assert.equal(q.snapshot.value.queued[0].batch_size,7);
+  const invalid=input(0); invalid.value='0'; await invalid.props.onChange({target:invalid}); await view.flush();
+  assert.equal(writes.length,3); assert.equal(invalid.value,'7');
+  assert.ok(view.all().some(n=>n.props.role==='alert'&&n.text.includes('1～100整数')));
+  const checkbox=view.all(rows()[0]).find(n=>n.type==='input');
+  checkbox.props['onUpdate:modelValue'](['a','c']);
+  const bulk=view.all().find(n=>n.type==='input'&&n.props['aria-label']==='批量运行次数');
+  bulk.props['onUpdate:modelValue'](5); await view.flush();
+  await view.button('应用到所选次数').props.onClick(); await view.flush();
+  assert.deepEqual(writes[3],{version:4,updates:[{id:'a',version:2,batch_size:5},{id:'c',version:1,batch_size:5}]});
+  // 写入期间禁用并忽略重复点击，避免发出基于旧版本的第二个请求。
+  release=null;
+  const pending=button(0,'下移').props.onClick(); await view.flush();
+  assert.equal(button(0,'下移').props.disabled,true);
+  await button(0,'下移').props.onClick(); assert.equal(writes.length,5);
+  release(); await pending; await view.flush();
+  reject=true;
+  await button(0,'下移').props.onClick(); await view.flush();
+  assert.equal(writes.length,6);
+  assert.equal(q.snapshot.value.queued.some(j=>j.id==='a'),false);
+  assert.equal(rows().length,2);
+  assert.ok(view.all().some(n=>n.props.role==='alert'&&n.text.includes('队列已变化')));
+  view.app.unmount();
+});

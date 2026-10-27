@@ -1,0 +1,112 @@
+// 隔离Vue页面验收，API全为内存替身；不连接项目后端或真实模型。
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const {createRequire}=require('node:module');
+const req=createRequire(path.resolve('frontend-admin/package.json'));
+const {chromium}=require(process.argv[2]||'playwright');
+async function main(){
+  const {createServer}=await import(require('node:url').pathToFileURL(req.resolve('vite')).href);
+  const output=path.resolve('tests/.artifacts/planning-variants');fs.mkdirSync(output,{recursive:true});
+  const harness=path.join(output,'preview.html');
+  fs.writeFileSync(harness,`<html><head><meta charset="utf-8"></head><body><div id="app"></div><script type="module">
+  import {createApp,ref} from 'vue';
+  import Planning from '/frontend-admin/src/PlanningWorkspace.vue';
+  import '/frontend-admin/src/style.css';
+  const prompts=[{id:'p1',name:'提示词1',content:'A gentle hand wave. Keep the same start and end pose, character and scene.',revision:1},{id:'p2',name:'提示词2',content:'A slightly wider hand wave. Keep the same start and end pose, character and scene.',revision:1}];
+  const card={id:'c',version:1,batch_index:37,status:'draft',script_revision:1,script:{name:'自然挥手',group_description:'面向镜头轻轻挥手，回到自然待机姿态。',purpose:'interaction',category:'招呼',emotion:'开心',target_seconds:3,start:'A',end:'A'},prompts,prompt_check:{status:'unchecked'},references:[],assets:Array.from({length:31},(_,i)=>({id:'link'+i,prompt_version_id:i<30?'p1':'p2',script_revision:1,asset:{id:'v'+i,name:'挥手变体'+(i+1),object:{checksum:'sample'},media_state:'ready'}}))};
+  const cards=[card,{...structuredClone(card),id:'c2',batch_index:8},{...structuredClone(card),id:'c3',batch_index:55,status:'discarded'}];
+  const batch={created:1793090000,id:'batch',status:'open',version:1,brief:{title:'多提示词动作变体验证',requirements:'挥手动作自然，幅度略有差别',pose_ids:['A'],pose_notes:{},purposes:['interaction']}};
+  window.writes=[];
+  const api=async(url,method,body)=>{if(method){window.writes.push({url,method,body});if(url.endsWith('prompt-check'))return {skipped:[]};return card}if(url.startsWith('/planning/cards?'))return {items:cards,total:cards.length};if(url.startsWith('/planning/batches?'))return {items:[batch]};if(url==='/planning/batches/batch')return {batch,cards,messages:[],prompt_check_batches:[]};if(url.startsWith('/video-groups'))return [];if(url.startsWith('/pose-states'))return [{id:'A',name:'自然正面'}];if(url==='/model-services')return [{id:'llm',provider:'隔离替身',model:'文字测试'}];if(url==='/bootstrap')return {simulation:true};return []};
+  const queue={pending:()=>null,locked:()=>false,loaded:ref(true),snapshot:ref({enabled:true}),posting:ref([]),signature:ref(''),refresh:async()=>{},generate:async(c,count,target)=>{window.writes.push({type:'generate',cardId:c.id,prompt:c.prompt_version_id,count,target});return {job_id:'j'};}};
+  createApp(Planning,{api,queue,avatarId:'a',avatars:[{id:'a',name:'测试数字人'}],active:false,refreshKey:0}).mount('#app');
+  </script></body></html>`);
+  fs.writeFileSync(path.join(output,'assets.html'),`<html><head><meta charset="utf-8"></head><body><div id="app"></div><script type="module">import {createApp} from 'vue';import App from '/frontend-admin/src/App.vue';import '/frontend-admin/src/style.css';localStorage.setItem('woai-tab','视频素材');localStorage.setItem('woai-avatar','a');createApp(App).mount('#app');</script></body></html>`);
+  const server=await createServer({root:process.cwd(),cacheDir:path.join(output,'vite-cache'),configFile:path.resolve('frontend-admin/vite.config.ts'),resolve:{alias:{vue:req.resolve('vue/dist/vue.esm-bundler.js')}},server:{port:5197,strictPort:true}});
+  await server.listen();let browser;
+  try{
+    browser=await chromium.launch({channel:'msedge',headless:true});
+    const page=await browser.newPage({viewport:{width:1500,height:1100}});
+    const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.error('Page error:',e.message)});page.on('console',m=>{if(m.type()==='error')console.error('Browser:',m.text())});
+    await page.route('**/api/**',route=>route.request().url().endsWith('/objects/sample')&&fs.existsSync(path.join(output,'sample.mp4'))?route.fulfill({path:path.join(output,'sample.mp4'),contentType:'video/mp4'}):route.abort());
+    await page.goto('http://127.0.0.1:5197/tests/.artifacts/planning-variants/preview.html');
+    try{await page.getByRole('heading',{name:'自然挥手',exact:false}).first().waitFor({timeout:12000})}catch(e){await page.screenshot({path:path.join(output,'failure.png'),fullPage:true});fs.writeFileSync(path.join(output,'failure.html'),await page.content());throw e}
+    assert.equal((await page.evaluate(()=>window.writes)).length,0);
+    assert.deepEqual(await page.locator('.stable-index').allTextContents(),['1','2','3']);
+    await page.locator('.prompt-list>summary').nth(0).click();
+    await page.locator('.prompt-list>summary').nth(1).click();
+    assert.equal(await page.locator('.prompt-list[open]').count(),1);
+    assert.equal(await page.locator('.prompt-list').nth(0).getAttribute('open'),null);
+    await page.locator('.prompt-list>summary').nth(0).click();
+    await page.locator('.prompt-content>summary').nth(0).click();
+    await page.locator('.prompt-content>summary').nth(1).click();
+    assert.equal(await page.locator('.prompt-content[open]').count(),1);
+    assert.equal(await page.locator('.prompt-table tbody tr').count(),2);
+    const strip=page.locator('.video-strip').first();
+    const before=await strip.boundingBox();await strip.getByRole('button',{name:'30 个视频'}).click();
+    const after=await strip.boundingBox();assert.ok(after.height>before.height);
+    const bounds=await page.locator('.prompt-panel').evaluate(el=>({height:el.clientHeight,total:el.scrollHeight}));assert.ok(bounds.height<=560&&bounds.total>bounds.height);
+    await page.locator('.video-strip').nth(1).getByRole('button',{name:'1 个视频'}).click();assert.equal(await page.locator('.video-strip.expanded').count(),1);
+    await strip.getByRole('button',{name:'30 个视频'}).click();
+    const grid=await strip.locator('.video-tiles').evaluate(el=>({height:el.clientHeight,total:el.scrollHeight}));assert.ok(grid.height<=482&&grid.total>grid.height);
+    if(fs.existsSync(path.join(output,'sample.mp4')))await page.locator('.thumbnail-button img').first().waitFor();
+    await page.screenshot({path:path.join(output,'desktop.png'),fullPage:true});
+    await page.locator('.thumbnail-button').first().click();
+    assert.equal(await page.locator('.modal video').count(),1);
+    await page.getByRole('button',{name:'下一个',exact:true}).click();
+    assert.equal(await page.locator('.modal video').count(),1);
+    await page.getByRole('button',{name:'关闭',exact:true}).click();
+    assert.equal(await page.locator('.modal video').count(),0);
+    await page.locator('.prompt-actions').nth(1).getByRole('button',{name:'编辑',exact:true}).click();
+    assert.equal(await page.locator('.prompt-dialog input').count(),1);
+    assert.equal(await page.locator('.prompt-dialog textarea').inputValue(),promptsText());
+    await page.getByRole('button',{name:'关闭',exact:true}).click();
+    await page.getByRole('checkbox',{name:'全选本页',exact:true}).check();assert.equal(await page.locator('.card-top input:checked').count(),2);
+    await page.getByRole('checkbox',{name:'全选本页',exact:true}).uncheck();assert.equal(await page.locator('.card-top input:checked').count(),0);
+    await page.getByRole('checkbox',{name:'全选本页',exact:true}).check();
+    await page.getByRole('button',{name:'所有素材生成到',exact:true}).click();
+    const writes=await page.evaluate(()=>window.writes);
+    assert.equal(writes.filter(w=>w.type==='generate'&&w.target===3).length,4);
+    await page.getByRole('button',{name:'批量检查提示词一致性'}).click();
+    assert.ok((await page.evaluate(()=>window.writes)).some(w=>w.url==='/planning/batches/batch/prompt-check'));
+    await page.setViewportSize({width:1100,height:1000});
+    await page.screenshot({path:path.join(output,'compact.png'),fullPage:true});
+    const assetsPage=await browser.newPage({viewport:{width:1500,height:1100}});
+    assetsPage.on('pageerror',e=>errors.push(e.message));
+    const reads=[];
+    const groups=[{id:'g1',name:'视频组一',purpose:'idle',category:'待机',start:'A',end:'A',emotions:['平静']},{id:'g2',name:'视频组二',purpose:'interaction',category:'挥手',start:'A',end:'A',emotions:['开心']}];
+    const rows=Array.from({length:30},(_,i)=>({id:'asset'+i,name:'合成视频'+(i+1),duration:3,start:'A',end:'A',width:160,height:160,fps:25,media_state:'ready',lip_cache_state:'ready',status:'available',enabled:false,allow_speech:true,confirmed:true,has_original_audio:false,object:{checksum:'sample'}}));
+    await assetsPage.route('**/api/**',async route=>{
+      const request=route.request(),url=new URL(request.url());reads.push(request.method());
+      let value=[];
+      if(url.pathname==='/api/bootstrap')value={token:'fixture',simulation:true};
+      else if(url.pathname==='/api/sessions/current')value={session:null};
+      else if(url.pathname==='/api/avatars')value=[{id:'a',name:'隔离数字人'}];
+      else if(url.pathname==='/api/avatar')value={id:'a',name:'隔离数字人',render_resolution:'original'};
+      else if(url.pathname==='/api/scenes')value={items:[{id:'scene',name:'隔离场景'}],selected:'scene'};
+      else if(url.pathname==='/api/video-groups')value=groups;
+      else if(url.pathname==='/api/pose-states')value=[{id:'A',name:'自然正面'}];
+      else if(url.pathname.endsWith('/resolutions'))value={presets:[{value:'original',label:'原片'}],custom:[],current:'original'};
+      else if(url.pathname==='/api/comfyui/queue')value={enabled:false,current:null,queued:[],history:[],health:{}};
+      else if(url.pathname==='/api/assets'){const page=Number(url.searchParams.get('page')||1),group=url.searchParams.get('group_id')||'g1';value={items:rows.slice((page-1)*20,page*20).map(a=>({...a,group_id:group})),total:30,group_counts:{g1:30,g2:30},counts:{total:60,enabled:0,needs_check:0,needs_cache:0,color_warning:0}};}
+      await route.fulfill({json:value});
+    });
+    await assetsPage.goto('http://127.0.0.1:5197/tests/.artifacts/planning-variants/assets.html');
+    await assetsPage.getByRole('button',{name:'查看视频',exact:true}).first().click();
+    await assetsPage.getByLabel('视频组一的视频列表',{exact:true}).waitFor();
+    const groupBounds=await assetsPage.locator('.group-assets').evaluate(el=>({height:el.clientHeight,total:el.scrollHeight}));
+    assert.ok(groupBounds.height<=580&&groupBounds.total>groupBounds.height);
+    await assetsPage.locator('.group-assets').evaluate(el=>{el.scrollTop=el.scrollHeight;el.dispatchEvent(new Event('scroll'))});
+    await assetsPage.waitForFunction(()=>document.querySelectorAll('.group-assets tbody tr').length===30);
+    await assetsPage.getByRole('button',{name:'查看视频',exact:true}).click();
+    await assetsPage.getByLabel('视频组二的视频列表',{exact:true}).waitFor();
+    assert.equal(await assetsPage.locator('.group-assets').count(),1);
+    assert.equal(await assetsPage.getByLabel('视频组一的视频列表',{exact:true}).count(),0);
+    assert.ok(reads.every(method=>method==='GET'));
+    await assetsPage.screenshot({path:path.join(output,'assets.png'),fullPage:true});
+    assert.deepEqual(errors,[]);
+    fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({passed:true,checks:['render','no automatic writes','prompt rows','expand videos','single preview and switch','independent editor','per prompt top-up','bulk check','page select all excludes discarded','page position numbers','exclusive card and prompt expansion','bounded nested scrolling','media exclusive group expansion','media bounded scroll and pagination'],errors},null,2));
+    console.log('Planning variants browser checks passed:',output);
+  }finally{if(browser)await browser.close();await server.close();}
+}
+function promptsText(){return 'A slightly wider hand wave. Keep the same start and end pose, character and scene.'}
+main().catch(e=>{console.error(e);process.exitCode=1});

@@ -1,5 +1,15 @@
 # prompts.py
 
+## 列表交互修订（2026-10-27）
+
+当前默认标识为v0.5-planning-13-page-index；current在既有协议后幂等追加PAGE_INDEX_PROTOCOL，不重复追加原变体协议，不覆盖已保存自定义正文或历史任务。
+
+## 当前多提示词行为（2026-10-27）
+
+策划默认标识改为v0.5-planning-12-variants；current 对既有自定义正文幂等追加 VARIANT_PROTOCOL，保留原文、历史与旧任务快照，不直接覆盖数据库模板。现有稳定动作/情绪协议行为不变。
+
+依据：[多提示词与一致性检查需求](../../版本/v0.5/业务需求/多提示词与一致性检查需求.md)。验证使用隔离库、内存模型/队列替身及前端构建；真实模型、生成效果与目标机另验收。以下旧单提示词约定以本节为准。
+
 正式语音指令拼接的只读说明更新为保存风格加模型tts_instruct、缺省按emotion回退。核心正文版本保存逻辑不变，实际预览调用decision_messages追加语气辅助协议，不覆写自定义模板；测试见test_prompts。
 
 ## 反向视频与策划上传（2026-10-25）
@@ -61,3 +71,6 @@ preview复用adapters.decision_messages，直播使用所选人物/当前场景�
 策划默认版本为v0.5-planning-11-emotion。current依次幂等附加STABILITY_PROTOCOL与EMOTION_PROTOCOL，已有正文逐字保留；版本接口保存会记录原文历史，仅影响后续任务。
 
 适用v0.5，依据同版素材策划/提示词管理需求及素材策划方案；真实模型遵循度、成品表情与目标机待验收。
+
+
+current幂等追加SILENT_AUDIO_PROTOCOL，不覆盖已保存自定义正文或历史任务；默认正文同样包含该补充。

@@ -58,14 +58,17 @@ def test_defaults_and_auxiliary_are_read_only_until_saved(client):
 
 
 def test_planning_stability_rule_preserves_custom_text_and_is_idempotent(client):
-    from backend.planning_prompt import STABILITY_PROTOCOL, EMOTION_PROTOCOL
+    from backend.planning_prompt import STABILITY_PROTOCOL, EMOTION_PROTOCOL, VARIANT_PROTOCOL, PAGE_INDEX_PROTOCOL, SILENT_AUDIO_PROTOCOL
     original = '自定义原文\n保持现有结构'
     assert save(client, original, 'planning').status_code == 200
     effective = get(client, 'planning')['content']
-    assert effective == original + '\n\n' + STABILITY_PROTOCOL + '\n\n' + EMOTION_PROTOCOL
+    assert effective == original + '\n\n' + STABILITY_PROTOCOL + '\n\n' + EMOTION_PROTOCOL + '\n\n' + VARIANT_PROTOCOL + '\n\n' + PAGE_INDEX_PROTOCOL + '\n\n' + SILENT_AUDIO_PROTOCOL
     assert save(client, effective, 'planning').status_code == 200
     assert get(client, 'planning')['content'].count(STABILITY_PROTOCOL.strip()) == 1
     assert get(client, 'planning')['content'].count(EMOTION_PROTOCOL.strip()) == 1
+    assert get(client, 'planning')['content'].count(VARIANT_PROTOCOL.strip()) == 1
+    assert get(client, 'planning')['content'].count(PAGE_INDEX_PROTOCOL.strip()) == 1
+    assert get(client, 'planning')['content'].count(SILENT_AUDIO_PROTOCOL.strip()) == 1
     assert all(emotion in EMOTION_PROTOCOL for emotion in ('平静', '开心', '安慰', '疑问', '惊讶'))
     assert '不能只换标签' in EMOTION_PROTOCOL
 

@@ -1,5 +1,11 @@
 # main.py
 
+## 当前多提示词行为（2026-10-27）
+
+新增提示词新增/独立编辑、单策划一致性检查与同批次多选后台检查API，全部复用原控制鉴权与业务异常处理。export 与 import-batch 支持 prompt_version_id；缺省兼容原入口，实际校验与后台生命周期交由 Planning/planning_variants。
+
+依据：[多提示词与一致性检查需求](../../版本/v0.5/业务需求/多提示词与一致性检查需求.md)。验证使用隔离库、内存模型/队列替身及前端构建；真实模型、生成效果与目标机另验收。以下旧单提示词约定以本节为准。
+
 ## 当前行为（2026-10-26）
 
 素材GET新增group_counts与abnormal筛选；启用读取Service统一阻塞原因，策划来源不再检查采用状态。新增单条/批量process接口及asset_ids交集；批量启用跳过状态已一致项。原check/cache接口兼容保留。删除沿用原活动会话和兜底保护，策划页复用同一入口。
@@ -169,3 +175,8 @@ PUT /api/assets/{id}/original-audio按OriginalAudioEdit版本、停播及源文�
 ## 口型缓存诊断与释放API
 
 新增GET /api/lip-cache（当前服务完整远端清单及本库绑定）、GET /api/lip-cache/bindings（只读本库状态，服务离线也可查看）、POST /api/lip-cache/reconcile（至多执行一个安全引用释放/未知结果恢复）。复用现有本地控制令牌保护；不接受任意key或服务URL来删除，操作对象只来自平台已登记绑定。模拟模式不查询/删除真实缓存；远端无能力明确失败。已按迁移后服务源码快照对齐实际字段，待运行服务联调；接口暂未新增前端页面。
+
+
+## 队列控制与故障诊断（2026-10-27）
+
+GET /api/assets/update-queue新增request_key查询持久回执；POST /api/assets/update-queue/control提供pause/resume/stop，显式job_ids或all，由AssetUpdates严格校验并持久化。复用本地控制令牌，不增加模型或服务启停接口。

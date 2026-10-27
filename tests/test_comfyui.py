@@ -543,3 +543,21 @@ def test_live_session_keeps_queued_job_waiting(client, queue):
     client.service.command('end')
     queue.tick()
     assert queue.current_data(id)['status'] == 'running' and len(queue.remote.submissions) == 1
+
+
+def test_removed_waiting_job_never_dispatches_even_during_remote_idle_check(client, queue, monkeypatch):
+    _, card = confirmed(client)
+    job_id = add(queue, card)
+
+    def idle_after_remove():
+        queue.edit(QueueEdit(version=queue.snapshot()['version'], delete_ids=[job_id]))
+        return {'queue_running': [], 'queue_pending': []}
+
+    monkeypatch.setattr(queue.remote, 'queue', idle_after_remove)
+    queue.tick()  # 已选中候选，但等待远端空闲响应时被用户移除。
+    queue.tick()
+    assert queue.current_data(job_id)['status'] == 'cancelled'
+    assert queue.snapshot()['queued'] == []
+    assert queue.snapshot()['current'] is None
+    assert queue.remote.uploads == []
+    assert queue.remote.submissions == []

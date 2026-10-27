@@ -1,5 +1,15 @@
 # planning.py
 
+## 列表交互修订（2026-10-27）
+
+Turn新增可选visible_card_ids（最多20项），接纳时校验本批次归属与唯一性，模型快照提供visible_rows位置到id映射。旧幂等回执未保存该字段时按空列表兼容，内部batch_index及按created倒序、每页20条查询保持不变。
+
+## 当前多提示词行为（2026-10-27）
+
+多提示词关系由 planning_variants 管理：启动与首次查询幂等迁移，列表/详情提供 prompts、prompt_check 及成品 prompt_version_id，详情另含后台批量检查任务。普通模型上下文含全部提示词与检查问题，auto编辑也提供完整Script；独立变体操作核对公共信息不变、只推进指定提示词修订，CardUpdate 支持 new_prompts/prompt_updates；同事务应用并保存历史。公共编辑保留 Script.prompt 与提示词1兼容，任何修订重置文字检查。production_script/export/import_batch 接受指定提示词，导入快照和 record_upload 冻结提示词id/修订及完整 Script，保持固定正反组。启动标记未完成检查失败，不自动重试。
+
+依据：[多提示词与一致性检查需求](../../版本/v0.5/业务需求/多提示词与一致性检查需求.md)。验证使用隔离库、内存模型/队列替身及前端构建；真实模型、生成效果与目标机另验收。以下旧单提示词约定以本节为准。
+
 ## 当前行为（2026-10-26）
 
 cards与detail排除已removed的视频，成品计数及has_asset按存续视频计算，删除后两处列表同步。asset_summary也拒绝移除素材。旧planning_asset与采用接口保留历史兼容，当前前端没有采用/不采用和启停操作，旧状态不作为素材启用条件。

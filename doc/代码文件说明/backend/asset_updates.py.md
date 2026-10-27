@@ -9,3 +9,8 @@ dispatch_next由Service既有媒体线程空闲时调用，依created/id FIFO且
 initialize保留queued，把重启前running标为中断failed；不自动重新执行不明确的强制任务。snapshot使用SQL聚合计数、查询全部在途和最近100条结束结果，最近10批次按汇总派生状态，避免每次轮询加载全部历史数据。历史保存在entities/receipts，无新增DDL，也不在此模块自动清理。
 
 测试：tests/test_asset_update_queue.py验证回执、重复/竞态、FIFO、阶段、失败/重启/占用恢复及媒体线程集成。只验证隔离逻辑，不代表真实GPU或数据库断连验收。
+
+
+## 队列控制与故障诊断（2026-10-27）
+
+新增去重只写Receipt提示，不新增重复job或空batch；历史skipped过滤。control提供pause/resume/stop及显式all/job_ids，paused持久化。运行停止为cancelling，既有媒体线程确认后cancelled；media_before不对外返回，未发布恢复旧媒体，已发布保留但不假报检查成功。media_current_stage优先，request_key回执核对纯重复提交。重启收尾停止意图，旧待办防自动恢复。依据素材统一更新队列需求/方案修订02；相关专项及最终未测边界见方案。

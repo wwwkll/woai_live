@@ -71,6 +71,7 @@ class Service(Materials):
             except queue.Empty:
                 if self.materials_ready:
                     try:
+                        self.asset_updates.finish_idle_cancellations()
                         if self.asset_updates.dispatch_next():
                             continue
                         self.lip_cache.tick()
@@ -88,17 +89,33 @@ class Service(Materials):
                 break
             asset_id, resolution = job if isinstance(job, tuple) else (job, None)
             try:
+                if self.asset_updates.cancelled(asset_id):
+                    self.asset_updates.finish_cancel(asset_id)
+                    continue
+                with self.db.transaction() as db:
+                    asset = db.get(Entity, asset_id)
+                    if asset and asset.data.get('asset_update_cancelled'):
+                        continue
                 self.process_media(asset_id, resolution)
+                if self.asset_updates.cancelled(asset_id):
+                    self.asset_updates.finish_cancel(asset_id)
+                    continue
                 self.auto_check_ready(asset_id, resolution)
                 with self.db.transaction() as db:
                     row = db.get(Entity, asset_id)
                     pending = row and row.status != 'removed' and row.data.get('process_check_pending')
                 if pending:
+                    self.asset_updates.checkpoint(asset_id)
                     self.check_asset(asset_id)
+                if self.asset_updates.cancelled(asset_id):
+                    self.asset_updates.finish_cancel(asset_id)
+                    continue
                 self.asset_updates.reconcile(asset_id)
             except Exception as exc:
                 # 单个素材失败不能终止后续队列；process_media会写失败状态。
                 try:
+                    if self.asset_updates.finish_cancel(asset_id):
+                        continue
                     self.asset_updates.fail(asset_id, exc)
                 except Exception:
                     pass
@@ -906,6 +923,7 @@ class Service(Materials):
 
     def process_media(self, id, resolution=None):
         """后台串行：原片→指定分辨率25fps代理→MuseTalk素材缓存；旧分辨率变体保留。"""
+        self.asset_updates.checkpoint(id)
         from .reversing import prepare
         if not prepare(self, id):
             return
@@ -950,10 +968,12 @@ class Service(Materials):
             metadata = media.normalize(self.store.path(original['key']), proxy_path,
                                        timeout=self.config['imports'].get('normalize_timeout_seconds', 900),
                                        resolution=requested)
+            self.asset_updates.checkpoint(id)
             with proxy_path.open('rb') as handle:
                 proxy = self.store.put(handle, self.config['imports']['max_file_mb'] * 1024**2)
         except Exception as exc:
             with self.lock, self.db.transaction() as db:
+                self.asset_updates.checkpoint(id)
                 row = db.get(Entity, id)
                 if row and row.status != 'removed':
                     message = str(exc)[:200]
@@ -974,6 +994,7 @@ class Service(Materials):
             if proxy_path:
                 proxy_path.unlink(missing_ok=True)
         with self.lock, self.db.transaction() as db:
+            self.asset_updates.checkpoint(id)
             row = db.get(Entity, id)
             if row is None or row.status == 'removed':
                 return
@@ -1035,6 +1056,7 @@ class Service(Materials):
             result = self.lip_cache.prepare(client, self.store.path(proxy['key']), id, requested,
                                             proxy, lip_data, force=force_cache)
             with self.lock, self.db.transaction() as db:
+                self.asset_updates.checkpoint(id)
                 row = db.get(Entity, id)
                 if row and row.status != 'removed':
                     variants = dict(row.data.get('variants') or {})
@@ -1057,6 +1079,7 @@ class Service(Materials):
                             data['enabled'] = True
                         data.pop('restore_enabled', None)
                     self.db.change(row, data)
+                    self.asset_updates.published(db, id)
                     self.db.event(db, 'asset.media_ready', {'asset_id': id, 'resolution': requested,
                                                             'lip_cache': 'ready',
                                                             'force': force_cache,
@@ -1100,7 +1123,7 @@ class Service(Materials):
             was_enabled = bool(row.data.get('enabled') or row.data.get('restore_enabled'))
             self.color_request(db, row, force=True)
             self.db.change(row, {**row.data, 'enabled': False, 'restore_enabled': was_enabled,
-                'media_candidate': None, 'media_state': 'queued', 'media_error': None,
+                'media_candidate': None, 'media_state': 'queued', 'media_error': None, 'asset_update_cancelled': False,
                 'lip_cache_state': 'pending' if row.data.get('allow_speech') else 'skipped',
                 'lip_cache_error': None, 'process_check_pending': True, 'process_force_pending': True,
                 'asset_check': {'state': 'pending', 'errors': [], 'warnings': []},
@@ -1123,6 +1146,9 @@ class Service(Materials):
                 raise ValueError('素材不存在')
             if row.status == 'removed' or not row.data.get('object'):
                 raise ValueError('素材不存在或缺少原片，请重新上传')
+            self.asset_updates.checkpoint(id)
+            if row.data.get('asset_update_cancelled'):
+                self.db.change(row, {**row.data, 'asset_update_cancelled': False})
             ready = media_ready(row.data)
             checked = row.status == 'available' and (row.data.get('asset_check') or {}).get('state') == 'passed'
             color_finished = (ready and not row.data.get('color_media_pending')
@@ -1153,6 +1179,7 @@ class Service(Materials):
             resolution = row.data.get('resolution') or owner.data.get('render_resolution', '1080p')
             allow_speech = row.data.get('allow_speech', False)
             data = {**row.data, 'resolution': resolution, 'media_state': 'queued', 'media_error': None,
+                    'asset_update_cancelled': False,
                     'lip_cache_state': 'pending' if allow_speech else 'skipped',
                     'lip_cache_error': None, 'enabled': False}
             status = 'incomplete' if row.status == 'failed' else row.status

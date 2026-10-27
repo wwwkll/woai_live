@@ -209,7 +209,7 @@ function syncUploadResults() {
   }
 }
 async function toggleGroupAssets(id:string) {
-  if (expandedGroup.value===id) { expandedGroup.value=''; groupAssets.value=[]; groupAssetTotal.value=0; return }
+  if (expandedGroup.value===id) { groupAssetsRequest++;expandedGroup.value=''; groupAssets.value=[]; groupAssetTotal.value=0;groupAssetsLoading.value=false; return }
   expandedGroup.value=id; groupAssets.value=[]; groupAssetPage.value=1; groupAssetTotal.value=0
   await loadGroupAssets(id, 1)
 }
@@ -585,7 +585,7 @@ async function batchCheck(force=false){
   let r:Row
   try{r=await updateQueueRef.value.submit({...batchBody(),force})}
   catch(e){batchReport.value='本次提交未完成确认，请在更新队列查看具体提示。';throw e}
-  batchReport.value=`后台已接收 ${r.processed.length}/${r.total} 个${r.skipped?.length?'；'+r.skipped.length+' 个已在队列中，未重复提交':''}。请在“更新队列”查看当前步骤和完成结果。`
+  batchReport.value=`本次新增接收 ${r.processed.length} 条${r.skipped?.length?'；'+r.skipped.length+' 条已在队列中，未新增重复记录':''}。请在“更新队列”查看进行中、完成或失败结果。`
   await refreshAssets()
 }
 function updateQueueChanged(){if(tab.value===tabs[2]&&avatarId.value)void refreshAssets().catch(e=>{error.value=String(e)})}
@@ -774,11 +774,11 @@ async function locateGeneration(job:Row){await planningRef.value?.flush();if(act
                     <td>{{g.name}}<small>{{g.description}}</small></td>
                     <td>{{g.purpose}} · {{g.category}}<small>{{poseNameLabel(g.start)}} → {{poseNameLabel(g.end)}} · {{g.emotions?.join(' / ')}}</small></td>
                     <td>{{matchingGroups[g.id]}}</td>
-                    <td><button @click="run(()=>toggleGroupAssets(g.id))">{{expandedGroup===g.id?'收起视频':'查看视频'}}</button><button :disabled="active||busy" @click="groupEdit=JSON.parse(JSON.stringify(g))">编辑组</button></td>
+                    <td><button :aria-expanded="expandedGroup===g.id" @click="run(()=>toggleGroupAssets(g.id))">{{expandedGroup===g.id?'收起视频':'查看视频'}}</button><button :disabled="active||busy" @click="groupEdit=JSON.parse(JSON.stringify(g))">编辑组</button></td>
                   </tr>
                   <tr v-if="expandedGroup===g.id">
                     <td colspan="5">
-                      <div class="group-assets" @scroll="groupAssetsScroll">
+                      <div class="group-assets" tabindex="0" :aria-label="g.name+'的视频列表'" @scroll="groupAssetsScroll">
                         <table>
                           <thead><tr><th class="select-col"><input type="checkbox" :checked="allVideosSelected" aria-label="全选已加载的视频" @change="selectAllVideos"></th><th>素材 / 编号</th><th>视频参数 / 端点</th><th>状态与检查</th><th>操作</th></tr></thead>
                           <tbody>

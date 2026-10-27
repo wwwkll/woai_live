@@ -101,7 +101,7 @@ def test_default_context_includes_all_scene_poses_and_scene_fields(client):
     assert context['scene']['appearance'] == '蓝色外套'
     assert {p['id'] for p in context['poses']} == {'A', 'B'}
     assert next(p for p in context['poses'] if p['id'] == 'B')['allowed'] is False
-    assert set(context['tools']) == {'generate_materials', 'manage_materials'}
+    assert set(context['tools']) == {'generate_materials', 'manage_materials', 'check_prompt_consistency', 'batch_check_prompt_consistency'}
 
 
 def test_h3_validation_rejects_missing_fields_music_and_wrong_duration():
@@ -225,7 +225,8 @@ def test_fl2va_export_has_two_frame_slots_even_for_identical_pose(client):
     assert result['frame_inputs'][0]['pose_id'] == result['frame_inputs'][1]['pose_id'] == 'A'
     with client.service.db.transaction() as db:
         row = db.get(Entity, card['id'])
-        row.data = {**row.data, 'script': {**row.data['script'], 'prompt': 'subject_definitions: old reference mode'}}
+        row.data = {**row.data, 'script': {**row.data['script'], 'prompt': 'subject_definitions: old reference mode'},
+                    'prompts': [{**row.data['prompts'][0], 'content': 'subject_definitions: old reference mode'}]}
     assert client.get('/api/planning/cards/'+card['id']+'/export').status_code == 409
 
 
