@@ -337,7 +337,7 @@ def test_h3_default_protocol_and_source_constraints(client):
     assert 'allow_speech只表示' in SYSTEM
     template = next(p for p in client.get('/api/prompts').json()['items'] if p['id'] == 'planning')
     assert template['content'] == SYSTEM
-    assert template['prompt_version'] == 'v0.5-planning-13-page-index'
+    assert template['prompt_version'] == 'v0.5-planning-14-prompt-context'
     assert '【策略生产交互 v1】' in template['content']
 
 

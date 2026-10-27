@@ -868,22 +868,57 @@ class Bridge(QObject):
         self.opening_media = None
         self.fail(reason)
 
+    def pending_pose(self):
+        """待播任务首段入口姿态；有任务在等时，待机应朝它收口。"""
+        pending = self.pending_media
+        if not pending:
+            return None
+        task = pending[0] or {}
+        segments = (task.get('plan') or {}).get('segments') or []
+        return segments[0].get('start') if segments else None
+
     def start_idle(self):
         if self.task_id or not self.epoch or time.monotonic() < self.idle_retry:
             return
         clips = self.state.get('idle_clips', [])
-        options = [c for c in clips if c['start'] == self.idle_pose
-                   and (c['id'] != self.last_idle or c.get('allow_self_loop'))]
-        if not options:
+
+        def continuable(clip):
+            """过渡片段必须能落到还有后继素材的姿态；稳定待机自身可循环。"""
+            return clip['start'] == clip['end'] or any(
+                other['start'] == clip['end'] and other['id'] != clip['id'] for other in clips)
+
+        here = [c for c in clips if c['start'] == self.idle_pose]
+        if not here:
             self.error = '没有可继续的待机视频，请检查当前姿态的回路'
             self.changed.emit()
             return
+        # 优先排除播完就没有后继的过渡；没有更安全候选时仍保留原有可达路径。
+        safe = [c for c in here if continuable(c)]
+        if safe:
+            here = safe
+        # 同一姿态有替代片段时仍避重；唯一合法路径允许重复，不能直接放弃待机。
+        options = [c for c in here if c['id'] != self.last_idle or c.get('allow_self_loop')] or here
+        target_pose = self.pending_pose()
+        target_options = []
+        if target_pose and target_pose != self.idle_pose:
+            target_options = [c for c in options if c['end'] == target_pose]
+            if not target_options:
+                # 目标出口比避重优先；允许重复上一段过渡，避免在别的姿态间反复游走。
+                target_options = [c for c in here if c['end'] == target_pose]
         preferred = self.state.get('initial_idle')
-        if preferred and not self.idle_recent:
-            # 会话开始时优先播放后台选择的初始待机动作，之后仍按实时避重编排。
-            matched = [c for c in options if c['id'] == preferred or group_key(c) == preferred]
-            if matched:
-                options = matched
+        if target_options:
+            options = target_options
+        else:
+            if preferred and not self.idle_recent:
+                # 会话开始时优先播放后台选择的初始待机动作，之后仍按实时避重编排。
+                matched = [c for c in options if c['id'] == preferred or group_key(c) == preferred]
+                if matched:
+                    options = matched
+            # 稳定待机仍是偏好；最近已经用过的稳定片段不再阻挡合法过渡，否则单一姿态会永久循环。
+            stable = [c for c in options if c['start'] == c['end']]
+            unseen = [c for c in stable if c['id'] not in self.idle_recent]
+            if unseen:
+                options = unseen
         # 同一套两层避重规则用于待机和说话；最短过渡只在同等避重条件下优先。
         bridging = bool(self.pending_media or self.staged_video is not None or self.next_ready
                         or self.state.get('current') or self.state.get('next'))
@@ -892,9 +927,15 @@ class Bridge(QObject):
             usage[id] = max(usage.get(id, 0), count)
         labels = self.state.get('asset_labels') or {}
         identities = [{'id': id, **value} for id, value in labels.items()] or clips
+        if target_options:
+            cost = lambda a: (a['duration'], a.get('purpose') != 'transition')
+        elif bridging:
+            cost = lambda a: (a.get('purpose') != 'transition', a['duration'])
+        else:
+            cost = lambda a: (a['start'] != a['end'], a['duration'])
         clip, trace = choose_grouped(options, identities, usage, self.idle_recent, random,
-            cost=(lambda a: (a.get('purpose') != 'transition', a['duration'])) if bridging else None,
-            target=3.0, scoring=self.state.get('selection_weights'), prefer_stable=True, prefer_quiet=True)
+            cost=cost, target=3.0, scoring=self.state.get('selection_weights'),
+            prefer_stable=False, prefer_quiet=True)
         clip, epoch = {**clip, 'selection_id': uuid.uuid4().hex, 'choice': trace}, self.epoch
         self.idle_clip, self.idle_started = clip, None
         def loaded(path):

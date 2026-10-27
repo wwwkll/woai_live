@@ -647,6 +647,7 @@ def test_media_pipeline_transcodes_and_caches_before_ready(client,tmp_path,monke
         lip=db.get(Entity,'lip_sync')
         lip.data={**lip.data,'provider':'musetalk','endpoint':'http://test'}
     client.service.process_media('pipe24')
+    eventually(lambda: not client.service.gpu_busy())  # 口型缓存由GPU线程异步完成后发布。
     with client.service.db.transaction() as db:
         row=db.get(Entity,'pipe24')
         assert row.data['media_state']=='ready' and row.data['lip_cache_state']=='ready', row.data.get('lip_cache_error')

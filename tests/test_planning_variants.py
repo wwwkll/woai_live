@@ -1,5 +1,6 @@
 """多提示词来源、数量补齐、后台检查及修复复检的隔离验证。"""
 import copy
+import json
 import time
 import pytest
 
@@ -208,6 +209,26 @@ def test_legacy_migration_keeps_different_historical_source_and_is_idempotent(cl
     prompt_id = migrated['assets'][0]['prompt_version_id']
     assert next(p for p in migrated['prompts'] if p['id'] == prompt_id)['content'] == 'Original historical text'
     assert current(client, card)['version'] == migrated['version']
+
+
+def test_auto_context_omits_only_prompt_text_duplicated_by_script(client, monkeypatch):
+    from test_planning import turn
+    batch, card = confirmed(client)
+    card = add_prompt(client, card)
+    contexts = []
+    def model(self, system, context, budget):
+        contexts.append(context)
+        return {'reply': '仅讨论，不修改。', 'cards': []}
+    configure_checker(client, monkeypatch, model)
+    turn(client, batch['id'], 'auto', text='讨论当前策略')
+    target = next(c for c in contexts[0]['cards'] if c['id'] == card['id'])
+    assert target['script']['prompt']
+    first = target['prompts'][0]
+    assert first['id'] == 'prompt-1' and 'content' not in first
+    assert target['prompts'][1]['content']
+    turn(client, batch['id'], 'discuss', text='讨论')
+    target = next(c for c in contexts[1]['cards'] if c['id'] == card['id'])
+    assert target['prompts'][0]['content'] == card['script']['prompt']
 
 
 @pytest.mark.parametrize('mode', ['auto', 'edit_one'])

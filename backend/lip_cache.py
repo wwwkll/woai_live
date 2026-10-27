@@ -139,7 +139,7 @@ class LipCache:
         with service.lock:
             with service.db.transaction() as db:
                 if (service.active(db) or service.test_active or service.preview_active
-                        or not service.pipeline.empty()):
+                        or not service.pipeline.empty() or service.gpu_busy()):
                     return {'status': 'busy'}
                 assets = service.db.list(db, 'asset')
                 if any(a.status != 'removed' and (a.data.get('color_building') or

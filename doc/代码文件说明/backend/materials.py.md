@@ -28,7 +28,7 @@ reusable_media_candidate校验原片、裁剪、分辨率、颜色代次与请�
 
 `scenes/save_scene/select_scene/validate_scene`管理同人物场景；空scene_id为历史待整理，创建场景生成自己的自然正面姿态。`move_scene`按整个视频组归类，清除旧场景动作引用和确认。`color_request`在事务内冻结起始动作图片、输入指纹及递增color_generation；已有color_version时普通动作/图片修改不重算。`request_color`用于显式重校准；首次补选和补图由调用方自动入队。
 
-`process_color_media`对color_managed素材接管旧转码入口：锁内取快照，锁外全帧分析/高光保护/编码/全帧复检/口型prepare，然后同一事务更新variants、顶层proxy与口型引用、color_version和color_analysis。白平衡不可靠时原色转码并告警；重校准失败保留旧整套引用。模拟模式跳过真实口型，真实模式调用已配置MuseTalk，图片及视频对象按哈希入库。
+`process_color_media`对color_managed素材接管旧转码入口：锁内取快照，锁外全帧分析/高光保护/编码/全帧复检，然后同一事务更新variants、顶层proxy与口型引用、color_version和color_analysis。白平衡不可靠时原色转码并告警；重校准失败保留旧整套引用。模拟模式跳过真实口型，真实模式调用已配置MuseTalk，图片及视频对象按哈希入库。返回False表示交旧流水线；口型缓存移交GPU线程时返回'gpu'（见“口型prepare移交GPU线程”节），其余True表示本条已在CPU段完整处理。
 
 ## 生命周期与异常
 
@@ -67,3 +67,7 @@ process_color_media通过LipCache.prepare登记代理引用，并按冻结snapsh
 ## 队列控制与故障诊断（2026-10-27）
 
 颜色progress增加取消检查及media_current_stage，结束上一步processing；分析/复检逐帧回调感知停止。发布事务再次检查停止，防止外部prepare晚返回后仍发布；已发布标记交AssetUpdates保留。显式重新校准清除取消墓碑。
+
+## 口型prepare移交GPU线程（2026-10-27）
+
+真实模式且MuseTalk发声素材：CPU段（分析/复检/转码/代理落库）完成后，process_color_media把`lip_cache.prepare`、组装variant、发布事务与失败收口封装为闭包移交`service.gpu_pipeline`并返回'gpu'，CPU流水线随即处理下一条。GPU线程串行执行闭包：prepare前检查取消墓碑，成功后锁内发布（代次/会话/口型服务版本核对与直通路径一致），publish或color_failure异常同样在GPU线程落库；发布后的自动检查与对账由Service的PostGpuCheck尾段完成。白平衡失败、候选复用直通或跳过口型的素材不进GPU，行为不变；失败收口改由闭包`color_failure`统一执行，规则与原except一致。测试见tests/test_asset_update_queue.py流水线专项；真实单卡未验收。

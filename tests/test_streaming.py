@@ -715,6 +715,138 @@ def test_workbench_prefers_shortest_transition_while_bridging(client, monkeypatc
         app.processEvents()
 
 
+def test_workbench_idle_uses_reachable_transition_after_stable_cycle(client, monkeypatch):
+    monkeypatch.setenv('QT_QPA_PLATFORM', 'offscreen')
+    from PySide6.QtCore import QObject, Signal
+    from PySide6.QtGui import QGuiApplication
+    import workbench.__main__ as wb
+    class FakeFrames(QObject):
+        ready = Signal(int)
+        failure = Signal(int, str)
+        def __init__(self):
+            super().__init__()
+            self.generation = 0
+            self.available_until = 0
+            self.decoded_end = False
+            self.last = None
+            self.done = False
+        def open(self, *args, **kwargs): pass
+        def stop(self): self.generation += 1
+        def present(self, pts): return None
+    monkeypatch.setattr(wb, 'VideoFrames', FakeFrames)
+    app = QGuiApplication.instance() or QGuiApplication([])
+    monkeypatch.setattr(wb.Bridge, 'request', lambda self, *args, **kwargs: None)
+    bridge = wb.Bridge(wb.Frames(), software_clock=True)
+    bridge.timer.stop()
+    bridge.video_timer.stop()
+    try:
+        bridge.epoch, bridge.idle_pose = 'e', 'P'
+        bridge.state['session'] = {'epoch': 'e', 'status': 'running'}
+        bridge.state['idle_clips'] = [
+            {'id': 'idle-p', 'start': 'P', 'end': 'P', 'duration': 3, 'object': {}, 'purpose': 'idle'},
+            {'id': 'bridge-pq', 'start': 'P', 'end': 'Q', 'duration': 3, 'object': {},
+             'purpose': 'transition'},
+            {'id': 'idle-q', 'start': 'Q', 'end': 'Q', 'duration': 3, 'object': {}, 'purpose': 'idle'}]
+        bridge.last_idle, bridge.idle_recent = 'idle-p', ['idle-p']
+        monkeypatch.setattr(bridge, 'load_object', lambda obj, callback: callback(Path('idle.mp4')))
+        bridge.start_idle()
+        # 当前姿态的稳定待机刚播过时，允许走可继续的过渡到另一姿态，而不是永久重复同一组。
+        assert bridge.idle_clip and bridge.idle_clip['id'] == 'bridge-pq'
+    finally:
+        bridge.close()
+        app.processEvents()
+
+
+def test_workbench_idle_targets_pending_task_entry_pose(client, monkeypatch):
+    monkeypatch.setenv('QT_QPA_PLATFORM', 'offscreen')
+    from PySide6.QtCore import QObject, Signal
+    from PySide6.QtGui import QGuiApplication
+    import workbench.__main__ as wb
+    class FakeFrames(QObject):
+        ready = Signal(int)
+        failure = Signal(int, str)
+        def __init__(self):
+            super().__init__()
+            self.generation = 0
+            self.available_until = 0
+            self.decoded_end = False
+            self.last = None
+            self.done = False
+        def open(self, *args, **kwargs): pass
+        def stop(self): self.generation += 1
+        def present(self, pts): return None
+    monkeypatch.setattr(wb, 'VideoFrames', FakeFrames)
+    app = QGuiApplication.instance() or QGuiApplication([])
+    monkeypatch.setattr(wb.Bridge, 'request', lambda self, *args, **kwargs: None)
+    bridge = wb.Bridge(wb.Frames(), software_clock=True)
+    bridge.timer.stop()
+    bridge.video_timer.stop()
+    try:
+        bridge.epoch, bridge.idle_pose = 'e', 'P'
+        bridge.state['session'] = {'epoch': 'e', 'status': 'running'}
+        bridge.state['idle_clips'] = [
+            {'id': 'idle-p', 'start': 'P', 'end': 'P', 'duration': 3, 'object': {}, 'purpose': 'idle'},
+            {'id': 'bridge-pq', 'start': 'P', 'end': 'Q', 'duration': 3, 'object': {},
+             'purpose': 'transition'},
+            {'id': 'idle-q', 'start': 'Q', 'end': 'Q', 'duration': 3, 'object': {}, 'purpose': 'idle'}]
+        bridge.pending_media = ({'plan': {'segments': [{'start': 'Q'}]}}, b'', Path('task.mp4'), 'e')
+        bridge.last_idle, bridge.idle_recent = 'idle-p', ['idle-p']
+        monkeypatch.setattr(bridge, 'load_object', lambda obj, callback: callback(Path('idle.mp4')))
+        bridge.start_idle()
+        # 有任务等待时必须先走到任务入口姿态，不能继续在P姿态播稳定待机。
+        assert bridge.idle_clip and bridge.idle_clip['id'] == 'bridge-pq'
+    finally:
+        bridge.close()
+        app.processEvents()
+
+
+def test_workbench_idle_skips_dead_end_and_repeats_only_legal_path(client, monkeypatch):
+    monkeypatch.setenv('QT_QPA_PLATFORM', 'offscreen')
+    from PySide6.QtCore import QObject, Signal
+    from PySide6.QtGui import QGuiApplication
+    import workbench.__main__ as wb
+    class FakeFrames(QObject):
+        ready = Signal(int)
+        failure = Signal(int, str)
+        def __init__(self):
+            super().__init__()
+            self.generation = 0
+            self.available_until = 0
+            self.decoded_end = False
+            self.last = None
+            self.done = False
+        def open(self, *args, **kwargs): pass
+        def stop(self): self.generation += 1
+        def present(self, pts): return None
+    monkeypatch.setattr(wb, 'VideoFrames', FakeFrames)
+    app = QGuiApplication.instance() or QGuiApplication([])
+    monkeypatch.setattr(wb.Bridge, 'request', lambda self, *args, **kwargs: None)
+    bridge = wb.Bridge(wb.Frames(), software_clock=True)
+    bridge.timer.stop()
+    bridge.video_timer.stop()
+    try:
+        bridge.epoch, bridge.idle_pose = 'e', 'P'
+        bridge.state['session'] = {'epoch': 'e', 'status': 'running'}
+        bridge.state['idle_clips'] = [
+            {'id': 'idle-p', 'start': 'P', 'end': 'P', 'duration': 3, 'object': {}, 'purpose': 'idle'},
+            {'id': 'dead-end', 'start': 'P', 'end': 'Z', 'duration': 3, 'object': {},
+             'purpose': 'transition'}]
+        monkeypatch.setattr(bridge, 'load_object', lambda obj, callback: callback(Path('idle.mp4')))
+        bridge.start_idle()
+        # 没有素材从Z继续的过渡不能进候选，避免播完停在无法继续的姿态。
+        assert bridge.idle_clip and bridge.idle_clip['id'] == 'idle-p'
+        # 唯一合法待机被标记为上一片段时仍允许重复，不把无替代误报成回路缺失。
+        bridge.idle_clip, bridge.last_idle, bridge.idle_recent = None, 'idle-p', ['idle-p']
+        bridge.state['idle_clips'] = [
+            {'id': 'idle-p', 'start': 'P', 'end': 'P', 'duration': 3, 'object': {}, 'purpose': 'idle'}]
+        bridge.start_idle()
+        assert bridge.idle_clip and bridge.idle_clip['id'] == 'idle-p'
+        assert bridge.error == ''
+    finally:
+        bridge.close()
+        app.processEvents()
+
+
 def test_timestamp_migration_changes_only_three_mysql_columns(monkeypatch):
     import importlib
     from types import SimpleNamespace

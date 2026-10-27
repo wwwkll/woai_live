@@ -1,5 +1,9 @@
 # test_planning.py
 
+## 提示词正文去重（2026-10-27）
+
+默认版本断言更新为v0.5-planning-14-prompt-context，其余策划流程断言不变。
+
 ## 列表交互修订（2026-10-27）
 
 默认版本断言更新为v0.5-planning-13-page-index，既有原文及流程检查保留。

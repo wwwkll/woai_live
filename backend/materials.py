@@ -279,7 +279,7 @@ class Materials:
         return None
 
     def process_color_media(self, asset_id, resolution=None):
-        """返回False时交旧流水线；新导入/显式校准素材走独立颜色版本。"""
+        """返回False时交旧流水线；口型缓存移交GPU线程时返回'gpu'，其余True表示已处理。"""
         with self.lock, self.db.transaction() as db:
             row = db.get(Entity, asset_id)
             if row is None or row.kind != 'asset' or row.status == 'removed':
@@ -331,6 +331,64 @@ class Materials:
                 if current and current.status != 'removed' and current.data.get('color_generation', 0) == generation:
                     self.db.change(current, {**current.data, 'media_steps': copy.deepcopy(steps),
                                              'media_current_stage': stage})
+
+        def color_failure(exc):
+            # 统一失败收口；口型/转码失败不能改写独立的白平衡分析结论。
+            nonlocal report
+            with self.lock, self.db.transaction() as db:
+                row = db.get(Entity, asset_id)
+                if row and row.status != 'removed' and row.data.get('color_generation', 0) == generation:
+                    steps[stage] = {'state': 'failed', 'error': str(exc)[:180]}
+                    if stage == 'white_balance' and report.get('state') != 'review':
+                        report = {**report, 'state': 'failed',
+                                  'warnings': list(report.get('warnings', []))+[str(exc)[:180]]}
+                    data = {**row.data, 'color_building': False, 'color_pending': False,
+                            'color_media_pending': False,
+                            'media_steps': steps, 'media_failure_stage': stage, 'color_analysis': report}
+                    # 显式重建缓存已进入queued，失败必须结束待办，不能因保有旧代理而永久排队。
+                    # 从ready发起的白平衡重校准仍保留整套可用旧版本及缓存状态。
+                    if not snapshot.get('proxy') or snapshot.get('media_state') != 'ready':
+                        data.update(media_state='failed', media_error=str(exc)[:180], error='媒体处理失败：'+str(exc)[:160])
+                        if snapshot.get('allow_speech') and stage == 'lip_cache':
+                            data.update(lip_cache_state='failed', lip_cache_error=str(exc)[:180])
+                    self.db.change(row, data)
+                    self.db.event(db, 'asset.color_failed', {'asset_id': asset_id, 'generation': generation, 'stage': stage})
+
+        def publish_variant(variant, cache):
+            # 发布成功版本；活动会话/代次/服务变化时仅保留持久化待办，不发布旧结果。
+            with self.lock, self.db.transaction() as db:
+                row = db.get(Entity, asset_id)
+                if row is None or row.status == 'removed':
+                    return
+                self.asset_updates.checkpoint(asset_id)
+                current_lip = db.get(Entity, 'lip_sync')
+                changed_lip = (snapshot.get('allow_speech') and not self.simulation
+                               and lip_data.get('provider') == 'musetalk' and current_lip.version != lip_version)
+                if (self.active(db) or row.data.get('color_generation', 0) != generation or changed_lip
+                        or (needs_color and row.data.get('resolution', '1080p') != requested)):
+                    self.db.change(row, {**row.data, 'color_building': False, 'color_media_pending': True})
+                    return
+                variants = {**row.data.get('variants', {}), requested: variant}
+                data = {**row.data, 'variants': variants, 'color_building': False, 'color_pending': False,
+                        'media_steps': {**steps, 'transcode': {'state': 'ready', 'published': True}, 'publish': {'state': 'ready'}}, 'media_failure_stage': None,
+                        'color_media_pending': False, 'media_candidate': None,
+                        'color_version': color, 'color_analysis': {**report, 'state': ('unchanged' if color and report.get('state') == 'unchanged'
+                                                                                       else 'applied' if color else report.get('state', 'waiting_reference'))}}
+                if requested == row.data.get('resolution', '1080p'):
+                    data.update(variant)
+                    data['trim_end'] = min(data.get('trim_end') or variant['duration'], variant['duration'])
+                    data['duration'] = data['trim_end'] - data.get('trim_start', 0)
+                    data['error'] = None
+                    if data.pop('restore_enabled', False):
+                        data['enabled'] = True
+                if snapshot.get('color_review'):
+                    data['color_review'] = {**snapshot['color_review'], 'applied': True,
+                                           'input_key': self.color_review_key(db, data)}
+                self.db.change(row, data, 'incomplete' if row.status == 'failed' else row.status)
+                self.asset_updates.published(db, asset_id)
+                self.db.event(db, 'asset.color_published', {'asset_id': asset_id, 'resolution': requested,
+                                                          **{k: cache.get(k) for k in ('lip_cache_cached', 'lip_cache_rebuilt', 'lip_cache_generation')},
+                                                          'state': data['color_analysis']['state'], 'generation': generation})
         try:
             root.mkdir(parents=True, exist_ok=True)
             if needs_color:
@@ -408,71 +466,42 @@ class Materials:
                 if snapshot.get('allow_speech') and not self.simulation and lip_data.get('provider') == 'musetalk':
                     progress('lip_cache')
                     key = self.vault.get(lip_data['key_ref']) if lip_data.get('key_ref') else None
-                    prepared = self.lip_cache.prepare(LocalLipSync(lip_data.get('endpoint'), key),
-                        self.store.path(proxy['key']), asset_id, requested, proxy, lip_data,
-                        force=bool(snapshot.get('process_force_pending')))
-                    cache = {'lip_cache_state': 'ready', 'lip_cache_key': str(prepared.get('key') or ''),
-                             **cache_evidence(prepared),
-                             'lip_cache_frames': prepared.get('frames'), 'lip_cache_fps': prepared.get('fps'),
-                             'lip_cache_seconds': prepared.get('seconds'), 'lip_cache_service_version': lip_version}
+                    def gpu_stage():
+                        # GPU线程串行执行prepare与发布；期间CPU流水线继续处理下一条素材。
+                        try:
+                            prepared = self.lip_cache.prepare(LocalLipSync(lip_data.get('endpoint'), key),
+                                self.store.path(proxy['key']), asset_id, requested, proxy, lip_data,
+                                force=bool(snapshot.get('process_force_pending')))
+                        except Exception as exc:
+                            color_failure(exc)
+                            return
+                        try:
+                            cache = {'lip_cache_state': 'ready', 'lip_cache_key': str(prepared.get('key') or ''),
+                                     **cache_evidence(prepared),
+                                     'lip_cache_frames': prepared.get('frames'), 'lip_cache_fps': prepared.get('fps'),
+                                     'lip_cache_seconds': prepared.get('seconds'), 'lip_cache_service_version': lip_version}
+                            steps['lip_cache'] = {'state': cache['lip_cache_state']}
+                            variant = {**metadata, **cache, 'proxy': proxy, 'media_state': 'ready', 'media_error': None,
+                                       'lip_cache_error': None, 'color_fingerprint': color.get('fingerprint') if color else None}
+                            variant.pop('source_duration', None)  # 代理的时长不能覆盖原片裁剪边界。
+                            progress('publish')
+                        except Exception as exc:
+                            color_failure(exc)
+                            return
+                        try:
+                            publish_variant(variant, cache)
+                        except Exception as exc:
+                            color_failure(exc)
+                    self.gpu_pipeline.put((asset_id, requested, gpu_stage))
+                    return 'gpu'
                 steps['lip_cache'] = {'state': cache['lip_cache_state']}
                 variant = {**metadata, **cache, 'proxy': proxy, 'media_state': 'ready', 'media_error': None,
                            'lip_cache_error': None, 'color_fingerprint': color.get('fingerprint') if color else None}
                 variant.pop('source_duration', None)  # 代理的时长不能覆盖原片裁剪边界。
                 progress('publish')
-            with self.lock, self.db.transaction() as db:
-                row = db.get(Entity, asset_id)
-                if row is None or row.status == 'removed':
-                    return True
-                self.asset_updates.checkpoint(asset_id)
-                current_lip = db.get(Entity, 'lip_sync')
-                changed_lip = (snapshot.get('allow_speech') and not self.simulation
-                               and lip_data.get('provider') == 'musetalk' and current_lip.version != lip_version)
-                if (self.active(db) or row.data.get('color_generation', 0) != generation or changed_lip
-                        or (needs_color and row.data.get('resolution', '1080p') != requested)):
-                    self.db.change(row, {**row.data, 'color_building': False, 'color_media_pending': True})
-                    return True
-                variants = {**row.data.get('variants', {}), requested: variant}
-                data = {**row.data, 'variants': variants, 'color_building': False, 'color_pending': False,
-                        'media_steps': {**steps, 'transcode': {'state': 'ready', 'published': True}, 'publish': {'state': 'ready'}}, 'media_failure_stage': None,
-                        'color_media_pending': False, 'media_candidate': None,
-                        'color_version': color, 'color_analysis': {**report, 'state': ('unchanged' if color and report.get('state') == 'unchanged'
-                                                                                   else 'applied' if color else report.get('state', 'waiting_reference'))}}
-                if requested == row.data.get('resolution', '1080p'):
-                    data.update(variant)
-                    data['trim_end'] = min(data.get('trim_end') or metadata['duration'], metadata['duration'])
-                    data['duration'] = data['trim_end'] - data.get('trim_start', 0)
-                    data['error'] = None
-                    if data.pop('restore_enabled', False):
-                        data['enabled'] = True
-                if snapshot.get('color_review'):
-                    data['color_review'] = {**snapshot['color_review'], 'applied': True,
-                                           'input_key': self.color_review_key(db, data)}
-                self.db.change(row, data, 'incomplete' if row.status == 'failed' else row.status)
-                self.asset_updates.published(db, asset_id)
-                self.db.event(db, 'asset.color_published', {'asset_id': asset_id, 'resolution': requested,
-                                                          **{k: cache.get(k) for k in ('lip_cache_cached', 'lip_cache_rebuilt', 'lip_cache_generation')},
-                                                          'state': data['color_analysis']['state'], 'generation': generation})
+                publish_variant(variant, cache)
         except Exception as exc:
-            with self.lock, self.db.transaction() as db:
-                row = db.get(Entity, asset_id)
-                if row and row.status != 'removed' and row.data.get('color_generation', 0) == generation:
-                    steps[stage] = {'state': 'failed', 'error': str(exc)[:180]}
-                    # 口型/转码失败不能改写独立的白平衡分析结论。
-                    if stage == 'white_balance' and report.get('state') != 'review':
-                        report = {**report, 'state': 'failed',
-                                  'warnings': list(report.get('warnings', []))+[str(exc)[:180]]}
-                    data = {**row.data, 'color_building': False, 'color_pending': False,
-                            'color_media_pending': False,
-                            'media_steps': steps, 'media_failure_stage': stage, 'color_analysis': report}
-                    # 显式重建缓存已进入queued，失败必须结束待办，不能因保有旧代理而永久排队。
-                    # 从ready发起的白平衡重校准仍保留整套可用旧版本及缓存状态。
-                    if not snapshot.get('proxy') or snapshot.get('media_state') != 'ready':
-                        data.update(media_state='failed', media_error=str(exc)[:180], error='媒体处理失败：'+str(exc)[:160])
-                        if snapshot.get('allow_speech') and stage == 'lip_cache':
-                            data.update(lip_cache_state='failed', lip_cache_error=str(exc)[:180])
-                    self.db.change(row, data)
-                    self.db.event(db, 'asset.color_failed', {'asset_id': asset_id, 'generation': generation, 'stage': stage})
+            color_failure(exc)
         return True
 
 

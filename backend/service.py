@@ -36,6 +36,16 @@ ACTIVE = {'running', 'pausing', 'paused', 'ending', 'faulted'}
 TERMINAL = {'completed', 'failed', 'cancelled', 'skipped'}
 
 
+class PostGpuCheck:
+    """口型GPU任务完成后的CPU尾段标记；与媒体任务元组区分，只触发检查与对账。"""
+
+    __slots__ = ('asset_id', 'resolution')
+
+    def __init__(self, asset_id, resolution=None):
+        self.asset_id = asset_id
+        self.resolution = resolution
+
+
 class Service(Materials):
     def __init__(self, config):
         self.config = config
@@ -59,10 +69,19 @@ class Service(Materials):
         self.speech_lock = threading.Lock()
         # 上传后的转码/口型缓存串行执行；MuseTalk单卡不能并发准备素材。
         self.pipeline = queue.Queue()
+        # 口型缓存prepare是GPU长任务，移交独立单线程串行执行；CPU流水线并行处理下一条素材。
+        self.gpu_pipeline = queue.Queue()
+        self._gpu_working = False
         self.asset_updates = AssetUpdates(self)
         self.lip_cache = LipCache(self)
         self.pipeline_thread = threading.Thread(target=self._pipeline_loop, daemon=True)
         self.pipeline_thread.start()
+        self.gpu_thread = threading.Thread(target=self._gpu_loop, daemon=True)
+        self.gpu_thread.start()
+
+    def gpu_busy(self):
+        """GPU线程是否仍在执行或等待口型任务；空闲判断与清理门禁使用。"""
+        return self._gpu_working or not self.gpu_pipeline.empty()
 
     def _pipeline_loop(self):
         while not self.closed:
@@ -87,6 +106,18 @@ class Service(Materials):
                 continue
             if job is None:
                 break
+            if isinstance(job, PostGpuCheck):
+                # GPU口型完成后的CPU尾段：只做检查、停止确认与对账，不再处理媒体。
+                asset_id, resolution = job.asset_id, job.resolution
+                try:
+                    self._post_media_check(asset_id, resolution)
+                except Exception as exc:
+                    try:
+                        if not self.asset_updates.finish_cancel(asset_id):
+                            self.asset_updates.fail(asset_id, exc)
+                    except Exception:
+                        pass
+                continue
             asset_id, resolution = job if isinstance(job, tuple) else (job, None)
             try:
                 if self.asset_updates.cancelled(asset_id):
@@ -96,21 +127,14 @@ class Service(Materials):
                     asset = db.get(Entity, asset_id)
                     if asset and asset.data.get('asset_update_cancelled'):
                         continue
-                self.process_media(asset_id, resolution)
+                gpu_pending = self.process_media(asset_id, resolution)
                 if self.asset_updates.cancelled(asset_id):
                     self.asset_updates.finish_cancel(asset_id)
                     continue
-                self.auto_check_ready(asset_id, resolution)
-                with self.db.transaction() as db:
-                    row = db.get(Entity, asset_id)
-                    pending = row and row.status != 'removed' and row.data.get('process_check_pending')
-                if pending:
-                    self.asset_updates.checkpoint(asset_id)
-                    self.check_asset(asset_id)
-                if self.asset_updates.cancelled(asset_id):
-                    self.asset_updates.finish_cancel(asset_id)
+                if gpu_pending:
+                    # 口型已移交GPU线程；发布后的检查由GPU完成后的尾段回流水线执行。
                     continue
-                self.asset_updates.reconcile(asset_id)
+                self._post_media_check(asset_id, resolution)
             except Exception as exc:
                 # 单个素材失败不能终止后续队列；process_media会写失败状态。
                 try:
@@ -119,6 +143,59 @@ class Service(Materials):
                     self.asset_updates.fail(asset_id, exc)
                 except Exception:
                     pass
+
+    def _gpu_loop(self):
+        """口型缓存GPU单线程：一次只prepare一条素材；CPU流水线并行处理队列中下一条。"""
+        while not self.closed:
+            try:
+                job = self.gpu_pipeline.get(timeout=2)
+            except queue.Empty:
+                continue
+            if job is None:
+                break
+            asset_id, resolution, run = job
+            self._gpu_working = True
+            try:
+                try:
+                    # 已停止的任务不再空跑GPU；尚未开始的prepare在安全边界直接确认。
+                    if self.asset_updates.cancelled(asset_id):
+                        raise InterruptedError('用户已请求停止更新')
+                    with self.db.transaction() as db:
+                        row = db.get(Entity, asset_id)
+                        if row and row.status != 'removed' and row.data.get('asset_update_cancelled'):
+                            raise InterruptedError('更新已停止')
+                    run()
+                except Exception as exc:
+                    try:
+                        if not self.asset_updates.finish_cancel(asset_id):
+                            self.asset_updates.fail(asset_id, exc)
+                    except Exception:
+                        pass
+                else:
+                    if self.asset_updates.cancelled(asset_id):
+                        self.asset_updates.finish_cancel(asset_id)
+                    else:
+                        # 发布后的自动检查回CPU流水线；GPU线程立即取下一条口型任务。
+                        self.pipeline.put(PostGpuCheck(asset_id, resolution))
+            finally:
+                self._gpu_working = False
+
+    def _post_media_check(self, asset_id, resolution=None):
+        """媒体就绪后的自动检查、停止确认与队列对账；直通路径与GPU尾段共用。"""
+        if self.asset_updates.cancelled(asset_id):
+            self.asset_updates.finish_cancel(asset_id)
+            return
+        self.auto_check_ready(asset_id, resolution)
+        with self.db.transaction() as db:
+            row = db.get(Entity, asset_id)
+            pending = row and row.status != 'removed' and row.data.get('process_check_pending')
+        if pending:
+            self.asset_updates.checkpoint(asset_id)
+            self.check_asset(asset_id)
+        if self.asset_updates.cancelled(asset_id):
+            self.asset_updates.finish_cancel(asset_id)
+            return
+        self.asset_updates.reconcile(asset_id)
 
     def auto_check_ready(self, id, resolution=None):
         """批次勾选自动启用时，转码与缓存全部就绪后自动检查并按结果启用。"""
@@ -146,8 +223,11 @@ class Service(Materials):
     def shutdown(self):
         self.closed = True
         self.pipeline.put(None)
+        self.gpu_pipeline.put(None)
         if self.pipeline_thread.is_alive():
             self.pipeline_thread.join(timeout=2)
+        if self.gpu_thread.is_alive():
+            self.gpu_thread.join(timeout=2)
         with self.lock:
             workers = list(self.workers)
         for worker in workers:
@@ -922,13 +1002,14 @@ class Service(Materials):
             return result
 
     def process_media(self, id, resolution=None):
-        """后台串行：原片→指定分辨率25fps代理→MuseTalk素材缓存；旧分辨率变体保留。"""
+        """后台串行CPU段：原片→指定分辨率25fps代理；口型缓存移交GPU线程。返回True表示GPU尾段待完成。"""
         self.asset_updates.checkpoint(id)
         from .reversing import prepare
         if not prepare(self, id):
-            return
-        if self.process_color_media(id, resolution):
-            return
+            return False
+        color = self.process_color_media(id, resolution)
+        if color is not False:
+            return color == 'gpu'
         with self.lock, self.db.transaction() as db:
             row = db.get(Entity, id)
             if row is None or row.kind != 'asset' or row.status == 'removed':
@@ -1048,61 +1129,65 @@ class Service(Materials):
                     self.db.event(db, 'asset.media_ready', {'asset_id': id, 'resolution': requested,
                                                             'lip_cache': 'skipped'})
             return
-        try:
-            key = self.vault.get(lip_data['key_ref']) if lip_data.get('key_ref') else None
-            client = LocalLipSync(lip_data.get('endpoint'), key)
-            with self.db.transaction() as db:
-                force_cache = bool(db.get(Entity, id).data.get('process_force_pending'))
-            result = self.lip_cache.prepare(client, self.store.path(proxy['key']), id, requested,
-                                            proxy, lip_data, force=force_cache)
-            with self.lock, self.db.transaction() as db:
-                self.asset_updates.checkpoint(id)
-                row = db.get(Entity, id)
-                if row and row.status != 'removed':
-                    variants = dict(row.data.get('variants') or {})
-                    variant = dict(variants.get(requested) or {})
-                    variant.update(**cache_evidence(result), media_state='ready', lip_cache_state='ready',
-                                   lip_cache_key=str(result.get('key') or ''),
-                                   lip_cache_frames=result.get('frames'), lip_cache_fps=result.get('fps'),
-                                   lip_cache_seconds=result.get('seconds'),
-                                   lip_cache_service_version=lip_version,
-                                   lip_cache_error=None, media_error=None)
-                    variants[requested] = variant
-                    data = {**row.data, 'variants': variants}
-                    if row.data.get('resolution') == requested:
-                        data.update({k: variant.get(k) for k in
-                                     ('media_state', 'lip_cache_state', 'lip_cache_key', 'lip_cache_frames',
-                                      'lip_cache_fps', 'lip_cache_seconds', 'lip_cache_service_version',
-                                      'lip_cache_cached', 'lip_cache_rebuilt', 'lip_cache_generation',
-                                      'lip_cache_error', 'media_error')})
-                        if row.data.get('restore_enabled'):
-                            data['enabled'] = True
-                        data.pop('restore_enabled', None)
-                    self.db.change(row, data)
-                    self.asset_updates.published(db, id)
-                    self.db.event(db, 'asset.media_ready', {'asset_id': id, 'resolution': requested,
-                                                            'lip_cache': 'ready',
-                                                            'force': force_cache,
-                                                            **cache_evidence(result),
-                                                            'cached': bool(result.get('cached'))})
-        except Exception as exc:
-            with self.lock, self.db.transaction() as db:
-                row = db.get(Entity, id)
-                if row and row.status != 'removed':
-                    message = str(exc)[:200]
-                    variants = dict(row.data.get('variants') or {})
-                    variant = dict(variants.get(requested) or {})
-                    variant.update(media_state='ready', lip_cache_state='failed',
-                                   lip_cache_error=message)
-                    variants[requested] = variant
-                    data = {**row.data, 'variants': variants}
-                    if row.data.get('resolution') == requested:
-                        data.update(media_state='ready', lip_cache_state='failed',
-                                    lip_cache_error=message, enabled=False,
-                                    error='口型素材缓存失败：' + message)
-                    self.db.change(row, data, 'failed' if row.data.get('resolution') == requested else row.status)
-                    self.db.event(db, 'asset.cache_failed', {'asset_id': id, 'resolution': requested,
-                                                             'error': message})
+        def gpu_stage():
+            # GPU线程串行执行prepare与发布；期间CPU流水线继续处理下一条素材。
+            try:
+                key = self.vault.get(lip_data['key_ref']) if lip_data.get('key_ref') else None
+                client = LocalLipSync(lip_data.get('endpoint'), key)
+                with self.db.transaction() as db:
+                    force_cache = bool(db.get(Entity, id).data.get('process_force_pending'))
+                result = self.lip_cache.prepare(client, self.store.path(proxy['key']), id, requested,
+                                                proxy, lip_data, force=force_cache)
+                with self.lock, self.db.transaction() as db:
+                    self.asset_updates.checkpoint(id)
+                    row = db.get(Entity, id)
+                    if row and row.status != 'removed':
+                        variants = dict(row.data.get('variants') or {})
+                        variant = dict(variants.get(requested) or {})
+                        variant.update(**cache_evidence(result), media_state='ready', lip_cache_state='ready',
+                                       lip_cache_key=str(result.get('key') or ''),
+                                       lip_cache_frames=result.get('frames'), lip_cache_fps=result.get('fps'),
+                                       lip_cache_seconds=result.get('seconds'),
+                                       lip_cache_service_version=lip_version,
+                                       lip_cache_error=None, media_error=None)
+                        variants[requested] = variant
+                        data = {**row.data, 'variants': variants}
+                        if row.data.get('resolution') == requested:
+                            data.update({k: variant.get(k) for k in
+                                         ('media_state', 'lip_cache_state', 'lip_cache_key', 'lip_cache_frames',
+                                          'lip_cache_fps', 'lip_cache_seconds', 'lip_cache_service_version',
+                                          'lip_cache_cached', 'lip_cache_rebuilt', 'lip_cache_generation',
+                                          'lip_cache_error', 'media_error')})
+                            if row.data.get('restore_enabled'):
+                                data['enabled'] = True
+                            data.pop('restore_enabled', None)
+                        self.db.change(row, data)
+                        self.asset_updates.published(db, id)
+                        self.db.event(db, 'asset.media_ready', {'asset_id': id, 'resolution': requested,
+                                                                'lip_cache': 'ready',
+                                                                'force': force_cache,
+                                                                **cache_evidence(result),
+                                                                'cached': bool(result.get('cached'))})
+            except Exception as exc:
+                with self.lock, self.db.transaction() as db:
+                    row = db.get(Entity, id)
+                    if row and row.status != 'removed':
+                        message = str(exc)[:200]
+                        variants = dict(row.data.get('variants') or {})
+                        variant = dict(variants.get(requested) or {})
+                        variant.update(media_state='ready', lip_cache_state='failed',
+                                       lip_cache_error=message)
+                        variants[requested] = variant
+                        data = {**row.data, 'variants': variants}
+                        if row.data.get('resolution') == requested:
+                            data.update(media_state='ready', lip_cache_state='failed',
+                                        lip_cache_error=message, enabled=False,
+                                        error='口型素材缓存失败：' + message)
+                        self.db.change(row, data, 'failed' if row.data.get('resolution') == requested else row.status)
+                        self.db.event(db, 'asset.cache_failed', {'asset_id': id, 'resolution': requested,
+                                                                 'error': message})
+        self.gpu_pipeline.put((id, requested, gpu_stage))
+        return True
 
     def enable_block_reason(self, db, row):
         if row.status == 'failed':
@@ -1739,7 +1824,9 @@ class Service(Materials):
                     self.set_queue(data, queue)
                     selected = task.id
                     self.db.event(db, 'message.accepted', {'message_id': m.id, 'config_version': avatar.version}, task_id=task.id, session_id=s.id)
-            self.db.change(s, data)
+            if data != s.data:
+                # 没有实际变化时不要每100ms重写会话行；避免空闲直播持续产生无意义UPDATE。
+                self.db.change(s, data)
         if selected:
             # 单独线程；准备位不会随较新候选替换。
             def run():

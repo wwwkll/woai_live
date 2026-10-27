@@ -487,6 +487,23 @@ class Planning:
             if len(all_poses) > 100:
                 raise ValueError('当前场景超过100个姿态，完整上下文未截断，请整理场景后再策划')
             inventory = self.inventory(db, brief.avatar_id, scene_id)
+
+            def card_view(card, n):
+                """完整Script已含提示词正文时，省略与script.prompt逐字相同的prompt content，避免同一文稿占两份预算。"""
+                script = (card.data['script'] if turn.mode in ('auto', 'edit_list', 'edit_one', 'expand', 'revise')
+                          else {k: v for k, v in card.data['script'].items()
+                                if k not in ('prompt', 'process', 'constraints')})
+                prompts = copy.deepcopy(variants.ensure(self, db, card))
+                if 'prompt' in script:
+                    prompts = [{k: v for k, v in p.items() if k != 'content'}
+                               if p.get('content') == script['prompt'] else p for p in prompts]
+                return {'prompts': prompts,
+                        'prompt_check': copy.deepcopy(card.data.get('prompt_check', {'status': 'unchecked'})),
+                        'id': card.id, 'version': card.version, 'batch_index': n,
+                        'script_revision': card.data['script_revision'], 'status': card.status,
+                        'import_group_id': card.data.get('import_group_id'),
+                        'reverse_group_id': card.data.get('reverse_group_id'), 'script': script}
+
             context = {'brief': brief.model_dump(), 'persona': avatar.data.get('persona', ''),
                 'avatar': {'id': avatar.id, 'name': avatar.data.get('name', ''), 'persona': avatar.data.get('persona', '')},
                 'scene': {'id': scene_id, 'name': scene.get('name', '历史待整理'),
@@ -503,15 +520,7 @@ class Planning:
                           'batch_check_prompt_consistency': {'scope': '选中策划，跳过已有有效结论'}},
                 'inventory': inventory,
                 'history': [{'role': m.data['role'], 'text': m.data['text']} for m in messages],
-                'cards': [{'prompts': copy.deepcopy(variants.ensure(self, db, c)),
-                           'prompt_check': copy.deepcopy(c.data.get('prompt_check', {'status': 'unchecked'})),
-                           'id': c.id, 'version': c.version, 'batch_index': n,
-                           'script_revision': c.data['script_revision'], 'status': c.status,
-                           'import_group_id': c.data.get('import_group_id'), 'reverse_group_id': c.data.get('reverse_group_id'),
-                           'script': (c.data['script'] if turn.mode in ('auto', 'edit_list', 'edit_one', 'expand', 'revise')
-                                      else {k: v for k, v in c.data['script'].items()
-                                            if k not in ('prompt', 'process', 'constraints')})}
-                          for n, c in enumerate(cards, 1) if c.status != 'discarded'],
+                'cards': [card_view(c, n) for n, c in enumerate(cards, 1) if c.status != 'discarded'],
                 'visible_rows': [{'row_index': n, 'card_id': card_id} for n, card_id in enumerate(turn.visible_card_ids, 1)],
                 'mode': turn.mode, 'text': turn.text, 'target_card_id': target.id if target else None,
                 'target_card': target.data['script'] if target else None}

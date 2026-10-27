@@ -1,5 +1,9 @@
 # planning.py
 
+## 上下文提示词去重（2026-10-27）
+
+完整Script模式（auto/edit_list/edit_one/expand/revise）下，cards的prompts省略与script.prompt逐字相同的content，仅保留id/name/revision/source_revisions；讨论/推荐等未提供script.prompt的模式仍提供全部正文。prompt_updates校验只引用prompt id，落库数据、指纹、返还结构及检查流程不变。节省同一文稿重复占用输入预算，不改变不裁剪原则与超限报错。默认提示词版本升级为v0.5-planning-14-prompt-context，已保存自定义模板由current幂等追加PROMPT_CONTEXT_PROTOCOL。
+
 ## 列表交互修订（2026-10-27）
 
 Turn新增可选visible_card_ids（最多20项），接纳时校验本批次归属与唯一性，模型快照提供visible_rows位置到id映射。旧幂等回执未保存该字段时按空列表兼容，内部batch_index及按created倒序、每页20条查询保持不变。

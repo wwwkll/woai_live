@@ -1,5 +1,9 @@
 # prompts.py
 
+## 提示词正文去重说明（2026-10-27）
+
+策划默认标识改为v0.5-planning-14-prompt-context；current在既有协议后幂等追加PROMPT_CONTEXT_PROTOCOL，说明cards中与script.prompt逐字相同的prompt content可省略，不覆盖已保存自定义正文、历史修订或旧任务快照。
+
 ## 列表交互修订（2026-10-27）
 
 当前默认标识为v0.5-planning-13-page-index；current在既有协议后幂等追加PAGE_INDEX_PROTOCOL，不重复追加原变体协议，不覆盖已保存自定义正文或历史任务。

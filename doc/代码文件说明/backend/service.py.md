@@ -1,5 +1,11 @@
 # service.py
 
+## CPU/GPU媒体流水线（2026-10-27）
+
+媒体处理改为两级流水线，覆盖旧"pipeline单线程串行"描述：`pipeline`线程只串行执行CPU段（reversing派生prepare、白平衡分析/复检、转码、代理落库），口型缓存prepare连同发布事务封装为闭包移交`gpu_pipeline`，由新增`gpu_thread`单线程串行执行；MuseTalk单卡约束不变，一次只prepare一条。CPU段交出GPU任务后立即处理下一条队列任务，上一条的发布、自动检查、停止确认与对账由`PostGpuCheck`尾段在GPU完成后回到CPU流水线执行（`_post_media_check`为直通与尾段共用）。`process_media`返回True表示已交GPU待尾段，False表示本条已完整结束；白平衡跳过缓存或模拟模式仍走直通路径。
+
+GPU线程执行前和发布前均检查队列取消与`asset_update_cancelled`墓碑，晚返回结果照旧拒绝；异常走`AssetUpdates.fail`隔离。`gpu_busy()`供LipCache清理tick与`finish_idle_cancellations`作空闲门禁；`shutdown`同时停止两条线程。派发规则见[asset_updates.py](asset_updates.py.md)。专项tests/test_asset_update_queue.py覆盖流水线并行与停止语义；真实单卡吞吐未验收。
+
 ## 当前行为（2026-10-26）
 
 enable_block_reason由素材列表和启用API共享，只检查普通素材失败及媒体就绪条件，移除策划采用门槛。process_asset保留已完成步骤，缺失媒体通过串行队列补齐；process_check_pending持久化，媒体线程发布后执行检查。健康白平衡不重复请求，候选允许缓存单步重试。后台检查不会替用户人工确认实际首尾。
@@ -227,9 +233,13 @@ publish_chunk原样持久化生成端lip_parts；自然句仍只有一个media_c
 
 ## 强制缓存与安全释放调度
 
-Service初始化LipCache；既有素材线程空闲时调用tick，沿用单线程串行处理。旧process_media路径同样通过LipCache.prepare传递process_force_pending，保存缓存命中/重建/代次及media_ready事件证据；初始化兼容变体和切换分辨率同步这些字段。颜色路径由Materials负责。清理独立失败不恢复已删视频，直播等占用时暂停；具体引用与重试见[lip_cache.py](lip_cache.py.md)。无新增GPU线程或数据库表。缓存专项、核心与批量回归替身通过，运行服务需重载，真实接口与磁盘回收待验收。
+Service初始化LipCache；既有素材线程空闲时调用tick，沿用串行处理。旧process_media路径同样通过LipCache.prepare传递process_force_pending，保存缓存命中/重建/代次及media_ready事件证据；初始化兼容变体和切换分辨率同步这些字段。颜色路径由Materials负责。清理独立失败不恢复已删视频，直播等占用时暂停；具体引用与重试见[lip_cache.py](lip_cache.py.md)。无新增数据库表；口型prepare自2026-10-27起经GPU线程执行，见文首流水线小节。缓存专项、核心与批量回归替身通过，运行服务需重载，真实接口与磁盘回收待验收。
 
 
 ## 队列控制与故障诊断（2026-10-27）
 
-媒体线程在执行前、媒体返回后、检查前后确认停止，空闲线程收尾待停止项；取消后跳过旧内存任务，显式处理/重试清除取消标记。旧媒体路径在转码及缓存发布边界检查，事务标记media_published。暂停只影响统一队列派发，不新增GPU线程，不强杀外部prepare。
+媒体线程在执行前、媒体返回后、检查前后确认停止，空闲线程收尾待停止项；取消后跳过旧内存任务，显式处理/重试清除取消标记。旧媒体路径在转码及缓存发布边界检查，事务标记media_published。暂停只影响统一队列派发，不强杀外部prepare；GPU线程内的prepare与发布同样在安全边界确认停止，见文首流水线小节。
+
+## 空闲会话写库收敛（2026-10-27）
+
+`tick` 只有在会话数据实际变化时才调用`db.change`写回，避免会话运行但无操作时每100ms提交一次无意义UPDATE（version/updated）。有current、queue、candidate或状态变化时仍照常写回。后台100ms轮询和工作台250ms status读取保留用于实时推进；结束会话或关闭工作台后读取会明显下降。tests/test_core.py 103项通过；需重载控制服务生效，真实MySQL读写速率待复核。

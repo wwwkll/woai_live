@@ -47,7 +47,7 @@ C:\models\live-services\musetalk\env\Scripts\python.exe -u C:\models\live-servic
 > 日志在 `C:\models\live-services\logs\musetalk.log`。
 
 > 显存管理器把两个服务串行化：同一时刻只有一个模型在 GPU 上，调用顺序任意。
-> MuseTalk 稳态渲染（12fps + GFPGAN）实测 **11.3fps**，与单独运行几乎一致；
+> MuseTalk 旧实现稳态渲染（12fps + GFPGAN逐输出帧）实测 **11.3fps**；2026-10-27 改为按生成帧复用GFPGAN，新吞吐待复测。
 > 模型刚重载后的第一个任务会略慢（约 6–7fps），属于 CUDA/掩码缓存冷启动。
 
 > WebRTC 预览依赖 `aiortc` + `av`（已安装在 `C:\models\live-services\musetalk\env`）：
@@ -197,7 +197,7 @@ curl -X POST http://127.0.0.1:8770/v1/avatars/upload -F "video=@face.mp4"
 | `crf` | int 0~51 | `12` | x264 质量，越小越清晰、文件越大 |
 | `preset` | enum | `medium` | x264 preset（ultrafast…veryslow） |
 | `batch_size` | int 1~32 | `8` | UNet 批大小 |
-| `render_fps` | enum | `25` | `25` 或 `12`。12 = 每两帧才跑一次 UNet/GFPGAN，输出仍是 25fps（身体画面 25fps，嘴型 12.5Hz） |
+| `render_fps` | enum | `25` | `25` 或 `12`。12 = 每两帧才跑一次 UNet；GFPGAN 对每个生成帧只执行一次，并复用到同组的第二个输出帧。输出仍是 25fps（身体画面 25fps，嘴型 12.5Hz） |
 | `parsing_mode` | enum | `jaw` | 融合掩码模式：`jaw` / `mouth` / `raw` |
 | `stream` | bool | `false` | 开启流式预览：WebRTC（`/webrtc`）+ fMP4 降级（`/stream` + `/audio`） |
 | `speed` | float 0.5~2.0 | `1.0` | 源帧/姿态相对音频的推进倍率。只改变每个输出帧取用的源帧，不改变音频时长、输出帧率与帧数 |
@@ -208,7 +208,7 @@ curl -X POST http://127.0.0.1:8770/v1/avatars/upload -F "video=@face.mp4"
 - 输出时长 = 音频时长，输出帧率 = 素材自身 fps（平台代理固定 25fps）；`speed` 不影响两者。
 - 对输出帧 `n`，源帧绝对位置为 `floor(n * speed)`；超出素材长度后沿用原有的 forward/reverse（正放→倒放）循环。
 - **latent / bbox / 原图裁剪使用同一个源帧索引**，脸和身体不会来自不同帧。
-- `render_fps=12` 时 UNet 仍每 2 个输出帧执行一次，输出仍为 25fps；姿态按输出帧 × `speed` 推进，`step` 不变。
+- `render_fps=12` 时 UNet 仍每 2 个输出帧执行一次，输出仍为 25fps；姿态按输出帧 × `speed` 推进，`step` 不变。GFPGAN 也只在每个生成帧执行一次，第二步复用修复后的脸裁片。
 - `stream=true` 时 fMP4 仍为 25fps，帧数与时间戳不变，仅取用的源帧不同。
 - 不传 `speed` 等价 `1.0`，与旧版本行为一致；非法类型/越界返回 422。
 - `speed` **不参与**素材缓存 key，同一源视频的 0.9/1.0/1.1 共用同一份 `avatar.pkl`。
@@ -266,6 +266,8 @@ curl -X POST http://127.0.0.1:8770/v1/avatars/upload -F "video=@face.mp4"
 - `metrics.prefetch_hit` = 是否命中上一个 Job 渲染期间对下一 Job 的预取
 - `metrics.gpu_lease_wait_s` = 本次等待 GPU 租约的时间（连续排队 Job 通常为 0）
 - `metrics.render_fps` / `gen_frames` = 实际推理帧率与 UNet 生成帧数（12fps 时为输出帧数的一半）
+- `metrics.gfpgan_frames` = 实际执行 GFPGAN 的帧数；12fps 下按生成帧执行，约为输出帧数的一半，无人脸帧不计
+- `metrics.read_s` / `face_s` / `encode_s` = 后处理内部的源帧读取复制、脸部处理（嘴型缩放+蒙版+融合+GFPGAN）、写编码器累计耗时，用于定位数据搬运/编码瓶颈；三者与 `post_s` 同段统计，不能与 `unet_s` 相加当作总耗时
 - `metrics.frame_cache` = 后处理是否使用 `frames.dat` raw 帧缓存（true 时不再逐帧解 PNG）
 
 ### 2.5.1 raw 帧缓存与实时编码（2026-10-18）
@@ -273,6 +275,14 @@ curl -X POST http://127.0.0.1:8770/v1/avatars/upload -F "video=@face.mp4"
 `prepare` 在提帧/关键点后把原始 BGR 帧写成 `service_data/avatars/<key>/frames.dat`，`avatar.pkl` 记录 `frames_raw`/`frames_shape`。后处理优先用 `numpy.memmap` 读取并在每帧复制后融合，不再对每个输出帧执行 `cv2.imread(PNG)`。旧缓存首次被 `/v1/jobs` 或 `/v1/avatars/prepare` 命中时，会从现有 PNG 构建一次 `frames.dat` 并回写 `avatar.pkl`；该构建只发生一次，不重复提帧/关键点/VAE。
 
 本机同一101帧缓存素材、104帧音频、`render_fps=12`、关闭 GFPGAN 的 A/B：默认 `medium/crf12` 为13.41fps、`post_s=6.8s`；`veryfast/crf20` 为19.28fps、`post_s=3.27s`；加入 raw 帧缓存后 warm Job 为28.19fps、`post_s=1.15s`。因此平台直播流固定提交 `preset=veryfast、crf=20`（可由 `lip_sync.stream_preset/stream_crf` 覆盖），并把 raw 帧缓存作为默认后处理路径。
+
+### 2.5.2 12fps 下 GFPGAN 按生成帧复用（2026-10-27）
+
+`render_fps=12` 时 UNet 每 2 个输出帧生成一次嘴型，两个输出帧共用同一份嘴型 latent。原实现仍对两个输出帧分别执行 GFPGAN，导致后处理仍是完整 25fps 成本。现改为：同一生成帧只在第一个输出帧执行一次 GFPGAN，第二个输出帧复用第一次修复后的脸裁片；嘴型、bbox 和 GFPGAN 都使用该生成帧的源帧，身体底图仍取当前输出帧的源帧保持 25fps。复用时不按当前帧 bbox 缩放脸裁片，避免 12.5Hz 的缩放抖动；只有裁片尺寸不一致时才回退重新执行 GFPGAN。
+
+第二个输出帧进一步直接复用第一帧最终融合好的脸块（含嘴型、蒙版和 GFPGAN 结果），只把它贴回当前身体底图，跳过第二次嘴型缩放、蒙版计算和融合。这样每对输出帧只做一次完整脸部处理，减少 CPU 数据搬运和内存带宽；身体底图仍逐帧更新。复用脸块固定在生成帧的裁片几何上，不随第二帧 bbox 缩放，避免抖动。
+
+该改动只减少 GFPGAN 调用次数，不改变音频、输出帧率、帧数、`speed`、嘴型 latent 或素材缓存 key。画质预期优于直接关闭 GFPGAN；第二个输出帧的人脸增强来自同一生成帧，与 12fps 嘴型本身的一帧滞后一致。真实吞吐提升比例、边缘闪烁和目标机观感尚未实测，不能把旧表 `12fps+GFPGAN=6.71s` 当作修改后的结果。
 
 ### 2.5 视频素材预缓存
 
@@ -533,11 +543,14 @@ WebRTC 连接状态: connected
 
 > 12fps 模式的实现：UNet 只跑 44 帧，生成结果写进两个连续输出帧；后处理仍逐帧读取原视频，
 > 所以身体/背景是 25fps，只有嘴型按 12.5Hz 更新。
+>
+> 下表是 2026-10-27 前“GFPGAN逐输出帧执行”的旧数据；新版按生成帧复用GFPGAN（见2.5.2），
+> 吞吐应高于下表，真实结果待复测。
 
 ### 4.1 结论
 
 - **12fps + 关 GFPGAN 已经快于实时**（3.52 秒视频 2.95 秒渲染），适合直播/实时预览。
-- **12fps + GFPGAN** 约 1.9 倍实时，画质和速度的折中点。
+- **12fps + GFPGAN** 旧实现约 1.9 倍实时；新版复用GFPGAN后待复测，画质和速度的折中点。
 - **25fps + GFPGAN** 在单张 16GB 卡上无法稳定 25fps；GFPGAN 单帧 32ms + UNet 45ms 是硬约束。
 - 16GB 显存下，1.7B TTS + MuseTalk + GFPGAN + 其他桌面程序会超限；
   需要同时跑时用 0.6B TTS，或关闭 ComfyUI 等占显存的程序。
@@ -624,7 +637,7 @@ C:\models\live-services\musetalk\
 
 ## 6 已知限制
 
-1. **吞吐低于实时**：MuseTalk+GFPGAN 约 10fps，MuseTalk 单独约 20fps，均达不到 25fps（见 §4）。
+1. **吞吐**：旧实现MuseTalk+GFPGAN约10fps（见§4），2026-10-27起12fps按生成帧复用GFPGAN，新吞吐待复测；MuseTalk单独约20fps。
 2. **必须在仓库根目录语义下运行**：MuseTalk 用相对路径加载 `./models/*`，服务启动时已自动 `chdir` 到 `--repo`。
 3. **单卡串行**：同一时间只处理一个任务，其余排队。
 4. **任务状态在内存**：服务重启后 Job 列表丢失（成品文件仍在 `outputs/`）。

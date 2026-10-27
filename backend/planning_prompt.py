@@ -102,4 +102,10 @@ has_original_audio=false表示预期无原声，所有prompt的overall_soundscap
 '''
 
 
-SYSTEM = WORKSPACE_PROTOCOL.rstrip() + '\n\n' + RESULT_ENVELOPE_PROTOCOL.rstrip() + '\n\n' + PLATFORM_PROTOCOL.rstrip() + '\n\n' + LIST_EDIT_PROTOCOL.rstrip() + '\n\n' + '\n\n'.join(adapted(name) for name in ACTIVE_FILES) + '\n\n' + REVERSE_PROTOCOL + '\n\n' + PRODUCTION_PROTOCOL + '\n\n' + STABILITY_PROTOCOL + '\n\n' + EMOTION_PROTOCOL + '\n\n' + VARIANT_PROTOCOL + '\n\n' + PAGE_INDEX_PROTOCOL + '\n\n' + SILENT_AUDIO_PROTOCOL
+PROMPT_CONTEXT_PROTOCOL = '''【提示词正文去重 v1】
+cards的prompts仍逐条提供id、name、revision、source_revisions及整份策划的prompt_check状态与逐条问题；某条content与上下文中script.prompt逐字相同时省略content，直接按script.prompt读取，不是资料缺失、截断或未提供。此前“上下文含全部prompts”指条目、id与状态完整，不表示重复正文出现两次。
+讨论、推荐等未提供完整Script.prompt的模式仍逐条提供content正文。prompt_updates引用省略正文的条目时id照常使用，不得因正文省略而重建或改写该提示词。
+'''
+
+
+SYSTEM = WORKSPACE_PROTOCOL.rstrip() + '\n\n' + RESULT_ENVELOPE_PROTOCOL.rstrip() + '\n\n' + PLATFORM_PROTOCOL.rstrip() + '\n\n' + LIST_EDIT_PROTOCOL.rstrip() + '\n\n' + '\n\n'.join(adapted(name) for name in ACTIVE_FILES) + '\n\n' + REVERSE_PROTOCOL + '\n\n' + PRODUCTION_PROTOCOL + '\n\n' + STABILITY_PROTOCOL + '\n\n' + EMOTION_PROTOCOL + '\n\n' + VARIANT_PROTOCOL + '\n\n' + PAGE_INDEX_PROTOCOL + '\n\n' + SILENT_AUDIO_PROTOCOL + '\n\n' + PROMPT_CONTEXT_PROTOCOL

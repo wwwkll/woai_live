@@ -11,7 +11,7 @@ from backend import color_matching as colors, media
 from backend.database import Entity, VideoGroup, dump
 from backend.schemas import AssetEdit
 from scripts.verify_color_matching import write_video
-from test_core import client, seed
+from test_core import client, seed, eventually
 
 
 @pytest.fixture
@@ -249,6 +249,7 @@ def test_failed_prepare_preserves_full_old_version(client, reference, tmp_path, 
     monkeypatch.setattr('backend.materials.LocalLipSync', ChangedService)
     client.service.request_color('color1', force=True)
     client.service.process_media('color1')
+    eventually(lambda: not client.service.gpu_busy())  # 口型prepare在GPU线程执行，完成后才写发布结论。
     with client.service.db.transaction() as db:
         row = db.get(Entity, 'color1')
         assert row.data['proxy'] == initial['proxy']
@@ -270,6 +271,7 @@ def test_failed_explicit_cache_retry_with_old_proxy_finishes_failed(client, refe
     monkeypatch.setattr('backend.materials.LocalLipSync', Broken)
     client.service.retry_media('color1')
     client.service.process_media('color1')
+    eventually(lambda: not client.service.gpu_busy())  # 口型失败结论由GPU线程的尾段写入。
     with client.service.db.transaction() as db:
         data = db.get(Entity, 'color1').data
         assert data['media_state'] == 'failed'
@@ -289,6 +291,7 @@ def test_failed_explicit_cache_retry_with_old_proxy_finishes_failed(client, refe
     monkeypatch.setattr(colors, 'analyze', lambda *a, **kw: (_ for _ in ()).throw(AssertionError('已完成白平衡不得重复')))
     assert client.post('/api/assets/color1/process').status_code == 200
     client.service.process_media('color1')
+    eventually(lambda: not client.service.gpu_busy())  # 复用候选重试口型同样经GPU线程发布。
     with client.service.db.transaction() as db:
         data = db.get(Entity, 'color1').data
         assert data['media_state'] == 'ready' and data['lip_cache_state'] == 'ready'

@@ -1,5 +1,9 @@
 # planning_prompt.py
 
+## 提示词正文去重协议（2026-10-27）
+
+SYSTEM末尾追加PROMPT_CONTEXT_PROTOCOL：说明cards的prompts在content与script.prompt逐字相同时省略content，Crossref含义按script.prompt读取，不是资料缺失或截断；prompt_updates仍按prompt id引用，不因正文省略重建或改写该提示词。完整Script未提供的讨论/推荐模式仍提供全部正文。协议幂等拼接，用于提示词正文去重后的上下文自解释。
+
 ## 列表交互修订（2026-10-27）
 
 新增独立PAGE_INDEX_PROTOCOL，仅追加当前页1～20与visible_rows定位规则；未改原有VARIANT_PROTOCOL、技能、模板或其他系统提示词段落。无映射时不猜测页内位置。

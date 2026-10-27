@@ -1,5 +1,9 @@
 # test_planning_variants.py
 
+## 提示词正文去重（2026-10-27）
+
+新增test_auto_context_omits_only_prompt_text_duplicated_by_script：断言完整Script模式下与script.prompt逐字相同的prompt省略content、其余条目保留正文，讨论模式仍下发全部正文。使用隔离数据库与模拟模型，不调用真实模型或GPU。
+
 ## 列表交互修订（2026-10-27）
 
 增加可见页顺序映射、拒绝重复/外批次id，以及旧消息幂等回执未含页映射时的兼容验证。使用隔离数据库及模拟讨论，不调用真实模型。

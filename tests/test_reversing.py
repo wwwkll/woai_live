@@ -11,7 +11,7 @@ from backend import media, reversing
 from backend.database import Entity, VideoGroup
 from backend.planning import Script
 from backend.prompts import PromptEdit, save
-from test_core import client, seed
+from test_core import client, seed, eventually
 from test_planning import confirmed, action, create, turn
 
 
@@ -222,6 +222,7 @@ def test_reverse_pending_recovery_and_independent_lip_cache(client, tmp_path, mo
     monkeypatch.setattr(LocalLipSync, 'prepare_avatar', prepare)
     client.service.process_media(forward['id'])
     client.service.process_media(reverse_id)
+    eventually(lambda: not client.service.gpu_busy())  # 两条口型缓存由GPU线程串行完成后发布。
     with client.service.db.transaction() as db:
         a, b = db.get(Entity, forward['id']).data, db.get(Entity, reverse_id).data
         assert a['media_state'] == b['media_state'] == 'ready'

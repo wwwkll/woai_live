@@ -56,4 +56,12 @@ Bridge回归补充当前句播放且下一句入口等于当前句出口时提�
 
 播放失败后恢复待机的测试不再替换asset_pcm，因为待机按新规则生成零PCM；继续验证实际失败状态、任务清理和画面恢复。
 
+## 待机跨姿态回路回归（2026-10-27）
+
+新增`test_workbench_idle_uses_reachable_transition_after_stable_cycle`：当前姿态的稳定待机已出现在`idle_recent`时，`start_idle`选择能落到另一稳定待机姿态的过渡片段，而不是永久重复同姿态片段。
+
+新增`test_workbench_idle_skips_dead_end_and_repeats_only_legal_path`：终点没有任何素材起点的过渡不进入候选；只有唯一合法待机且被标记为上一片段时仍允许重复，并断言未报回路缺失。两项均使用FakeFrames和空加载回调，只验证工作台候选与姿态推进逻辑，不证明真实视频播放或目标机连续性。
+
+新增`test_workbench_idle_targets_pending_task_entry_pose`：存在待播任务且当前姿态不等于任务首段入口时，`start_idle`优先选择终点等于任务入口姿态的过渡，而不是继续在稳定待机间避重；验证任务已就绪但姿态未收口时不会长时间游走。该用例同样不加载真实视频或MuseTalk。
+
 依据：[原声控制方案](../../版本/v0.5/技术方案/原声标记与播放控制方案.md)。验证以相关隔离回归和前端类型/构建为准；真实设备、模型声音和目标机听感待验收。

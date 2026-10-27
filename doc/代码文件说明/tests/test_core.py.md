@@ -45,7 +45,7 @@ Windows隔离数据库删除前回收循环引用并dispose连接，避免已结
 
 ## 任意视频导入与缓存流水线（2026-10-18）
 
-新增23fps MP4与24fps MOV导入回归：导入返回`media_state=queued`，后台流水线完成后`proxy`为25fps、`frame_count`按25fps重算，`source_fps/source_frame_count`保留原片信息。新增导入→转码→缓存回归：替身MuseTalk的`prepare_avatar`被调用，素材从`queued`经过`transcoding/caching`到达`ready`，记录缓存key并保留`source_fps=24`；未缓存的发声素材不会被视为可用。测试使用真实小MP4和替身缓存客户端，不调用GPU/MuseTalk。
+新增23fps MP4与24fps MOV导入回归：导入返回`media_state=queued`，后台流水线完成后`proxy`为25fps、`frame_count`按25fps重算，`source_fps/source_frame_count`保留原片信息。新增导入→转码→缓存回归：替身MuseTalk的`prepare_avatar`被调用，素材从`queued`经过`transcoding/caching`到达`ready`，记录缓存key并保留`source_fps=24`；未缓存的发声素材不会被视为可用。测试使用真实小MP4和替身缓存客户端，不调用GPU/MuseTalk。2026-10-27修订03起口型缓存在GPU线程异步完成，该用例在`process_media`后增加`eventually`等待收尾再断言ready，断言内容不变。
 
 ## 先进先出与媒体代理期限（2026-10-18）
 

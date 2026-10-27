@@ -7,7 +7,7 @@ import pytest
 
 from backend.adapters import LocalLipSync
 from backend.database import Entity
-from test_core import client, seed
+from test_core import client, seed, eventually
 from test_asset_processing import stop_worker
 
 
@@ -302,6 +302,7 @@ def test_candidate_retry_passes_force_and_publishes_evidence(client, monkeypatch
             return {'key': 'cache', 'cached': not force, 'rebuilt': force, 'cache_generation': 'new'}
     monkeypatch.setattr('backend.materials.LocalLipSync', Prepared)
     service.process_color_media('a')
+    eventually(lambda: not service.gpu_busy())  # 口型prepare移交GPU线程，等待完成后核对发布结果。
     assert calls == ([{'force': True}] if force else [{}])
     with service.db.transaction() as db:
         data = db.get(Entity, 'a').data

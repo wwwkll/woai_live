@@ -1,5 +1,6 @@
 """批量统一队列：落库回执、串行派发、真实阶段和失败隔离。"""
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -324,18 +325,72 @@ def test_cancel_during_external_prepare_drops_late_result(client, monkeypatch):
     candidate = {'proxy': old, 'metadata': {'duration': 2}, 'color': None,
                  'report': {'state': 'unchanged'}, 'steps': {}}
     monkeypatch.setattr(service, 'reusable_media_candidate', lambda *a: candidate)
+    # 口型prepare在GPU线程执行：主线程在prepare期间请求停止，晚返回结果不得被采用。
+    entered, release = threading.Event(), threading.Event()
     class Prepared:
         def __init__(self, *a): pass
         def prepare_avatar(self, path, **kw):
-            assert control(client, ids=[job['id']]).status_code == 200
+            entered.set()
+            assert release.wait(5)
             return {'key': 'late-cache', 'cache_generation': 'new', 'cached': False, 'rebuilt': True}
     monkeypatch.setattr('backend.materials.LocalLipSync', Prepared)
-    service.process_color_media('a')
-    assert service.asset_updates.finish_cancel('a')
+    assert service.process_color_media('a') == 'gpu'
+    assert entered.wait(5)
+    assert control(client, ids=[job['id']]).status_code == 200
+    release.set()
+    eventually(lambda: snapshot(client)['counts']['cancelled'] == 1)
     with service.db.transaction() as db:
         asset = db.get(Entity, 'a')
         assert asset.data['proxy'] == old and asset.data['enabled']
         assert asset.data.get('lip_cache_key') != 'late-cache'
+
+
+def test_next_job_cpu_runs_while_previous_gpu_prepare_is_active(client, monkeypatch):
+    """CPU/GPU流水线：上一条口型prepare在GPU线程执行时，下一条CPU段允许派发并执行。"""
+    prepare(client)
+    service = client.service
+    service.simulation = False
+    with service.db.transaction() as db:
+        lip = db.get(Entity, 'lip_sync')
+        service.db.change(lip, {**lip.data, 'provider': 'musetalk', 'endpoint': 'http://test'})
+    submit(client, ('a', 'b'), force=True)
+    def fake_normalize(source, target, **kw):
+        Path(target).write_bytes(b'proxy')
+        return {'duration': 2, 'fps': 25, 'width': 64, 'height': 48, 'frame_count': 50}
+    monkeypatch.setattr('backend.service.media.normalize', fake_normalize)
+    entered, release = threading.Event(), threading.Event()
+    calls = []
+    class Prepared:
+        def __init__(self, *a): pass
+        def prepare_avatar(self, path, **kw):
+            calls.append(path)
+            entered.set()
+            assert release.wait(5)
+            return {'key': 'cache-%d' % len(calls), 'cached': False, 'rebuilt': True,
+                    'cache_generation': 'g%d' % len(calls)}
+    monkeypatch.setattr('backend.service.LocalLipSync', Prepared)
+    monkeypatch.setattr('backend.materials.LocalLipSync', Prepared)
+
+    def run_cpu_stage():
+        job = service.pipeline.get(timeout=2)
+        assert service.process_media(job[0], job[1] if isinstance(job, tuple) else None)
+
+    service.asset_updates.dispatch_next()
+    run_cpu_stage()
+    assert entered.wait(5)  # 第一条已进入GPU口型prepare。
+    # 旧实现这里会拒绝派发：上一任务running未结束；流水线化后允许开启下一条CPU段。
+    service.asset_updates.dispatch_next()
+    run_cpu_stage()
+    assert snapshot(client)['counts']['running'] == 2
+    assert service.gpu_busy()
+    release.set()
+    def both_ready():
+        with service.db.transaction() as db:
+            return all((db.get(Entity, id).data.get('media_state'),
+                        db.get(Entity, id).data.get('lip_cache_state')) == ('ready', 'ready')
+                       for id in ('a', 'b'))
+    eventually(both_ready)
+    assert len(calls) == 2
 
 
 def test_media_thread_acknowledges_running_stop_and_continues_next_job(client, monkeypatch):

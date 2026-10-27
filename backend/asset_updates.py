@@ -131,7 +131,8 @@ class AssetUpdates:
                     or (control and control.data.get('paused'))):
                 return
             jobs = active_jobs(db)
-            if any(j.status in ('running', 'cancelling') for j in jobs):
+            # cancelling尚未确认或CPU队列仍有任务时不派发；已交GPU线程的running任务不阻塞下一条CPU段。
+            if any(j.status == 'cancelling' for j in jobs) or not service.pipeline.empty():
                 return
             job = next((j for j in jobs if j.status == 'queued'), None)
             if not job:
@@ -176,9 +177,9 @@ class AssetUpdates:
                 self.service.db.change(job, {**job.data, 'media_published': True})
 
     def finish_idle_cancellations(self):
-        # 只由空闲媒体线程调用；此时没有正在执行的阶段。
+        # 只由空闲媒体线程调用；此时没有正在执行的阶段（含GPU口型任务）。
         with self.service.lock, self.service.db.transaction() as db:
-            if self.service.active(db) or not self.service.pipeline.empty():
+            if self.service.active(db) or not self.service.pipeline.empty() or self.service.gpu_busy():
                 return
             for job in active_jobs(db, ('cancelling',)):
                 if not job.data.get('dispatching'):
