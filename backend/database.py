@@ -1,11 +1,15 @@
 """事务记录和不可变版本；不在启动时建库/建表。"""
+import hashlib
+import json
+import threading
 import time
 import uuid
 from contextlib import contextmanager
-from sqlalchemy import JSON, Float, ForeignKey, Integer, String, UniqueConstraint, create_engine, select
+from sqlalchemy import JSON, Float, ForeignKey, Integer, String, UniqueConstraint, create_engine, select, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 from sqlalchemy.pool import NullPool
-from .config import database_url
+from .config import database_url, project_path
+from .runtime_events import RuntimeEvents, AUDIT_KINDS, redact
 
 
 def uid():
@@ -71,11 +75,59 @@ class Database:
         options = {'poolclass': NullPool} if config['database']['driver'] == 'sqlite' else {}
         self.engine = create_engine(database_url(config), pool_pre_ping=True, **options)
         self.factory = sessionmaker(self.engine, expire_on_commit=False)
+        self.event_lock = threading.RLock()
+        self.runtime = None
+        self.config = config
+
+    def initialize_events(self):
+        with self.event_lock:
+            if self.runtime is None:
+                with self.factory() as db:
+                    floor = db.scalar(select(func.max(Event.seq))) or 0
+                root = project_path(self.config['logging']['root'])
+                identity = json.dumps([self.config['app']['mode'], self.config['database']], sort_keys=True)
+                name = 'runtime-events-'+hashlib.sha256(identity.encode()).hexdigest()[:12]+'.sqlite3'
+                self.runtime = RuntimeEvents(root / name, self.config['logging'], floor)
+                with self.factory() as db:
+                    for row in db.scalars(select(Event).where(Event.seq > self.runtime.legacy_floor).order_by(Event.seq)):
+                        self.runtime.import_audit(row)
+
+    def events(self, after=0, task_id=None, session_id=None, kind='', since=0, until=1e20, limit=500):
+        self.initialize_events()
+        rows = self.runtime.query(after, task_id, session_id, kind, since, until, limit)
+        # 旧库只在游标仍位于迁移边界之前时读取；新运行事件无需轮询MySQL。
+        boundary = max(self.runtime.legacy_floor, self.runtime.pruned_through)
+        if after < boundary:
+            with self.factory() as db:
+                query = select(Event).where(Event.seq > after, Event.seq <= boundary,
+                                             Event.time >= since, Event.time <= until).order_by(Event.seq).limit(limit)
+                if task_id:
+                    query = query.where(Event.task_id == task_id)
+                if session_id:
+                    query = query.where(Event.session_id == session_id)
+                if kind:
+                    query = query.where(Event.kind.startswith(kind, autoescape=True))
+                legacy = [dict(seq=e.seq, event_id=e.event_id, time=e.data.get('recorded_at', e.time),
+                               kind=e.kind, session_id=e.session_id, task_id=e.task_id, data=e.data)
+                          for e in db.scalars(query)]
+            merged = {row['seq']: row for row in [*legacy, *rows]}
+            rows = sorted(merged.values(), key=lambda row: row['seq'])[:limit]
+        return rows
 
     @contextmanager
     def transaction(self):
-        with self.factory.begin() as db:
-            yield db
+        pending = []
+        try:
+            with self.factory.begin() as db:
+                db.info['runtime_events'] = pending
+                yield db
+        except BaseException:
+            if self.runtime:
+                self.runtime.finish(pending, False)
+            raise
+        else:
+            if self.runtime:
+                self.runtime.finish(pending, True)
 
     @staticmethod
     def list(db, kind, parent=None):
@@ -100,11 +152,14 @@ class Database:
         row.version += 1
         row.updated = time.time()
 
-    @staticmethod
-    def event(db, kind, data=None, session_id=None, task_id=None):
+    def event(self, db, kind, data=None, session_id=None, task_id=None):
+        self.initialize_events()
         now = time.time()
-        row = Event(kind=kind, time=now, data={**(data or {}), 'recorded_at': now},
-                    session_id=session_id, task_id=task_id)
-        db.add(row)
-        db.flush()
-        return row.seq
+        event_id = uid()
+        seq = self.runtime.reserve(kind, data, session_id, task_id, event_id=event_id, timestamp=now)
+        db.info['runtime_events'].append(seq)
+        if kind in AUDIT_KINDS:
+            db.add(Event(seq=seq, event_id=event_id, kind=kind, time=now, data={**redact(data or {}), 'recorded_at': now},
+                         session_id=session_id, task_id=task_id))
+            db.flush()
+        return seq

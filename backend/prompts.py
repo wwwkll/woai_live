@@ -81,7 +81,9 @@ def history(service, id):
 
 def auxiliary():
     from model_workers.qwen import INSTRUCTIONS
+    from .adapters import CHAIN_RULE
     return [
+        {'name': '视频链调用协议', 'source': '仅有可用视频链时在直播运行时追加', 'content': CHAIN_RULE},
         {'name': '数字人人设', 'source': '数字人设置 → 人设介绍',
          'content': '按数字人保存；直播时追加到system，策划时放入用户上下文。请在数字人设置编辑。'},
         {'name': '正式语音指令拼接', 'source': '语音合成模块',
@@ -97,6 +99,7 @@ def auxiliary():
 
 def preview(service, id, value):
     with service.db.transaction() as db:
+        native_tools, request_body = [], None
         template = current(db, id)
         content = value.content if value.content is not None else template['content']
         if not content.strip():
@@ -109,6 +112,8 @@ def preview(service, id, value):
                         **service.live_context(db, avatar),
                         'llm_system_prompt': content,
                         'llm_input_budget_bytes': service.config['models']['llm'].get('input_budget_bytes', 32000)}
+            from .video_chains import listing
+            snapshot['video_chains'] = [c for c in listing(service, db, avatar.id) if c['check']['ok'] and c['check']['speaking']]
             messages = decision_messages(value.text, snapshot, memory)
             explanation = '当前数字人身份、人设、场景服装外貌/背景、全部姿态文字和素材目录；同人物活动会话的近期记忆。与真实接纳任务共用资料组装，playing与正式调用一样为空；不传图片。'
         else:
@@ -131,9 +136,22 @@ def preview(service, id, value):
             messages = [{'role': 'system', 'content': content},
                         {'role': 'user', 'content': json.dumps(context, ensure_ascii=False)}]
             explanation = '策划示例：当前人设、场景与全部姿态文字说明；不发送图片。未选择批次，brief、历史与卡片为空。实际完整上下文及返修记录请查看请求快照。'
-        size = len(json.dumps(messages, ensure_ascii=False).encode('utf-8')) + 4096
+            if service.config['models']['llm'].get('planning_tools_enabled', True):
+                from .planning_tools import POLICY, PlanningReader, turn_request
+                context['reference_catalog'] = PlanningReader.catalog_for(Planning(service), db, avatar.id, scene_id)
+                messages = [{'role': 'system', 'content': content+'\n\n'+POLICY},
+                            {'role': 'user', 'content': json.dumps(context, ensure_ascii=False)},
+                            {'role': 'system', 'content': ''}]
+                llm = db.get(Entity, 'llm')
+                request_body, _ = turn_request(messages, context, llm.data.get('model', '') if llm else '',
+                    service.config['models']['llm'].get('input_budget_bytes', 32000),
+                    {'rounds': 0, 'calls': 0}, service.config['models']['llm'].get('planning_timeout_seconds', 120), 65536)
+                native_tools = request_body.get('tools', [])
+                explanation += '已按正式封包附加只读工具协议、可读目录与首轮状态；仍是无批次示例，不发起工具或模型请求。'
+
+        size = len(json.dumps(request_body or messages, ensure_ascii=False).encode('utf-8')) + 4096
         budget = service.config['models']['llm'].get('input_budget_bytes', 32000)
-        return {'messages': messages, 'bytes_with_reserve': size, 'budget_bytes': budget,
+        return {'messages': messages, 'native_tools': native_tools, 'bytes_with_reserve': size, 'budget_bytes': budget,
                 'over_budget': size > budget, 'explanation': explanation,
                 'prompt_version': template['prompt_version'], 'draft': value.content is not None,
                 'persona': avatar.data.get('persona', ''), 'avatar_name': avatar.data.get('name', ''),
@@ -149,6 +167,7 @@ def traces(service, record_id=None):
                 raise ValueError('请求快照不存在；旧记录没有保存完整提示词')
             return {'id': row.id, 'messages': row.data['prompt_messages'],
                     'validation_attempts': row.data.get('validation_attempts', []),
+                    'check_attempts': row.data.get('attempts', []), 'tool_turns': row.data.get('tool_turns', []),
                     'prompt_version': row.data.get('prompt_version'), 'simulation': row.data.get('prompt_simulation', False),
                     'notice': '接纳时冻结的文字上下文；返修记录保留逐次结果与错误。不向模型发送图片。不代表供应商已收到或调用成功。'}
         rows = db.scalars(select(Entity).where(Entity.kind.in_(['task', 'planning_job']))

@@ -61,3 +61,10 @@ WhiteBalanceReview为单视频人工处置输入：version为≥1整数，mode�
 OriginalAudioFields供AssetEdit与策划Script复用has_original_audio严格bool/null、最多四种不重复原声类型和≤500字描述；有原声必须有类型/描述，无原声不能有类型。OriginalAudioEdit增加实体version；来源由服务端赋值，不允许客户端伪造确认来源。
 
 依据：[原声控制方案](../../版本/v0.5/技术方案/原声标记与播放控制方案.md)。验证以相关隔离回归和前端类型/构建为准；真实设备、模型声音和目标机听感待验收。
+
+
+## 视频链接入
+
+AssetEdit增加严格bool的chain_only，缺省false；与允许对口型独立。组共享字段通过同模型校验，链自身严格输入模型定义在video_chains.py。
+
+依据：[视频链方案](../../版本/v0.5/技术方案/视频链方案.md)。开发专项与隔离回归见当前版本实施状态；真实模型、真实人物接缝及目标机持续运行仍需验收。

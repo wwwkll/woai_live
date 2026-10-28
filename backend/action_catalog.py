@@ -5,6 +5,7 @@ from .original_audio import metadata
 
 
 def build_catalog(assets):
+    assets = [a for a in assets if not a.get('chain_only')]
     selectable = {a['id'] for a in usable(assets, True) if a.get('purpose') != 'transition'}
     silent = {a['id'] for a in usable(assets)}
     groups = {}

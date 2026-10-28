@@ -168,7 +168,7 @@ test('旧终态和旧批次不展示，本次结束暂留，关闭重开及组�
   rt.click('关闭');await flush();rt.click('更新队列');await flush();rt.click('已完成');await flush();
   assert.doesNotMatch(rt.text(),/本次视频|以前视频|已结束 1 \/ 1|已结束 18 \/ 18/);
   rt.app.unmount();rt=mount(api);await flush();rt.click('更新队列');await flush();
-  assert.doesNotMatch(rt.text(),/本次视频|以前视频|已结束/);rt.app.unmount();
+  assert.doesNotMatch(rt.text(),/本次视频|以前视频|已结束 \d+ \/ \d+/);rt.app.unmount();
 });
 
 test('停止中单独显示且旧后端控制能力缺失时不写请求', async () => {

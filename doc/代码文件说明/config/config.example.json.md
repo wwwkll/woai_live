@@ -4,7 +4,7 @@
 
 完整原文系统提示词启用后，样例models.llm.input_budget_bytes为131072字节，避免原文加上下文因旧32000预算失败；不是token精确计数，也不自动扩大供应商上下文。旧私有配置不自动覆盖，本机已显式同步提高预算。预算不足仍报错，不裁剪原文。
 
-代码路径：[config/config.example.json](../../../config/config.example.json)。适用业务版本：v0.5（MVP）。状态：配置契约样例；尚未实现加载器和运行服务。
+代码路径：[config/config.example.json](../../../config/config.example.json)。适用业务版本：v0.5（MVP）。状态：配置契约样例；已有加载器和开发运行服务，真实部署按实施状态验收。
 
 ## 职责与需求依据
 
@@ -47,3 +47,12 @@
 models.llm.input_budget_bytes示例默认32000，表示完整messages的UTF-8字节加4096余量的本地上限。大目录超限明确失败；不裁剪视频/介绍，只可去除最旧完整记忆轮次。调大需先确认模型能力，旧私有配置缺失仍兼容，详见全量视频目录与模型选组方案。 验证见tests/test_action_catalog.py及原核心/评分回归；真实模型和目标机待验收。
 
 models.llm.planning_timeout_seconds样例120，旧私有配置可省略并回退120；30～600整数，仅策划独立HTTP等待，连接仍5秒、直播默认30秒不变。非任务总期限，不增加网络重试；见公共配置说明。
+
+## 日志、轮询与策划读取增量（2026-10-28）
+
+样例显式提供logging.event_index_limit_mb=128和models.llm.planning_tools_enabled=true。前者为本地事件索引主文件MiB预算，与JSONL和spool分开；后者只控制策划主对话的只读function工具，可false回到单次。旧私有配置不自动改写，缺字段用默认值；无新凭据、依赖、业务DDL。
+
+依据当前v0.5[日志与轮询方案](../../版本/v0.5/技术方案/运行日志与轮询优化方案.md)及[策划工具方案](../../版本/v0.5/技术方案/策划多轮文稿读取方案.md)。隔离回归及专项验证，真实MySQL写入量、供应商function支持和目标机长时效果待验收。
+
+
+2026-10-28超时规则修正：timeouts.playback_queue_wait_seconds新增，默认600秒，表示待播背压连续无消费进展期限；旧配置缺省同值。沿用timeouts有限正数校验。

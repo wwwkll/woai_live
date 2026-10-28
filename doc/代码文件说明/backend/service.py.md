@@ -243,3 +243,23 @@ Service初始化LipCache；既有素材线程空闲时调用tick，沿用串行�
 ## 空闲会话写库收敛（2026-10-27）
 
 `tick` 只有在会话数据实际变化时才调用`db.change`写回，避免会话运行但无操作时每100ms提交一次无意义UPDATE（version/updated）。有current、queue、candidate或状态变化时仍照常写回。后台100ms轮询和工作台250ms status读取保留用于实时推进；结束会话或关闭工作台后读取会明显下降。tests/test_core.py 103项通过；需重载控制服务生效，真实MySQL读写速率待复核。
+
+## 日志、轮询与策划读取增量（2026-10-28）
+
+initialize先初始化本地事件索引；ACK设备遥测最多每秒或故障时通过本地playback.device_state保存，task不再持续持有player_state/接收/日志时间；watchdog从本地最新遥测计算诊断年龄。played_pts、归属、缓冲状态、起止及合法出口仍按原业务约束持久化；重复ACK数据无变化时不改写task/session。高频事件经Database.event进入本地，必要审计保留MySQL。模型请求快照与低频模型调用记录仍作为业务审计，未移动实际消费时钟或错误恢复规则。
+
+依据当前v0.5[日志与轮询方案](../../版本/v0.5/技术方案/运行日志与轮询优化方案.md)及[策划工具方案](../../版本/v0.5/技术方案/策划多轮文稿读取方案.md)。隔离回归及专项验证，真实MySQL写入量、供应商function支持和目标机长时效果待验收。
+
+## 其他调用链路复核（2026-10-28）
+
+prepare仅在可安全分类的DecisionValidationError时，把固定原因放入下一次decision_validation_feedback.error；未知异常只给通用结构说明，不把第三方错误原文/URL带入模型。原弹幕、冻结system、动作目录、最多两次与网络不重试保持。 对应[复核报告](../../版本/v0.5/其他模型调用链路复核报告.md)，替身验证不代替真实模型验收。
+
+
+## 视频链接入
+
+接纳snapshot.video_chains冻结合法可说话链；PerformanceRequest透传，模型返回二次校验同一目录。assets根据组标记及端点专用类型计算有效chain_only，组与素材保存禁止普通组引用专用关键帧。ChainPlanError只终结当前任务，不因链时长不匹配触发默认路径故障暂停。
+
+依据：[视频链方案](../../版本/v0.5/技术方案/视频链方案.md)。开发专项与隔离回归见当前版本实施状态；真实模型、真实人物接缝及目标机持续运行仍需验收。
+
+
+2026-10-28超时规则修正：待播背压改用playback_queue_wait_seconds（缺省600秒），按任务状态/已播位置变化重置无进展时钟，不累计正常播放时间。全部句段发布后等待render_complete不再受model_request_total_seconds总期限约束；发布前本地准备仍有限时，取消/终态拒收不变。

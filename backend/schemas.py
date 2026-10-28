@@ -117,6 +117,7 @@ class OriginalAudioFields(Strict):
 
 
 class AssetEdit(OriginalAudioFields):
+    chain_only: bool = Field(default=False, strict=True)
     scene_id: str | None = Field(default=None, max_length=64)
     name: str = Field(min_length=1, max_length=50)
     purpose: Literal['idle', 'interaction', 'transition'] = 'interaction'

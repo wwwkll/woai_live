@@ -71,3 +71,10 @@ process_color_media通过LipCache.prepare登记代理引用，并按冻结snapsh
 ## 口型prepare移交GPU线程（2026-10-27）
 
 真实模式且MuseTalk发声素材：CPU段（分析/复检/转码/代理落库）完成后，process_color_media把`lip_cache.prepare`、组装variant、发布事务与失败收口封装为闭包移交`service.gpu_pipeline`并返回'gpu'，CPU流水线随即处理下一条。GPU线程串行执行闭包：prepare前检查取消墓碑，成功后锁内发布（代次/会话/口型服务版本核对与直通路径一致），publish或color_failure异常同样在GPU线程落库；发布后的自动检查与对账由Service的PostGpuCheck尾段完成。白平衡失败、候选复用直通或跳过口型的素材不进GPU，行为不变；失败收口改由闭包`color_failure`统一执行，规则与原except一致。测试见tests/test_asset_update_queue.py流水线专项；真实单卡未验收。
+
+
+## 视频链接入
+
+live_context的普通pose_context排除视频链专用关键帧。图片、白平衡、颜色版本及媒体处理不改变；链复用已有校色代理和允许对口型素材的prepare。
+
+依据：[视频链方案](../../版本/v0.5/技术方案/视频链方案.md)。开发专项与隔离回归见当前版本实施状态；真实模型、真实人物接缝及目标机持续运行仍需验收。

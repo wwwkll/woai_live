@@ -52,7 +52,7 @@ def media_ready(asset, speaking=None):
 
 
 def usable(assets, speaking=False):
-    return [a for a in assets if a.get('enabled') and a['status'] not in ('failed', 'removed')
+    return [a for a in assets if not a.get('chain_only') and a.get('enabled') and a['status'] not in ('failed', 'removed')
             and not str(a.get('error', '')).startswith('源文件缺失') and a.get('start') and a.get('end')
             and a.get('duration', 0) > 0 and a.get('frame_count', 0) > 0 and a.get('fps', 0) > 0
             and media_ready(a, speaking)
@@ -111,7 +111,16 @@ def inspect_pools(assets, idle_ids, speaking_ids):
 
 
 def plan(assets, pools, start, end, duration, seed, asset_id=None, category=None, emotion=None, recent=(), minimize_tail=False,
-         previous_asset_id=None, usage=(), fit_speed_max=1.3, group_id=None, scoring=None, return_to_end=True):
+         previous_asset_id=None, usage=(), fit_speed_max=1.3, group_id=None, scoring=None, return_to_end=True, chain_id=None, chains=()):
+    if chain_id:
+        from .video_chains import plan_chain, ChainPlanError
+        chain = next((c for c in chains if c['id'] == chain_id), None)
+        if chain is None:
+            raise ChainPlanError('视频链不在任务快照中')
+        try:
+            return plan_chain(chain, assets, start, end, duration, seed, recent, usage, scoring, return_to_end)
+        except PlanError as exc:
+            raise ChainPlanError(str(exc)) from exc
     if not 0 < duration <= 300:
         raise PlanError('目标时长必须在0～300秒内')
 

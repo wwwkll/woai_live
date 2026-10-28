@@ -52,7 +52,9 @@ def test_defaults_and_auxiliary_are_read_only_until_saved(client):
     assert len(data['items']) == 2
     assert get(client)['content'] == SYSTEM
     assert get(client)['version'] == 0
-    assert len(data['auxiliary']) == 6
+    assert len(data['auxiliary']) == 7
+    from backend.adapters import CHAIN_RULE
+    assert any(item['content'] == CHAIN_RULE for item in data['auxiliary'])
     with client.service.db.transaction() as db:
         assert not client.service.db.list(db, 'system_prompt')
 

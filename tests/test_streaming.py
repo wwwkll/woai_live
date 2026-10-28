@@ -242,8 +242,13 @@ def test_backpressure_limits_unconsumed_sentences(client, tmp_path, monkeypatch)
     session, message, calls = setup_real(client, tmp_path, monkeypatch, count=4)
     ahead = client.service.config['scheduler']['render_ahead']
     eventually(lambda: pending_stream(client, message, 2))
+    eventually(lambda: len(calls) == ahead)
+    time.sleep(.1)
+    # 正常待播不再复用模型总期限；旧配置缺省使用600秒队列无进展宽限。
+    client.service.config['timeouts']['model_request_total_seconds'] = .05
     time.sleep(.15)
     assert calls == [str(index) for index in range(ahead)]
+    client.service.config['timeouts']['model_request_total_seconds'] = 120
     task = offered(client)
     consume(client, session, task, task['media_chunks'][0])
     eventually(lambda: len(client.service.status()['current']['media_chunks']) == 4)
@@ -324,8 +329,8 @@ def test_event_precision_and_redacted_stage_export(client):
         seq = client.service.db.event(db, 'generation.stage', {'stage': 'tts.request', 'duration_ms': 1.25,
                                     'segment_id': 1, 'api_key': 'never-export'})
         event = db.scalar(select(Event).where(Event.seq == seq))
-        exact = event.data['recorded_at']
-        event.time = 1792240000.0
+        assert event is None  # 高频诊断不再写业务events表
+    exact = client.service.db.events(after=seq-1)[0]['data']['recorded_at']
     event = client.get('/api/events?after=' + str(seq - 1)).json()[0]
     assert event['time'] == exact
     exported = client.get('/api/diagnostics').json()
@@ -397,10 +402,8 @@ def test_idle_selection_is_logged_for_replay(client):
     result = client.post('/api/playback/idle', json={
         'epoch': session['epoch'], 'asset_id': 'a', 'start': 'A', 'end': 'A', 'duration': 2})
     assert result.status_code == 200
-    with client.service.db.transaction() as db:
-        events = [e for e in db.scalars(select(Event).where(Event.session_id == session['id']))
-                  if e.kind == 'playback.idle_selected']
-    assert events and events[-1].data['asset_id'] == 'a'
+    events = client.service.db.events(session_id=session['id'], kind='playback.idle_selected')
+    assert events and events[-1]['data']['asset_id'] == 'a'
     assert client.post('/api/playback/idle', json={
         'epoch': 'old', 'asset_id': 'a', 'start': 'A', 'end': 'A', 'duration': 2}).status_code == 409
 

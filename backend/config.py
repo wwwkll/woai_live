@@ -31,6 +31,11 @@ def validate(config):
     budget = config['models']['llm'].get('input_budget_bytes', 32000)
     if type(budget) is not int or not 8192 <= budget <= 4194304:
         raise ValueError('models.llm.input_budget_bytes须为8192～4194304的整数')
+    if type(config['models']['llm'].get('planning_tools_enabled', True)) is not bool:
+        raise ValueError('models.llm.planning_tools_enabled须为布尔值')
+    index_limit = config['logging'].get('event_index_limit_mb', 128)
+    if type(index_limit) is not int or not 8 <= index_limit <= 4096:
+        raise ValueError('logging.event_index_limit_mb须为8～4096的整数')
     planning_timeout = config['models']['llm'].get('planning_timeout_seconds', 120)
     if type(planning_timeout) is not int or not 30 <= planning_timeout <= 600:
         raise ValueError('models.llm.planning_timeout_seconds须为30～600秒的整数')

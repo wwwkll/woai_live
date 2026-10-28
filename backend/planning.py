@@ -17,6 +17,7 @@ from .original_audio import metadata as audio_metadata, infer_script
 from .video_groups import shared
 from .prompts import current as current_prompt
 from .planning_prompt import SYSTEM
+from .planning_tools import PlanningReader
 from . import planning_variants as variants
 from .h3_validation import errors as h3_errors, mock_prompt
 
@@ -293,7 +294,7 @@ class Planning:
             pose = db.get(Entity, id)
             if (not pose or pose.kind != 'pose' or self.service.owner_id(db, pose.data) != brief.avatar_id
                     or pose.data.get('scene_id', '') != self.service.scene_id(db, brief.avatar_id)
-                    or not pose.data.get('reference')):
+                    or pose.data.get('chain_only') or not pose.data.get('reference')):
                 raise ValueError('请选择当前人物已绑定参考图的姿态')
             result.append({'id': id, 'name': pose.data['name'], 'description': brief.pose_notes.get(id)
                            or pose.data.get('description', ''), 'reference': pose.data['reference'], 'version': pose.version})
@@ -305,7 +306,7 @@ class Planning:
             pose = db.get(Entity, id)
             if (not pose or pose.kind != 'pose' or self.service.owner_id(db, pose.data) != batch.data['avatar_id']
                     or pose.data.get('scene_id', '') != batch.data.get('scene_id', '')
-                    or not pose.data.get('reference')):
+                    or pose.data.get('chain_only') or not pose.data.get('reference')):
                 raise ValueError('剧本参考姿态已移除或无图片，请重新选择首尾姿态')
             latest = {'id': id, 'name': pose.data['name'], 'description': pose.data.get('description', ''),
                       'reference': copy.deepcopy(pose.data['reference']), 'version': pose.version}
@@ -483,7 +484,7 @@ class Planning:
             scene_id = batch.data.get('scene_id', '')
             scene = db.get(Entity, scene_id).data if scene_id else avatar.data.get('legacy_scene', {})
             all_poses = [p for p in self.service.db.list(db, 'pose')
-                         if self.service.owner_id(db, p.data) == brief.avatar_id and p.data.get('scene_id', '') == scene_id]
+                         if self.service.owner_id(db, p.data) == brief.avatar_id and p.data.get('scene_id', '') == scene_id and not p.data.get('chain_only')]
             if len(all_poses) > 100:
                 raise ValueError('当前场景超过100个姿态，完整上下文未截断，请整理场景后再策划')
             inventory = self.inventory(db, brief.avatar_id, scene_id)
@@ -524,6 +525,7 @@ class Planning:
                 'visible_rows': [{'row_index': n, 'card_id': card_id} for n, card_id in enumerate(turn.visible_card_ids, 1)],
                 'mode': turn.mode, 'text': turn.text, 'target_card_id': target.id if target else None,
                 'target_card': target.data['script'] if target else None}
+            context['reference_catalog'] = PlanningReader.catalog_for(self, db, brief.avatar_id, scene_id)
             prompt = current_prompt(db, 'planning')
             job = self.service.db.add(db, 'planning_job', {'avatar_id': brief.avatar_id,
                 'provider': info.data.get('provider'), 'model': info.data.get('model'), 'service_version': info.version,
@@ -546,7 +548,7 @@ class Planning:
 
     def inventory(self, db, avatar_id, scene_id):
         """跨批次覆盖摘要；文件只计存在状态，声音没有可靠标签时明确未知。"""
-        groups = self.service.video_groups(db, avatar_id)
+        groups = [g for g in self.service.video_groups(db, avatar_id) if not g.get('chain_only')]
         assets = {a.id: a for a in self.service.db.list(db, 'asset')
                   if self.service.owner_id(db, a.data) == avatar_id
                   and a.data.get('scene_id', '') == scene_id and a.status != 'removed'}
@@ -628,13 +630,27 @@ class Planning:
                 request_timeout = job_data.get('request_timeout_seconds', 120)
             request_context = copy.deepcopy(context)
             attempts = []
+            deadline = time.monotonic() + request_timeout
+            reader = PlanningReader(self, id, context.get('reference_catalog', []))
+            tool_stats = {'rounds': 0, 'calls': 0}
             for attempt in range(3):
                 if self.closed:
                     return
-                raw = (self.mock_result(turn, brief, context) if self.service.simulation else
-                    DeepSeek(config['endpoint'], config['model'], self.service.vault.get(config['key_ref']),
-                             request_timeout=request_timeout).structured(
-                        prompt, request_context, self.service.config['models']['llm'].get('input_budget_bytes', 32000)))
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise ValueError('策划多轮及修复总等待超时，未自动重试')
+                if self.service.simulation:
+                    raw = self.mock_result(turn, brief, context)
+                else:
+                    model = DeepSeek(config['endpoint'], config['model'], self.service.vault.get(config['key_ref']),
+                                     request_timeout=remaining)
+                    if self.service.config['models']['llm'].get('planning_tools_enabled', True):
+                        model.tool_handler = reader
+                    model.tool_stats = tool_stats
+                    model.cancelled = lambda: self.closed
+                    raw = model.structured(prompt, request_context,
+                        self.service.config['models']['llm'].get('input_budget_bytes', 32000))
+
                 issues = []
                 payload, normalizations = normalize_model_result(raw)
                 try:
@@ -681,14 +697,21 @@ class Planning:
                     issues = result_structure_errors(exc)
                 attempts.append({'attempt': attempt + 1, 'errors': issues[:60], 'result': raw,
                                  'normalizations': normalizations,
-                                 'feedback_sent': copy.deepcopy(request_context.get('validation_feedback'))})
+                                 'feedback_sent': copy.deepcopy(request_context.get('validation_feedback')),
+                                 'tool_reads': copy.deepcopy(reader.trace)})
                 with self.service.lock, self.service.db.transaction() as db:
                     job = self.entity(db, job_id, 'planning_job')
-                    self.service.db.change(job, {**job.data, 'validation_attempts': attempts})
+                    self.service.db.change(job, {**job.data, 'validation_attempts': attempts,
+                        'tool_reads': copy.deepcopy(reader.trace),
+                        'tool_turns': copy.deepcopy(tool_stats.get('requests', [])),
+                        **({'prompt_messages': copy.deepcopy(model.prompt_messages)}
+                           if not self.service.simulation and hasattr(model, 'prompt_messages') else {})})
                 if not issues:
                     break
                 if attempt == 2 or self.service.simulation:
                     raise ValueError('H3/列表校验未通过：' + '；'.join(issues[:8]))
+                if reader.delivered:
+                    request_context['read_reference_results'] = reader.reference_context()
                 request_context['validation_feedback'] = {'attempt': attempt + 1, 'errors': issues[:60],
                     'previous_result': raw, 'instruction': '按错误修正后返回完整JSON，不省略任何原始上下文规则。未执行任何列表修改。'}
             if self.closed:
@@ -769,6 +792,9 @@ class Planning:
                             self.service.db.change(batch, {**batch.data, 'error': error[:500]}, 'open')
                         if job:
                             self.service.db.change(job, {**job.data, 'error': error[:500], 'finished_at': time.time(),
+                                **({'tool_reads': copy.deepcopy(reader.trace),
+                                    'tool_turns': copy.deepcopy(tool_stats.get('requests', []))}
+                                   if 'reader' in locals() else {}),
                                 'error_code': ('CONTEXT_BUDGET_EXCEEDED' if isinstance(exc, ContextBudgetError) else
                                     getattr(exc, 'code', 'PLANNING_VALIDATION_FAILED' if isinstance(exc, ValueError) else 'PLANNING_INTERNAL_ERROR')),
                                 'error_type': type(exc).__name__,

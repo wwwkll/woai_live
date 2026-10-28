@@ -28,3 +28,16 @@ open新增stream_url、headers、speech_frames和startup_ms。以ExitStack管理
 ## 多子段解码
 
 open可选stream_parts：校验半开帧范围连续且覆盖speech_frames，按底片帧号进入对应子段时给受控URL追加part索引，关闭前一HTTP容器、重置该段last_lip及缺帧计数，打开下一独立视频轨。帧输出PTS继续使用原底片，整句启动阈值、像素预算和唯一音频来源不变。各子段只允许末尾缺一帧，明显缺帧失败；不在素材边界重复整个音视频或插待机。test_live_stream用两个独立HTTP视频轨验证红/蓝帧与1920tick连续PTS；真实主观嘴形接缝待验收。
+
+## 待机预解码缓冲（2026-10-28）
+
+open增加可选buffer_frames（文件式1～4，默认4）、max_frame_bytes（默认不额外限制）。Bridge预解码时设置1槽及16MiB单帧预算，超过则failure回调回退普通打开；就绪阈值随文件队列下调为1帧，避免1槽等待2帧导致死锁。流式50槽/原启动门槛不变。stop取消、有限join后换掉当前队列并清除head/last，释放未消费的QImage引用。预备解码线程最多另持有1个等待入队的QImage，底层解码/转换临时内存另计；不承诺进程RSS硬上限。
+
+tests/test_video_switching.py使用8帧真实PyAV文件验证1槽、完整帧数、1920tick连续PTS、停止释放和预算不足无帧；既有test_core有界解码及流式回归继续适用。目标机1080p长时资源和文件句柄仍需验收。依据[方案](../../版本/v0.5/技术方案/视频切换优化方案.md)。
+
+
+## 视频链接入
+
+VideoFrames.open新增缺省false的require_lip_ready。链任务在前导底片入队前打开首个口型子段并取得首帧，保留该帧到说话区间消费，再沿原startup_ms队列和generation激活。最多额外一帧，ExitStack与取消／超时释放保留，普通任务缺省行为不变。
+
+依据：[视频链方案](../../版本/v0.5/技术方案/视频链方案.md)。开发专项与隔离回归见当前版本实施状态；真实模型、真实人物接缝及目标机持续运行仍需验收。

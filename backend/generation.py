@@ -20,6 +20,7 @@ class PerformanceRequest:
     usage: tuple[tuple[str, int], ...] = ()
     scoring: dict | None = None
     return_to_end: bool = True
+    chains: tuple = ()
 
 
 class PerformanceEngine:
@@ -57,7 +58,7 @@ class PerformanceEngine:
                     recent.append(p['asset_id'])
                     usage[p['asset_id']] = usage.get(p['asset_id'], 0) + 1
                 local = plan(assets, pools, pose, request.end, segment['sample_count']/48000,
-                             request.seed + index, **segment['action'], emotion=segment.get('emotion'),
+                             request.seed + index, chains=request.chains, **segment['action'], emotion=segment.get('emotion'),
                              recent=tuple(recent), usage=tuple(sorted(usage.items())),
                              minimize_tail=minimize_tail, previous_asset_id=previous,
                              scoring=request.scoring, fit_speed_max=fit_speed_max,

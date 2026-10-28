@@ -110,3 +110,27 @@ release_avatar检查avatar_cache_delete，key为16位小写十六进制、代次
 ## 队列控制与故障诊断（2026-10-27）
 
 prepare_avatar的HTTP503保留服务JSON detail并限制长度/换行，明确管理器不可达、租约等待及渲染锁等待等真实原因；非JSON失败给通用503提示，不再统一误报GPU超时。调用方不绕过租约。
+
+## 日志、轮询与策划读取增量（2026-10-28）
+
+DeepSeek将request_message（有界HTTP/choice.message）与原request_json（最终文本JSON）分开；普通直播/structured保持原路径。仅绑定tool_handler的策划实例执行原生tools/function多轮消息，真实assistant.tool_calls与role=tool配对，不伪造调用。保留原system逐字前缀，仅末尾追加planning_tools.POLICY；每次完整payload重新校验字节预算。4轮、总8次、单轮4次，共用剩余总期限；最终坏JSON仍包装供既有结构返修，网络/截断失败不自动重试。request_timeout余量不足5秒时连接期限随之收紧。prompt_messages记录实际发出消息；关闭在后续请求/读工具前检查。
+
+依据当前v0.5[日志与轮询方案](../../版本/v0.5/技术方案/运行日志与轮询优化方案.md)及[策划工具方案](../../版本/v0.5/技术方案/策划多轮文稿读取方案.md)。隔离回归及专项验证，真实MySQL写入量、供应商function支持和目标机长时效果待验收。
+
+## 逐轮模拟复核（2026-10-28）
+
+tool_conversation固定第三条system为逐轮PLANNING_TURN_STATE，保留原system/user及累计工具消息。额度/读取字节耗尽即finish_only；完整工具返回放不下时用预算错误代替，预留后续并行调用配对空间及控制消息余量，允许缩范围继续。tool_stats.requests记录每次发送的输入字节、阶段和角色，不写原文运行日志。POLICY仅在原只读段后局部追加任务推进规则，不改自定义模板。 依据[逐轮验证报告](../../版本/v0.5/策划多轮调用模拟验证报告.md)。
+
+## 其他调用链路复核（2026-10-28）
+
+validate_decision的固定业务原因改用DecisionValidationError（仍属ValueError），供安全直播反馈区分第三方错误；解析/网络/预算边界不变。tool_conversation的纯请求构造抽到planning_tools.turn_request，字段、工具额度、历史和预算行为保持，便于预览复用。 对应[复核报告](../../版本/v0.5/其他模型调用链路复核报告.md)，替身验证不代替真实模型验收。
+
+
+## 视频链接入
+
+新增独立CHAIN_RULE，仅有可用链目录时在decision_messages运行时末尾幂等追加，原SYSTEM及用户保存正文不改写。上下文附链说明与节点；validate_decision接受chain_id并校验目录归属及字段互斥，DeepSeek和Service共享此边界。无链任务不追加该规则，原组／分类协议兼容。
+
+依据：[视频链方案](../../版本/v0.5/技术方案/视频链方案.md)。开发专项与隔离回归见当前版本实施状态；真实模型、真实人物接缝及目标机持续运行仍需验收。
+
+
+2026-10-28超时规则修正：LocalLipSync.wait_stream取消硬编码300秒累计上限；queued/running状态正常响应时继续轮询。单次HTTP读取30秒、连接5秒及显式取消、服务失败仍有效。流读取仍按连续无数据期限保护，不限制流的累计时长。

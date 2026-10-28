@@ -14,7 +14,7 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from sqlalchemy import select
 from .config import ROOT, load, project_path
 from .database import Entity, Event, VideoGroup, dump, uid
-from .video_groups import sync_singleton
+from .video_groups import sync_singleton, group_key
 from .schemas import Avatar, AvatarCreate, StartSession, ResolutionSetting, Service as ServiceSchema, AssetEdit, Message, TestPlan, PlaybackAck, PlaybackMetric, IdleSelection, VoicePreview, VoiceRoll, VoiceDesignPreview, PlaybackSettings
 from .service import Service
 from .schemas import WhiteBalanceSettings, WhiteBalanceReview
@@ -28,6 +28,7 @@ from .live_platforms import LiveInputs, LiveConnection
 from .live_output import StreamSettings, settings as stream_settings
 from . import planning_variants
 from .planning import Planning, Brief as PlanningBrief, Turn as PlanningTurn, CardEdit, CardAction, AssetReview, ImportPrepare
+from .polling import interval as polling_interval
 from . import prompts
 from . import avatar_images
 from .comfy_queue import ComfyQueue, router as comfy_router
@@ -51,7 +52,8 @@ def create_app(config=None, background=True):
         app.state.diagnostics = diagnostics
         diagnostics.cleanup()
         diagnostics.emit('control.started', simulation=service.simulation)
-        last_seq = 0
+        last_seq = service.db.runtime.legacy_floor
+        next_interval = 1.0
         recovery_needed=False
         recovery_session=None
         next_recovery=0
@@ -64,12 +66,9 @@ def create_app(config=None, background=True):
                                'task_id':task_id,'session_id':recovery_session,'error_code':'PERSISTENCE_UNAVAILABLE'})
         service.error_sink=model_persistence_error
         def replay_spool(value):
-            with service.db.transaction() as db:
-                if db.scalar(select(Event).where(Event.event_id==value['event_id'])):return
-                db.add(Event(event_id=value['event_id'],kind=value['event_type'],time=value['time_utc'],
-                             session_id=value.get('session_id'),task_id=value.get('task_id'),data={'error_code':value.get('error_code')}))
+            service.db.runtime.replay(value)
         async def loop():
-            nonlocal last_seq,recovery_needed,recovery_session,next_recovery,next_maintenance
+            nonlocal last_seq,recovery_needed,recovery_session,next_recovery,next_maintenance,next_interval
             while True:
                 try:
                     if recovery_needed and time.monotonic()>=next_recovery:
@@ -78,11 +77,14 @@ def create_app(config=None, background=True):
                             active=service.active(db)
                             if active and (recovery_session is None or active.id==recovery_session):
                                 service.fault(db,active,'持久化或日志中断，输出已停止，请检查后显式恢复')
+                        service.db.runtime.probe()
                         if diagnostics.recover():
                             diagnostics.replay(replay_spool)
                             service.suspended=False
                             recovery_needed=False
                             app.state.runtime_error=None
+                    if service.db.runtime.error:
+                        diagnostics.error = service.db.runtime.error
                     if diagnostics.error:
                         app.state.runtime_error = diagnostics.error
                         recovery_needed=True
@@ -99,13 +101,14 @@ def create_app(config=None, background=True):
                         with service.db.transaction() as db:
                             active=service.active(db)
                             recovery_session=active.id if active else None
-                    with service.db.transaction() as db:
-                        rows = list(db.scalars(select(Event).where(Event.seq > last_seq).order_by(Event.seq).limit(100)))
-                        for row in rows:
-                            diagnostics.emit(row.kind, event_seq=row.seq, event_id=row.event_id,
-                                             task_id=row.task_id, session_id=row.session_id,
-                                             **{k:v for k,v in row.data.items() if k in ('stage','duration_ms','segment_id','chunk_index','status','player_state','played_pts','end_pts','ack_age_ms')})
-                            last_seq = row.seq
+                            next_interval = polling_interval(dump(active) if active else None,
+                                bool(active and (active.data.get('current') or service.queued(active.data))))
+                    rows = service.db.runtime.query(after=last_seq, limit=100)
+                    for row in rows:
+                        diagnostics.emit(row['kind'], event_seq=row['seq'], event_id=row['event_id'],
+                                         task_id=row['task_id'], session_id=row['session_id'],
+                                         **{k:v for k,v in row['data'].items() if k in ('stage','duration_ms','segment_id','chunk_index','status','player_state','played_pts','end_pts','ack_age_ms')})
+                        last_seq = row['seq']
                 except Exception:
                     # 不输出连接串或完整第三方错误，向前端暴露记录故障。
                     app.state.runtime_error = '日志或数据库异常，停止接纳；请检查磁盘及数据库'
@@ -114,7 +117,7 @@ def create_app(config=None, background=True):
                         diagnostics.spool({'event_id':uid(),'event_type':'control.persistence_failed','time_utc':time.time(),
                                            'session_id':recovery_session,'error_code':'PERSISTENCE_UNAVAILABLE'})
                     recovery_needed=True
-                await asyncio.sleep(0.1)
+                await asyncio.sleep(next_interval)
         task = asyncio.create_task(loop()) if background else None
         try:
             yield
@@ -483,13 +486,68 @@ def create_app(config=None, background=True):
             service.preview_active=False
         return Response(wav, media_type='audio/wav', headers={'X-Simulation': str(service.simulation).lower()})
 
+    @app.get('/api/video-chains')
+    def video_chains(avatar_id: str):
+        from .video_chains import listing
+        with service.db.transaction() as db:
+            return listing(service, db, service.avatar(db, avatar_id).id)
+
+    @app.post('/api/video-chains')
+    def create_chain(values: dict):
+        from .video_chains import save
+        return save(service, values)
+
+    @app.put('/api/video-chains/{id}')
+    def update_chain(id: str, values: dict):
+        from .video_chains import save
+        return save(service, values, id)
+
+    @app.post('/api/video-chains/check')
+    def check_chain(values: dict):
+        from .video_chains import ChainEdit, inspect
+        data = ChainEdit.model_validate(values).model_dump()
+        with service.db.transaction() as db:
+            owner = service.avatar(db, data['avatar_id']).id
+            return inspect(data, service.assets(db, owner))
+
+    @app.post('/api/video-chains/{id}/plan')
+    def test_chain(id: str, values: dict):
+        from .video_chains import listing, plan_chain
+        duration = values.get('duration', 8)
+        if type(duration) not in (int, float) or not 0 < duration <= 60:
+            raise ValueError('测试语音时长须为0～60秒')
+        with service.db.transaction() as db:
+            owner = service.avatar(db, values.get('avatar_id')).id
+            chain = next((c for c in listing(service, db, owner) if c['id'] == id), None)
+            if not chain:
+                raise ValueError('视频链不属于当前人物／场景')
+            assets = service.assets(db, owner)
+            first = [a for a in assets if group_key(a) in chain['nodes'][0]['group_ids']] if chain['nodes'] else []
+            last = [a for a in assets if group_key(a) in chain['nodes'][-1]['group_ids']] if chain['nodes'] else []
+            if not first or not last:
+                raise ValueError('请先补齐首尾节点素材')
+            result = plan_chain(chain, assets, first[0]['start'], last[0]['end'], duration,
+                                int(values.get('seed', 1)), scoring=service.playback_settings(db)['selection_weights'])
+            return {'plan': result, 'assets': [{k: a.get(k) for k in ('id','name','head','tail','proxy','object','fps')} for a in assets],
+                    'simulation': service.simulation}
+
+    @app.delete('/api/video-chains/{id}')
+    def delete_chain(id: str):
+        with service.lock, service.db.transaction() as db:
+            service.unlocked(db)
+            row = entity(db, id, 'video_chain')
+            service.db.change(row, status='removed')
+            service.db.event(db, 'video_chain.removed', {'chain_id': id})
+            return {'ok': True}
+
     @app.get('/api/pose-states')
-    def poses(avatar_id: str | None = None):
+    def poses(avatar_id: str | None = None, include_chain: bool = True):
         with service.db.transaction() as db:
             avatar = service.avatar(db, avatar_id)
             return [dump(r) for r in service.db.list(db, 'pose')
                     if service.owner_id(db, r.data) == avatar.id
-                    and r.data.get('scene_id', '') == service.scene_id(db, avatar.id)]
+                    and r.data.get('scene_id', '') == service.scene_id(db, avatar.id)
+                    and (include_chain or not r.data.get('chain_only'))]
 
     @app.get('/api/scenes')
     def scenes(avatar_id: str):
@@ -540,6 +598,9 @@ def create_app(config=None, background=True):
                     and p.data.get('scene_id', '') == service.scene_id(db, avatar.id)
                     for p in service.db.list(db, 'pose')):
                 raise ValueError('姿态名必填、≤30字且不能重名')
+            chain_only = values.get('chain_only', False)
+            if type(chain_only) is not bool:
+                raise ValueError('视频链专用须为布尔值')
             reference = None
             if values.get('asset_id'):
                 asset = entity(db, values['asset_id'], 'asset')
@@ -549,7 +610,7 @@ def create_app(config=None, background=True):
                     raise ValueError('素材不属于当前场景')
                 reference = asset.data['head' if values.get('side') == 'start' else 'tail']
             row = service.db.add(db, 'pose', {'name': name, 'description': str(values.get('description', ''))[:500],
-                                            'reference': reference, 'avatar_id': avatar.id,
+                                            'reference': reference, 'avatar_id': avatar.id, 'chain_only': chain_only,
                                             'scene_id': service.scene_id(db, avatar.id)}, id='P' + uid()[:12])
             service.db.event(db, 'pose.created', {'pose_id': row.id, 'avatar_id': avatar.id})
             return dump(row)
@@ -568,7 +629,14 @@ def create_app(config=None, background=True):
                    and p.data.get('scene_id', '') == row.data.get('scene_id', '') and p.data['name'] == name
                    for p in service.db.list(db, 'pose')):
                 raise ValueError('姿态名不能重名')
-            service.db.change(row, {**row.data, 'name': name, 'description': description})
+            chain_only = values.get('chain_only', row.data.get('chain_only', False))
+            if type(chain_only) is not bool:
+                raise ValueError('视频链专用须为布尔值')
+            if chain_only:
+                for group in db.scalars(select(VideoGroup)):
+                    if id in (group.data.get('start'), group.data.get('end')) and not group.data.get('chain_only'):
+                        raise ValueError('该关键帧被普通视频组引用，请先将引用组设为视频链专用')
+            service.db.change(row, {**row.data, 'name': name, 'description': description, 'chain_only': chain_only})
             service.db.event(db, 'pose.updated', {'pose_id': id, 'avatar_id': owner})
             return dump(row)
 
@@ -781,7 +849,7 @@ def create_app(config=None, background=True):
         with service.db.transaction() as db:
             return [{k:a.get(k) for k in ('id','name','purpose','start','end','duration','enabled','status',
                                           'allow_speech','media_state','lip_cache_state','group_id','group_name')}
-                    for a in service.assets(db, avatar_id) if a.get('enabled') and a['status'] not in ('failed','removed')
+                    for a in service.assets(db, avatar_id) if not a.get('chain_only') and a.get('enabled') and a['status'] not in ('failed','removed')
                     and media_ready(a)]
 
     @app.put('/api/assets/{id}/original-audio')
@@ -1005,8 +1073,16 @@ def create_app(config=None, background=True):
             task=next((t for t in service.db.list(db,'task',row.parent) if t.data['message_id']==id),None)
             result={'message':dump(row),'task':dump(task) if task else None}
             if task:
-                result['events']=[{'seq':e.seq,'time':e.data.get('recorded_at', e.time),'kind':e.kind,'data':e.data} for e in db.scalars(
-                    select(Event).where(Event.task_id==task.id).order_by(Event.seq).limit(500))]
+                result['events'] = service.db.events(task_id=task.id)
+                metrics = dict(result['task'].get('playback_metrics', {}))
+                for event in result['events']:
+                    if event['kind'] == 'playback.stage':
+                        metric = {k:v for k,v in event['data'].items() if k != 'recorded_at'}
+                        metrics[metric['stage']+':'+str(metric['chunk_index'])] = metric
+                result['task']['playback_metrics'] = metrics
+                received, telemetry = service.db.runtime.latest('playback.device_state', task.id)
+                if received is not None:
+                    result['task'].update(player_state=telemetry.get('player_state'), player_state_received_at=received)
                 result['model_calls'] = [dump(r) for r in service.db.list(db, 'model_call', task.id)]
             return result
 
@@ -1058,13 +1134,13 @@ def create_app(config=None, background=True):
             if values.chunk_index >= len(task.data.get('media_chunks', [])):
                 raise ValueError('句段尚未发布')
             key = values.stage + ':' + str(values.chunk_index)
-            metrics = task.data.get('playback_metrics', {})
+            rows = service.db.events(task_id=task.id, kind='playback.stage')
+            metrics = {e['data']['stage']+':'+str(e['data']['chunk_index']):e['data'] for e in rows}
+            metrics.update(task.data.get('playback_metrics', {}))
             if key not in metrics:
                 metric = values.model_dump(exclude={'epoch', 'task_id'})
-                data = {**task.data, 'playback_metrics': {**metrics, key: metric}}
-                if values.stage == 'playback.decode_startup':
-                    data['buffer_ready_at'] = data.get('buffer_ready_at', time.time())
-                service.db.change(task, data)
+                if values.stage == 'playback.decode_startup' and 'buffer_ready_at' not in task.data:
+                    service.db.change(task, {**task.data, 'buffer_ready_at': time.time()})
                 service.db.event(db, 'playback.stage', metric, task_id=task.id, session_id=session.id)
             return {'recorded': True}
 
@@ -1120,14 +1196,7 @@ def create_app(config=None, background=True):
     @app.get('/api/events')
     def events(after: int = 0, task_id: str | None = None,session_id:str|None=None,kind:str='',
                since:float=0,until:float=1e20):
-        with service.db.transaction() as db:
-            query = select(Event).where(Event.seq > after,Event.time>=since,Event.time<=until).order_by(Event.seq).limit(500)
-            if task_id:
-                query = query.where(Event.task_id == task_id)
-            if session_id:query=query.where(Event.session_id==session_id)
-            if kind:query=query.where(Event.kind.startswith(kind))
-        return [{'seq': e.seq, 'event_id': e.event_id, 'time': e.data.get('recorded_at', e.time), 'kind': e.kind,
-                     'session_id': e.session_id, 'task_id': e.task_id, 'data': e.data} for e in db.scalars(query)]
+        return service.db.events(after, task_id, session_id, kind, since, until)
 
     @app.get('/api/diagnostics')
     def diagnostics(task_id: str | None = None,since:float=0,until:float=1e20,full_content:bool=False):

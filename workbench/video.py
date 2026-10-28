@@ -29,14 +29,15 @@ class VideoFrames(QObject):
         thread = getattr(self, 'worker_thread', None)
         if thread and thread is not threading.current_thread():
             thread.join(timeout=1)
+        self.frames = queue.Queue(maxsize=4)
         self.head, self.last, self.done = None, None, False
 
     def open(self, path, start=0, duration=None, stream_url=None, headers='', speech_frames=None, startup_ms=1000,
-             stream_timeout=30, stream_parts=None):
+             stream_timeout=30, stream_parts=None, buffer_frames=4, max_frame_bytes=None, require_lip_ready=False):
         self.stop()
         generation = self.generation
         self.cancel = cancel = threading.Event()
-        self.frames = frames = queue.Queue(maxsize=50 if stream_url else 4)
+        self.frames = frames = queue.Queue(maxsize=50 if stream_url else max(1, min(4, buffer_frames)))
         self.available_until = 0
         self.decoded_end = False
 
@@ -58,8 +59,11 @@ class VideoFrames(QObject):
                     # 预览保留原始分辨率：按约96MB像素预算收紧队列，避免竖屏大帧占满内存。
                     width = stream.codec_context.width or 640
                     height = stream.codec_context.height or 360
+                    if max_frame_bytes is not None and width * height * 4 > max_frame_bytes:
+                        raise ValueError('预解码单帧超过内存预算')
                     budget = 96 * 1024 * 1024 // max(1, width * height * 4)
-                    frames.maxsize = max(4, min(50 if stream_url else 4, budget))
+                    frames.maxsize = (max(4, min(50, budget)) if stream_url
+                                      else max(1, min(4, buffer_frames, budget)))
                     count = 0
                     lip_frames, last_lip, missing = None, None, 0
                     active_part, live = None, None
@@ -70,8 +74,24 @@ class VideoFrames(QObject):
                                   or any(p['first_frame'] >= p['last_frame'] for p in parts)
                                   or any(a['last_frame'] != b['first_frame'] for a, b in zip(parts, parts[1:]))):
                         raise ValueError('口型子段帧范围不连续')
-                    threshold = max(1, min(50, (startup_ms + 39) // 40)) if stream_url else 2
+                    threshold = max(1, min(50, (startup_ms + 39) // 40)) if stream_url else min(2, frames.maxsize)
                     signaled = False
+                    prefetched_lip = None
+                    if stream_url and require_lip_ready:
+                        # 先读取首个真实口型帧，再允许底片起手进入启动队列。
+                        # 不能等前导动作填满队列后再等首流，否则会提前开播或死锁。
+                        url = stream_url + '&part=0' if stream_parts else stream_url
+                        live = stack.enter_context(av.open(url, options={
+                            'headers': headers, 'probesize': '4096', 'analyzeduration': '0'},
+                            timeout=(stream_timeout, stream_timeout)))
+                        live.streams.video[0].thread_count = 1
+                        if live.streams.video[0].average_rate != 25:
+                            raise ValueError('流式口型须为25fps')
+                        lip_frames = iter(live.decode(video=0))
+                        prefetched_lip = next(lip_frames)
+                        active_part = 0
+                        if cancel.is_set():
+                            return
                     for index, frame in enumerate(source.decode(video=0)):
                         if cancel.is_set():
                             return
@@ -96,7 +116,10 @@ class VideoFrames(QObject):
                                 lip_frames = iter(live.decode(video=0))
                                 active_part, last_lip, missing = part_index, None, 0
                             try:
-                                last_lip = next(lip_frames)
+                                if prefetched_lip is not None:
+                                    last_lip, prefetched_lip = prefetched_lip, None
+                                else:
+                                    last_lip = next(lip_frames)
                             except StopIteration:
                                 missing += 1
                                 if missing > 1 or last_lip is None:

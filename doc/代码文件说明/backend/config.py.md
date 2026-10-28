@@ -26,3 +26,9 @@ load、validate、database_url；默认值来自config/config.example.json。相
 models.llm.input_budget_bytes为可选基础设施字段，旧配置缺省32000；明确填写时只接受8192～4194304整数，不接受布尔/小数。运行中不热重载，后续接纳任务冻结配置；字节预算不是供应商token容量。 验证见tests/test_action_catalog.py及原核心/评分回归；真实模型和目标机待验收。
 
 validate增加models.llm.planning_timeout_seconds，可省略回退120；必须为30～600整数，拒绝布尔/小数/字符串。只影响后续策划HTTP等待，不改直播默认30秒或输入预算。样例与公共配置说明同步，私有配置未修改；测试覆盖边界非法值。
+
+## 日志、轮询与策划读取增量（2026-10-28）
+
+validate新增可选logging.event_index_limit_mb（严格整数8～4096，默认128）和models.llm.planning_tools_enabled（严格布尔，默认true）校验。旧配置缺字段可正常加载；独立本地事件索引不属于业务SQLite部署，不放宽正式业务库MySQL约束。planning_timeout_seconds在主策划多轮及校验返修中作为总期限。
+
+依据当前v0.5[日志与轮询方案](../../版本/v0.5/技术方案/运行日志与轮询优化方案.md)及[策划工具方案](../../版本/v0.5/技术方案/策划多轮文稿读取方案.md)。隔离回归及专项验证，真实MySQL写入量、供应商function支持和目标机长时效果待验收。

@@ -22,7 +22,7 @@ class Materials:
                     'appearance': scene.get('appearance', ''), 'background': scene.get('background', '')},
                 'pose_context': [{'id': p.id, 'name': p.data.get('name', ''), 'description': p.data.get('description', '')}
                     for p in self.db.list(db, 'pose') if self.owner_id(db, p.data) == avatar.id
-                    and p.data.get('scene_id', '') == scene_id]}
+                    and p.data.get('scene_id', '') == scene_id and not p.data.get('chain_only')]}
 
     def scene_id(self, db, avatar_id):
         avatar = self.avatar(db, avatar_id)

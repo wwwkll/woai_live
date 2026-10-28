@@ -25,7 +25,7 @@ from .asset_updates import AssetUpdates
 from .lip_cache import LipCache, evidence as cache_evidence
 from .materials import Materials
 from .action_catalog import build_catalog
-from .adapters import ContextBudgetError
+from .adapters import ContextBudgetError, DecisionValidationError
 from .adapters import decision_messages, validate_decision, ModelRequestError
 from .prompts import current as current_prompt
 from .generation import PerformanceEngine, PerformanceRequest
@@ -234,6 +234,7 @@ class Service(Materials):
             worker.join(timeout=1)
 
     def initialize(self):
+        self.db.initialize_events()
         queued = []
         with self.db.transaction() as db:
             # 强制schema已迁移，启动不隐式建表。
@@ -384,6 +385,9 @@ class Service(Materials):
             for asset in self.db.list(db, 'asset'):
                 if self.owner_id(db, asset.data) == id and asset.status != 'removed':
                     self.db.change(asset, {**asset.data, 'enabled': False}, 'removed')
+            for chain in self.db.list(db, 'video_chain'):
+                if chain.data.get('avatar_id') == id and chain.status != 'removed':
+                    self.db.change(chain, status='removed')
             for pose in self.db.list(db, 'pose'):
                 if self.owner_id(db, pose.data) == id:
                     db.delete(pose)
@@ -478,6 +482,9 @@ class Service(Materials):
             else:
                 item['group_name'] = None
                 item['group_description'] = item.get('description', '')
+            item['chain_only'] = bool(item.get('chain_only') or any(
+                (db.get(Entity, item.get(side)) is not None and db.get(Entity, item.get(side)).data.get('chain_only'))
+                for side in ('start', 'end') if item.get(side)))
             item.setdefault('code', self.asset_code(row.id))
             item.update(eligibility(row, reverse_relations))
             result.append(self.public_asset(item))
@@ -534,6 +541,8 @@ class Service(Materials):
             pose = db.get(Entity, common[side]) if common[side] else None
             if common[side] and (pose is None or pose.kind != 'pose' or self.owner_id(db, pose.data) != owner):
                 raise ValueError('组首尾姿态必须属于当前数字人')
+            if pose and pose.data.get('chain_only') and not common['chain_only']:
+                raise ValueError('引用视频链专用关键帧的组也必须设为视频链专用')
             if pose and pose.data.get('scene_id', '') != common['scene_id']:
                 raise ValueError('组首尾姿态必须属于同一场景')
         return common
@@ -1422,6 +1431,8 @@ class Service(Materials):
                 if p:
                     if p.kind != 'pose' or self.owner_id(db, p.data) != self.owner_id(db, old):
                         raise ValueError('首尾姿态必须属于当前数字人')
+                    if p.data.get('chain_only') and not v.get('chain_only'):
+                        raise ValueError('普通视频不能使用视频链专用关键帧')
                     if p.data.get('scene_id', '') != old.get('scene_id', ''):
                         raise ValueError('首尾姿态必须属于素材场景')
                     references[side] = p.version
@@ -1746,12 +1757,12 @@ class Service(Materials):
                     progress_age = min(progress_age, time.monotonic() - current.data['playback_phase_started'])
             if s.status in ('running','pausing','ending') and data.get('current') and progress_age > playback_timeout:
                 current = db.get(Entity, data['current'])
+                state_at, telemetry = self.db.runtime.latest('playback.device_state', current.id)
                 self.db.event(db, 'playback.watchdog', {
                     'stage': 'playback.watchdog', 'duration_ms': round(progress_age * 1000),
                     'played_pts': current.data.get('played_pts', 0), 'end_pts': current.data.get('plan', {}).get('end_pts'),
-                    'player_state': current.data.get('player_state'),
-                    'ack_age_ms': round((time.time() - current.data['player_state_received_at']) * 1000)
-                                  if current.data.get('player_state_received_at') else None,
+                    'player_state': telemetry.get('player_state'),
+                    'ack_age_ms': round((time.time()-state_at)*1000) if state_at else None,
                     'chunk_index': current.data.get('playing_chunk_index', 0)}, task_id=current.id, session_id=s.id)
                 self.fault(db, s, '播放器消费无进展或连接中断')
                 if data.get('end_deadline'):
@@ -1805,6 +1816,8 @@ class Service(Materials):
                     snapshot.update(self.live_context(db, avatar))
                     snapshot['actions'] = build_catalog(self.assets(db, avatar.id))
                     snapshot['action_catalog_version'] = 2
+                    from .video_chains import listing
+                    snapshot['video_chains'] = [c for c in listing(self, db, avatar.id) if c['check']['ok'] and c['check']['speaking']]
                     snapshot['llm_input_budget_bytes'] = self.config['models']['llm'].get('input_budget_bytes', 32000)
                     prompt = current_prompt(db, 'live')
                     snapshot['llm_system_prompt'] = prompt['content']
@@ -1922,7 +1935,8 @@ class Service(Materials):
                     decision = model.decide(values['text'], decision_snapshot, memory)
                     # 适配器/替身也必须经过同一边界，不能把未验证内容交给语音和编排。
                     decision = validate_decision(decision, values['snapshot'].get('actions', [])
-                        if values['snapshot'].get('action_catalog_version') == 2 else None)
+                        if values['snapshot'].get('action_catalog_version') == 2 else None,
+                                      chains=values['snapshot'].get('video_chains', []))
                     with self.db.transaction() as db:
                         self.db.add(db,'model_call',{'provider':provider,'model':model_name,'config_version':values['snapshot']['config_version'],
                                       'attempt':attempt+1,'duration_ms':round((time.monotonic()-started)*1000),'prompt_version':values.get('prompt_version', PROMPT_VERSION),
@@ -1939,6 +1953,7 @@ class Service(Materials):
                         raise
                     decision_snapshot['decision_validation_feedback'] = {
                         'attempt': attempt + 1,
+                        'error': str(exc) if isinstance(exc, DecisionValidationError) else '模型返回未通过JSON或业务结构校验',
                         'instruction': '上一轮结果格式或内容校验未通过。请重新返回完整JSON对象，只用decision/reason/segments；'
                             'reply须有1～8段且总字数不超过800，每段id为不同正整数，text为非空文本，'
                             'emotion使用规定枚举，action只选actions目录中的group_id或category；'
@@ -1976,7 +1991,8 @@ class Service(Materials):
             request = PerformanceRequest(task_id,values['snapshot']['config_version'],values['snapshot']['voice'],
                                          decision['segments'],cursor,entry,int(task_id[:8],16),
                                          previous_asset_id=(recent[-1] if recent else None), recent=recent, usage=usage,
-                                         scoring=values['snapshot'].get('selection_weights'))
+                                         scoring=values['snapshot'].get('selection_weights'),
+                                         chains=tuple(values['snapshot'].get('video_chains', [])))
             if self.simulation:
                 if values.get('depends_on'):
                     self.wait_generation(values['depends_on'], cancelled)
@@ -2042,6 +2058,8 @@ class Service(Materials):
                     while True:
                         if published < len(request.segments):
                             wait = time.monotonic()
+                            last_progress = wait
+                            previous_progress = None
                             # 按配置预取若干句：既不让播放端饿死，也不无限预生成。
                             while True:
                                 if cancelled():
@@ -2050,14 +2068,20 @@ class Service(Materials):
                                     row = db.get(Entity, task_id)
                                     outstanding = sum(c['offset'] + c['plan']['end_pts'] > row.data.get('played_pts', 0)
                                                       for c in row.data.get('media_chunks', []))
+                                progress = (row.status, row.data.get('played_pts', 0))
+                                if progress != previous_progress:
+                                    previous_progress = progress
+                                    last_progress = time.monotonic()
                                 if outstanding < render_ahead:
                                     break
-                                if time.monotonic() - wait > self.config['timeouts']['model_request_total_seconds']:
-                                    raise TimeoutError('逐句消费背压等待超时')
+                                if time.monotonic() - last_progress > self.config['timeouts'].get('playback_queue_wait_seconds', 600):
+                                    raise TimeoutError('待播队列连续无消费进展超时')
                                 time.sleep(.05)
                             if outstanding:
                                 report('generation.backpressure', {'duration_ms': round((time.monotonic()-wait)*1000, 3)})
-                        generation_deadline = time.monotonic() + self.config['timeouts']['model_request_total_seconds']
+                        # 发布阶段约束本地准备；流已提交后的完成轮询只受接口响应期限约束。
+                        generation_deadline = (time.monotonic() + self.config['timeouts']['model_request_total_seconds']
+                                               if published < len(request.segments) else None)
                         try:
                             chunk = next(iterator)
                         except StopIteration:
@@ -2106,7 +2130,8 @@ class Service(Materials):
                         self.finish_task(db, task, 'failed', str(exc)[:200])
                         if task.id in self.queued(s.data):
                             self.drop_queued(db, s, task.id)
-                        if isinstance(exc, PlanError):
+                        from .video_chains import ChainPlanError
+                        if isinstance(exc, PlanError) and not isinstance(exc, ChainPlanError):
                             self.fault(db, s, '默认说话路径不可用，请检查素材库')
             except Exception:
                 self.suspended=True
@@ -2244,13 +2269,13 @@ class Service(Materials):
                     return {'ok': True, 'stale': True}  # 相同PTS的旧句迟到确认，不回退阶段。
             if ack.played_pts > task.data.get('played_pts', 0):
                 self.heartbeat = time.monotonic()
-            data = {**task.data, 'played_pts': ack.played_pts, 'clock_quality': ack.clock_quality}
+            data = {k: v for k, v in task.data.items() if k not in
+                    ('player_state', 'player_state_received_at', 'player_state_logged_at')}
+            data.update(played_pts=ack.played_pts, clock_quality=ack.clock_quality)
             if ack.player_state is not None:
                 state = ack.player_state.model_dump()
-                data['player_state'] = state
-                data['player_state_received_at'] = time.time()
-                if time.time() - data.get('player_state_logged_at', 0) >= 1 or ack.fault:
-                    data['player_state_logged_at'] = time.time()
+                logged_at, _ = self.db.runtime.latest('playback.device_state', task.id)
+                if logged_at is None or time.time() - logged_at >= 1 or ack.fault:
                     self.db.event(db, 'playback.device_state', {'player_state': state,
                                   'played_pts': ack.played_pts, 'end_pts': data['plan']['end_pts'],
                                   'chunk_index': ack.chunk_index}, task_id=task.id, session_id=s.id)
@@ -2282,8 +2307,11 @@ class Service(Materials):
                     recent = (recent + [asset_id])[-3:]
                     recorded.add(index)
             data['played_asset_indices'] = sorted(recorded)
-            self.db.change(s, {**s.data, 'usage': usage, 'recent': recent})
-            self.db.change(task, data, 'playing' if ack.played_pts>0 else task.status)
+            if usage != s.data.get('usage', {}) or recent != s.data.get('recent', []):
+                self.db.change(s, {**s.data, 'usage': usage, 'recent': recent})
+            new_status = 'playing' if ack.played_pts > 0 else task.status
+            if data != task.data or new_status != task.status:
+                self.db.change(task, data, new_status)
             if ack.fault:
                 self.fault(db,s,ack.fault)
                 return {'ok':False}

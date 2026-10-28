@@ -211,6 +211,9 @@ repair=false时repairs必须为空。repair=true时仅允许在repairs中返回�
 不得声称已看视频或实际动作效果已经验收；这是文字意图检查。无法判断时passed=false并说明。
 '''
 
+# 只补充本次三阶段的执行边界，不重写既有检查规则或用户模板。
+CHECK_INSTRUCTION += "\n阶段补充：check_phase=initial_check为首次检查，repair为仅修复此前失败条目，independent_recheck为针对当前完整正文的独立纯检查。独立复检不沿用前次判定，不以旧failed_ids或previous_checks代替重新判断。script.prompt与prompts第一条是同一份当前正文；修复后两处同步，公共字段保持原样。只按checks/repairs协议交付，不调用普通策划或生成工具。"
+
 
 def start_check(planning, card_id, value):
     from .prompts import current
@@ -235,14 +238,16 @@ def start_check(planning, card_id, value):
         scene_id = batch.data.get('scene_id', '')
         scene = db.get(Entity, scene_id).data if scene_id else avatar.data.get('legacy_scene', {})
         context = {'brief': batch.data['brief'], 'persona': avatar.data.get('persona', ''),
+                   'avatar': {'id': avatar.id, 'name': avatar.data.get('name', ''), 'persona': avatar.data.get('persona', '')},
                    'scene': {k: scene.get(k, '') for k in ('name', 'appearance', 'background')},
-                   'poses': [{'id': p.id, 'name': p.data.get('name', ''), 'description': p.data.get('description', '')}
+                   'poses': [{'id': p.id, 'name': p.data.get('name', ''), 'description': batch.data['brief'].get('pose_notes', {}).get(p.id) or p.data.get('description', '')}
                              for p in planning.service.db.list(db, 'pose')
                              if p.id in (card.data['script']['start'], card.data['script']['end'])]}
         job = planning.service.db.add(db, 'planning_job', {'mode': 'prompt_check', 'card_id': card.id,
             'prompt_content': template['content'] + '\n\n' + CHECK_INSTRUCTION,
             'prompt_version': template['prompt_version'], 'snapshot': snapshot,
-            'context': context, 'provider': info.data.get('provider'), 'model': info.data.get('model'),
+            'context': context, 'prompt_simulation': planning.service.simulation,
+            'provider': info.data.get('provider'), 'model': info.data.get('model'),
             'repair': value.repair, 'simulation': planning.service.simulation,
             'request_timeout_seconds': planning.service.config['models']['llm'].get('planning_timeout_seconds', 120)},
             'working', batch.id)
@@ -257,23 +262,33 @@ def start_check(planning, card_id, value):
 
 
 def run_check(planning, card_id, batch_id, job_id, config):
-    from .adapters import DeepSeek
+    from .adapters import DeepSeek, ModelRequestError, ContextBudgetError
+    attempts = []
     try:
         with planning.service.db.transaction() as db:
             job = copy.deepcopy(db.get(Entity, job_id).data)
         snapshot = job['snapshot']
         context = {**job.get('context', {}), 'script': snapshot['script'], 'prompts': snapshot['prompts'], 'repair': False}
-        attempts = []
+        deadline = time.monotonic() + job['request_timeout_seconds']
         # 检查 -> 按失败结果修复 -> 独立复检；网络失败不重试。
         for phase in range(3 if job['repair'] else 1):
             if planning.closed:
                 return
+            context['check_phase'] = ('initial_check', 'repair', 'independent_recheck')[phase]
+            remaining = deadline-time.monotonic()
+            if remaining <= 0:
+                raise ModelRequestError('LLM_REQUEST_TIMEOUT', '文字检查/修复/复检总等待超时，未自动重试')
+            messages = [{'role': 'system', 'content': job['prompt_content']},
+                        {'role': 'user', 'content': json.dumps(context, ensure_ascii=False)}]
+            with planning.service.lock, planning.service.db.transaction() as db:
+                row = db.get(Entity, job_id)
+                planning.service.db.change(row, {**row.data, 'prompt_messages': messages, 'attempts': attempts})
             if planning.service.simulation:
                 result = CheckResult(checks=[Verdict(id=p['id'], passed=False,
                     reason='模拟模式不判断真实语义，请使用真实策划模型检查') for p in context['prompts']])
             else:
                 raw = DeepSeek(config['endpoint'], config['model'], planning.service.vault.get(config['key_ref']),
-                    request_timeout=job['request_timeout_seconds']).structured(job['prompt_content'], context,
+                    request_timeout=remaining).structured(job['prompt_content'], context,
                     planning.service.config['models']['llm'].get('input_budget_bytes', 32000))
                 result = CheckResult.model_validate(raw)
             ids = {p['id'] for p in context['prompts']}
@@ -303,6 +318,9 @@ def run_check(planning, card_id, batch_id, job_id, config):
                 continue
             if phase == 1:
                 context['repair'] = False
+                context['script'] = {**context['script'], 'prompt': context['prompts'][0]['content']}
+                context.pop('previous_checks', None)
+                context.pop('failed_ids', None)
                 continue
             break
         with planning.service.lock, planning.service.db.transaction() as db:
@@ -335,13 +353,15 @@ def run_check(planning, card_id, batch_id, job_id, config):
         if not planning.closed:
             with planning.service.lock, planning.service.db.transaction() as db:
                 card, batch, row = db.get(Entity, card_id), db.get(Entity, batch_id), db.get(Entity, job_id)
-                reason = str(exc)[:500] if type(exc) is ValueError else '文字检查请求失败，请检查模型连接或返回格式；未自动重试'
+                reason = str(exc)[:500] if type(exc) is ValueError or isinstance(exc, (ModelRequestError, ContextBudgetError)) else '文字检查请求失败，请检查模型连接或返回格式；未自动重试'
                 if card:
-                    planning.service.db.change(card, {**card.data, 'prompt_check': {'status': 'failed', 'error': reason}})
+                    planning.service.db.change(card, {**card.data, 'prompt_check': {'status': 'failed', 'error': reason, 'job_id': job_id}})
                 if batch:
                     planning.service.db.change(batch, {**batch.data, 'error': reason}, 'open')
                 if row:
-                    planning.service.db.change(row, {**row.data, 'error': reason}, 'failed')
+                    planning.service.db.change(row, {**row.data, 'error': reason, 'attempts': attempts,
+                        'error_code': ('CONTEXT_BUDGET_EXCEEDED' if isinstance(exc, ContextBudgetError)
+                                       else getattr(exc, 'code', 'CHECK_RESULT_INVALID'))}, 'failed')
     finally:
         with planning.service.lock:
             planning.workers.discard(threading.current_thread())

@@ -6,9 +6,9 @@ from sqlalchemy import select
 from .database import Entity, VideoGroup
 
 
-GROUP_FIELDS = ('purpose', 'category', 'emotions', 'description', 'start', 'end', 'allow_speech', 'scene_id')
+GROUP_FIELDS = ('purpose', 'category', 'emotions', 'description', 'start', 'end', 'allow_speech', 'scene_id', 'chain_only')
 DEFAULTS = {'purpose': 'interaction', 'category': '普通说话', 'emotions': ['平静'], 'description': '',
-            'start': '', 'end': '', 'allow_speech': True, 'scene_id': ''}
+            'start': '', 'end': '', 'allow_speech': True, 'scene_id': '', 'chain_only': False}
 
 
 def shared(data):

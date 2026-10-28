@@ -7,3 +7,9 @@
 `dump`仅为asset输出物理group_id，JSON与身份字段保持既有兼容；`change`递增版本/更新时间。SQLite使用NullPool，MySQL地址由公共配置约束，时间字段双精度。0003通过显式迁移建组表并回填，不使用metadata.create_all升级真实库。测试fixture可用Base.metadata创建隔离库。
 
 验证包括组关系、迁移及核心事务回归；MySQL部署和生产并发仍需运行环境验证。依据：同版业务需求、视频组与评分调度方案、公共配置说明。
+
+## 日志、轮询与策划读取增量（2026-10-28）
+
+Database.initialize_events在业务schema核对后初始化本地RuntimeEvents，按模式/库配置指纹隔离，旧events最大seq作为边界；新本地游标不复用，启动补齐已提交审计。event不再是静态方法：本地预留seq并挂到当前transaction的runtime_events清单，成功提交后可见、回滚删除；仅AUDIT_KINDS白名单仍同事务写业务Event。events合并本地与历史/被淘汰范围内的业务审计，按seq去重，保持500条及过滤契约。旧表不删除，无DDL；SQLite在这里仅作独立运行索引，不改变业务库部署约束。失败不写回MySQL，提交后本地可见失败及极端崩溃窗口边界见日志方案。
+
+依据当前v0.5[日志与轮询方案](../../版本/v0.5/技术方案/运行日志与轮询优化方案.md)及[策划工具方案](../../版本/v0.5/技术方案/策划多轮文稿读取方案.md)。隔离回归及专项验证，真实MySQL写入量、供应商function支持和目标机长时效果待验收。

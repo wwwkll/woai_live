@@ -33,3 +33,10 @@ PerformanceRequest新增可选scoring配置快照，generate透传给plan。请�
 依据：[视频组与评分调度](../../版本/v0.5/技术方案/视频组与评分调度.md)。验证见tests/test_video_groups.py及既有核心/流式回归；运行环境初始化及真实播放仍待执行。
 
 多段增量依据：[多段台词与动作编排方案](../../版本/v0.5/技术方案/多段台词与动作编排方案.md)。PerformanceRequest.return_to_end缺省true；plan.speech_start/end为整条发声外包区间，audio_start含真实无声间隔，lip_jobs逐句保存PTS而非把空隙当语音。长于2秒的句间间隔记录degraded。专项tests/test_multi_action.py，真实模型与目标机未验收。
+
+
+## 视频链接入
+
+PerformanceRequest新增缺省空tuple的chains快照，逐段plan传入冻结链目录。原TTS、音频样本、split_speech和完整尾段仍由同一引擎处理，不新增媒体生成分支。
+
+依据：[视频链方案](../../版本/v0.5/技术方案/视频链方案.md)。开发专项与隔离回归见当前版本实施状态；真实模型、真实人物接缝及目标机持续运行仍需验收。

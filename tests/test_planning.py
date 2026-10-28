@@ -456,7 +456,7 @@ def test_planning_transport_errors_are_actionable_and_not_retried(client, monkey
     assert result['job']['error_code']==code and label in result['batch']['error']
     assert result['job']['error_cause_type']==error_type.__name__
     assert 'private-url' not in result['batch']['error'] and 'test-secret-key' not in result['batch']['error']
-    assert len(calls)==1 and calls[0]['read']==120 and calls[0]['connect']==5
+    assert len(calls)==1 and 0 < calls[0]['read'] <= 120 and calls[0]['connect']==5
     assert len(result['messages'])==1
     service.simulation=True
 

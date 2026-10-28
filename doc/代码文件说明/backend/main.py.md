@@ -180,3 +180,16 @@ PUT /api/assets/{id}/original-audio按OriginalAudioEdit版本、停播及源文�
 ## 队列控制与故障诊断（2026-10-27）
 
 GET /api/assets/update-queue新增request_key查询持久回执；POST /api/assets/update-queue/control提供pause/resume/stop，显式job_ids或all，由AssetUpdates严格校验并持久化。复用本地控制令牌，不增加模型或服务启停接口。
+
+## 日志、轮询与策划读取增量（2026-10-28）
+
+后台JSONL转发只读取RuntimeEvents，不再轮询业务events表；本地错误进入原持久化故障路径，恢复先探测本地待重试提交，spool重放按event_id只进本地。事件API/WebSocket、详情及诊断导出调用Database.events；详情合并本地playback_metrics/最新player_state，指标接口不再将耗时写进任务JSON，仅首次decode_startup保存业务buffer_ready_at。后台sleep通过polling.interval按active/current/准备队列返回1秒/500ms/100ms，维护与媒体时钟不变。旧记录兼容查询，无历史删除。
+
+依据当前v0.5[日志与轮询方案](../../版本/v0.5/技术方案/运行日志与轮询优化方案.md)及[策划工具方案](../../版本/v0.5/技术方案/策划多轮文稿读取方案.md)。隔离回归及专项验证，真实MySQL写入量、供应商function支持和目标机长时效果待验收。
+
+
+## 视频链接入
+
+增加视频链列表、创建、版本更新、草稿检查、目标时长试编排及软删除API，复用控制鉴权和会话写锁。pose-states支持include_chain=false，创建／更新严格布尔专用类型并检查普通组引用；pool-options不展示专用素材。试编排不调用TTS，返回帧时间线和底片对象供浏览器静音预览。
+
+依据：[视频链方案](../../版本/v0.5/技术方案/视频链方案.md)。开发专项与隔离回归见当前版本实施状态；真实模型、真实人物接缝及目标机持续运行仍需验收。

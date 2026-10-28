@@ -48,3 +48,8 @@ test_read_comment_rule_is_additive_and_preserves_json_contract验证默认正文
 运行中策划模板冻结用例核对实际发送内容保留第一版正文且不含第二版，并要求trace系统消息与实际请求逐字一致；允许既有运行时辅助协议追加。测试不修改提示词正文或运行拼接逻辑。
 
 预期无原声补充规则验证：自定义正文逐字保留，保存后读取不重复追加SILENT_AUDIO_PROTOCOL。
+
+
+## 视频链辅助规则
+
+默认读取不写库的用例同时验证辅助规则包含CHAIN_RULE；条目数量由6变为7。仍检查SYSTEM原文与默认版本不变、无system_prompt实体写入，不以数量调整替代正文保护。对应当前版本视频链需求与方案。

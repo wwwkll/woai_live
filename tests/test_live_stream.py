@@ -1015,3 +1015,32 @@ def test_device_diagnostics_survive_watchdog_and_export_without_resetting_progre
     row = eventually(recorded)
     assert row['player_state'] == state
     assert 'text' not in row and 'secret' not in json.dumps(export)
+
+
+@pytest.mark.parametrize('finish', ['succeeded', 'cancel'])
+def test_stream_wait_has_no_total_render_deadline(monkeypatch, finish):
+    import httpx
+    from backend.adapters import LocalLipSync
+    original = httpx.Client
+    clock = [0]
+    polls, cancels = [], []
+    def handle(request):
+        if request.url.path.endswith('/cancel'):
+            cancels.append(True)
+            return httpx.Response(200, json={})
+        polls.append(True)
+        clock[0] += 400
+        return httpx.Response(200, json={'status': 'succeeded' if len(polls) == 3 else 'running'})
+    monkeypatch.setattr(httpx, 'Client',
+                        lambda *a, **k: original(*a, transport=httpx.MockTransport(handle), **k))
+    monkeypatch.setattr('backend.adapters.time.monotonic', lambda: clock[0])
+    monkeypatch.setattr('backend.adapters.time.sleep', lambda _: None)
+    lips = LocalLipSync('http://test')
+    if finish == 'cancel':
+        with pytest.raises(InterruptedError, match='已取消'):
+            lips.wait_stream('job1', cancelled=lambda: len(polls) >= 2)
+        assert cancels == [True]
+    else:
+        lips.wait_stream('job1')
+        assert len(polls) == 3
+        assert not cancels

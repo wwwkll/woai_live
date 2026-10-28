@@ -12,3 +12,7 @@ start_bulk校验同批次选择与版本，跳过passed/issues且指纹有效的
 
 
 CHECK_INSTRUCTION增加原声字段与各提示词声音段的一致性检查；冲突逐条报问题，修复仅限冲突局部。fingerprint纳入audio-consistency-v1规则标识，旧检查结论失效，批量检查可重新纳入。此检查不分析真实波形。
+
+## 其他调用链路复核（2026-10-28）
+
+start_check保存avatar身份并按批次pose_notes优先构造端点说明，冻结已有模板和局部追加的CHECK_INSTRUCTION阶段补充。run_check三阶段共用总期限，每次调用前保存实际system/user快照及attempts；修复提示词1后同步script.prompt，独立复检删除previous_checks/failed_ids。失败保留原文，不发布局部修复，保留job_id/阶段证据及网络/预算错误码；快照不等于供应商确认。 对应[复核报告](../../版本/v0.5/其他模型调用链路复核报告.md)，替身验证不代替真实模型验收。

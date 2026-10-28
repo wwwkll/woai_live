@@ -154,6 +154,9 @@ TTS_INSTRUCT_RULE = '''【逐段TTS语气指令】
 每段segments增加tts_instruct字符串（1～180字），直接编写该段TTS的中文语气指令，例如“自然亲切，带一点笑意，语速稍慢”。结合该段台词、人设及所选action对应视频组的emotions情绪标签、description动作介绍来写；category对应多组时参考匹配组的共同特点，不假定实际锁定某组。保留原emotion枚举，用于编排偏好；tts_instruct仅控制语气、节奏、轻重和适度情绪，不改变音色身份、语言或台词，不加入对白、音效、音乐或要求执行其他操作。与人物已保存的声音风格冲突时以人物设置为准，不编造未提供的动作表现。原JSON其他字段、回复与动作规则不变，skip仍保持segments为空。'''
 
 
+CHAIN_RULE = 'video_chains提供可调用的视频链及说明。使用整链时，该句段action只返回chain_id，编号必须来自video_chains；与group_id/category互斥。台词放在链的连续可对口型节点中；起手和收尾不配台词，必须完整执行。不返回具体成员视频。未选视频链时保持原视频组或分类协议。'
+
+
 class ContextBudgetError(ValueError):
     """固定目录超预算不通过截断或重复请求解决。"""
 
@@ -206,6 +209,10 @@ def decision_messages(text, snapshot, memory, playing=None, *, enforce_budget=Tr
     budget = snapshot.get('llm_input_budget_bytes', 32000)
     def messages(history):
         context = {'memory': history, 'actions': actions, 'playing': playing, 'text': text}
+        if snapshot.get('video_chains'):
+            context['video_chains'] = [{**{k: c[k] for k in ('id', 'name', 'description', 'nodes')},
+                'speaking_nodes': c.get('check', {}).get('speaking_nodes', []),
+                'loopable_nodes': c.get('check', {}).get('loopable_nodes', [])} for c in snapshot['video_chains']]
         if snapshot.get('decision_validation_feedback'):
             context['validation_feedback'] = snapshot['decision_validation_feedback']
         context['tts_voice_style'] = snapshot.get('voice_params', {}).get('instruct', '')
@@ -216,6 +223,8 @@ def decision_messages(text, snapshot, memory, playing=None, *, enforce_budget=Tr
             template += '\n\n' + TTS_INSTRUCT_RULE
         if SOURCE_AUDIO_RULE.strip() not in template:
             template += '\n\n' + SOURCE_AUDIO_RULE
+        if snapshot.get('video_chains') and CHAIN_RULE not in template:
+            template += '\n\n' + CHAIN_RULE
         return [{'role': 'system', 'content': template + '\n人设：' + snapshot['persona']},
                 {'role': 'user', 'content': json.dumps(context, ensure_ascii=False)}]
     def size(history):
@@ -230,67 +239,75 @@ def decision_messages(text, snapshot, memory, playing=None, *, enforce_budget=Tr
     return messages(retained)
 
 
-def validate_decision(result, catalog=None):
+class DecisionValidationError(ValueError):
+    """仅包含固定业务校验原因，可安全反馈给下一次直播决策。"""
+
+
+def validate_decision(result, catalog=None, chains=()):
     if not isinstance(result, dict) or set(result) - {'decision', 'reason', 'segments'}:
-        raise ValueError('模型结果字段非法')
+        raise DecisionValidationError('模型结果字段非法')
     if result.get('decision') not in ('reply', 'skip'):
-        raise ValueError('模型决策非法')
+        raise DecisionValidationError('模型决策非法')
     if 'reason' in result and (not isinstance(result['reason'],str) or len(result['reason'])>1000):
-        raise ValueError('决策原因须为有限长度文本')
+        raise DecisionValidationError('决策原因须为有限长度文本')
     segments = result.get('segments', [])
     if not isinstance(segments, list) or len(segments) > 8:
-        raise ValueError('回复段数非法')
+        raise DecisionValidationError('回复段数非法')
     if result['decision'] == 'skip':
         if segments:
-            raise ValueError('跳过结果不得带回复')
+            raise DecisionValidationError('跳过结果不得带回复')
         return result
     if not segments:
-        raise ValueError('回复不能为空')
+        raise DecisionValidationError('回复不能为空')
     seen = set()
     for segment in segments:
         if (not isinstance(segment,dict) or not {'id', 'text', 'emotion', 'action'} <= set(segment)
                 or set(segment) - {'id', 'text', 'emotion', 'action', 'before', 'tts_instruct'}):
-            raise ValueError('句段结构非法')
+            raise DecisionValidationError('句段结构非法')
         if 'tts_instruct' in segment and (not isinstance(segment['tts_instruct'], str)
                 or not segment['tts_instruct'].strip() or len(segment['tts_instruct']) > 180):
-            raise ValueError('句段语气指令须为1～180字非空文本')
+            raise DecisionValidationError('句段语气指令须为1～180字非空文本')
         if type(segment['id']) is not int or segment['id']<=0 or segment['id'] in seen:
-            raise ValueError('段号重复或结构非法')
+            raise DecisionValidationError('段号重复或结构非法')
         seen.add(segment['id'])
         before = segment.get('before', [])
         if not isinstance(before, list) or len(before) > 4:
-            raise ValueError('每段插入动作最多4个')
+            raise DecisionValidationError('每段插入动作最多4个')
         for cue in before:
             if (not isinstance(cue, dict) or len(cue) != 1 or not set(cue) <= {'group_id', 'category'}
                     or any(not isinstance(v, str) or not v.strip() or len(v) > (20 if k == 'category' else 64)
                            for k, v in cue.items())):
-                raise ValueError('插入动作须选择一个视频组或分类')
+                raise DecisionValidationError('插入动作须选择一个视频组或分类')
             if catalog is not None:
                 matches = [g for g in catalog if (g['id'] == cue['group_id'] if 'group_id' in cue
                            else g['category'] == cue['category'])]
                 if not any(g.get('silent_selectable') for g in matches):
-                    raise ValueError('插入动作不在当前可用无声目录中')
+                    raise DecisionValidationError('插入动作不在当前可用无声目录中')
         if not isinstance(segment['text'], str) or not segment['text'].strip() or segment['emotion'] not in EMOTIONS:
-            raise ValueError('句段文本或情绪非法')
+            raise DecisionValidationError('句段文本或情绪非法')
         action = segment['action']
-        if not isinstance(action, dict) or set(action) - {'category', 'asset_id', 'group_id'}:
-            raise ValueError('动作结构非法')
+        if not isinstance(action, dict) or set(action) - {'category', 'asset_id', 'group_id', 'chain_id'}:
+            raise DecisionValidationError('动作结构非法')
         if action.get('asset_id') and action.get('group_id'):
-            raise ValueError('不能同时指定视频组和具体素材')
+            raise DecisionValidationError('不能同时指定视频组和具体素材')
         for key,value in action.items():
             if not isinstance(value,str) or not value.strip() or len(value)>(20 if key=='category' else 64):
-                raise ValueError('动作编号或类别非法')
+                raise DecisionValidationError('动作编号或类别非法')
+        if 'chain_id' in action:
+            if len(action) != 1 or action['chain_id'] not in {c['id'] for c in chains}:
+                raise DecisionValidationError('视频链不在当前可用目录中或动作字段混用')
+            continue
         if catalog is not None:
             if len(action) != 1 or not set(action) <= {'group_id', 'category'}:
-                raise ValueError('模型必须只选择视频组或分类，具体视频由系统评分')
+                raise DecisionValidationError('模型必须只选择视频组或分类，具体视频由系统评分')
             if 'group_id' in action and action['group_id'] not in {g['id'] for g in catalog}:
-                raise ValueError('模型选择的视频组不在当前人物目录中')
+                raise DecisionValidationError('模型选择的视频组不在当前人物目录中')
             if 'category' in action and action['category'] not in {g['category'] for g in catalog}:
-                raise ValueError('模型选择的分类不在当前人物目录中')
+                raise DecisionValidationError('模型选择的分类不在当前人物目录中')
     if sum(len(s.get('before', [])) for s in segments) > 8:
-        raise ValueError('整条回复插入动作最多8个')
+        raise DecisionValidationError('整条回复插入动作最多8个')
     if sum(len(s['text']) for s in segments) > 800:
-        raise ValueError('回复超过安全上限')
+        raise DecisionValidationError('回复超过安全上限')
     return result
 
 
@@ -344,10 +361,13 @@ class DeepSeek:
         payload = {'model': self.model, 'thinking': {'type': 'disabled'}, 'max_tokens': 4096,
                    'response_format': {'type': 'json_object'}, 'messages': decision_messages(text, snapshot, memory, playing)}
         return validate_decision(self.request_json(payload),
-                                 actions if snapshot.get('action_catalog_version') == 2 else None)
+                                 actions if snapshot.get('action_catalog_version') == 2 else None,
+                                 chains=snapshot.get('video_chains', []))
 
     def structured(self, system, data, budget=32000):
         """素材策划复用同一端点、模型、凭据与非思考JSON传输，不启动语音链路。"""
+        if getattr(self, 'tool_handler', None) is not None:
+            return self.tool_conversation(system, data, budget)
         messages = [{'role': 'system', 'content': system},
                     {'role': 'user', 'content': json.dumps(data, ensure_ascii=False)}]
         if len(json.dumps(messages, ensure_ascii=False).encode('utf-8')) + 4096 > budget:
@@ -359,16 +379,16 @@ class DeepSeek:
             # 保留不合格输出供策划校验反馈；不重试HTTP或影响直播决策接口。
             return {'unparsed_model_output': exc.doc}
 
-    def request_json(self, payload, response_limit=65536):
+    def request_message(self, payload, response_limit=65536):
         try:
-            with httpx.Client(timeout=httpx.Timeout(self.request_timeout, connect=5)) as client:
+            with httpx.Client(timeout=httpx.Timeout(self.request_timeout, connect=min(5, self.request_timeout))) as client:
                 response = bounded_post(client, self.endpoint + '/chat/completions', limit=response_limit,
                                         seconds=self.request_timeout, json=payload,
                                         headers={'Authorization': 'Bearer ' + self.key})
         except httpx.ConnectTimeout as exc:
             raise ModelRequestError('LLM_CONNECT_TIMEOUT', '大模型连接超时（5秒），请检查网络和服务地址；未自动重试') from exc
         except httpx.TimeoutException as exc:
-            raise ModelRequestError('LLM_REQUEST_TIMEOUT', f'大模型请求等待超时（{self.request_timeout}秒），本次未取得完整结果；未自动重试') from exc
+            raise ModelRequestError('LLM_REQUEST_TIMEOUT', f'大模型请求等待超时（{self.request_timeout:.0f}秒），本次未取得完整结果；未自动重试') from exc
         except httpx.HTTPError as exc:
             raise ModelRequestError('LLM_NETWORK_ERROR', '大模型网络请求失败，请检查连接或代理；未自动重试') from exc
         if response.status_code != 200:
@@ -394,11 +414,102 @@ class DeepSeek:
                 or not result['choices'] or not isinstance(result['choices'][0], dict)):
             raise ModelRequestError('LLM_RESPONSE_INVALID', '模型接口响应缺少有效choices结果；未自动重试')
         choice = result['choices'][0]
-        if choice.get('finish_reason') != 'stop':
+        if choice.get('finish_reason') not in ('stop', 'tool_calls'):
             raise ValueError('模型输出截断')
-        if not isinstance(choice.get('message'), dict) or not isinstance(choice['message'].get('content'), str):
+        if not isinstance(choice.get('message'), dict):
             raise ModelRequestError('LLM_RESPONSE_INVALID', '模型接口响应缺少文本内容；未自动重试')
-        return parse_model_json(choice['message']['content'])
+        return choice['message']
+
+    def request_json(self, payload, response_limit=65536):
+        message = self.request_message(payload, response_limit)
+        if message.get('tool_calls') or not isinstance(message.get('content'), str):
+            raise ModelRequestError('LLM_RESPONSE_INVALID', '模型接口响应缺少文本内容；未自动重试')
+        return parse_model_json(message['content'])
+
+    def tool_conversation(self, system, data, budget):
+        from .planning_tools import POLICY, turn_request
+        messages = [{'role': 'system', 'content': system+'\n\n'+POLICY},
+                    {'role': 'user', 'content': json.dumps(data, ensure_ascii=False)},
+                    {'role': 'system', 'content': ''}]
+        self.prompt_messages = messages
+        deadline = time.monotonic() + self.request_timeout
+        original_timeout = self.request_timeout
+        used_ids = set()
+        stats = getattr(self, 'tool_stats', None)
+        if stats is None:
+            stats = self.tool_stats = {'rounds': 0, 'calls': 0}
+        trace = stats.setdefault('requests', [])
+        budget_error = {'read_only': True, 'code': 'CONTEXT_BUDGET_EXCEEDED',
+                        'error': '本轮剩余上下文放不下完整返回；请按目录的prompt_ids选择更少正文，或用已提供资料完成任务。未截断正文。'}
+
+        def tool_message(call, result):
+            return {'role': 'tool', 'tool_call_id': call['id'],
+                    'content': json.dumps(result, ensure_ascii=False)}
+
+        def fits(payload, extra):
+            candidate = {**payload, 'messages': [*messages, *extra]}
+            return len(json.dumps(candidate, ensure_ascii=False).encode('utf-8')) + 4096 + (512 if extra else 0) <= budget
+
+        try:
+            for round_index in range(5):
+                if getattr(self, 'cancelled', lambda: False)():
+                    raise ValueError('策划已关闭，停止工具调用')
+                remaining = deadline-time.monotonic()
+                if remaining <= 0:
+                    raise ModelRequestError('LLM_REQUEST_TIMEOUT', '策划多轮总等待超时，未自动重试')
+                read_bytes = max(0, 65536-getattr(self.tool_handler, 'bytes_read', 0))
+                payload, control = turn_request(messages, data, self.model, budget, stats, remaining, read_bytes)
+                can_read = bool(payload.get('tools'))
+                if not fits(payload, []):
+                    raise ContextBudgetError('策划工具上下文超过输入预算，未裁剪历史或文稿')
+                trace.append({**control, 'input_bytes': len(json.dumps(payload, ensure_ascii=False).encode('utf-8')),
+                              'message_roles': [message['role'] for message in messages]})
+                self.request_timeout = min(original_timeout, remaining)
+                message = self.request_message(payload, 262144)
+                calls = message.get('tool_calls') or []
+                if not calls:
+                    if not isinstance(message.get('content'), str):
+                        raise ValueError('策划模型缺少最终JSON内容')
+                    try:
+                        return parse_model_json(message['content'])
+                    except json.JSONDecodeError as exc:
+                        return {'unparsed_model_output': exc.doc}
+                if (round_index == 4 or not can_read or not isinstance(calls, list)
+                        or len(calls) > min(4, 8-stats['calls'])):
+                    raise ValueError('策划工具超过4轮、总8次或单轮4次调用上限')
+                for call in calls:
+                    if (not isinstance(call, dict) or call.get('type') != 'function'
+                            or not isinstance(call.get('id'), str) or not call['id'] or call['id'] in used_ids
+                            or not isinstance(call.get('function'), dict)):
+                        raise ValueError('策划工具调用编号或类型非法')
+                    used_ids.add(call['id'])
+                stats['rounds'] += 1
+                messages.append({'role': 'assistant', 'content': message.get('content'), 'tool_calls': calls})
+                for index, call in enumerate(calls):
+                    stats['calls'] += 1
+                    if getattr(self, 'cancelled', lambda: False)() or time.monotonic() >= deadline:
+                        raise ValueError('策划已关闭或总等待超时，停止工具读取')
+                    pending = [tool_message(other, budget_error) for other in calls[index+1:]]
+                    if not fits(payload, [tool_message(call, budget_error), *pending]):
+                        raise ContextBudgetError('模型工具调用本身超过剩余上下文预算，未截断任务或工具消息')
+                    function = call['function']
+                    try:
+                        arguments = json.loads(function.get('arguments', ''))
+                    except (ValueError, TypeError):
+                        result = {'read_only': True, 'error': '工具参数不是合法JSON对象'}
+                    else:
+                        result = self.tool_handler(function.get('name'), arguments)
+                    if not fits(payload, [tool_message(call, result), *pending]):
+                        if callable(getattr(self.tool_handler, 'reject_delivery', None)):
+                            self.tool_handler.reject_delivery()
+                        result = budget_error
+                    elif callable(getattr(self.tool_handler, 'record_delivery', None)):
+                        self.tool_handler.record_delivery(result)
+                    messages.append(tool_message(call, result))
+            raise ValueError('策划多轮调用没有最终结果')
+        finally:
+            self.request_timeout = original_timeout
+
 
 
 
@@ -585,9 +696,10 @@ class LocalLipSync:
         started = time.monotonic()
         with httpx.Client(timeout=httpx.Timeout(30, connect=5), trust_env=False) as client:
             while True:
-                if cancelled() or time.monotonic() - started > 300:
+                # queued/running 且接口正常响应时不按累计生成时长取消。
+                if cancelled():
                     self.cancel_stream(job)
-                    raise InterruptedError('流式口型取消或超时')
+                    raise InterruptedError('流式口型已取消')
                 response = client.get(self.endpoint + '/v1/jobs/' + job, headers=self._headers())
                 if response.status_code != 200:
                     raise ValueError('流式口型状态查询失败')

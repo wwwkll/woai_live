@@ -1,4 +1,5 @@
 import argparse
+import os
 import io
 import json
 import random
@@ -18,11 +19,13 @@ from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickImageProvider
 from concurrent.futures import ThreadPoolExecutor
 from backend.config import ROOT
+from backend.polling import interval as polling_interval
 from backend.protocol import SharedRing
 from backend.selection import choose_grouped
 from backend.video_groups import group_key
 from .player import Player, append_segment_audio, playback_segments, read_playback_wav
 from .video import VideoFrames
+from .transitions import SwitchFade
 from .ownership import PlayerOwner, PlayerBusy
 from .activation import serve_activation
 from .streaming import StreamOutput
@@ -100,6 +103,8 @@ class Bridge(QObject):
         self.video = VideoFrames()
         self.video.ready.connect(self.video_ready)
         self.video.failure.connect(self.video_failed)
+        self.idle_prefetch = None
+        self.switch_fade = SwitchFade(0 if os.environ.get('WOAI_VIDEO_FADE_FRAMES') == '0' else 3)
         self.staged_video = None
         self.staged_ready_flag = False
         self.media_warning = ''
@@ -132,7 +137,7 @@ class Bridge(QObject):
         self.video_timer.timeout.connect(self.video_tick)
         self.video_timer.start()
         self.timer = QTimer(self)
-        self.timer.setInterval(250)
+        self.timer.setInterval(1000)
         self.timer.timeout.connect(self.poll)
         self.timer.start()
         self.request('/bootstrap', callback=self.bootstrap)
@@ -274,7 +279,7 @@ class Bridge(QObject):
         self.test_result = '{}'
         self.request('/choreography-tests', 'DELETE')
 
-    def request(self, path, method='GET', data=None, callback=None, key=None, raw=False):
+    def request(self, path, method='GET', data=None, callback=None, key=None, raw=False, on_error=None):
         if self.closed:
             return
         single_read = method == 'GET' and path in ('/bootstrap', '/sessions/current', '/avatars')
@@ -299,6 +304,9 @@ class Bridge(QObject):
                     return
                 code = reply.attribute(QNetworkRequest.HttpStatusCodeAttribute)
                 content = bytes(reply.readAll())
+                if on_error and (not code or reply.error() != QNetworkReply.NetworkError.NoError or code >= 400):
+                    on_error()
+                    return
                 if not code or code in (401, 403):
                     self.control_lost('控制连接或令牌已失效，正在重新同步')
                     return
@@ -315,6 +323,9 @@ class Bridge(QObject):
                 if callback:
                     callback(result)
             except Exception as exc:
+                if on_error:
+                    on_error()
+                    return
                 self.error = str(exc)
                 if single_read:
                     self.control_lost('控制状态读取失败，正在重新同步')
@@ -344,6 +355,8 @@ class Bridge(QObject):
         self.pending = self.loading = False
         self.player.stop()
         self.video.stop()
+        self.drop_idle_prefetch()
+        self.switch_fade.reset()
         self.epoch = self.task_id = self.idle_clip = self.pending_media = None
         self.stream_id = self.stream_active = self.opening_media = None
         self.state = {**self.state, 'session': None, 'current': None, 'next': None, 'overlay': ''}
@@ -368,6 +381,8 @@ class Bridge(QObject):
 
     def update(self, state):
         self.state = state
+        delay = polling_interval(state.get('session'), bool(state.get('current') or state.get('next')))
+        self.timer.setInterval(round(delay * 1000))
         self.retry_delay = .25
         # 未开播时定期刷新可选数字人；开播后只显示会话冻结的人物。
         if not state.get('session') and time.monotonic() - self.avatars_at > 2:
@@ -402,6 +417,8 @@ class Bridge(QObject):
         if state.get('runtime_error'):
             self.player.stop()
             self.video.stop()
+            self.drop_idle_prefetch()
+            self.switch_fade.reset()
             self.error = state['runtime_error']
             return
         if state.get('simulation') is False:
@@ -436,7 +453,7 @@ class Bridge(QObject):
         self.draw(self.player.played if task else 0)
         self.changed.emit()
 
-    def load_object(self, obj, callback):
+    def load_object(self, obj, callback, on_error=None):
         checksum = obj['checksum']
         if len(checksum) != 64 or any(c not in '0123456789abcdef' for c in checksum):
             raise ValueError('播放对象编号非法')
@@ -449,7 +466,8 @@ class Bridge(QObject):
                 raise ValueError('播放对象校验失败')
             path.write_bytes(content)
             callback(path)
-        self.request('/objects/' + checksum, callback=received, raw=True)
+        options = {'on_error': on_error} if on_error else {}
+        self.request('/objects/' + checksum, callback=received, raw=True, **options)
 
     def valid_media(self, task, epoch):
         session, current = self.state.get('session'), self.state.get('current')
@@ -458,9 +476,17 @@ class Bridge(QObject):
 
     def update_real(self, state):
         session, task = state.get('session'), state.get('current')
+        prepared = self.idle_prefetch
+        if prepared and (prepared['target'] != self.pending_pose()
+                         or not any(c == prepared['source'] for c in state.get('idle_clips', []))):
+            self.drop_idle_prefetch()
+        if session and session.get('status') in ('ending', 'faulted'):
+            self.drop_idle_prefetch()
         if not session:
             self.player.stop()
             self.video.stop()
+            self.drop_idle_prefetch()
+            self.switch_fade.reset()
             self.drop_staged()
             self.drop_next()
             self.epoch = self.task_id = self.idle_clip = self.pending_media = None
@@ -491,6 +517,8 @@ class Bridge(QObject):
         if self.epoch != session['epoch']:
             self.player.stop()
             self.video.stop()
+            self.drop_idle_prefetch()
+            self.switch_fade.reset()
             self.drop_staged()
             self.drop_next()
             self.epoch = session['epoch']
@@ -740,6 +768,7 @@ class Bridge(QObject):
                     duration=task['plan']['end_pts'] / 48000,
                     speech_frames=(task['lip_first_frame'], task['lip_last_frame']),
                     stream_parts=task.get('lip_parts'),
+                    require_lip_ready=bool(task['plan'].get('chain_id')),
                     startup_ms=stream_settings.get('startup_ms', 1000),
                     stream_timeout=stream_timeout)
 
@@ -785,6 +814,7 @@ class Bridge(QObject):
                     duration=task['plan']['end_pts'] / 48000,
                     speech_frames=(task['lip_first_frame'], task['lip_last_frame']),
                     stream_parts=task.get('lip_parts'),
+                    require_lip_ready=bool(task['plan'].get('chain_id')),
                     startup_ms=stream_settings.get('startup_ms', 1000),
                     stream_timeout=stream_timeout)
         return True
@@ -811,6 +841,7 @@ class Bridge(QObject):
             # 口型流首帧可能晚于底片：待机继续播放，达到启动门槛后再切换，避免冻结在上一帧。
             self.prepare_staged(task, path, epoch)
             return
+        self.drop_idle_prefetch()
         self.idle_clip = None
         self.video_mode = 'task'
         self.video.open(path)
@@ -850,6 +881,7 @@ class Bridge(QObject):
             pass
         staged.ready.connect(self.video_ready)
         staged.failure.connect(self.video_failed)
+        self.drop_idle_prefetch()
         old = self.video
         self.video = staged
         self.staged_video = None
@@ -877,9 +909,66 @@ class Bridge(QObject):
         segments = (task.get('plan') or {}).get('segments') or []
         return segments[0].get('start') if segments else None
 
-    def start_idle(self):
-        if self.task_id or not self.epoch or time.monotonic() < self.idle_retry:
+    def drop_idle_prefetch(self):
+        prepared, self.idle_prefetch = self.idle_prefetch, None
+        if prepared and prepared.get('video') is not None:
+            prepared['video'].stop()
+
+    def idle_prefetch_valid(self, prepared):
+        return (self.idle_prefetch is prepared and self.epoch == prepared['epoch']
+                and prepared['target'] == self.pending_pose()
+                and any(c == prepared['source'] for c in self.state.get('idle_clips', []))
+                and (self.state.get('session') or {}).get('status') not in ('faulted', 'ending')
+                and prepared['clip']['start'] == self.idle_pose)
+
+    def prefetch_idle(self):
+        if self.idle_prefetch is not None or not self.epoch:
             return
+        session = self.state.get('session') or {}
+        if session.get('status') in ('faulted', 'ending'):
+            return
+        if self.idle_clip:
+            pose, last = self.idle_clip['end'], self.idle_clip['id']
+            recent = self.idle_recent
+        elif self.task_id:
+            active = self.stream_active or self.state.get('current') or {}
+            segments = (active.get('plan') or {}).get('segments') or []
+            pose = segments[-1].get('end') if segments else None
+            if not pose:
+                return
+            last, recent = self.last_idle, self.idle_recent
+        else:
+            return
+        clip = self.choose_idle(pose, last, recent)
+        if not clip:
+            return
+        source = next(c for c in self.state['idle_clips'] if c['id'] == clip['id'])
+        prepared = dict(epoch=self.epoch, target=self.pending_pose(), clip=clip,
+                        source=dict(source), video=None, ready=False)
+        self.idle_prefetch = prepared
+        def loaded(path):
+            if self.idle_prefetch is not prepared or self.epoch != prepared['epoch']:
+                return
+            video = prepared['video'] = VideoFrames()
+            def ready(generation):
+                if self.idle_prefetch is prepared and generation == video.generation:
+                    prepared['ready'] = True
+            def failed(generation, reason):
+                if self.idle_prefetch is prepared and generation == video.generation:
+                    self.drop_idle_prefetch()
+            video.ready.connect(ready)
+            video.failure.connect(failed)
+            video.open(path, clip.get('trim_start') or 0, clip['duration'],
+                       buffer_frames=1, max_frame_bytes=16 * 1024 * 1024)
+        def failed_load():
+            if self.idle_prefetch is prepared:
+                self.drop_idle_prefetch()
+        try:
+            self.load_object(clip.get('proxy') or clip['object'], loaded, on_error=failed_load)
+        except Exception:
+            failed_load()
+
+    def choose_idle(self, pose, last_idle, recent):
         clips = self.state.get('idle_clips', [])
 
         def continuable(clip):
@@ -887,20 +976,18 @@ class Bridge(QObject):
             return clip['start'] == clip['end'] or any(
                 other['start'] == clip['end'] and other['id'] != clip['id'] for other in clips)
 
-        here = [c for c in clips if c['start'] == self.idle_pose]
+        here = [c for c in clips if c['start'] == pose]
         if not here:
-            self.error = '没有可继续的待机视频，请检查当前姿态的回路'
-            self.changed.emit()
             return
         # 优先排除播完就没有后继的过渡；没有更安全候选时仍保留原有可达路径。
         safe = [c for c in here if continuable(c)]
         if safe:
             here = safe
         # 同一姿态有替代片段时仍避重；唯一合法路径允许重复，不能直接放弃待机。
-        options = [c for c in here if c['id'] != self.last_idle or c.get('allow_self_loop')] or here
+        options = [c for c in here if c['id'] != last_idle or c.get('allow_self_loop')] or here
         target_pose = self.pending_pose()
         target_options = []
-        if target_pose and target_pose != self.idle_pose:
+        if target_pose and target_pose != pose:
             target_options = [c for c in options if c['end'] == target_pose]
             if not target_options:
                 # 目标出口比避重优先；允许重复上一段过渡，避免在别的姿态间反复游走。
@@ -909,14 +996,14 @@ class Bridge(QObject):
         if target_options:
             options = target_options
         else:
-            if preferred and not self.idle_recent:
+            if preferred and not recent:
                 # 会话开始时优先播放后台选择的初始待机动作，之后仍按实时避重编排。
                 matched = [c for c in options if c['id'] == preferred or group_key(c) == preferred]
                 if matched:
                     options = matched
             # 稳定待机仍是偏好；最近已经用过的稳定片段不再阻挡合法过渡，否则单一姿态会永久循环。
             stable = [c for c in options if c['start'] == c['end']]
-            unseen = [c for c in stable if c['id'] not in self.idle_recent]
+            unseen = [c for c in stable if c['id'] not in recent]
             if unseen:
                 options = unseen
         # 同一套两层避重规则用于待机和说话；最短过渡只在同等避重条件下优先。
@@ -933,10 +1020,36 @@ class Bridge(QObject):
             cost = lambda a: (a.get('purpose') != 'transition', a['duration'])
         else:
             cost = lambda a: (a['start'] != a['end'], a['duration'])
-        clip, trace = choose_grouped(options, identities, usage, self.idle_recent, random,
+        clip, trace = choose_grouped(options, identities, usage, recent, random,
             cost=cost, target=3.0, scoring=self.state.get('selection_weights'),
             prefer_stable=False, prefer_quiet=True)
-        clip, epoch = {**clip, 'selection_id': uuid.uuid4().hex, 'choice': trace}, self.epoch
+        return {**clip, 'selection_id': uuid.uuid4().hex, 'choice': trace}
+
+    def start_idle(self):
+        if self.task_id or not self.epoch or time.monotonic() < self.idle_retry:
+            return
+        prepared = self.idle_prefetch
+        if prepared and self.idle_prefetch_valid(prepared) and prepared['ready']:
+            self.idle_prefetch = None
+            clip, staged = prepared['clip'], prepared['video']
+            staged.ready.disconnect()
+            staged.failure.disconnect()
+            staged.ready.connect(self.video_ready)
+            staged.failure.connect(self.video_failed)
+            old, self.video = self.video, staged
+            self.idle_clip, self.idle_started = clip, None
+            clip['_pcm'] = b'\0' * (round(clip['duration'] * 48000) * 2)
+            self.video_mode = 'idle'
+            old.stop()
+            self.video_ready(staged.generation)
+            return
+        self.drop_idle_prefetch()
+        clip = self.choose_idle(self.idle_pose, self.last_idle, self.idle_recent)
+        if clip is None:
+            self.error = '没有可继续的待机视频，请检查当前姿态的回路'
+            self.changed.emit()
+            return
+        epoch = self.epoch
         self.idle_clip, self.idle_started = clip, None
         def loaded(path):
             if self.epoch != epoch or self.idle_clip != clip:
@@ -965,6 +1078,7 @@ class Bridge(QObject):
             self.player.start_session((self.state.get('session') or {}).get('id'))
             self.player.offer({'plan': {'speech_start': 0, 'end_pts': round(self.idle_clip['duration'] * 48000)}}, self.idle_clip.pop('_pcm', b''))
             self.media_warning = ''
+            self.prefetch_idle()
         elif self.pending_media and self.video_mode == 'task' and self.staged_video is None:
             task, pcm, _, epoch = self.pending_media
             if self.valid_media(task, epoch):
@@ -980,6 +1094,7 @@ class Bridge(QObject):
                 self.loading = False
                 self.error = ''
                 self.player.offer(task, pcm)
+                self.prefetch_idle()
                 if task.get('lip_job'):
                     self.player.availability = lambda: self.video.available_until
                     self.player.max_buffer_wait = self.state.get('stream_settings', {}).get('stall_seconds', 30)
@@ -990,6 +1105,8 @@ class Bridge(QObject):
         if self.video_mode == 'idle' and ('MemoryError' in reason or 'Cannot allocate memory' in reason):
             # 模型冷加载的暂时内存峰值：保留最后显示帧，稍后重试，不把任务冒充完成。
             self.video.stop()
+            self.drop_idle_prefetch()
+            self.switch_fade.reset()
             self.idle_clip = None
             self.idle_started = None
             self.idle_retry = time.monotonic() + 3
@@ -1001,6 +1118,11 @@ class Bridge(QObject):
     def video_tick(self):
         if self.state.get('simulation') is not False or not self.epoch or self.task_id:
             return
+        prepared = self.idle_prefetch
+        if prepared and (prepared['epoch'] != self.epoch or prepared['target'] != self.pending_pose()
+                         or not any(c == prepared['source'] for c in self.state.get('idle_clips', []))):
+            self.drop_idle_prefetch()
+            self.prefetch_idle()
         if self.idle_clip and self.idle_started is not None:
             pts = self.player.played
             self.video.present(pts)
@@ -1108,6 +1230,12 @@ class Bridge(QObject):
     def draw(self, pts):
         real = self.state.get('simulation') is False
         video = self.video.present(pts) if real and self.task_id else self.video.last if real else None
+        if video is not None:
+            plan = (self.stream_active or self.state.get('current') or {}).get('plan') or {}
+            segments = plan.get('segments') or []
+            start = self.idle_clip.get('start') if self.idle_clip else (segments[0].get('start') if segments else None)
+            end = self.idle_clip.get('end') if self.idle_clip else (segments[-1].get('end') if segments else None)
+            video = self.switch_fade.present(video, (id(self.video), self.video.generation), pts, start, end)
         # 画布沿用视频原始分辨率；固定缩放到640×360会把全分辨率预览再次压糊。
         width, height = (video.width(), video.height()) if video is not None else (1280, 720)
         image = QImage(width, height, QImage.Format_ARGB32)
@@ -1247,6 +1375,8 @@ class Bridge(QObject):
     def fail(self, reason):
         self.error = reason
         self.player.stop()
+        self.drop_idle_prefetch()
+        self.switch_fade.reset()
         self.drop_staged()
         self.drop_next()
         task, session = self.state.get('current'), self.state.get('session')
@@ -1265,6 +1395,8 @@ class Bridge(QObject):
                 self.error = reason + '；' + self.error
         else:
             self.video.stop()
+            self.drop_idle_prefetch()
+            self.switch_fade.reset()
         self.state['overlay'] = ''
         self.changed.emit()
 
@@ -1351,8 +1483,11 @@ class Bridge(QObject):
         for reply in tuple(self.active_replies):
             reply.abort()
         self.video_timer.stop()
+        self.drop_next()
         self.drop_staged()
         self.video.stop()
+        self.drop_idle_prefetch()
+        self.switch_fade.reset()
         self.player.stop()
         if self.ring is not None:
             self.ring.close()
