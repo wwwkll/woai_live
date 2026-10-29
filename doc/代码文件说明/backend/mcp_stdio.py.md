@@ -1,0 +1,44 @@
+# backend/mcp_stdio.py
+
+## 路径与职责
+
+素材策划 MCP 的 stdio 桥。作为第三方 agent 启动的子进程，只负责 MCP JSON-RPC 协议、工具清单和 HTTP 转发；不监听端口、不读写数据库，业务规则全部在 `backend/mcp_api.py`。
+
+对应需求：[素材策划MCP接口需求](../../版本/v0.5/业务需求/素材策划MCP接口需求.md)（修订 16）。
+
+## 启动方式
+
+```
+python -m backend.mcp_stdio [--config 配置路径]
+```
+
+由 MCP 客户端把它作为 stdio 服务器拉起；进程随客户端退出而结束。
+
+## 主要结构
+
+- `QUERY_SCHEMA` / `WRITE_SCHEMA`：两个工具的输入 JSON Schema，`additionalProperties=false`。
+- `TOOLS`：固定两个工具，`query_materials`（`readOnlyHint=true`）与 `write_materials`（`readOnlyHint=false`）。
+- `Bridge`：按配置拼出 `http://127.0.0.1:<port>`，先用 `GET /api/bootstrap` 取本地控制令牌，再带 `x-control-token` 调 `/api/mcp/query` 或 `/api/mcp/write`。
+- `handle(bridge, message)`：处理 `initialize`、`notifications/initialized`、`ping`、`tools/list`、`tools/call`；未知方法返回 JSON-RPC `-32601`。
+- `main()`：逐行读取 stdin 的 JSON-RPC，结果写回 stdout，每行一个 JSON 对象。
+
+## 输入输出
+
+- 输入：JSON-RPC 2.0 单行消息。
+- 输出：`tools/call` 的结果放在 `content[0].text`，内容是业务 JSON；业务错误保留 `isError` 字段，便于客户端识别。
+- 控制服务不可用或超时时返回 `BACKEND_UNAVAILABLE`，不返回缓存结果；403 会刷新一次控制令牌后重试一次。
+
+## 约束
+
+- 不提供鉴权、不监听端口，只作为本机 stdio 子进程运行。
+- 不在桥内做业务校验、不落库、不记录提示词正文。
+- 工具入参字段与需求文档一致，新增动作需要同步修改 Schema 和 `mcp_api.py`。
+
+## 验证
+
+- `tests/test_mcp_api.py::test_stdio_protocol_exposes_two_tools` 验证 `initialize`、`tools/list` 只暴露两个工具，以及未知方法返回 `-32601`。
+
+## 尚未验证
+
+- 与真实 MCP 客户端（Claude Desktop 等）的完整握手和长会话。
+- 控制服务重启后令牌刷新和大响应分行的边界情况。

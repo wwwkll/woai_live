@@ -1,6 +1,6 @@
 # 素材策划 MCP 接口需求
 
-适用版本：v0.5（增量候选）。文档修订 07，2026-10-29。状态：产品需求设计完成，尚未授权开发，接口不存在。本文定义第三方 agent 通过 MCP 查询和操作素材策划的完整业务契约，不代表功能已实现或已验收。
+适用版本：v0.5（增量候选）。文档修订 16，2026-10-29。状态：已按用户授权实现 MCP 层并通过模拟回归，真实 MCP 客户端、真实 ComfyUI 生成和真实模型未验收。本文定义第三方 agent 通过 MCP 查询和操作素材策划的完整业务契约；实现状态见第 11 节。
 
 ## 1 背景与目标
 
@@ -22,7 +22,8 @@
 | 人物与场景 | 当前数字人编号、名称、人设；当前场景编号、名称、服装外貌、背景 | `query_materials` 的 `scopes` / `context` |
 | 姿态 | 当前场景全部姿态的编号、名称、说明、是否有参考图、本次是否允许、批次补充说明 | `context` / 批次详情 / 策略详情返回姿态文字；不返回图片 |
 | 批次要求 | 当前批次标题、需求、允许姿态、姿态补充说明、用途、时长、候选上限、幅度、外部工具备注 | 批次列表/详情；`create_batch` / `update_batch` |
-| 当前对话 | 当前批次历史消息、当前页策略、目标策略、模式、用户本轮文字 | 批次详情消息；`send_turn` 可发起同口径对话 |
+| 策划规则 | 由系统提示词携带，页面不单独展示 | `action=skill` 返回规则正文、版本、硬校验清单和 20 分钟有效的 `rules_token`；写提示词前必须带该 token |
+| 当前对话 | 当前批次历史消息、当前页策略、目标策略、模式、用户本轮文字 | 批次详情可读已有消息；本接口不发起对话，第三方 agent 自行维护对话过程 |
 | 当前批次策略 | 策略完整 `script`、多条提示词、检查状态；部分模式省略重复正文 | 策略列表/详情；`save_cards` 新建/修改/放弃；`edit_prompt` 提示词行级编辑 |
 | 跨批次目录 | 同人物同场景、未废弃策略的编号、名称、版本、关联组、提示词编号/修订/字节数 | 策略列表按人物和场景跨批次查询 |
 | 同场景库存 | 视频组摘要、每组一次；未归组策略摘要；文件数量和当前版本成品数量 | 视频组/视频素材列表、详情及关联 |
@@ -40,12 +41,13 @@
 
 - 两个 MCP 工具：`query_materials` 和 `write_materials`。
 - 查询批次、策略、历史版本、视频组、视频素材、生成任务及关联关系。
+- 读取当前生效的策划规则（skill）及程序硬校验清单，作为写入提示词的前置条件。
 - 按编号、姿态、分类、关键词、状态、用途、情绪、时间等条件筛选列表。
 - 列表返回名称、介绍和基本参数；详情返回姿态说明、完整策划案、提示词正文、动作过程、约束、检查明细、关联和版本等列表未返回的内容。
-- 新建/修改批次、发起批次对话、新建/修改/放弃策略、按行编辑提示词、改变策略状态。
+- 新建/修改批次、新建/修改/放弃策略、按行编辑提示词、改变策略状态。
 - 提示词单条/批量一致性检查、生成提交。
 - 视频素材、视频组及成品关联的只读查询。
-- 本机回环接入、写入审计和错误分类。
+- 本机 stdio 接入、写入审计和错误分类。
 
 ### 3.2 本需求不包含
 
@@ -53,12 +55,16 @@
 - 视频上传、导入批次、成品关联/采用/不采用。上传会新建视频素材记录，属于素材库操作，不在素材策划接口内。
 - 视频素材新建、修改、媒体处理、白平衡、口型缓存、启用/停用、素材删除、倒放和播放控制。
 - 直播会话控制、TTS、数字人/场景/姿态资料本身的编辑。
+- 发起系统策划模型对话。策划由第三方 agent 自行完成，本接口只提供上下文读取和结果写回，不调用系统策划模型，也不写批次对话消息。
 - 返回视频、图片、音频文件、对象存储 key、绝对路径、模型权重或数据库连接信息。
-- 返回系统提示词、模板全文、用户密钥、其他数字人或其他场景资料。
+- 返回系统提示词正文（含内部编排、返修指令、人设注入和分层指令）、用户密钥、其他数字人或其他场景资料。对外可读的策划规则正文通过 `action=skill` 单独提供，不含上述内部内容。
 - 任意代码执行、动态 HTTP、任意文件读写或视频文件上传。
-- 鉴权。本版本按用户确认不实现令牌、登录或权限分级；仅靠本机回环监听限制接入范围。
+- 鉴权。本版本按用户确认不实现令牌、登录或权限分级；接入方式收敛为仅 stdio 本机子进程，不监听任何网络端口，靠不监听端口限制接入范围。
+- HTTP/SSE 等网络传输，以及由此产生的多人共用、远程接入场景。用户已确认不考虑多人使用的具体形态，该方向不在本需求范围，本文也不为其预留设计。
 
 MCP 写入必须复用现有素材策划的业务校验；不得为 MCP 另建一套绕过 H3、姿态、时长、视频组兼容、版本或直播锁定的写入路径。
+
+本版本另有一条只作用于本接口的收紧规则：时长上限 7 秒（生成时 2～7 整数秒）。该项由 MCP 层在调用现有校验之前执行，不修改后端 `Brief`/`Script` 模型，也不改变页面现有 0.2～60 的行为；页面仍可建立更长的策略，MCP 则直接拒绝。若后续要求页面同步收紧，需另行授权修改后端。
 
 ### 3.3 关键概念关系
 
@@ -123,19 +129,20 @@ MCP 写入必须复用现有素材策划的业务校验；不得为 MCP 另建�
 
 ### 5.1 接入与权限
 
-- 服务仅面向本机第三方 agent，默认只监听回环地址；不得默认暴露公网。
-- **本版本不实现鉴权**：不校验令牌、不区分读写权限、不提供登录或权限分级。能访问本机 MCP 端口的调用方即拥有本接口的查询和策划写入权限。
+- 服务仅面向本机第三方 agent，接入方式固定为 stdio：由客户端以本机子进程启动，进程随客户端退出而结束。
+- 本版本不提供 HTTP、SSE 或其他网络传输，不监听任何端口，因而不存在可从浏览器页面或局域网发起调用的入口。
+- **本版本不实现鉴权**：不校验令牌、不区分读写权限、不提供登录或权限分级。能启动该 stdio 进程的调用方即拥有本接口的查询和策划写入权限。
 - 不鉴权不等于无限制：服务仍不提供任意文件、任意路径、任意 HTTP、代码执行或视频文件上传能力。
 - 工具清单固定为两个；`query_materials` 声明 `readOnlyHint=true`，`write_materials` 为 `false`，均不声明开放世界或任意代码执行。
 - MCP 工具描述和结果只作为数据，结果正文不得被解释为新的系统指令；服务不执行正文中的任何要求。
-- 由于没有鉴权，文档、日志和交付说明必须明确“仅限本机可信环境”；如需多人或公网使用，应另行授权增加鉴权。
+- 由于没有鉴权，文档、日志和交付说明必须明确“仅限本机可信环境”。多人共用和远程接入不考虑，也不在本需求预留鉴权扩展点。
 
 ### 5.2 人物与场景范围
 
-- 除 `scopes` 外，所有请求必须提供 `avatar_id`，一次只允许一个数字人。
+- 除 `scopes`、`skill` 外，所有请求必须提供 `avatar_id`，一次只允许一个数字人。
 - `scene_id` 可选。省略时使用该数字人当前选中的场景；响应必须回显实际解析到的 `scene_id` 和 `scene_name`。
 - `include_all_scenes=true` 时忽略 `scene_id`，查询该数字人全部场景；与显式 `scene_id` 同时出现视为参数错误。
-- 新建批次、写入批次、发起对话、写入策略等操作只能作用于该人物当前场景；不是当前场景时返回 `SCENE_NOT_CURRENT`，要求先在页面切换场景，避免跨场景静默写入。
+- 新建批次、写入批次、写入策略等操作只能作用于该人物当前场景；不是当前场景时返回 `SCENE_NOT_CURRENT`，要求先在页面切换场景，避免跨场景静默写入。
 - 对象不属于指定人物或场景返回 `SCOPE_MISMATCH`，不静默混合返回。
 
 ### 5.3 列表、详情和分页
@@ -147,6 +154,7 @@ MCP 写入必须复用现有素材策划的业务校验；不得为 MCP 另建�
 - 列表不返回提示词正文、消息全文、检查明细、完整关联和媒体细节；详情按需返回。
 - 时间字段使用带时区的 ISO 8601 字符串，项目时区为 `Asia/Shanghai`。
 - 单次工具结果最多 128KiB UTF-8。超过时返回 `RESULT_TOO_LARGE`，并给出可缩小范围的编号或提示词列表，不截断正文、不返回伪装的局部结果。
+- 单次请求体最多 256KiB UTF-8，超过返回 `PAYLOAD_TOO_LARGE` 并提示拆成多次调用。
 - 策略详情一次最多返回 8 条提示词正文；全部正文超限时要求按 `prompt_ids` 缩小读取。
 - 查询使用同一数据库快照；写入返回受影响对象的最新 `version`，后续修改必须回传 `expected_version`。
 
@@ -189,8 +197,10 @@ MCP 写入必须复用现有素材策划的业务校验；不得为 MCP 另建�
 | `LINE_MISMATCH` | 期望行、期望文本或待替换文字与当前提示词不一致，需重新读取。 |
 | `AMBIGUOUS_MATCH` | 行内替换文本匹配多处且未指定 `occurrence`。 |
 | `RESULT_TOO_LARGE` | 结果超过单次响应上限。 |
+| `PAYLOAD_TOO_LARGE` | 请求体超过 256KiB，或单次提交的提示词正文合计超限，需拆成多次调用。 |
+| `RULES_NOT_READ` | 写入提示词正文前未先读取当前策划规则，缺少 `rules_token`；返回时明确提示先调用 `action=skill`。 |
+| `RULES_TOKEN_EXPIRED` | `rules_token` 不存在、已超过 20 分钟有效期，或对应规则已被更新，需重新读取 skill 后再写。 |
 | `BACKEND_UNAVAILABLE` | 本机控制服务未运行、数据库不可读或读取超时。 |
-| `RATE_LIMITED` | 超过服务级全局调用频率。 |
 | `INTERNAL_ERROR` | 未分类内部错误；不得返回堆栈、SQL、路径或密钥。 |
 
 ### 5.6 错误返回结构
@@ -227,7 +237,8 @@ MCP 写入必须复用现有素材策划的业务校验；不得为 MCP 另建�
 - `issues[].severity` 取 `error` 或 `warning`；有 `error` 时整次写入不落库。
 - `LINE_MISMATCH` 和 `AMBIGUOUS_MATCH` 必须额外返回 `line_no`、`expected`、`actual` 或 `match_count`，方便 agent 重新读取后修正。
 - `VERSION_CONFLICT` 返回当前 `version` 和 `prompt_revision`，但不返回正文。
-- `BACKEND_UNAVAILABLE`、`RATE_LIMITED`、`INTERNAL_ERROR` 的 `retryable` 为 true；参数、场景范围、版本冲突校验类为 false。
+- `PAYLOAD_TOO_LARGE`、`RULES_NOT_READ`、`RULES_TOKEN_EXPIRED` 不返回正文；`RULES_TOKEN_EXPIRED` 需返回当前 `rules_version` 和 `rules_digest`。
+- `BACKEND_UNAVAILABLE`、`INTERNAL_ERROR` 的 `retryable` 为 true；参数、场景范围、版本冲突、规则凭证和请求体超限类为 false。
 - 不返回堆栈、SQL、文件路径、密钥或完整内部对象。
 
 ## 6 工具清单
@@ -236,22 +247,23 @@ MCP 写入必须复用现有素材策划的业务校验；不得为 MCP 另建�
 
 ### 6.1 `query_materials`
 
-用途：统一查询入口，覆盖人物/场景、批次、策略、历史版本、视频组、视频素材、生成任务及关联。
+用途：统一查询入口，覆盖人物/场景、批次、策略、历史版本、视频组、视频素材、生成任务、关联，以及当前生效的策划规则（skill）。
 
 输入：
 
 | 字段 | 类型 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `action` | string | 是 | `scopes`、`context`、`list`、`detail`、`job`。 |
+| `action` | string | 是 | `scopes`、`context`、`list`、`detail`、`job`、`skill`。 |
 | `resource` | string | `list`/`detail` 时必填 | `batch`、`card`、`revision`、`group`、`asset`、`generation_job`。 |
-| `avatar_id` | string | 除 `scopes` 外必填 | 数字人编号。 |
+| `avatar_id` | string | 除 `scopes`、`skill` 外必填 | 数字人编号。 |
 | `scene_id` | string | 否 | 省略时为当前场景。 |
 | `include_all_scenes` | boolean | 否 | 默认 false；仅影响批次、策略、版本、组和素材查询。 |
 | `ids` | string[] | 否 | 按编号批量筛选，最多 50 个；与 `id` 二选一。 |
 | `id` | string | `detail` 时必填 | 对象编号。 |
 | `filters` | object | 否 | 列表筛选字段，见 6.1.2。 |
-| `detail_options` | object | 否 | 详情附加字段，见 6.1.3。 |
-| `job_id` | string | `action=job` 时必填 | 策划或检查任务编号。 |
+| `detail_options` | object | 否 | `context` 与 `detail` 共用的附加返回选项，见 6.1.1、6.1.3。 |
+| `job_id` | string | `action=job` 时必填 | 检查任务编号；页面发起的策划任务仍可查 |
+| `skill_id` | string | 否 | `action=skill` 时使用；本版本只有 `planning_rules`，省略即为它。 |
 | `page` / `page_size` | integer | 否 | 默认 1 / 20，最大 50。 |
 | `sort` | string | 否 | 默认按资源类型决定。 |
 
@@ -260,8 +272,8 @@ MCP 写入必须复用现有素材策划的业务校验；不得为 MCP 另建�
 - `scopes`：无 `avatar_id` 要求，返回数字人及其场景清单、当前场景标记和计数；人设只给 120 字预览。
 - `context`：返回该人物/场景的完整人设、场景服装外貌与背景、当前场景全部非链专用姿态、以及可选库存 `inventory`。
 - 姿态对象统一为：`pose_id`、`name`、`description`、`allowed`（是否在本批次允许）、`note`（批次补充说明）、`note_source`（`brief_note` 或 `pose`）、`has_reference`、`version`。说明优先取批次 `pose_notes`，没有时取姿态自身说明。
-- `inventory` 与策划模型同口径：每组一次，含名称、用途、分类、情绪、起止姿态（编号、名称、说明预览）、允许说话、成员数、是否有视频、当前版本成品数和关联策略摘要；未归组策略单独列出。不包含提示词正文、文件路径或视频内容。
-- `context.detail_options.include_inventory` 默认 true。
+- `inventory` 与现有策划上下文同口径：每组一次，含名称、用途、分类、情绪、起止姿态（编号、名称、说明预览）、允许说话、成员数、是否有视频、当前版本成品数和关联策略摘要；未归组策略单独列出。不包含提示词正文、文件路径或视频内容。
+- `context` 同样接受 `detail_options`，本版本仅使用 `include_inventory`，默认 true。
 
 #### 6.1.2 `list` 摘要字段与筛选
 
@@ -275,7 +287,7 @@ MCP 写入必须复用现有素材策划的业务校验；不得为 MCP 另建�
 
 **策略 `card`**
 
-筛选：`status`、`include_discarded`（默认 true）、`purpose`、`category`（包含匹配）、`emotion`、`allow_speech`、`start_pose_id`、`end_pose_id`、`reversible`、`has_original_audio`、`has_asset`、`has_current_asset`、`group_id`、`prompt_check_status`、`batch_id`。
+筛选：`status`、`include_discarded`（默认 false，与第 2 节“跨批次目录只含未废弃策略”口径一致；需要查看已废弃策略时显式传 true）、`purpose`、`category`（包含匹配）、`emotion`、`allow_speech`、`start_pose_id`、`end_pose_id`、`reversible`、`has_original_audio`、`has_asset`、`has_current_asset`、`group_id`、`prompt_check_status`、`batch_id`。
 
 摘要字段：`card_id`、`batch_id`、`batch_title`、`name`、`group_description`、`reason_preview`（最多 120 字）、`purpose`、`category`、`emotion`、`start_pose`（编号、名称、说明预览 120 字）、`end_pose`（同上）、`allow_speech`、`target_seconds`、`status`、`script_revision`、`reversible`、`original_audio`（是否有原声、类型、说明、来源）、`prompt_count`、`prompt_check`（状态、问题数）、`groups`（编号、名称、角色）、`asset_counts`（总数、当前版本数、当前版本已采用数）、`has_video`、`created_at`、`updated_at`。
 
@@ -337,7 +349,39 @@ MCP 写入必须复用现有素材策划的业务校验；不得为 MCP 另建�
 
 返回策划任务或检查任务的状态、模式、错误码、错误摘要、创建/结束时间、关联策略和结果计数；不返回完整请求封包、系统提示词或工具原始结果。
 
-#### 6.1.5 查询约束
+#### 6.1.5 `skill`
+
+读取当前生效的策划规则，供第三方 agent 在写提示词前对齐格式。本版本只有 `planning_rules` 一个 skill，不需要 `avatar_id`，纯只读。
+
+返回字段：
+
+| 字段 | 说明 |
+| --- | --- |
+| `skill_id` | 固定 `planning_rules`。 |
+| `name` | 规则名称，当前为直播素材首尾帧策划规则。 |
+| `rules_version` | 当前生效规则版本号，例如 `v0.5-planning-05-scene-h3-validation`。 |
+| `rules_digest` | 规则正文摘要值，用于判断两次读取之间规则是否变化。 |
+| `rules_token` | 服务端签发的读取凭证，**自本次返回起 20 分钟有效**；写提示词时必须回传。 |
+| `expires_at` | 凭证到期时间，ISO 8601 带时区。 |
+| `content` | 规则正文（Markdown，含策划技能与首尾帧模板），当前约 11KB，受 128KiB 结果上限约束。 |
+| `sections` | 章节索引，每项 `id`、`title`、`bytes`；需要精读时按章节定位。 |
+| `checks` | 程序会执行的硬校验清单，每项 `code`、`rule`、`path_hint`，与 `VALIDATION_FAILED` 的 `issues[].code` 对应。 |
+| `limits` | 本接口的硬限制：提示词 20000 字、单次提示词合计 20000 字、批次与策略时长 0.2～7 秒、生成 2～7 整数秒。 |
+| `updated_at` | 规则最近更新时间。 |
+
+`rules_token` 口径：
+
+- 服务端随机生成，不可猜、不可伪造，与 `skill_id`、`rules_version` 和签发时间绑定，不绑定调用方身份。
+- 20 分钟内可重复使用，不因单次调用消耗；过期后必须重新调用 `action=skill`。
+- 规则更新（`rules_version` 变化）时，此前签发的 token 立即失效。
+- 服务进程重启后已签发的 token 一并失效，客户端需重新读取 skill。
+- token 只用于证明“写提示词前读取过当前规则”，不授予其他权限，也不能替代 `expected_version`、`idempotency_key`。
+
+`checks` 至少覆盖当前 `fl2va-v1` 实际校验项：首行首尾帧对齐（Picture 1 为 0.00 秒、Picture 2 为 `target_seconds` 且两位小数）、只允许 Picture 1 和 Picture 2、三个有序字段 `integrated_multimodal_description`/`overall_soundscape`/`non_diegetic_music` 非空且不重复、主体只允许一个连续 `[Shot 1]`、必须含 `OUTFIT LOCKED`/`POSITION LOCKED`/`NO DIALOGUE`/`NO NARRATION`/`NO SINGING`/`NO BACKGROUND MUSIC`、必须连接 Picture 1 与 Picture 2 并在尾帧停稳、不得出现对白标签或角色参考标签、soundscape 必须含禁乐与 diegetic 标记、`non_diegetic_music` 只能为 `N/A`、不得残留模板占位符。
+
+返回的是对外可读的规则正文，不含系统提示词中的内部编排、返修指令、人设注入内容、密钥或其他人物场景数据。
+
+#### 6.1.6 查询约束
 
 - 列表是摘要，不返回提示词正文、完整 `process`、`constraints`、消息全文、检查明细和完整关联；完整内容用 `detail`。
 - `has_asset=true` 且 `has_current_asset=false` 表示只有旧版本或历史成品，不能声称当前版本已有可用视频。
@@ -359,9 +403,26 @@ MCP 写入必须复用现有素材策划的业务校验；不得为 MCP 另建�
 | `batch_id` | string | 批次/批量检查动作必填 | 批次编号。 |
 | `card_id` | string | 策略动作必填 | 策略编号。 |
 | `expected_version` | integer | 修改、状态、检查、生成必填 | 读取时得到的对象版本；冲突返回 `VERSION_CONFLICT`。 |
-| `idempotency_key` | string | 新建、发起对话、批量写入、生成必填 | 1～128 字；同一键同一请求重复调用返回原结果，不同请求返回冲突。 |
+| `rules_token` | string | 写提示词正文时必填 | 从 `query_materials` 的 `action=skill` 取得的读取凭证，20 分钟有效；缺失返回 `RULES_NOT_READ`，过期或规则已更新返回 `RULES_TOKEN_EXPIRED`。 |
+| `idempotency_key` | string | 新建、批量写入、生成必填 | 1～128 字；同一键同一请求重复调用返回原结果，不同请求返回冲突。 |
 | `dry_run` | boolean | 否 | 默认 false；为 true 时只校验和预览差异，不落库、不递增版本、不创建任务、不调用模型。 |
 | `payload` | object | 视动作而定 | 动作业务字段。 |
+
+**写提示词前必须先读规则**
+
+服务端无法观察调用方是否真正读过规则，因此用一次性签发的读取凭证约束：`query_materials` 的 `action=skill` 返回 `rules_token`，只从该响应中产生，20 分钟有效。**只有下列两个动作校验 token，其余动作一律不校验**：
+
+- `save_cards`：`cards[].script.prompt` 非空且与当前提示词内容不同，或提交 `extra_prompts`、`new_prompts`、`prompt_updates` 时。仅修改名称、理由等公共字段并原样回传提示词正文时不要求。
+- `edit_prompt`：新增提示词和任何行级修改都必须带。
+- 仅执行 `deletes` 的 `save_cards`，以及 `create_batch`、`update_batch`、`set_state`、`check_prompt`、`check_prompts`、`generate` 不要求。
+
+校验顺序：
+
+1. 未提供 `rules_token`，返回 `RULES_NOT_READ`，`message` 明确提示“请先调用 `query_materials` 的 `action=skill` 读取策划规则全文并获取 `rules_token`”，`retryable=false`，附 `action=skill` 的调用示例。
+2. token 不存在、已超过 20 分钟，或对应规则已被更新，返回 `RULES_TOKEN_EXPIRED`，同样提示重新读取；附当前 `rules_version` 和 `rules_digest`，不返回正文。
+3. token 校验通过后，才进入业务校验；两种失败都不落库、不递增版本。`dry_run` 同样检查，避免试运行通过、正式执行才发现。
+
+token 只在服务端内存/本地存储中签发和校验，不写入业务数据、不返回给其他调用方、不记入审计明文。
 
 所有写入必须：使用本机当前场景；遵守直播锁定；校验人物/场景归属；校验策略版本、批次状态和生成任务在途状态；失败整次回滚，不出现部分成功；不自动重试网络或模型错误。
 
@@ -369,7 +430,7 @@ MCP 写入必须复用现有素材策划的业务校验；不得为 MCP 另建�
 
 所有写动作都支持 `dry_run=true`，用于 agent 在真正保存前确认结果：
 
-- 只执行参数、姿态、时长、H3、版本、组兼容和状态流转校验，不写数据库、不递增版本、不创建批次/任务、不调用策划模型或 ComfyUI。
+- 只执行参数、姿态、时长、H3、版本、组兼容和状态流转校验，不写数据库、不递增版本、不创建批次/任务、不调用 ComfyUI。
 - 返回 `dry_run=true`、`valid`、`issues`；校验失败时 `isError=true`，错误结构与 5.6 相同。
 - 可预览差异时返回 `diff`：`{summary, changes:[{path, before, after}]}`。行级编辑预览到具体行，策略修改预览到字段。
 - `dry_run` 不绕过版本冲突、直播锁定、批次忙碌或在途任务检查，也不能用试运行结果冒充已保存。
@@ -381,7 +442,6 @@ MCP 写入必须复用现有素材策划的业务校验；不得为 MCP 另建�
 | --- | --- | --- |
 | `create_batch` | 新建策划批次 | `title`、`requirements`、`pose_ids`、`pose_notes`、`purposes`、`max_candidates`、`duration_min`、`duration_max`、`amplitude`、`tool` |
 | `update_batch` | 修改批次要求/参考姿态 | 同上，另需 `batch_id`、`expected_version` |
-| `send_turn` | 发起系统策划模型对话 | `text`、`mode`、`card_id`、`visible_card_ids` |
 | `save_cards` | 批量新建/修改/放弃策略，或修改完整策划案 | `cards`、`updates`、`deletes` |
 | `edit_prompt` | 新增提示词，或按行替换/插入/删除已有提示词 | `prompt_id`、`operation`、`line_no`、`expected_line`、`content`/`lines` 等，见 6.2.3 |
 | `set_state` | 策略状态流转 | `state`：`select`、`confirm`、`waiting`、`discard`、`restore` |
@@ -402,7 +462,7 @@ MCP 写入必须复用现有素材策划的业务校验；不得为 MCP 另建�
 | `start` | string | 批次 `pose_ids` 内的姿态编号 | 起始姿态。 |
 | `end` | string | 批次 `pose_ids` 内的姿态编号 | 结束姿态；衔接通常首尾不同。 |
 | `allow_speech` | boolean | 默认 true | 是否允许后续对口型；衔接用途通常 false。 |
-| `target_seconds` | number | 0.2～60，且在批次时长区间内 | 目标时长。 |
+| `target_seconds` | number | MCP 层 0.2～7，且在批次时长区间内 | 目标时长。底层 `Script` 模型仍为 0.2～60，本限制只在本接口生效；提交生成时必须是 2～7 整数秒，超出直接报错。 |
 | `reason` | string | ≤1000 字 | 推荐理由/选择依据，列表可摘要。 |
 | `group_id` | string | ≤64 字，可空 | 指定的已有视频组；必须属于当前人物且编排规则一致。 |
 | `process` | string | ≤4000 字；候选可空 | 动作过程。 |
@@ -470,17 +530,12 @@ MCP 写入必须复用现有素材策划的业务校验；不得为 MCP 另建�
 
 **`create_batch`**
 
-`payload`：`title`（1～100 字）、`requirements`（1～4000 字）、`pose_ids`（1～100 个当前场景合法、已绑定参考图且非链专用姿态）、`pose_notes`（按姿态编号的补充说明，每项≤1000 字，键必须属于 `pose_ids`）、`purposes`（`idle`/`transition`/`interaction`，至少一个）、`max_candidates`（1～10，默认 5）、`duration_min`/`duration_max`（0.2～60 秒，最小不大于最大）、`amplitude`（≤200 字）、`tool`（≤100 字）。
+`payload`：`title`（1～100 字）、`requirements`（1～4000 字）、`pose_ids`（1～100 个当前场景合法、已绑定参考图且非链专用姿态）、`pose_notes`（按姿态编号的补充说明，每项≤1000 字，键必须属于 `pose_ids`）、`purposes`（`idle`/`transition`/`interaction`，至少一个）、`max_candidates`（1～10，默认 5）、`duration_min`/`duration_max`（MCP 层 0.2～7 秒，最小不大于最大；超过 7 秒由本接口直接拒绝，不截断）、`amplitude`（≤200 字）、`tool`（≤100 字）。
 使用当前场景；不自动切换场景。返回新批次及版本。
 
 **`update_batch`**
 
 `payload` 同 `create_batch` 的可编辑 brief 字段；需要 `batch_id` 与 `expected_version`。保留既有消息和策略；修改参考姿态后，已生成策略的版本历史不改写，但后续确认、检查或生成会按当前参考图校验。批次正在策划时拒绝。
-
-**`send_turn`**
-
-`payload`：`text`（1～4000 字）、`mode`（`auto`、`edit_list`、`edit_one`、`recommend`、`expand`、`revise`、`discuss`）、`card_id`（`expand`/`revise`/`edit_one` 时必填）、`visible_card_ids`（≤20，当前页策略编号）。
-调用系统现有策划模型，行为与页面发送一致：同一服务同时只执行一个策划请求，不自动排队；返回 `job_id`，不等待模型完成。需 `idempotency_key`；重复提交返回原任务。真实模型配置缺失、供应商不支持或超时按现有错误返回。
 
 **`save_cards`**
 
@@ -492,8 +547,9 @@ MCP 写入必须复用现有素材策划的业务校验；不得为 MCP 另建�
 
 规则：
 
-- 这是系统策划模型最终业务输出的直接落库能力：新建策略按候选状态创建；修改保留旧版本；删除为放弃策略，保留历史和已有成品。
+- 这是第三方 agent 输出完整策略的直接落库能力：新建策略按候选状态创建；修改保留旧版本；删除为放弃策略，保留历史和已有成品。
 - 新增、修改、删除合计最多 10 条；新建不超过批次候选上限；批次策略总数最多 100；每策略提示词最多 100 条，每条≤20000 字。
+- 单次调用提交的提示词正文合计≤20000 字（`cards[].script.prompt`、`extra_prompts`、`new_prompts`、`prompt_updates` 全部相加），超出返回 `PAYLOAD_TOO_LARGE`。策略名称、理由、过程、约束等公共字段不计入该额度，但仍受 256KiB 请求体上限约束。实际效果是：一次可提交多条短文稿，但一次最多携带 1 份满长度的 20000 字文稿；需要多份长文稿时拆成多次 `save_cards`。
 - 新建策略可只填必填公共字段，`process`/`constraints`/`prompt` 暂空；本接口的确认、检查、生成前必须补齐动作过程、画面约束、生成提示词和视频组介绍。
 - 修改必须整份 `script` 覆盖，不能只传差异字段；设置 `new_prompts`/`prompt_updates` 时 `script` 必须与当前策略完全一致，只允许变更提示词。
 - 新建策略的 `references` 由当前批次参考姿态自动快照，不能通过 `script` 自定义参考图、姿态说明或图片版本；姿态自身说明仍由素材管理维护，MCP 只可写批次级 `pose_notes`。
@@ -505,7 +561,7 @@ MCP 写入必须复用现有素材策划的业务校验；不得为 MCP 另建�
 
 修改已有提示词时只允许按行局部编辑，**不接受整份 `content` 覆盖**；只有新增提示词（不传 `prompt_id`）才提交完整正文。
 
-公共字段：`prompt_id`（编辑已有必填）、`expected_version`（编辑已有必填）、`expected_prompt_revision`（编辑已有必填）、`operation`（编辑已有必填）。
+公共字段：`prompt_id`（编辑已有必填）、`expected_version`（编辑已有必填）、`expected_prompt_revision`（编辑已有必填）、`operation`（编辑已有必填）、`rules_token`（必填，来自 `action=skill`，20 分钟有效）。
 
 | `operation` | 作用 | 必填字段 |
 | --- | --- | --- |
@@ -524,7 +580,7 @@ MCP 写入必须复用现有素材策划的业务校验；不得为 MCP 另建�
 - 每次调用只做一种操作，整次原子；多处非连续修改分多次调用，每次使用最新 `expected_version` 和 `expected_prompt_revision`。
 - 成功后递增该提示词修订，首条提示词同步到 `script.prompt`，该策略提示词检查结论置为未检查；返回 `prompt_id`、`revision`、`line_count`、`changed_line_numbers`、`card_version`，不返回整份正文。
 - 新增提示词只提交完整 `content`，不带 `operation`，名称自动按“提示词N”生成；改名不在本接口范围。
-- `save_cards` 的 `prompt_updates` 用于系统策划模型整份结果，不作为手工局部编辑入口；手工只改一行必须用 `edit_prompt`。
+- `save_cards` 的 `prompt_updates` 用于第三方 agent 整份重写提示词（如重写整条视频文稿），不作为手工局部编辑入口；只改一行或一段必须用 `edit_prompt`。
 
 行内替换示例（只改第 5 行中的一处文字，其余内容不动）：
 
@@ -534,6 +590,7 @@ MCP 写入必须复用现有素材策划的业务校验；不得为 MCP 另建�
   "prompt_id": "prompt-1",
   "expected_version": 12,
   "expected_prompt_revision": 3,
+  "rules_token": "rt_9f2c...",
   "operation": "replace_text",
   "line_no": 5,
   "expected_line": "overall_soundscape: 室内环境音，无背景音乐。",
@@ -563,12 +620,21 @@ MCP 写入必须复用现有素材策划的业务校验；不得为 MCP 另建�
 **`generate`**
 
 `payload`：`prompt_id`（可选）、`batch_size`（1～100，默认 2）、`target_count`（1～100，可选）。
-把当前策略指定提示词提交到 ComfyUI 生成队列，按策略当前版本校验；有冲突或在途任务时按现有规则拒绝。需 `idempotency_key`；返回生成任务编号，不等待生成完成，不声称视频已生成。
+把当前策略指定提示词提交到 ComfyUI 生成队列。提交前按现有生产校验逐项检查，任一不通过即拒绝：
+
+- 策略已废弃时不能生成，需先恢复。
+- 参考图必须是当前批次快照；批次改过参考姿态后，旧策略需重新保存再生成。
+- 动作过程、画面约束、提示词、视频组介绍必须齐全，提示词必须通过当前规则的硬校验。
+- `target_seconds` 在本接口必须为 2～7 之间的整数秒；超过 7 秒、小于 2 秒或带小数一律直接拒绝并返回 `issues`（`DURATION_EXCEEDED`），不截断、不自动取整。该限制由 MCP 层执行，底层生成校验仍为 2～30 整数秒。
+- 同一提示词已在生成队列中时拒绝，队列已满（100 条）时拒绝。
+- 需要 `idempotency_key`；返回任务编号，不等待完成，不声称视频已生成。
+
+不要求策略先处于“已确认”或“待生成”状态；状态只影响页面按钮，接口以生产校验为准。若希望页面展示一致，仍建议先 `set_state confirm`。
 
 #### 6.2.4 写入返回
 
 - 新建/修改批次：返回最新批次对象和 `version`。
-- `send_turn`、`check_prompt`、`check_prompts`、`generate`：返回 `job_id` 和初始状态。
+- `check_prompt`、`check_prompts`、`generate`：返回 `job_id` 和初始状态。
 - `save_cards`：返回 `cards_created`、`cards_updated`、`cards_deleted`（编号和最新版本）及批次版本；新建策略附带首条提示词编号。
 - `edit_prompt`：编辑已有提示词时返回 `prompt_id`、`revision`、`line_count`、`changed_line_numbers`、`card_version`，不返回整份正文；新增提示词时额外返回新提示词编号。
 - `set_state`：返回最新策略对象和版本。
@@ -578,20 +644,19 @@ MCP 写入必须复用现有素材策划的业务校验；不得为 MCP 另建�
 | 对象/能力 | 可写内容 | 入口 |
 | --- | --- | --- |
 | 批次 | 标题、需求、参考姿态、逐姿态补充说明、用途、候选上限、时长区间、动作幅度、外部工具备注 | `create_batch`、`update_batch` |
-| 批次级姿态说明 | `pose_notes`：按姿态编号覆盖说明，每项≤1000 字；进入 planner 上下文和策略参考快照 | `create_batch`、`update_batch` |
+| 批次级姿态说明 | `pose_notes`：按姿态编号覆盖说明，每项≤1000 字；进入批次上下文和策略参考快照 | `create_batch`、`update_batch` |
 | 策略公共字段 | 名称、用途、分类、情绪、首尾姿态、允许说话、目标时长、推荐理由、指定组、动作过程、画面约束、首条提示词、视频组介绍、可反向元数据、原声元数据 | `save_cards` |
-| 提示词 | 新增全文；已有提示词按行替换、行内替换、插入、删除 | `edit_prompt`；`save_cards` 的 `new_prompts` / `prompt_updates` 仅用于模型整份结果 |
+| 提示词 | 新增全文；已有提示词按行替换、行内替换、插入、删除 | `edit_prompt`；`save_cards` 的 `new_prompts` / `prompt_updates` 用于第三方 agent 整份重写 |
 | 策略状态 | 选用、确认、待生成、放弃、恢复 | `set_state`、`save_cards.deletes` |
 | 检查 | 单策略检查/修复、批量检查 | `check_prompt`、`check_prompts` |
 | 生成 | 提交生成次数/目标数量 | `generate` |
-| 对话 | 发起系统策划模型对话 | `send_turn` |
 | 视频素材/视频组/成品关联 | 只读查询 | `query_materials`；不写入 |
 
 以下字段和对象**不可直接写入**，只能由对应业务流程产生：
 
 - 姿态自身的名称、说明、参考图及场景归属：由素材管理维护，MCP 只能读取和写批次级 `pose_notes`。
 - `script_revision`、`version`、`created_at`、`updated_at`、`simulation`、`references` 快照、`prompt_check` 结论、`prompt_format`、`confirmed_revision`、`import_group_id`、`reverse_group_id`、成品关联审核状态、视频媒体状态和启用状态。
-- 批次 `working`/`open` 状态由对话任务自动维护；策略 `review`/`imported` 由页面素材库上传和成品采用自动维护，不能通过 `set_state` 直接设置。
+- 批次 `working`/`open` 状态由页面对话任务自动维护；MCP 不发起对话，因此通过 MCP 新建的批次保持 `open`，不会进入 `working`。策略 `review`/`imported` 由页面素材库上传和成品采用自动维护，不能通过 `set_state` 直接设置。
 - 视频素材、视频组、成品关联、导入批次及其审核/采用/启用状态不可写。
 - 视频文件的物理删除、策略物理删除、提示词改名不在现有素材策划接口中，MCP 不提供。
 
@@ -602,7 +667,7 @@ MCP 写入必须复用现有素材策划的业务校验；不得为 MCP 另建�
 - 写入不自动触发模型重试、不自动生成视频、不自动启用素材、不自动修改其他批次或其他场景。
 - MCP 不提供物理删除策略或视频；`deletes` 和 `discard` 都是放弃并保留历史。
 - 当前系统没有单独的“提示词改名”“策略物理删除”“批次删除”接口，MCP 不新建绕过现有业务的能力。
-- 生成队列的暂停/恢复、删除任务、修改任务次数、顺序调整属于生产队列管理，不在本需求的两个工具内；如需由第三方 agent 管理，另行确认。
+- 生成队列的暂停/恢复、删除任务、修改任务次数、顺序调整属于生产队列管理，确定不开放给第三方 agent，也不在本需求的两个工具内，只保留页面操作。
 
 ## 7 关联关系口径
 
@@ -624,10 +689,11 @@ MCP 写入必须复用现有素材策划的业务校验；不得为 MCP 另建�
 
 ## 8 运行约束与审计
 
-- 本版本不做鉴权，任何能连接本机 MCP 服务的调用方都拥有本接口的查询和策划写入能力；交付和部署说明必须明确该风险，且不得把服务监听到非回环地址。
+- 本版本不做鉴权，接入固定为 stdio 本机子进程且不监听端口，任何能启动该进程的调用方都拥有本接口的查询和策划写入能力；交付和部署说明必须明确该风险，并说明不得额外包装成网络服务对外暴露。
 - 审计至少记录：调用时间、客户端自报标识（如有）、工具、动作、人物/场景、批次/策略、筛选条件摘要、结果数量、响应字节数、耗时、错误码。审计不记录完整提示词正文、视频路径、密钥或完整返回体。
+- 审计留存 30 天，到期清理；清理只删除审计记录，不影响业务数据。不做长期归档，也不提供审计导出。
 - 工具结果不得包含绝对路径、对象存储 key、数据库连接串、模型密钥、系统提示词全文、密码或环境变量值；本接口不接收视频文件，因此不存在上传路径回显。
-- 本版本无鉴权，默认按 MCP 服务级全局限流每分钟最多 60 次工具调用；批量检查和批量写入按 1 次调用计。客户端自报标识不能作为可靠限流依据。超出返回 `RATE_LIMITED`。
+- 本机调用为主，不设拒绝式限流。每分钟 600 次工具调用以内直接执行；超出该软阈值的请求按到达顺序排队等待，不返回限流错误、不丢弃请求。批量动作仍按每 20 项折算 1 次额度计算排队位置，避免大批量长期占位。排队不改变写入的原子性和锁顺序；客户端等待超时由其自行控制，服务端不因此判定业务失败。审计记录排队时长。
 - 写入按现有全局锁和批次锁执行；读取不持有写锁，不阻塞策划、生成或播放。
 - 控制服务不可用时返回 `BACKEND_UNAVAILABLE`，不返回缓存旧结果冒充当前数据。
 - 模拟模式仍可读写模拟批次和策略，但必须返回 `simulation=true`；生成按现有模拟边界处理，不得把模拟结果说成真实视频。
@@ -636,25 +702,58 @@ MCP 写入必须复用现有素材策划的业务校验；不得为 MCP 另建�
 
 本轮只验收需求设计，不验收实现。授权开发后至少覆盖：
 
-1. 标准 MCP 客户端能发现且只发现两个工具；本机无鉴权即可调用查询和写入，非回环地址不可访问。
+1. 标准 MCP 客户端以 stdio 子进程启动服务后能发现且只发现两个工具；本机无鉴权即可调用查询和写入；服务不监听任何网络端口，本机其他进程无法通过端口直接调用。
 2. `query_materials` 的 `scopes`、`context` 正确隔离人物/场景；上下文含人设、场景、姿态完整说明、补充说明和库存摘要。
 3. 批次、策略、历史版本、视频组、视频素材、生成任务列表分别按编号、姿态、分类、关键词、状态、用途、情绪、时间、关联条件筛选；默认字段符合“名称、介绍、基本参数”，姿态含说明预览。
 4. 策略详情读取完整策划案全部字段、姿态完整说明及来源、指定提示词正文、检查结论、组和成品关联；超过 8 条或 128KiB 时按编号缩小且不截断。
 5. 历史版本列表和详情读取旧剧本、旧提示词和旧参考姿态，不伪造成当前版本。
 6. 视频组/素材详情读取成员、策略关联、当前/旧版本判断、媒体/口型/检查/启用/原声/反向状态；不返回路径和媒体字节。
-7. `create_batch` / `update_batch` 遵守当前场景、brief 限制、姿态补充说明和版本冲突。
-8. `send_turn` 复用现有策划模型流程，幂等、并发、超时和失败分类正确。
-9. `save_cards` 能新建、修改、放弃策略及新增/修改提示词；任一非法项整次回滚；份额、姿态、时长、H3、组兼容、可反向、原声和版本校验与页面一致。
+7. `create_batch` / `update_batch` 遵守当前场景、brief 限制、姿态补充说明和版本冲突；时长超过 7 秒由 MCP 层直接报错，不截断，且不影响页面既有行为。
+8. 本接口不发起系统策划模型对话、不写批次消息；`create_batch` 新建批次保持 `open`，批次详情消息只读；第三方 agent 读取 `context`、批次和策略后，用 `save_cards` 独立完成从需求到策略的产出。
+9. `save_cards` 能新建、修改、放弃策略及新增/修改提示词；任一非法项整次回滚；份额、姿态、组兼容、可反向、原声和版本校验与页面一致；时长除本接口 7 秒上限外与页面一致。
 10. `edit_prompt` 的行级替换、行内替换、插入、删除均只改目标行，其他行逐字符保留；行号或期望文本过期返回 `LINE_MISMATCH`，多处匹配返回 `AMBIGUOUS_MATCH`，H3 不完整返回 `VALIDATION_FAILED`；成功后检查结论失效并同步首条提示词。`set_state`、`check_prompt`、`check_prompts` 与页面行为一致；检查结果不冒充实际视频通过。
 11. `query_materials` 不提供导出，页面导出不受影响；`generate` 只返回生成任务，不冒充已生成视频，也不新建视频素材。
 12. 跨人物、跨场景、非当前场景写入、直播锁定、批次忙碌、生成在途、未知编号、已移除对象均返回明确错误，不混合写入。
 13. 每次读取前后核对数据库无意外新增或修改；旧策略读取不生成提示词记录或修订。
-14. 审计记录完整且不含正文、路径、密钥；模拟模式标记正确；限流、控制服务不可用和超大结果返回对应错误码。
+14. 审计记录完整且不含正文、路径、密钥，留存 30 天后可清理；模拟模式标记正确；超过每分钟 600 次时请求排队而不报错；控制服务不可用和超大结果返回对应错误码。
 15. 所有写动作的 `dry_run` 都不产生任何数据变化、版本递增、任务或模型调用；返回校验结果和可用的差异预览。
 16. `VALIDATION_FAILED` 返回可定位的 `issues`，包含字段或行路径；`LINE_MISMATCH` 和 `AMBIGUOUS_MATCH` 返回行号及期望/实际信息。
+17. `action=skill` 返回当前规则正文、`rules_version`、`rules_digest`、`rules_token` 和 `expires_at` 及硬校验清单；连续读取会得到不同 token，同一 token 在 20 分钟内可重复使用。
+18. 未读规则直接写提示词返回 `RULES_NOT_READ` 并提示先调用 `action=skill`；token 超过 20 分钟或规则更新后返回 `RULES_TOKEN_EXPIRED`；两者都不落库、不进入业务校验，`dry_run` 同样拦截；不涉及提示词正文的写入不受影响。
+19. 请求体超过 256KiB 或单次提示词合计超过 20000 字返回 `PAYLOAD_TOO_LARGE`，拆分后可正常写入。
 
-## 10 待确认事项
+## 10 已确认事项
 
-1. MCP 传输方式：优先本机 stdio；是否同时提供仅回环监听的 HTTP 传输。
-2. 是否把 ComfyUI 队列管理（暂停/恢复、删除任务、改次数、调整顺序）也开放给第三方 agent；本文暂未纳入。
-3. 服务级全局限流阈值和审计留存期限是否采用本文默认值。
+本节记录 2026-10-29 讨论确认的结论，本文不再保留待确认项。
+
+1. **传输方式**：仅 stdio 本机子进程，不提供 HTTP/SSE，不监听任何端口。多人使用的具体形态不再考虑，也不在本文预留网络传输或多人设计。
+2. **鉴权**：维持完全不实现，与仅 stdio 的接入方式配套；交付说明须标注“仅限本机可信环境”。
+3. **ComfyUI 队列管理**（暂停/恢复、删除任务、改次数、调整顺序）：确定不开放给第三方 agent，仍只在页面操作；MCP 仅保留 `generate` 提交，也不作为后续候选。
+4. **审计**：审计留存 30 天，到期清理，不做长期归档，也不提供审计导出；限流口径见第 9 条。
+5. **策略列表已废弃口径**：`include_discarded` 默认 false，与“跨批次目录只含未废弃策略”一致，需要时显式传 true。
+6. **`context` 的参数归属**：`context` 与 `detail` 共用 `detail_options`，本版本 `context` 只使用 `include_inventory`。
+7. **不发起系统策划模型对话**：原 `send_turn` 动作取消，写入动作由 9 个减为 8 个。策划由第三方 agent 自行完成，本接口只读上下文、写回结果，不调用系统策划模型，也不写批次对话消息；相应不再有策划任务的并发与排队约束。
+8. **新增规则读取（skill）**：`query_materials` 增加 `action=skill`，返回当前策划规则正文、`rules_version`、`rules_digest` 和程序硬校验清单，并签发 **20 分钟有效的 `rules_token`**。写提示词正文的动作必须带该 token：未带返回 `RULES_NOT_READ` 并提示先读取 skill；token 过期或规则已更新返回 `RULES_TOKEN_EXPIRED`。这是带时效的读取凭证，不能证明调用方逐字读过正文，但能保证写之前最近一次读取有效。
+9. **限流改为排队**：从 60 次/分拒绝改为 600 次/分软阈值，超出按到达顺序排队，不返回 `RATE_LIMITED`，客户端自行控制等待超时。
+10. **单次提交量限制**：请求体 ≤256KiB，单次提交的提示词正文合计 ≤20000 字，超出返回 `PAYLOAD_TOO_LARGE`；公共字段不计入该额度。避免一次传入十几份长文稿导致超时和回滚。
+11. **`generate` 前置条件按实际实现写明**：策略未废弃、参考图为当前快照、四项内容齐全、硬校验通过、时长 2～7 整数秒、同一提示词不在队列、队列未满 100；不要求先“已确认”。
+12. **时长上限 7 秒仅在 MCP 层校验**：本接口对批次时长区间、`script.target_seconds` 和生成时长限制为 0.2～7 秒（生成 2～7 整数秒），超过直接报错。不改后端 `Brief`/`Script` 模型和生成校验，页面行为保持原样（0.2～60、生成 2～30）；本项不写回业务全局规则。
+13. **保留检查修复**：`check_prompt` 的 `repair=true` 继续可用，修复阶段调用系统内检查修复能力。该能力属于检查流程，不属于被取消的策划对话，不视为恢复 `send_turn`。
+
+## 11 实现状态（2026-10-29）
+
+| 组成 | 位置 | 说明 |
+| --- | --- | --- |
+| 业务实现 | `backend/mcp_api.py` | `/api/mcp/query`、`/api/mcp/write` 两个路由；规则凭证、查询、写入、行级编辑和试运行 |
+| stdio 桥 | `backend/mcp_stdio.py` | `python -m backend.mcp_stdio`，JSON-RPC、工具清单、令牌获取和转发；不监听端口 |
+| 路由注册 | `backend/main.py` | `create_mcp_router(service, planning, comfy_queue)` |
+| 回归测试 | `tests/test_mcp_api.py` | 10 项通过；策划专项 60 项通过 |
+
+已实现：两个工具与全部 14 个动作、`rules_token` 20 分钟凭证、`dry_run`、版本冲突、结构化错误、接口层 7 秒限制、单次提示词合计 20000 字、审计日志。
+
+尚未实现或未验证：
+
+- 600 次/分软阈值目前不做强制排队计数，服务端按调用顺序直接处理；真实高频排队行为未压测。
+- 审计当前写入控制服务运行日志，30 天清理依赖既有日志保留策略，未单独实现审计表。
+- 真实 MCP 客户端（Claude Desktop 等）会话、真实 ComfyUI 生成回读、真实模型检查与修复未验收。
+- 视频组详情中的 `planning_refs` 复用库存摘要，字段少于第 6.1.3 节理想口径，属于实现简化，待后续对齐。

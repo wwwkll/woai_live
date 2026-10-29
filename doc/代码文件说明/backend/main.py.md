@@ -1,5 +1,9 @@
 # main.py
 
+## 素材策划 MCP 接口（2026-10-29）
+
+在ComfyUI路由之后注册`create_mcp_router(service, planning, comfy_queue)`，新增`POST /api/mcp/query`与`POST /api/mcp/write`，业务实现在`backend/mcp_api.py`，stdio桥为`backend/mcp_stdio.py`。这两个路由沿用本文件的Host/Origin检查与控制令牌，不额外监听端口，也不新增鉴权。依据[素材策划MCP接口需求](../../版本/v0.5/业务需求/素材策划MCP接口需求.md)，专项`tests/test_mcp_api.py`。
+
 ## 当前多提示词行为（2026-10-27）
 
 新增提示词新增/独立编辑、单策划一致性检查与同批次多选后台检查API，全部复用原控制鉴权与业务异常处理。export 与 import-batch 支持 prompt_version_id；缺省兼容原入口，实际校验与后台生命周期交由 Planning/planning_variants。

@@ -142,6 +142,8 @@ def create_app(config=None, background=True):
     app.state.planning = planning
     app.state.comfy_queue = comfy_queue
     app.include_router(comfy_router(comfy_queue))
+    from .mcp_api import create_mcp_router
+    app.include_router(create_mcp_router(service, planning, comfy_queue))
     app.state.token = token
     app.state.runtime_error = None
     app.state.workbench_launcher = WorkbenchLauncher(ROOT)
