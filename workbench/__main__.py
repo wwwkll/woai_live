@@ -31,6 +31,9 @@ from .activation import serve_activation
 from .streaming import StreamOutput
 from . import overlay as overlay_style
 
+IDLE_POSE_SECONDS = 60  # 同一姿态连续待机时长上限，达到后优先换到可返回的相邻姿态
+IDLE_POSE_RUNS = 20  # 同一姿态连续待机片段数上限，与时长上限先到者生效
+
 
 class Frames(QQuickImageProvider):
     def __init__(self):
@@ -118,6 +121,8 @@ class Bridge(QObject):
         self.last_idle = None
         self.idle_recent = []
         self.idle_use = {}
+        self.idle_pose_runs = 0
+        self.idle_pose_seconds = 0.0
         self.idle_started = None
         self.pending_media = None
         self.next_media = None
@@ -508,6 +513,8 @@ class Bridge(QObject):
             if self.epoch != session['epoch']:
                 self.epoch = session['epoch']
                 self.idle_recent, self.idle_use = [], {}
+                self.idle_pose_runs = 0
+                self.idle_pose_seconds = 0.0
                 self.idle_pose = session.get('cursor')
             if not self.idle_clip:
                 self.start_idle()
@@ -524,6 +531,8 @@ class Bridge(QObject):
             self.epoch = session['epoch']
             self.task_id = self.idle_clip = self.pending_media = self.last_idle = None
             self.idle_recent, self.idle_use = [], {}
+            self.idle_pose_runs = 0
+            self.idle_pose_seconds = 0.0
             self.loading = False
             self.idle_pose = session['cursor']
         self.player.start_session((self.state.get('session') or {}).get('id'))
@@ -843,6 +852,8 @@ class Bridge(QObject):
             return
         self.drop_idle_prefetch()
         self.idle_clip = None
+        self.idle_pose_runs = 0
+        self.idle_pose_seconds = 0.0
         self.video_mode = 'task'
         self.video.open(path)
 
@@ -888,6 +899,8 @@ class Bridge(QObject):
         self.staged_ready_flag = False
         self.idle_clip = None
         self.idle_started = None
+        self.idle_pose_runs = 0
+        self.idle_pose_seconds = 0.0
         self.video_mode = 'task'
         old.stop()
         self.opening_media = None
@@ -968,6 +981,28 @@ class Bridge(QObject):
         except Exception:
             failed_load()
 
+    def idle_rotations(self, pose, options):
+        """从当前姿态出发、终点有稳定待机且能回到当前姿态的过渡片段。"""
+        clips = self.state.get('idle_clips', [])
+        stable = {c.get('start') for c in clips if c.get('start') and c.get('start') == c.get('end')}
+
+        def returns(clip):
+            queue, seen = deque([clip['end']]), {clip['end']}
+            while queue:
+                node = queue.popleft()
+                for other in clips:
+                    if other.get('start') != node:
+                        continue
+                    if other.get('end') == pose:
+                        return True
+                    if other.get('end') not in seen:
+                        seen.add(other['end'])
+                        queue.append(other['end'])
+            return False
+
+        return [c for c in options if c['start'] != c['end'] and c['end'] != pose
+                and c['end'] in stable and returns(c)]
+
     def choose_idle(self, pose, last_idle, recent):
         clips = self.state.get('idle_clips', [])
 
@@ -992,9 +1027,20 @@ class Bridge(QObject):
             if not target_options:
                 # 目标出口比避重优先；允许重复上一段过渡，避免在别的姿态间反复游走。
                 target_options = [c for c in here if c['end'] == target_pose]
+        # 同一姿态的稳定片段再多，也不能永久困在这一姿态：达到时长或段数上限后主动走可返回的过渡。
+        rotations = self.idle_rotations(pose, options)
+        rotating = bool(rotations and not target_options
+                        and (self.idle_pose_seconds >= IDLE_POSE_SECONDS
+                             or self.idle_pose_runs >= IDLE_POSE_RUNS))
         preferred = self.state.get('initial_idle')
         if target_options:
             options = target_options
+        elif rotating:
+            options = rotations
+            quiet = [c for c in options if c.get('has_original_audio') is False
+                     and c.get('original_audio_source') in ('manual', 'no_track')]
+            if quiet:
+                options = quiet
         else:
             if preferred and not recent:
                 # 会话开始时优先播放后台选择的初始待机动作，之后仍按实时避重编排。
@@ -1022,7 +1068,7 @@ class Bridge(QObject):
             cost = lambda a: (a['start'] != a['end'], a['duration'])
         clip, trace = choose_grouped(options, identities, usage, recent, random,
             cost=cost, target=3.0, scoring=self.state.get('selection_weights'),
-            prefer_stable=False, prefer_quiet=True)
+            prefer_stable=False, prefer_quiet=not rotating)
         return {**clip, 'selection_id': uuid.uuid4().hex, 'choice': trace}
 
     def start_idle(self):
@@ -1070,6 +1116,10 @@ class Bridge(QObject):
                 usage = (self.state.get('session') or {}).get('usage', {})
                 self.idle_use[clip['id']] = max(self.idle_use.get(clip['id'], 0), usage.get(clip['id'], 0)) + 1
                 self.idle_recent = (self.idle_recent + [clip['id']])[-3:]
+                self.idle_pose_runs = self.idle_pose_runs + 1 if clip['end'] == self.idle_pose else 0
+                self.idle_pose_seconds = (self.idle_pose_seconds + clip['duration']
+                                          if clip['end'] == self.idle_pose else 0.0)
+                # 姿态在片段完整播放后由 video_tick 更新，避免过渡中断时提前换姿态。
                 if self.connection:
                     self.request('/playback/idle', 'POST', {'epoch': self.epoch, 'asset_id': clip['id'],
                         'start': clip['start'], 'end': clip['end'], 'duration': clip['duration'],

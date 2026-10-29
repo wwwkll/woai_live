@@ -850,6 +850,35 @@ def test_workbench_idle_skips_dead_end_and_repeats_only_legal_path(client, monke
         app.processEvents()
 
 
+def test_workbench_idle_rotates_pose_after_full_round():
+    import workbench.__main__ as wb
+    bridge = wb.Bridge.__new__(wb.Bridge)
+    bridge.state = {'idle_clips': [
+        {'id': 'idle-p1', 'start': 'P', 'end': 'P', 'duration': 3, 'purpose': 'idle'},
+        {'id': 'idle-p2', 'start': 'P', 'end': 'P', 'duration': 3, 'purpose': 'idle'},
+        {'id': 'to-q', 'start': 'P', 'end': 'Q', 'duration': 1.2, 'purpose': 'transition'},
+        {'id': 'idle-q', 'start': 'Q', 'end': 'Q', 'duration': 3, 'purpose': 'idle'},
+        {'id': 'to-p', 'start': 'Q', 'end': 'P', 'duration': 1.2, 'purpose': 'transition'}],
+        'asset_labels': {}, 'session': {'usage': {}}, 'selection_weights': None}
+    bridge.pending_media = bridge.staged_video = None
+    bridge.next_ready = False
+    bridge.idle_use = {}
+    bridge.idle_pose_runs = wb.IDLE_POSE_RUNS - 1
+    bridge.idle_pose_seconds = 0
+    clip = bridge.choose_idle('P', 'idle-p1', ['idle-p1'])
+    # 还没播满一轮时继续在同一姿态的待机片段间切换。
+    assert clip['start'] == clip['end'] == 'P'
+    bridge.idle_pose_runs = wb.IDLE_POSE_RUNS
+    clip = bridge.choose_idle('P', 'idle-p1', ['idle-p1'])
+    # 播满20段后走可返回的过渡，去另一姿态的稳定待机，而不是永久困在P。
+    assert clip['id'] == 'to-q' and clip['end'] == 'Q'
+    bridge.idle_pose_runs = 0
+    bridge.idle_pose_seconds = wb.IDLE_POSE_SECONDS
+    clip = bridge.choose_idle('P', 'idle-p1', ['idle-p1'])
+    # 或累计播放满60秒后同样轮换，两者先到者生效。
+    assert clip['id'] == 'to-q' and clip['end'] == 'Q'
+
+
 def test_timestamp_migration_changes_only_three_mysql_columns(monkeypatch):
     import importlib
     from types import SimpleNamespace
