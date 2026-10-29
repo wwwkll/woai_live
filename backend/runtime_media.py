@@ -20,6 +20,7 @@ from PIL import ImageOps
 
 from .adapters import resample_wav
 from .generation import PerformanceEngine
+from .speech_repair import SpeechRepairError
 from .media import probe
 from .source_audio import attach_playback_audio
 from .mimo_tts import validate_voice
@@ -268,7 +269,7 @@ def pad_result_tail(data, timeline):
 
 
 def prepare_performance(request, snapshot, assets, pools, tts, store, cancelled, report, audio=None,
-                        fit_speed_max=1.3):
+                        fit_speed_max=1.3, repair=None):
     assets = copy.deepcopy(assets)
     corrections = []
     started = time.monotonic()
@@ -287,16 +288,17 @@ def prepare_performance(request, snapshot, assets, pools, tts, store, cancelled,
     report('assets.probe', {'duration_ms': round((time.monotonic() - started) * 1000, 3)})
     performance = PerformanceEngine(SpeechModels(tts, snapshot, report), store).generate(
         request, assets, pools, cancelled, minimize_tail=True, report=report,
-        precomputed=[audio] if audio is not None else None, fit_speed_max=fit_speed_max)
+        precomputed=[audio] if audio is not None else None, fit_speed_max=fit_speed_max, repair=repair)
     timeline = performance['plan']
     timeline['degraded'].extend(corrections)
     return performance, assets
 
 
 def render_performance(request, snapshot, assets, pools, tts, lips, store, cache_root,
-                       cancelled=lambda: False, report=lambda *args: None, fit_speed_max=1.3):
+                       cancelled=lambda: False, report=lambda *args: None, fit_speed_max=1.3,
+                       repair=None, audio=None):
     performance, assets = prepare_performance(request, snapshot, assets, pools, tts, store, cancelled, report,
-                                              fit_speed_max=fit_speed_max)
+                                              fit_speed_max=fit_speed_max, repair=repair, audio=audio)
     timeline = performance['plan']
     cache_root = Path(cache_root)
     cache_root.mkdir(parents=True, exist_ok=True)
@@ -376,7 +378,7 @@ def prepare_speech(request, snapshot, tts, store, cancelled=lambda: False,
 
 def stream_performance(request, snapshot, assets, pools, tts, lips, store, cache_root,
                        cancelled=lambda: False, report=lambda *args: None, prepared_audio=None,
-                       fit_speed_max=1.3):
+                       fit_speed_max=1.3, repair=None):
     """逐自然句生成并立即发布，句末始终回到预留姿态；API仍为逐句文件输入。
 
     云端TTS不再与本地MuseTalk争用同一台机器，下一句的TTS和底片编码可在上一句
@@ -445,9 +447,22 @@ def stream_performance(request, snapshot, assets, pools, tts, lips, store, cache
             sentence = replace(request, segments=[segment], seed=request.seed + index, previous_asset_id=previous,
                                start=pose, recent=tuple(recent), usage=tuple(sorted(usage.items())),
                                return_to_end=index == len(request.segments) - 1 and request.return_to_end)
+            try:
+                if not hasattr(lips, 'start_stream'):
+                    result = render_performance(sentence, snapshot, assets, pools, tts, lips, store, cache_root,
+                                                cancelled, sentence_report, fit_speed_max=fit_speed_max,
+                                                repair=repair, audio=speech_audio)
+                else:
+                    result, checked = prepare_performance(sentence, snapshot, assets, pools, tts, store, cancelled,
+                                                          sentence_report, audio=speech_audio,
+                                                          fit_speed_max=fit_speed_max, repair=repair)
+            except (SpeechRepairError, InterruptedError) as exc:
+                if index == 0 or (isinstance(exc, InterruptedError) and cancelled()):
+                    raise
+                # 不改已发布PTS，也不取消先前可播放的口型；排空后按实际消费失败收尾。
+                yield {'kind': 'generation_failed', 'index': index, 'error': str(exc)}
+                break
             if not hasattr(lips, 'start_stream'):
-                result = render_performance(sentence, snapshot, assets, pools, tts, lips, store, cache_root,
-                                            cancelled, sentence_report, fit_speed_max=fit_speed_max)
                 timeline = result['plan']
                 lip_assets = [s['asset_id'] for s in timeline['segments']]
                 recent = (recent + lip_assets)[-3:]
@@ -459,9 +474,6 @@ def stream_performance(request, snapshot, assets, pools, tts, lips, store, cache
                 offset += result['plan']['end_pts']
                 previous = result['plan']['segments'][-1]['asset_id']
                 continue
-            result, checked = prepare_performance(sentence, snapshot, assets, pools, tts, store, cancelled,
-                                                  sentence_report, audio=speech_audio,
-                                                  fit_speed_max=fit_speed_max)
             timeline = result['plan']
             lip_assets = [s['asset_id'] for s in timeline['segments']]
             recent = (recent + lip_assets)[-3:]

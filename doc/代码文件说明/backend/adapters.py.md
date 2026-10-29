@@ -1,5 +1,9 @@
 # adapters.py
 
+## 实际语音超长返修
+
+`decision_messages`仅当snapshot含`speech_duration_feedback`时，把反馈加入user上下文并在既有system规则之后局部追加`DURATION_REPAIR_RULE`，重复内容不追加。普通请求不增加该协议；原SYSTEM、READ_COMMENT_RULE、默认及数据库自定义正文保持原样。反馈要求只返回原目标段号，区分组模式自主重选／改写和链模式固定路径仅改写；仍使用原DeepSeek请求及完整目录预算。返修业务校验在speech_repair.py，测试见test_speech_repair；真实语义待验收。
+
 当前直播协议版本v0.5-07-tts-instruct。原SYSTEM正文及READ_COMMENT_RULE保持；decision_messages在核心模板之后、人设之前仅追加TTS_INSTRUCT_RULE，完整相同内容不重复追加，自定义存储正文不变。上下文tts_voice_style来自冻结voice_params.instruct；actions继续提供组情绪和介绍。validate_decision允许可选tts_instruct，存在时须为1～180字非空文本，旧四字段/before结构兼容。MockModels.speech接受该参数但不模拟真实听感。测试见test_prompts/test_multi_action/test_mimo_tts；真实模型和目标机待验收。旧请求重建也追加当前辅助协议，历史完整请求记录不重写。
 
 直播默认版本现为v0.5-06-read-comment：READ_COMMENT_RULE在原SYSTEM正文之后追加，要求reply先用“弹幕说：”引出当前text原文，再按原规则回答；只引出一次，均写入segments.text，skip仍为空。自定义/任务冻结模板优先，未在decision_messages中强加规则；模拟替身保持原行为。tests/test_prompts.py验证追加与历史保留；真实模型朗读待验收。依据[需求](../../版本/v0.5/业务需求/回应弹幕样式与朗读需求.md)。下方v0.5-05说明为场景接入的此前基础版本。

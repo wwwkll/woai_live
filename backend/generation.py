@@ -3,7 +3,8 @@ import io
 import time
 from dataclasses import dataclass
 from .adapters import MockModels
-from .choreography import plan, split_speech, silent_prefix, FRAME_TICKS, PlanError
+from .speech_repair import SpeechRepairError
+from .choreography import plan, split_speech, silent_prefix, FRAME_TICKS, PlanError, SpeechCapacityError
 
 
 @dataclass(frozen=True)
@@ -28,7 +29,7 @@ class PerformanceEngine:
         self.models, self.store = models, store
 
     def generate(self, request, assets, pools, cancelled=lambda:False, minimize_tail=False, report=lambda *args: None,
-                 precomputed=None, fit_speed_max=1.3):
+                 precomputed=None, fit_speed_max=1.3, repair=None):
         count, segments = 0, []
         for index, segment in enumerate(request.segments):
             if cancelled():
@@ -57,12 +58,57 @@ class PerformanceEngine:
                 for p in prefix:
                     recent.append(p['asset_id'])
                     usage[p['asset_id']] = usage.get(p['asset_id'], 0) + 1
-                local = plan(assets, pools, pose, request.end, segment['sample_count']/48000,
-                             request.seed + index, chains=request.chains, **segment['action'], emotion=segment.get('emotion'),
-                             recent=tuple(recent), usage=tuple(sorted(usage.items())),
-                             minimize_tail=minimize_tail, previous_asset_id=previous,
-                             scoring=request.scoring, fit_speed_max=fit_speed_max,
-                             return_to_end=request.return_to_end and index == len(segments) - 1)
+                active_chains = request.chains
+                while True:
+                    if cancelled():
+                        if getattr(repair, 'pending', {}).get(segment['id']) is not None:
+                            raise SpeechRepairError('时长返修超过准备期限或已取消')
+                        raise InterruptedError('时长匹配时表演请求已取消')
+                    try:
+                        local = plan(assets, pools, pose, request.end, segment['sample_count']/48000,
+                                     request.seed + index, chains=active_chains, **segment['action'], emotion=segment.get('emotion'),
+                                     recent=tuple(recent), usage=tuple(sorted(usage.items())),
+                                     minimize_tail=minimize_tail, previous_asset_id=previous,
+                                     scoring=request.scoring, fit_speed_max=fit_speed_max,
+                                     return_to_end=request.return_to_end and index == len(segments) - 1)
+                        break
+                    except SpeechCapacityError as exc:
+                        if repair is None:
+                            raise
+                        if segment['action'].get('chain_id'):
+                            # 首次容量不足时的实际节点成员永久锁定；缩写后不重新评分换片。
+                            locked = []
+                            for chain in active_chains:
+                                chain = dict(chain)
+                                if chain['id'] == segment['action']['chain_id']:
+                                    chain['_locked_asset_ids'] = [next(p['asset_id'] for p in exc.reference_plan['segments']
+                                        if p.get('chain_node') == node) for node in range(len(chain['nodes']))]
+                                locked.append(chain)
+                            active_chains = tuple(locked)
+                        original = {k: v for k, v in segment.items() if k in
+                                    ('id', 'text', 'emotion', 'action', 'before', 'tts_instruct')}
+                        revised = repair(original, exc, assets)
+                        if cancelled():
+                            raise SpeechRepairError('拒绝迟到的时长返修结果')
+                        old_samples = segment['sample_count']
+                        obj, samples = segment['audio'], old_samples
+                        if any(revised.get(k) != original.get(k) for k in ('text', 'emotion', 'tts_instruct')):
+                            try:
+                                wav, samples = self.models.speech(revised['text'], request.voice, revised['emotion'], **(
+                                    {'tts_instruct': revised['tts_instruct']} if 'tts_instruct' in revised else {}))
+                            except Exception as error:
+                                raise SpeechRepairError('时长返修后的语音合成失败；未自动重发') from error
+                            if cancelled():
+                                raise SpeechRepairError('拒绝迟到的返修语音')
+                            obj = self.store.put(io.BytesIO(wav), 30 * 1024**2)
+                        segment.clear()
+                        segment.update(revised, audio=obj, sample_count=samples, audio_start=0)
+                        count += samples - old_samples
+                accepted = getattr(repair, 'accepted', None)
+                if accepted:
+                    accepted({k: v for k, v in segment.items() if k in
+                              ('id', 'text', 'emotion', 'action', 'before', 'tts_instruct')},
+                             segment['sample_count'], local)
                 local_jobs = split_speech(local, [segment['sample_count']])
                 speech_start = offset + prefix_ticks + local['speech_start']
                 if first_speech is None:

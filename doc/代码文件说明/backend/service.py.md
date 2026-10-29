@@ -1,5 +1,11 @@
 # service.py
 
+## 实际语音超长返修
+
+prepare为每条回复创建共享两次额度的SpeechDurationRepair，使用原LLM、问题、冻结快照及记忆，透传模拟与真实逐句生成。audit保存duration_repairs业务历史和speech_repair中文状态；完整反馈及请求消息不进入普通事件，成功请求写model_call并标purpose=speech_duration_repair。取消／结束在返修边界拒收，终态不写迟到记录；finish_task同步失败／取消提示。
+
+seal_failed_generation只封口已有可播放chunks并记录generation_error；先前口型继续完成，消费至原计划出口后acknowledge将任务标为failed，记忆只含实际消费段并标complete=false，会话及后续队列继续。首句返修失败不触发默认素材库故障；真实媒体故障仍走原fault。依据[方案](../../版本/v0.5/技术方案/语音超长反馈与重新生成方案.md)。test_speech_repair覆盖任务／记忆收尾，真实效果待验收。
+
 ## CPU/GPU媒体流水线（2026-10-27）
 
 媒体处理改为两级流水线，覆盖旧"pipeline单线程串行"描述：`pipeline`线程只串行执行CPU段（reversing派生prepare、白平衡分析/复检、转码、代理落库），口型缓存prepare连同发布事务封装为闭包移交`gpu_pipeline`，由新增`gpu_thread`单线程串行执行；MuseTalk单卡约束不变，一次只prepare一条。CPU段交出GPU任务后立即处理下一条队列任务，上一条的发布、自动检查、停止确认与对账由`PostGpuCheck`尾段在GPU完成后回到CPU流水线执行（`_post_media_check`为直通与尾段共用）。`process_media`返回True表示已交GPU待尾段，False表示本条已完整结束；白平衡跳过缓存或模拟模式仍走直通路径。

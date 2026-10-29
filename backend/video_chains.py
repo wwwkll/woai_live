@@ -8,7 +8,7 @@ from .schemas import Strict
 from .database import Entity, dump
 from .video_groups import group_key
 from .selection import choose_grouped
-from .choreography import PlanError
+from .choreography import PlanError, SpeechCapacityError
 
 
 class ChainPlanError(PlanError):
@@ -112,6 +112,13 @@ def plan_chain(chain, assets, start, end, duration, seed, recent=(), usage=(), s
         raise PlanError('视频链不可用：' + check['errors'][0]['message'])
     available = chain_assets(assets)
     layers = [[a for a in available if group_key(a) in n['group_ids']] for n in chain['nodes']]
+    locked = chain.get('_locked_asset_ids')
+    if locked is not None:
+        if len(locked) != len(layers):
+            raise PlanError('视频链锁定路径与节点不一致')
+        layers = [[a for a in layer if a['id'] == locked[i]] for i, layer in enumerate(layers)]
+        if not all(layers):
+            raise PlanError('视频链锁定视频不再可用，不能通过返修改选')
     ordinary = [a for a in available if not next(x for x in assets if x['id'] == a['id']).get('chain_only')]
     # 链内不能插外部动作；只有最外层入口／收尾可使用普通合法衔接。
     reachable = set()
@@ -135,6 +142,13 @@ def plan_chain(chain, assets, start, end, duration, seed, recent=(), usage=(), s
             own = (300.0 if repeatable(a) else a['duration']/a.get('speed_min', .9)) if a.get('allow_speech') else 0
             values.append(own+following)
         return max(values, default=-1.0)
+    maximum = max((remaining(0, a['start']) for a in eligible[0]
+                   if path(ordinary, start, a['start']) is not None), default=-1.0)
+    if maximum < 0:
+        raise PlanError('视频链没有合法入口或收尾路径')
+    if 0 < maximum + 1e-8 < duration:
+        reference = plan_chain(chain, assets, start, end, maximum, seed, recent, usage, scoring, return_to_end)
+        raise SpeechCapacityError(duration, maximum, reference)
     rng, counts, history, choices = random.Random(seed), Counter(dict(usage)) if usage else Counter(recent), list(recent), []
     route, cursor = [], start
     for i, options in enumerate(eligible):
@@ -145,7 +159,7 @@ def plan_chain(chain, assets, start, end, duration, seed, recent=(), usage=(), s
                        and (300 if repeatable(a) else a['duration']/a.get('speed_min', .9) if a.get('allow_speech') else 0)
                        + remaining(i+1, a['end']) + prior >= duration-1e-8]
         if not options:
-            raise PlanError('视频链没有满足语音时长的合法路径；不可循环时语音过长，重生成尚未开放')
+            raise PlanError('视频链没有满足语音时长的合法路径')
         a, trace = choose_grouped(options, available, counts, history, rng, target=duration,
                                   llm_score=lambda a: 1.0, scoring=scoring)
         choices.append({**trace, 'chain_node': i})
@@ -171,7 +185,7 @@ def plan_chain(chain, assets, start, end, duration, seed, recent=(), usage=(), s
             break
         candidates = [(i, x) for i, x in enumerate(route) if x[1] and repeatable(x[0])]
         if not candidates:
-            raise PlanError('视频链语音过长且节点不可循环；反馈模型重生成尚未开放')
+            raise PlanError('视频链语音过长且节点不可循环')
         i, item = min(candidates, key=lambda x: counts[x[1][0]['id']])
         route.insert(i+1, item)
         counts[item[0]['id']] += 1

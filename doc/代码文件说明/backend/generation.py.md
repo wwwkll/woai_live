@@ -1,5 +1,9 @@
 # generation.py
 
+## 实际语音超长返修
+
+generate新增可选repair，未传入时保留独立生成边界。仅捕获SpeechCapacityError，提供当前未发布原句段、容量与实际资产给控制器；组模式可改意图和文本，链模式把参考路径每节点实际成员锁入内存副本的_locked_asset_ids。缩写后重新规划也不能换成员，原链快照不改。只改选组时复用原音频及样本数，文本／语音属性改变时重新speech并复核取消；samples、总count、audio_start和lip_jobs按最终音频重新计算。前置无声动作和已处理前段不返修，匹配成功调用accepted后才交给媒体层。依据[超长返修方案](../../版本/v0.5/技术方案/语音超长反馈与重新生成方案.md)，验证见test_speech_repair；真实质量待验收。
+
 句段可选tts_instruct仅传给models.speech，保留在输出句段；缺省继续三参数调用以兼容旧适配。plan仍只使用原emotion/action，语气文字不参与评分。test_multi_action验证语气逐段传递且同种子计划与原逻辑一致；真实听感待验收。
 
 代码路径：`backend/generation.py`。适用业务版本：v0.5（MVP）。涉及媒体时协议版本为1.0。

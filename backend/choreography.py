@@ -10,6 +10,16 @@ class PlanError(ValueError):
     pass
 
 
+class SpeechCapacityError(PlanError):
+    """存在可播放路径，但实际语音超过容量；保留用于返修的实际选片。"""
+
+    def __init__(self, audio_seconds, capacity_seconds, reference_plan):
+        super().__init__(f'语音过长：实际{audio_seconds:.3f}秒，所选视频可说话容量{capacity_seconds:.3f}秒')
+        self.audio_seconds = audio_seconds
+        self.capacity_seconds = capacity_seconds
+        self.reference_plan = reference_plan
+
+
 def path(edges, start, end, max_edges=24):
     if start == end:
         return []
@@ -119,6 +129,8 @@ def plan(assets, pools, start, end, duration, seed, asset_id=None, category=None
             raise ChainPlanError('视频链不在任务快照中')
         try:
             return plan_chain(chain, assets, start, end, duration, seed, recent, usage, scoring, return_to_end)
+        except SpeechCapacityError:
+            raise
         except PlanError as exc:
             raise ChainPlanError(str(exc)) from exc
     if not 0 < duration <= 300:
@@ -195,6 +207,20 @@ def plan(assets, pools, start, end, duration, seed, asset_id=None, category=None
     if explicit_category and not exact and not category_matches:
         reasons.append('动作类别“' + explicit_category + '”无可用素材，改用普通说话')
     if not preferred:
+        # 短语音能执行同一意图才认定为容量问题；缺素材、不可达等不进入语义返修。
+        if duration > .01:
+            try:
+                reference = plan(assets, pools, start, end, .01, seed, asset_id=asset_id,
+                    category=category, emotion=emotion, recent=recent, previous_asset_id=previous_asset_id,
+                    usage=usage, group_id=group_id, scoring=scoring, return_to_end=return_to_end)
+            except PlanError:
+                reference = None
+            if reference:
+                by_id = {a['id']: a for a in assets}
+                capacity = sum(by_id[p['asset_id']]['duration'] / max(.9, by_id[p['asset_id']].get('speed_min', .9))
+                               for p in reference['segments'] if p['mode'] == 'lip')
+                if capacity + 1e-8 < duration:
+                    raise SpeechCapacityError(duration, capacity, reference)
         raise PlanError('没有可达的说话主体')
 
     def bridge_cost(a):

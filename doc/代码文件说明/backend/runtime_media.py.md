@@ -1,5 +1,9 @@
 # runtime_media.py
 
+## 实际语音超长返修
+
+prepare_performance、render_performance和stream_performance透传同一个repair控制器；完整MP4分支也可复用已经预合成的audio。容量匹配／返修在本句口型提交前完成，原预取与后续句段文本不修改。后句返修失败发送generation_failed，停止新增句段并排空此前pending口型；首句失败或真正取消仍抛错。Service将最后已发布chunk封口，实际渲染和消费结束才标记任务failed，不发布失败段、不重置旧PTS。生成器最终释放原临时目录和队列；共享源媒体与prepare不主动删除。依据[方案](../../版本/v0.5/技术方案/语音超长反馈与重新生成方案.md)，test_speech_repair含真实文件／替身集成；真实TTS和GPU仍待验收。
+
 SpeechModels.speech新增可选tts_instruct，与人物保存风格拼接；缺省仍生成“用{emotion}的语气说”。prepare_speech的串行/并行和stream_performance的逐句预取均传递本段指令；常规文件生成经PerformanceEngine传递。MiMo音色、设计描述与台词不变，指令不用于plan。test_multi_action与test_mimo_tts验证链路及旧字段兼容，真实听感待验收。
 
 ## 多段无声编排

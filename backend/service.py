@@ -19,6 +19,7 @@ from .credentials import Vault
 from .config import project_path
 from .adapters import MockModels, DeepSeek, LocalLipSync, LocalTTS, PROMPT_VERSION, QWEN_VOICES, VOICE_INSTRUCTS, resample_wav
 from . import media
+from .speech_repair import SpeechDurationRepair, SpeechRepairError
 from . import pose_matching
 from .endpoint_policy import trusted_updates
 from .asset_updates import AssetUpdates
@@ -1682,7 +1683,11 @@ class Service(Materials):
     def finish_task(self, db, task, status, error=None):
         if task.status in TERMINAL:
             return
-        self.db.change(task, {**task.data, 'ended_at': time.time(), 'error': error}, status)
+        data = {**task.data, 'ended_at': time.time(), 'error': error}
+        if data.get('speech_repair') and status in ('failed', 'cancelled'):
+            data['speech_repair'] = {**data['speech_repair'], 'state': status,
+                                     'message': '语音时长调整已取消' if status == 'cancelled' else '语音时长调整失败'}
+        self.db.change(task, data, status)
         message = db.get(Entity, task.data['message_id'])
         self.db.change(message, status=status)
         self.db.event(db, 'task.' + status, {'error': error}, task_id=task.id, session_id=task.parent)
@@ -1985,7 +1990,7 @@ class Service(Materials):
                     return True
                 with self.db.transaction() as db:
                     row = db.get(Entity, task_id)
-                    return (self.closed or self.suspended or row.status in TERMINAL
+                    return (self.closed or self.suspended or row is None or row.status in TERMINAL
                             or row.status not in ('preparing', 'ready', 'playing')
                             or (generation_deadline is not None and time.monotonic() > generation_deadline))
             request = PerformanceRequest(task_id,values['snapshot']['config_version'],values['snapshot']['voice'],
@@ -1993,11 +1998,48 @@ class Service(Materials):
                                          previous_asset_id=(recent[-1] if recent else None), recent=recent, usage=usage,
                                          scoring=values['snapshot'].get('selection_weights'),
                                          chains=tuple(values['snapshot'].get('video_chains', [])))
+            def repair_cancelled():
+                if generation_deadline is not None and time.monotonic() > generation_deadline:
+                    raise SpeechRepairError('语音超长返修超过本句准备期限')
+                if cancelled():
+                    return True
+                with self.db.transaction() as db:
+                    session = db.get(Entity, task.parent)
+                    return session is None or session.status in ('ending', 'ended', 'faulted')
+            def repair_audit(state, record):
+                with self.lock, self.db.transaction() as db:
+                    row = db.get(Entity, task_id)
+                    if row is None or row.status in TERMINAL or self.closed:
+                        raise InterruptedError('拒绝迟到的时长返修记录')
+                    data = copy.deepcopy(row.data)
+                    history = data.setdefault('duration_repairs', [])
+                    entry = next((r for r in history if r['attempt'] == record['attempt']), None)
+                    if entry is None:
+                        entry = {'attempt': record['attempt']}
+                        history.append(entry)
+                    entry.update(record, state=state)
+                    data['speech_repair'] = {'state': state, 'attempt': record['attempt'],
+                        'limit': SpeechDurationRepair.limit, 'segment_id': record['segment_id'],
+                        'message': '语音超长，正在重新匹配回复' if state in ('started', 'proposed', 'rejected') else
+                                   '语音时长匹配完成' if state == 'completed' else '语音时长调整失败'}
+                    if state == 'proposed':
+                        data['decision']['segments'] = [record['result_segment'] if seg['id'] == record['segment_id'] else seg
+                                                       for seg in data['decision']['segments']]
+                        self.db.add(db, 'model_call', {'provider': provider, 'model': model_name,
+                            'purpose': 'speech_duration_repair', 'attempt': record['attempt'],
+                            'duration_ms': record['duration_ms'], 'prompt_version': values.get('prompt_version', PROMPT_VERSION)},
+                            'completed', task_id)
+                    self.db.change(row, data)
+                    self.db.event(db, 'speech.duration_repair', {'state': state, 'attempt': record['attempt'],
+                        'segment_id': record['segment_id']}, task_id=task_id, session_id=row.parent)
+            repair = SpeechDurationRepair(model, values['text'],
+                {**values['snapshot'], 'speech_repair_simulation': self.simulation}, memory, decision['segments'],
+                repair_cancelled, repair_audit, self.config['timeouts']['model_request_total_seconds'])
             if self.simulation:
                 if values.get('depends_on'):
                     self.wait_generation(values['depends_on'], cancelled)
                 request = self.refresh_scheduling_request(task_id, request)
-                performance = PerformanceEngine(self.mock,self.store).generate(request,assets,pools,cancelled)
+                performance = PerformanceEngine(self.mock,self.store).generate(request,assets,pools,cancelled,repair=repair)
             else:
                 def secret(id):
                     return self.vault.get(info[id]['key_ref']) if info[id].get('key_ref') else None
@@ -2049,14 +2091,15 @@ class Service(Materials):
                 iterator = iter(stream_performance(request, values['snapshot'], assets, pools,
                     tts, lips,
                     self.store, project_path(self.config['cache']['root']), cancelled, report,
-                    prepared_audio=prepared_audio,
+                    prepared_audio=prepared_audio, repair=repair,
                     fit_speed_max=values['snapshot'].get(
                         'fit_speed_max', self.config['choreography'].get('fit_speed_max', 1.3))))
                 published = 0
+                publication_failed = False
                 render_ahead = self.config['scheduler'].get('render_ahead', 3)
                 try:
                     while True:
-                        if published < len(request.segments):
+                        if published < len(request.segments) and not publication_failed:
                             wait = time.monotonic()
                             last_progress = wait
                             previous_progress = None
@@ -2081,14 +2124,18 @@ class Service(Materials):
                                 report('generation.backpressure', {'duration_ms': round((time.monotonic()-wait)*1000, 3)})
                         # 发布阶段约束本地准备；流已提交后的完成轮询只受接口响应期限约束。
                         generation_deadline = (time.monotonic() + self.config['timeouts']['model_request_total_seconds']
-                                               if published < len(request.segments) else None)
+                                               if published < len(request.segments) and not publication_failed else None)
                         try:
                             chunk = next(iterator)
                         except StopIteration:
-                            if published < len(request.segments):
+                            if published < len(request.segments) and not publication_failed:
                                 raise ValueError('句段生成提前结束')
                             break
                         generation_deadline = None
+                        if chunk.get('kind') == 'generation_failed':
+                            publication_failed = True
+                            self.seal_failed_generation(task_id, chunk['error'])
+                            continue
                         if chunk.get('kind') == 'render_complete':
                             # 全部句段发布后按序收取口型完成事件，不阻塞已发布句段的播放。
                             self.complete_chunk(task_id, chunk['index'])
@@ -2180,6 +2227,25 @@ class Service(Materials):
                           'samples': chunk['sample_count'], 'final': chunk['final'], 'simulation': False},
                           task_id=task_id, session_id=task.parent)
             self.db.event(db, 'plan.created', local, task_id=task_id, session_id=task.parent)
+
+    def seal_failed_generation(self, task_id, error):
+        """时长返修失败时排空已发布的完整动作；最终按失败记录，未播内容不入记忆。"""
+        with self.lock, self.db.transaction() as db:
+            task = db.get(Entity, task_id)
+            if task.status in TERMINAL:
+                raise InterruptedError('拒绝封口已结束任务')
+            data = copy.deepcopy(task.data)
+            chunks = data.get('media_chunks', [])
+            if not chunks:
+                raise SpeechRepairError(error)
+            chunks[-1]['final'] = True
+            data.update(planning_complete=True, generation_error=error,
+                        generation_complete=all(c.get('render_complete', True) for c in chunks))
+            if data.get('speech_repair'):
+                data['speech_repair'] = {**data['speech_repair'], 'state': 'failed', 'message': '语音时长调整失败'}
+            self.db.change(task, data)
+        if data['generation_complete']:
+            self.complete_chunk(task_id, len(chunks) - 1)
 
     def complete_chunk(self, task_id, index):
         with self.lock, self.db.transaction() as db:
@@ -2319,8 +2385,9 @@ class Service(Materials):
                 message=db.get(Entity,task.data['message_id'])
                 if message.status!='playing':self.db.change(message,status='playing')
             if ack.played_pts == data['plan']['end_pts'] and data.get('generation_complete', True):
-                self.finish_task(db, task, 'completed')
-                memory = s.data['memory'] + [{'message': data['text'], 'reply': [seg['text'] for seg in data['segments']], 'complete': True}]
+                error = data.get('generation_error')
+                self.finish_task(db, task, 'failed' if error else 'completed', error)
+                memory = s.data['memory'] + [{'message': data['text'], 'reply': [seg['text'] for seg in data['segments']], 'complete': not bool(error)}]
                 sdata = {**s.data, 'current': None, 'memory': memory[-20:], 'cursor': data['plan']['end'],
                          'recent': recent, 'usage': usage}
                 if s.status=='ending':sdata['ended_at']=time.time()

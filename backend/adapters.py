@@ -157,6 +157,13 @@ TTS_INSTRUCT_RULE = '''【逐段TTS语气指令】
 CHAIN_RULE = 'video_chains提供可调用的视频链及说明。使用整链时，该句段action只返回chain_id，编号必须来自video_chains；与group_id/category互斥。台词放在链的连续可对口型节点中；起手和收尾不配台词，必须完整执行。不返回具体成员视频。未选视频链时保持原视频组或分类协议。'
 
 
+DURATION_REPAIR_RULE = '''【实际语音超长返修】
+仅当输入含speech_duration_feedback时，继续回答同一个原问题。这是实际TTS时长超过所选视频可说话容量的反馈，不是新弹幕，也不是格式错误。
+只返回decision=reply及一个目标segments句段的原JSON结构，id必须与反馈segment_id相同；保留emotion、tts_instruct、before及其他未涉及规则。reply_segments中的其他句段作为固定上下文，不重写或返回；不能改写已播内容。朗读弹幕原文及要求逐字朗读的内容不能缩写。
+video_group模式结合原问题、actions组说明及成员时长/倍速，自行决定重新选group_id/category、压缩目标台词或两者结合，不返回具体成员id或改为chain_id。video_chain模式必须保留current_segment.action原样，链和实际视频路径已经锁定，只能压缩目标台词；不能换链、换视频、重排动作或插外部动作。
+参考audio_seconds、capacity_seconds及target_seconds保留回答重点和必要限定，删去重复铺垫；不要靠重复合成同一段台词、改变音色或要求加快语速来假装解决超长。时长只是目标，最终由系统使用实际TTS和合法路径复核。不要向观众解释内部返修或假称已播放成功。'''
+
+
 class ContextBudgetError(ValueError):
     """固定目录超预算不通过截断或重复请求解决。"""
 
@@ -215,6 +222,8 @@ def decision_messages(text, snapshot, memory, playing=None, *, enforce_budget=Tr
                 'loopable_nodes': c.get('check', {}).get('loopable_nodes', [])} for c in snapshot['video_chains']]
         if snapshot.get('decision_validation_feedback'):
             context['validation_feedback'] = snapshot['decision_validation_feedback']
+        if snapshot.get('speech_duration_feedback'):
+            context['speech_duration_feedback'] = snapshot['speech_duration_feedback']
         context['tts_voice_style'] = snapshot.get('voice_params', {}).get('instruct', '')
         context.update({k: snapshot[k] for k in ('avatar_context', 'scene_context', 'pose_context') if k in snapshot})
         template = snapshot.get('llm_system_prompt', SYSTEM)
@@ -225,6 +234,8 @@ def decision_messages(text, snapshot, memory, playing=None, *, enforce_budget=Tr
             template += '\n\n' + SOURCE_AUDIO_RULE
         if snapshot.get('video_chains') and CHAIN_RULE not in template:
             template += '\n\n' + CHAIN_RULE
+        if snapshot.get('speech_duration_feedback') and DURATION_REPAIR_RULE not in template:
+            template += '\n\n' + DURATION_REPAIR_RULE
         return [{'role': 'system', 'content': template + '\n人设：' + snapshot['persona']},
                 {'role': 'user', 'content': json.dumps(context, ensure_ascii=False)}]
     def size(history):

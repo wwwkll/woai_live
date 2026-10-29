@@ -1,5 +1,9 @@
 # 视频链规划与存储
 
+## 实际语音容量与成员锁定
+
+plan_chain先在入口／收尾可达节点上计算剩余最大容量，有限容量不足时生成实际参考路径并抛SpeechCapacityError，媒体、入口或结构错误保持原PlanError。可选内存字段_locked_asset_ids限定每节点的实际成员，数量或可用性不一致拒绝；仅生成器返修使用，不写库、不开放客户端绕过。短台词重新评分也不能改变已锁定成员，原合法循环和完整收尾保持。验证见test_speech_repair及原视频链回归；真实模型待验收。
+
 代码路径：`backend/video_chains.py`。适用v0.5。
 
 ChainNode/ChainEdit约束24节点、每节点32组、名称40／60字及说明800字，拒绝未知字段。save在Service锁及事务内核对人物、当前场景、组引用和乐观版本，实体kind为video_chain，不新增DDL。listing动态inspect，不修改资源状态；日志通过video_chain.saved记录实体身份。
