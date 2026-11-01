@@ -1,6 +1,6 @@
 """素材策划 MCP stdio 桥：把标准 MCP 工具调用转发到本机控制服务。
 
-只读工具 query_materials 和写入工具 write_materials 的业务实现位于 backend/mcp_api.py；
+只读工具 skill、query_materials 和写入工具 write_materials 的业务实现位于 backend/mcp_api.py；
 本文件仅负责 JSON-RPC 协议、工具描述和不监听端口的 stdio 传输。控制服务未运行时
 返回 BACKEND_UNAVAILABLE，不缓存旧结果。
 
@@ -22,17 +22,34 @@ QUERY_SCHEMA = {
     'additionalProperties': False,
     'required': ['action'],
     'properties': {
-        'action': {'type': 'string', 'enum': ['scopes', 'context', 'list', 'detail', 'job', 'skill']},
+        'action': {'type': 'string', 'enum': ['scopes', 'context', 'list', 'detail', 'job', 'grep']},
         'resource': {'type': 'string', 'enum': ['batch', 'card', 'revision', 'group', 'asset', 'generation_job']},
         'avatar_id': {'type': 'string'},
         'scene_id': {'type': 'string'},
+        'batch_id': {'type': 'string'},
+        'card_id': {'type': 'string'},
+        'prompt_id': {'type': 'string'},
         'include_all_scenes': {'type': 'boolean'},
         'ids': {'type': 'array', 'items': {'type': 'string'}, 'maxItems': 50},
         'id': {'type': 'string'},
+        'q': {'type': 'string'},
+        'keywords': {'type': ['string', 'array'], 'items': {'type': 'string'}, 'maxItems': 20},
+        'mode': {'type': 'string', 'enum': ['all', 'any']},
+        'regex': {'type': 'boolean'},
+        'case_sensitive': {'type': 'boolean'},
+        'context_lines': {'type': 'integer', 'minimum': 0, 'maximum': 3},
+        'resources': {'type': 'array', 'items': {'type': 'string'}},
+        'title_contains': {'type': 'string'},
+        'limit': {'type': 'integer', 'minimum': 1, 'maximum': 500},
+        'offset': {'type': 'integer', 'minimum': 0},
+        'status': {'type': 'string'},
+        'type': {'type': 'string'},
+        'purpose': {'type': 'string'},
+        'emotion': {'type': 'string'},
+        'category': {'type': 'string'},
         'filters': {'type': 'object'},
         'detail_options': {'type': 'object'},
         'job_id': {'type': 'string'},
-        'skill_id': {'type': 'string'},
         'page': {'type': 'integer', 'minimum': 1},
         'page_size': {'type': 'integer', 'minimum': 1, 'maximum': 50},
         'sort': {'type': 'string'},
@@ -45,7 +62,7 @@ WRITE_SCHEMA = {
     'required': ['action'],
     'properties': {
         'action': {'type': 'string', 'enum': [
-            'create_batch', 'update_batch', 'save_cards', 'edit_prompt',
+            'create_batch', 'update_batch', 'save_cards', 'edit_prompt', 'add_prompt', 'delete_prompt',
             'set_state', 'check_prompt', 'check_prompts', 'generate']},
         'avatar_id': {'type': 'string'},
         'batch_id': {'type': 'string'},
@@ -69,16 +86,29 @@ WRITE_SCHEMA = {
         'new_text': {'type': 'string'},
         'occurrence': {'type': 'integer'},
         'content': {'type': 'string'},
+        'prompts': {'type': 'array', 'items': {'type': 'string'}, 'maxItems': 10},
         'payload': {'type': 'object'},
     },
 }
 
+SKILL_SCHEMA = {
+    'type': 'object',
+    'additionalProperties': False,
+    'properties': {
+        'skill_id': {'type': 'string',
+                     'description': '不传返回技能清单；传目录名返回该技能主体与全部子文件并签发 20 分钟 rules_token'},
+    },
+}
+
 TOOLS = [
+    {'name': 'skill',
+     'description': '读取技能库。不传 skill_id 返回总体说明和全部技能目录；传 skill_id 返回该技能主体及全部子文件正文，并签发 20 分钟 rules_token。',
+     'inputSchema': SKILL_SCHEMA, 'annotations': {'readOnlyHint': True}},
     {'name': 'query_materials',
-     'description': '查询素材策划：人物/场景、批次、策略、历史版本、视频组、视频素材、生成任务、检查任务及当前策划规则。',
+     'description': '查询素材策划：人物/场景、批次、策略、历史版本、视频组、视频素材、生成任务及检查任务。action=grep 可按关键词和多个条件按行搜索人设、规则、提示词、素材说明等正文，返回命中行号和原文。',
      'inputSchema': QUERY_SCHEMA, 'annotations': {'readOnlyHint': True}},
     {'name': 'write_materials',
-     'description': '写入素材策划：批次、策略、提示词行级编辑、状态、检查和生成提交。写提示词前须先读取 skill 获取 rules_token。',
+     'description': '写入素材策划：批次、策略、多提示词（save_cards 的 extra_prompts/new_prompts、edit_prompt 新增或行级编辑、add_prompt 追加多条、delete_prompt 删除无关联视频的提示词）、状态、检查和生成提交。写提示词前须先调用 skill 获取技能清单，再传 skill_id 读取详情获取 rules_token。',
      'inputSchema': WRITE_SCHEMA, 'annotations': {'readOnlyHint': False}},
 ]
 
@@ -120,6 +150,8 @@ class Bridge:
         return response.json()
 
     def tool_call(self, name, arguments):
+        if name == 'skill':
+            return self.call_backend('/api/mcp/skill', arguments)
         if name == 'query_materials':
             return self.call_backend('/api/mcp/query', arguments)
         if name == 'write_materials':

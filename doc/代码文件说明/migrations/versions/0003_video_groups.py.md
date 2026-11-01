@@ -1,4 +1,4 @@
-# 0003_video_groups.py
+# 0003_video_groups.py - 新增视频组表并给素材补组归属与索引的迁移
 
 代码路径：`migrations/versions/0003_video_groups.py`。适用版本：v0.5（MVP），状态：开发实现/隔离回归。
 

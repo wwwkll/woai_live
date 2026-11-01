@@ -16,7 +16,7 @@ export function createGenerationQueue(api: Api) {
   try { intents.value = JSON.parse(sessionStorage.getItem(storageKey) || '{}') } catch { /* 禁用本地存储仍可在当前页核对 */ }
   const jobs = computed<Row[]>(() => [snapshot.value.current, ...snapshot.value.queued, ...snapshot.value.history].filter(Boolean))
   const signature = computed(() => JSON.stringify(jobs.value.map(j => [j.id, j.version, j.status, j.finished, j.asset_ids])))
-  let timer: ReturnType<typeof setTimeout> | undefined, request: Promise<void> | null = null, alive = false, epoch = 0, revision = 0
+  let request: Promise<void> | null = null, alive = false, epoch = 0, revision = 0
   function store() { try { sessionStorage.setItem(storageKey, JSON.stringify(intents.value)) } catch { /* 保留内存意图 */ } }
   function pending(cardId: string, promptId?: string) { return jobs.value.find(j => j.parent === cardId && (!promptId || (j.prompt_version_id || 'prompt-1') === promptId) && (j.status === 'queued' || lockedGenerationStates.has(j.status))) }
   function locked(cardId: string) { return jobs.value.some(j => j.parent === cardId && lockedGenerationStates.has(j.status)) }
@@ -45,14 +45,19 @@ export function createGenerationQueue(api: Api) {
     })()
     return request
   }
+  async function refreshRemote() {
+    const stamp = epoch
+    const readRevision = revision
+    const data = await api('/comfyui/queue/refresh', 'POST')
+    if (stamp !== epoch || readRevision !== revision) return
+    snapshot.value = data; loaded.value = true; error.value = ''
+  }
   async function poll() {
     if (!alive) return
-    const stamp = epoch
     try { await refresh() } catch { /* 顶部保留失败提示，查询可恢复，不重发写请求 */ }
-    if (alive && stamp === epoch) timer = setTimeout(poll, document.hidden ? 15000 : snapshot.value.current || snapshot.value.queued.length ? 2000 : 6000)
   }
   function start() { if (!alive) { epoch++; alive = true; void poll() } }
-  function stop() { alive = false; epoch++; if (timer) clearTimeout(timer) }
+  function stop() { alive = false; epoch++ }
   async function generate(card: Row, count: number, targetCount?: number) {
     if (!loaded.value) await refresh()
     if (!snapshot.value.enabled) throw new Error('视频生成未启用，请先完成后台ComfyUI配置；仍可复制资料或上传外部成品。')
@@ -95,6 +100,6 @@ export function createGenerationQueue(api: Api) {
   async function control(paused: boolean) { await mutate('/comfyui/queue/control', 'PUT', { paused }) }
   async function recover(id: string, action: 'retry-download' | 'skip-unknown') { await mutate(`/comfyui/jobs/${id}/${action}`, 'POST') }
   async function preflight() { return api('/comfyui/preflight') }
-  return { snapshot, loaded, error, posting, intents, jobs, signature, refresh, start, stop, pending, locked, generate, clearIntent, edit, remove, control, recover, preflight }
+  return { snapshot, loaded, error, posting, intents, jobs, signature, refresh, refreshRemote, start, stop, pending, locked, generate, clearIntent, edit, remove, control, recover, preflight }
 }
 export type GenerationQueue = ReturnType<typeof createGenerationQueue>

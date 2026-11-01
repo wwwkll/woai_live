@@ -1,4 +1,4 @@
-# OriginalAudioEditor.vue
+# OriginalAudioEditor.vue - 编辑单条素材是否含原声、原声类型与说明并提交保存
 
 代码路径：`frontend-admin/src/OriginalAudioEditor.vue`。适用版本：v0.5。状态：开发实现。
 

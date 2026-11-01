@@ -1,4 +1,4 @@
-# live_output.py
+# live_output.py - 校验并加密保存两个直播平台的推流地址与密钥
 
 代码路径：`backend/live_output.py`。适用版本：v0.5当前增量F10。依据：直播推流需求与方案。
 

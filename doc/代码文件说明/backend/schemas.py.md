@@ -1,4 +1,4 @@
-# schemas.py
+# schemas.py - 用Pydantic定义接口请求模型与字段边界
 
 代码路径：`backend/schemas.py`。适用业务版本：v0.5（MVP）。涉及媒体时协议版本为1.0。
 
@@ -8,7 +8,7 @@ Pydantic业务输入模型与边界校验。 当前范围依据仓库根目录 A
 
 ## 入口、处理与约束
 
-Avatar、Service、AssetEdit、PlaybackSettings、VoicePreview、VoiceRoll、VoiceDesignPreview、Message、TestPlan、PlaybackAck拒绝未知字段，裁剪字符串；约束人设/文本长度、记忆轮数、速度、情绪和测试时长。PlaybackSettings当前只有`fit_speed_max`，限定1.0～2.0，作为语音结束后底片尾段的本地加速上限。Avatar新增voice_mode（preset/design）与voice_params；设计音色时voice保存拼好的指令文本。VoicePreview限制200字与四种情绪；VoiceRoll只接受seed与占位参数；VoiceDesignPreview接收试听文本与参数。AssetEdit可携带manual_overrides。实际引用、会话锁、裁剪有效性由Service进一步校验。
+Avatar、Service、AssetEdit、PlaybackSettings、VoicePreview、VoiceRoll、VoiceDesignPreview、Message、TestPlan、PlaybackAck拒绝未知字段，裁剪字符串；约束人设/文本长度、记忆轮数、速度、情绪和测试时长。PlaybackSettings当前只有`fit_speed_max`，限定1.0～2.0，作为语音结束后底片尾段的本地加速上限。Avatar新增voice_mode（preset/design）与voice_params；设计音色时voice保存拼好的指令文本。VoicePreview限制200字与四种情绪；VoiceRoll只接受seed与占位参数；VoiceDesignPreview接收试听文本与参数。AssetEdit可携带manual_overrides；`purpose`接受idle/idle_breath/interaction/transition四值，待机呼吸沿用同一严格输入模型，是否静音等默认项由Service/上传流程决定。实际引用、会话锁、裁剪有效性由Service进一步校验。
 
 ## 验证与限制
 

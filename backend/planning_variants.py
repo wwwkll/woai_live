@@ -173,6 +173,44 @@ def fingerprint(card):
         ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 
+def linked_videos(planning, db, card, prompt_id):
+    """按生产同一解析规则统计该提示词仍关联、未移除的视频数量。"""
+    count = 0
+    for link in planning.service.db.list(db, 'planning_asset', card.id):
+        asset = db.get(Entity, link.data.get('asset_id'))
+        if asset is None or asset.status == 'removed':
+            continue
+        if link_prompt(planning, db, card, link) == prompt_id:
+            count += 1
+    return count
+
+
+def remove(planning, card_id, version, prompt_id):
+    """删除没有关联视频的提示词，并保留其余提示词及首条同步关系。"""
+    from .comfy_queue import assert_card_editable
+    with planning.service.lock, planning.service.db.transaction() as db:
+        planning.service.unlocked(db)
+        card = planning.entity(db, card_id, 'planning_card')
+        batch = planning.batch(db, card.parent, True)
+        planning.same_scene(db, batch)
+        if card.version != version or card.status == 'discarded':
+            raise ValueError('策划已变化或已废弃，请刷新')
+        assert_card_editable(db, card.id)
+        prompts = ensure(planning, db, card)
+        if not any(p['id'] == prompt_id for p in prompts):
+            raise ValueError('提示词不存在，请刷新')
+        if len(prompts) <= 1:
+            raise ValueError('每份策划至少保留一条提示词；仅有一条时请直接编辑')
+        if linked_videos(planning, db, card, prompt_id):
+            raise ValueError('该提示词仍有关联视频，不能删除；请先删除这些视频')
+        remaining = [p for p in prompts if p['id'] != prompt_id]
+        planning.service.db.add(db, 'planning_revision', copy.deepcopy(card.data), 'saved', card.id)
+        planning.service.db.change(card, {**card.data, 'prompts': remaining,
+            'script': {**card.data['script'], 'prompt': remaining[0]['content']},
+            'prompt_check': {'status': 'unchecked'}}, 'draft')
+        return dump(card)
+
+
 def edit(planning, card_id, value, prompt_id=None):
     from .comfy_queue import assert_card_editable
     with planning.service.lock, planning.service.db.transaction() as db:

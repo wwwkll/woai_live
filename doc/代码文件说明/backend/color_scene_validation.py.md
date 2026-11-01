@@ -1,4 +1,4 @@
-# backend/color_scene_validation.py
+# color_scene_validation.py - 离线验证整片校准与首尾接缝优先的校色简化方案
 
 代码路径：`backend/color_scene_validation.py`。适用版本：v0.5离线研究，非生产校准入口。
 

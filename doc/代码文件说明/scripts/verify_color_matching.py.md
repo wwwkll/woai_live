@@ -1,4 +1,4 @@
-# verify_color_matching.py
+# verify_color_matching.py - 用真实素材与构造扰动离线验证白平衡校正效果
 
 代码路径：`scripts/verify_color_matching.py`。适用版本：v0.5，离线真实文件及构造扰动验证工具。
 

@@ -1,4 +1,4 @@
-# transitions.py
+# transitions.py - 视频切换时在相同姿态之间做三帧淡出混合
 
 代码路径：`workbench/transitions.py`。适用业务版本：v0.5。状态：开发实现，真实主观画质待验收。依据[视频切换优化方案](../../版本/v0.5/技术方案/视频切换优化方案.md)。
 

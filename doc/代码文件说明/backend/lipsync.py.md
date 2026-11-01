@@ -1,4 +1,4 @@
-# lipsync.py
+# lipsync.py - 按启动门槛与容量管理单句口型音频的流式缓冲状态
 
 代码路径：`backend/lipsync.py`。适用业务版本：v0.5（MVP）。涉及媒体时协议版本为1.0。
 

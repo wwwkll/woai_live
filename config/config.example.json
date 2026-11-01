@@ -41,7 +41,7 @@
   "comfyui": {
     "enabled": false,
     "endpoint": "http://127.0.0.1:8190",
-    "workflow_path": "D:/ComfyUI-aki-v1.5/user/default/workflows/minimax 二采工作流 补充武打和去油lora.json",
+    "workflow_path": "work/comfyui/h3_pipe_lock_9c41f2.json",
     "comfy_root": "D:/ComfyUI-aki-v1.5",
     "gpu_index": 0,
     "poll_seconds": 2,

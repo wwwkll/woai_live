@@ -1,4 +1,4 @@
-# start.ps1
+# start.ps1 - 在项目根启动模拟后台或Qt工作台的PowerShell脚本
 
 代码路径：`scripts/start.ps1`。适用业务版本：v0.5（MVP）。涉及媒体时协议版本为1.0。
 

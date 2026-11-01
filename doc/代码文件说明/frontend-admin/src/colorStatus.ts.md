@@ -1,4 +1,4 @@
-# colorStatus.ts
+# colorStatus.ts - 统一判断素材是否需白平衡人工复查或显示处理入口
 
 路径：`frontend-admin/src/colorStatus.ts`。职责：管理后台白平衡人工处理入口和待复查标记的统一前端判断，适用v0.5。
 

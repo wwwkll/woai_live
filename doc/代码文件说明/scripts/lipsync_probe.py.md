@@ -1,4 +1,4 @@
-# lipsync_probe.py
+# lipsync_probe.py - 实测口型服务流式输出的吞吐、首包延迟与缓冲欠载
 
 代码路径：`scripts/lipsync_probe.py`。适用业务版本：v0.5（MVP）。涉及媒体时协议版本为1.0。
 

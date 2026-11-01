@@ -9,7 +9,7 @@ from sqlalchemy import JSON, Float, ForeignKey, Integer, String, UniqueConstrain
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 from sqlalchemy.pool import NullPool
 from .config import database_url, project_path
-from .runtime_events import RuntimeEvents, AUDIT_KINDS, redact
+from .runtime_events import RuntimeEvents
 
 
 def uid():
@@ -131,10 +131,15 @@ class Database:
 
     @staticmethod
     def list(db, kind, parent=None):
-        stmt = select(Entity).where(Entity.kind == kind).order_by(Entity.created, Entity.id)
+        # 先排 id 再取整行：避免 MySQL 对含大段 JSON 的整行做 filesort 时耗尽排序缓冲。
+        stmt = select(Entity.id).where(Entity.kind == kind)
         if parent is not None:
             stmt = stmt.where(Entity.parent == parent)
-        return list(db.scalars(stmt))
+        ids = list(db.scalars(stmt.order_by(Entity.created, Entity.id)))
+        if not ids:
+            return []
+        rows = {row.id: row for row in db.scalars(select(Entity).where(Entity.id.in_(ids)))}
+        return [rows[item] for item in ids if item in rows]
 
     @staticmethod
     def add(db, kind, data, status='new', parent=None, id=None):
@@ -154,12 +159,7 @@ class Database:
 
     def event(self, db, kind, data=None, session_id=None, task_id=None):
         self.initialize_events()
-        now = time.time()
         event_id = uid()
-        seq = self.runtime.reserve(kind, data, session_id, task_id, event_id=event_id, timestamp=now)
+        seq = self.runtime.reserve(kind, data, session_id, task_id, event_id=event_id)
         db.info['runtime_events'].append(seq)
-        if kind in AUDIT_KINDS:
-            db.add(Event(seq=seq, event_id=event_id, kind=kind, time=now, data={**redact(data or {}), 'recorded_at': now},
-                         session_id=session_id, task_id=task_id))
-            db.flush()
         return seq

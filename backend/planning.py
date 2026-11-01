@@ -14,15 +14,28 @@ from .adapters import DeepSeek
 from .database import Entity, Receipt, VideoGroup, dump, uid
 from .schemas import Strict, OriginalAudioFields
 from .original_audio import metadata as audio_metadata, infer_script
-from .video_groups import shared
+from .video_groups import shared, SILENT_PURPOSES
 from .prompts import current as current_prompt
 from .planning_prompt import SYSTEM
 from .planning_tools import PlanningReader
 from . import planning_variants as variants
 from .h3_validation import errors as h3_errors, mock_prompt
 
-PURPOSE = Literal['idle', 'transition', 'interaction']
+PURPOSE = Literal['idle', 'idle_breath', 'transition', 'interaction']
 EMOTION = Literal['平静', '开心', '安慰', '疑问', '惊讶']
+PURPOSE_GLOSSARY_VERSION = 2  # 2 起 brief.purposes 可显式区分 idle 与 idle_breath
+
+
+def migrate_purposes(data):
+    """旧批次只登记三用途时补登待机呼吸；返回新数据，已迁移或无需迁移返回None。"""
+    if int(data.get('purpose_glossary_version') or 0) >= PURPOSE_GLOSSARY_VERSION:
+        return None
+    brief = dict(data.get('brief') or {})
+    purposes = list(brief.get('purposes') or [])
+    if 'idle' in purposes and 'idle_breath' not in purposes:
+        purposes.append('idle_breath')
+    return {**data, 'brief': {**brief, 'purposes': purposes},
+            'purpose_glossary_version': PURPOSE_GLOSSARY_VERSION}
 
 
 class Brief(Strict):
@@ -31,7 +44,7 @@ class Brief(Strict):
     requirements: str = Field(min_length=1, max_length=4000)
     pose_ids: list[str] = Field(min_length=1, max_length=100)
     pose_notes: dict[str, str] = Field(default_factory=dict)
-    purposes: list[PURPOSE] = Field(default_factory=lambda: ['idle', 'transition', 'interaction'], min_length=1)
+    purposes: list[PURPOSE] = Field(default_factory=lambda: ['idle', 'idle_breath', 'transition', 'interaction'], min_length=1)
     max_candidates: int = Field(default=5, ge=1, le=10)
     duration_min: float = Field(default=1, ge=.2, le=60, allow_inf_nan=False)
     duration_max: float = Field(default=10, ge=.2, le=60, allow_inf_nan=False)
@@ -208,8 +221,11 @@ class Planning:
                         'confirmed_revision': None, 'migration': 'legacy_description_v1',
                         'prompt_format': 'description-only'}, 'draft')
             for row in self.service.db.list(db, 'planning_batch'):
+                data = migrate_purposes(row.data) or row.data
                 if row.status == 'working':
-                    self.service.db.change(row, {**row.data, 'error': '服务重启，策划未完成；未自动重试'}, 'open')
+                    data = {**data, 'error': '服务重启，策划未完成；未自动重试'}
+                if data != row.data:
+                    self.service.db.change(row, data, 'open' if row.status == 'working' else row.status)
             for row in self.service.db.list(db, 'planning_check_batch'):
                 if row.status == 'working':
                     self.service.db.change(row, {**row.data, 'error': '服务重启，剩余检查未执行；请重新选择批量检查'}, 'failed')
@@ -326,7 +342,11 @@ class Planning:
     def validate_script(self, db, script, brief, linked_group=None):
         if script.start not in brief.pose_ids or script.end not in brief.pose_ids:
             raise ValueError('模型/剧本使用了本批次以外的参考姿态')
-        if script.purpose not in brief.purposes or not brief.duration_min <= script.target_seconds <= brief.duration_max:
+        # 旧批次只登记 idle；待机呼吸是待机的细分，允许在旧范围内直接使用。
+        allowed = set(brief.purposes)
+        if 'idle' in allowed:
+            allowed.add('idle_breath')
+        if script.purpose not in allowed or not brief.duration_min <= script.target_seconds <= brief.duration_max:
             raise ValueError('剧本用途或期望时长超出本批次范围')
         if script.prompt.strip() == script.group_description.strip():
             raise ValueError('生成提示词和视频描述必须分开，不能使用同一段文字')
@@ -345,7 +365,8 @@ class Planning:
             refs = self.references(db, brief)
             row = self.service.db.add(db, 'planning_batch', {'avatar_id': brief.avatar_id,
                 'scene_id': self.service.scene_id(db, brief.avatar_id),
-                'brief': brief.model_dump(), 'references': refs, 'error': ''}, 'open', brief.avatar_id)
+                'brief': brief.model_dump(), 'references': refs, 'error': '',
+                'purpose_glossary_version': PURPOSE_GLOSSARY_VERSION}, 'open', brief.avatar_id)
             return dump(row)
 
     def update(self, id, brief, version):
@@ -355,7 +376,8 @@ class Planning:
             if row.version != version or row.data['avatar_id'] != brief.avatar_id:
                 raise ValueError('策划批次已变化或不能更换归属人物，请刷新')
             self.service.db.change(row, {**row.data, 'brief': brief.model_dump(),
-                                        'references': self.references(db, brief), 'error': ''})
+                                        'references': self.references(db, brief), 'error': '',
+                                        'purpose_glossary_version': PURPOSE_GLOSSARY_VERSION})
             return dump(row)
 
     def asset_summary(self, db, asset):
@@ -610,7 +632,7 @@ class Planning:
             purpose = brief.purposes[0]
             script = {'name': '模拟候选动作', 'purpose': purpose, 'category': '普通说话', 'emotion': '平静',
                 'start': brief.pose_ids[0], 'end': brief.pose_ids[-1] if purpose == 'transition' else brief.pose_ids[0],
-                'allow_speech': purpose != 'transition', 'target_seconds': min(brief.duration_max, max(brief.duration_min, 3)),
+                'allow_speech': purpose not in SILENT_PURPOSES, 'target_seconds': min(brief.duration_max, max(brief.duration_min, 3)),
                 'reason': '仅验证流程的模拟候选', 'group_id': ''}
         if turn.mode != 'recommend':
             script.update(process='保持起始姿态，完成轻微动作，返回指定末姿态并停稳。', constraints='固定人物、机位和光照，避免遮脸。',
@@ -734,7 +756,7 @@ class Planning:
                             or target.version != deletion.version or deletion.version != snapshot['version']):
                         raise ValueError('删除目标或版本已变化，请刷新')
                     self.service.db.add(db, 'planning_revision', copy.deepcopy(target.data), 'saved', target.id)
-                    self.discard_waiting(db, target.id)
+                    self.discard(db, target)
                     self.service.db.change(target, {**target.data, 'confirmed_revision': None}, 'discarded')
                 for update in result.updates:
                     snapshot = allowed.get(update.card_id)
@@ -836,6 +858,21 @@ class Planning:
         state = db.get(Entity, 'comfy_queue')
         if ids and state:
             self.service.db.change(state, {**state.data, 'order': [id for id in state.data['order'] if id not in ids]})
+        if ids:
+            # 取消等待任务后让队列和工作台立即重建快照，不依赖下一次轮询。
+            self.service.wake_all()
+
+    def discard(self, db, card):
+        """删除策略：取消等待任务并移除该策略的视频；正反成员一起移除，同组其他视频保留。"""
+        self.discard_waiting(db, card.id)
+        ids = set()
+        for link in self.service.db.list(db, 'planning_asset', card.id):
+            asset = db.get(Entity, link.data.get('asset_id'))
+            if asset is not None and asset.kind == 'asset' and asset.status != 'removed':
+                ids |= self.service.reverse_pair(db, asset.id)
+        if ids:
+            self.service.remove_assets(db, ids)
+        return ids
 
     def revise(self, db, card, script, refs):
         from .comfy_queue import assert_card_editable
@@ -903,7 +940,7 @@ class Planning:
             if values.action == 'restore' and card.status != 'discarded':
                 raise ValueError('只能恢复已废弃策略')
             if values.action == 'discard':
-                self.discard_waiting(db, card.id)
+                self.discard(db, card)
             if values.action == 'select' and card.status not in ('candidate', 'discarded'):
                 raise ValueError('只能选择候选或已放弃卡片')
             if values.action == 'select':

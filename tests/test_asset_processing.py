@@ -172,3 +172,22 @@ def test_queued_processing_checks_after_media_publish(client, monkeypatch):
         time.sleep(.02)
     else:
         raise AssertionError('媒体发布后必须执行可用性检查')
+
+
+def test_delete_video_removes_reverse_pair_and_keeps_group_members(client):
+    seed(client)
+    with client.service.db.transaction() as db:
+        base = db.get(Entity, 'a')
+        for id, name in (('forward', '正向'), ('reverse', '反向'), ('sibling', '同组其它')):
+            row = client.service.db.add(db, 'asset',
+                {**base.data, 'name': name, 'enabled': False, 'confirmed': True}, 'available', id=id)
+            row.group_id = 'group-pair'
+        reverse = db.get(Entity, 'reverse')
+        client.service.db.change(reverse, {**reverse.data, 'reverse_job': {'source_asset_id': 'forward'}})
+        forward = db.get(Entity, 'forward')
+        client.service.db.change(forward, {**forward.data, 'reverse_asset_id': 'reverse'})
+    response = client.delete('/api/assets/forward')
+    assert response.status_code == 200
+    assert set(response.json()['removed_ids']) == {'forward', 'reverse'}
+    remaining = {row['id'] for row in client.get('/api/assets').json()['items']}
+    assert 'forward' not in remaining and 'reverse' not in remaining and 'sibling' in remaining

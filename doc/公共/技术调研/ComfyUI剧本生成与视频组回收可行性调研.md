@@ -41,7 +41,7 @@
 
 ComfyUI是工作流执行器，不能直接把一份自然语言剧本作为完整生成请求。需要可执行的API格式工作流，而非只有画布布局的普通工作流JSON；模板固定后由后台替换明确的输入节点。
 
-当前[直播首尾帧策划规范](../提示词规范/直播素材首尾帧策划技能.md)面向MiniMax H3的FL2VA表达。ComfyUI官方提供[Wan2.2首尾帧工作流](https://docs.comfy.org/tutorials/video/wan/wan2_2)，可作为本地生成候选，这证明存在对应能力，不能证明用户现有工作流或硬件已经适用。
+当前[直播首尾帧策划规范](../../../backend/skills/planning_rules/SKILL.md)面向MiniMax H3的FL2VA表达。ComfyUI官方提供[Wan2.2首尾帧工作流](https://docs.comfy.org/tutorials/video/wan/wan2_2)，可作为本地生成候选，这证明存在对应能力，不能证明用户现有工作流或硬件已经适用。
 
 | 项目字段 | 拟映射方式及限制 |
 | --- | --- |

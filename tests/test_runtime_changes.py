@@ -17,7 +17,7 @@ from test_core import client, started, send, ready_task
 from test_planning import create, turn
 
 
-def test_runtime_events_commit_rollback_and_no_mysql_stages(client):
+def test_runtime_events_commit_rollback_and_no_mysql_writes(client):
     database = client.service.db
     with database.transaction() as db:
         seq = database.event(db, 'generation.stage', {'stage': 'tts', 'duration_ms': 1.5,
@@ -34,7 +34,8 @@ def test_runtime_events_commit_rollback_and_no_mysql_stages(client):
     assert database.events(after=rolled_back-1) == []
     with database.transaction() as db:
         audit = database.event(db, 'prompt.updated', {'module': 'planning'})
-        assert db.scalar(select(Event).where(Event.seq == audit)) is not None
+        assert db.scalar(select(Event).where(Event.seq == audit)) is None
+    assert database.events(after=audit-1)[0]['kind'] == 'prompt.updated'
 
 
 def test_pending_event_barrier_does_not_skip_late_commit(tmp_path):
@@ -102,6 +103,11 @@ def test_runtime_cleanup_budget_and_spool_replay(tmp_path):
     ({'status': 'ending'}, False, .1), ({'status': 'paused'}, False, .5)])
 def test_polling_intervals(session, busy, expected):
     assert interval(session, busy) == expected
+
+
+def test_control_idle_interval_can_be_relaxed_without_changing_workbench_default():
+    assert interval(None, idle=30) == 30
+    assert interval(None) == 1
 
 
 def test_native_tool_conversation_preserves_original_prompt_and_reads(monkeypatch):

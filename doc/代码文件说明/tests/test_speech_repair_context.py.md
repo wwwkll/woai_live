@@ -4,7 +4,7 @@
 
 ## 职责与入口
 
-pytest运行五个参数化生成器场景及一个Service真实任务入口场景。`install_transport`只替换httpx.Client的传输为MockTransport，保留DeepSeek的decide、完整messages构造、JSON序列化、bounded_post与响应／目录校验。`inspect_request`读取实际POST正文，核对原问题、原模板、人设、场景、姿态、记忆、声音风格、完整组目录及逐轮反馈。
+pytest运行五个参数化生成器场景及一个Service真实任务入口场景。`install_transport`只替换httpx.Client的传输为MockTransport，保留DeepSeek的decide、完整messages构造、JSON序列化、bounded_post与响应／目录校验。`inspect_request`读取实际POST正文，核对原问题、原模板、人设、场景、姿态、记忆、声音风格、完整组级摘要目录及逐轮反馈。目录断言只保留组说明、video_count和时长区间，确认不再出现videos成员明细或路径/凭据。
 
 ## 输入输出与约束
 

@@ -1,4 +1,4 @@
-# credentials.py
+# credentials.py - 在本机加密保存后台密钥，数据库只保留不透明引用
 
 代码路径：`backend/credentials.py`。适用业务版本：v0.5（MVP）。涉及媒体时协议版本为1.0。
 

@@ -314,7 +314,8 @@ def test_live_repair_success_or_failure_drains_published_chunk(client, tmp_path,
         assert current['id'] == task['id']
         assert consume(client, session, current, current['media_chunks'][0]).status_code == 200
     with client.service.db.transaction() as db:
-        assert db.get(Entity, task['id']).status == 'failed'
+        row = db.get(Entity, task['id'])
+        assert row.status == 'failed', task
         s = db.get(Entity, session['id'])
         assert s.status == 'running' and not s.data.get('current')
         assert s.data['memory'][-1]['reply'] == ['先说完这一句']

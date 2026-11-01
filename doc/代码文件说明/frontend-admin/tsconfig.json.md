@@ -1,4 +1,4 @@
-# tsconfig.json
+# tsconfig.json - 设定后台严格TypeScript编译与vue检查选项
 
 代码路径：`frontend-admin/tsconfig.json`。适用业务版本：v0.5（MVP）。涉及媒体时协议版本为1.0。
 

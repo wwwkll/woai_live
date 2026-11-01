@@ -1,4 +1,4 @@
-# ownership.py
+# ownership.py - 用跨进程文件锁确保同一时刻只有一个播放器
 
 代码路径：`workbench/ownership.py`。适用版本：v0.5。
 

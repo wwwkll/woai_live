@@ -1,10 +1,10 @@
-# adapters.py
+# adapters.py - 封装大模型决策调用、提示词组装与本地语音口型客户端
 
 ## 实际语音超长返修
 
 `decision_messages`仅当snapshot含`speech_duration_feedback`时，把反馈加入user上下文并在既有system规则之后局部追加`DURATION_REPAIR_RULE`，重复内容不追加。普通请求不增加该协议；原SYSTEM、READ_COMMENT_RULE、默认及数据库自定义正文保持原样。反馈要求只返回原目标段号，区分组模式自主重选／改写和链模式固定路径仅改写；仍使用原DeepSeek请求及完整目录预算。返修业务校验在speech_repair.py，测试见test_speech_repair；真实语义待验收。
 
-当前直播协议版本v0.5-07-tts-instruct。原SYSTEM正文及READ_COMMENT_RULE保持；decision_messages在核心模板之后、人设之前仅追加TTS_INSTRUCT_RULE，完整相同内容不重复追加，自定义存储正文不变。上下文tts_voice_style来自冻结voice_params.instruct；actions继续提供组情绪和介绍。validate_decision允许可选tts_instruct，存在时须为1～180字非空文本，旧四字段/before结构兼容。MockModels.speech接受该参数但不模拟真实听感。测试见test_prompts/test_multi_action/test_mimo_tts；真实模型和目标机待验收。旧请求重建也追加当前辅助协议，历史完整请求记录不重写。
+当前直播协议版本v0.5-08-group-catalog。原SYSTEM正文及READ_COMMENT_RULE保持；decision_messages在核心模板之后、人设之前仅追加TTS_INSTRUCT_RULE，完整相同内容不重复追加，自定义存储正文不变。上下文tts_voice_style来自冻结voice_params.instruct；actions继续提供组情绪和介绍。validate_decision允许可选tts_instruct，存在时须为1～180字非空文本，旧四字段/before结构兼容。MockModels.speech接受该参数但不模拟真实听感。测试见test_prompts/test_multi_action/test_mimo_tts；真实模型和目标机待验收。旧请求重建也追加当前辅助协议，历史完整请求记录不重写。
 
 直播默认版本现为v0.5-06-read-comment：READ_COMMENT_RULE在原SYSTEM正文之后追加，要求reply先用“弹幕说：”引出当前text原文，再按原规则回答；只引出一次，均写入segments.text，skip仍为空。自定义/任务冻结模板优先，未在decision_messages中强加规则；模拟替身保持原行为。tests/test_prompts.py验证追加与历史保留；真实模型朗读待验收。依据[需求](../../版本/v0.5/业务需求/回应弹幕样式与朗读需求.md)。下方v0.5-05说明为场景接入的此前基础版本。
 
@@ -32,7 +32,7 @@ LocalLipSync按 LIPSYNC_API.md 调用本地服务：`capabilities()`读`/v1/capa
 
 模型句段必须是完整字段对象，段号为不重复的正整数（拒绝布尔/列表/零）；动作类别与素材编号必须为有界非空文本。原因文本也限类型与长度。所有这些结构错误均按ValueError处理，避免异常类型绕过有限重试；恶意/畸形结果测试已通过。
 
-F06提示词按组组织完整视频目录，组包含共享说明、情绪和首尾姿态，成员只列出名称、编码、时长、允许倍速与可用性；模型选择组或分类，不直接选成员。组说明取代此前逐成员长介绍，减少同一组重复文本。
+F06提示词按组组织完整视频目录，组包含共享说明、情绪、首尾姿态及组级时长/原声/可用性摘要，不再列出成员名称、编码或逐条媒体信息；模型选择组或分类，不直接选成员。旧保存模板若仍描述逐条成员目录，只在其末尾追加一次`CATALOG_RULE`，不重写用户正文。
 
 ## 验证与限制
 
@@ -65,7 +65,7 @@ stream_bytes新增可选timeout（默认30秒），用于HTTP读取期限，连�
 
 ## 动作候选目录（2026-10-17）
 
-DeepSeek发送Service冻结的完整actions目录，按组组织，共享完整组说明及成员媒体信息；无数量或描述截断。提示词v0.5-04-multi-action要求每段说话动作及每个before动作只选当前目录内group_id或category，具体成员由系统选择；version=2快照校验未知编号/分类、同时指定两者和asset_id。旧快照仍走通用结构校验，兼容历史调用。真实模型选组稳定性待目标机验证。
+DeepSeek发送Service冻结的完整actions组级目录，共享完整组说明及组级时长/原声/可用性摘要；无组数或描述截断。提示词要求每段说话动作及每个before动作只选当前目录内group_id或category，具体成员由系统选择；version=2快照校验未知编号/分类、同时指定两者和asset_id。旧快照仍走通用结构校验，兼容历史调用。真实模型选组稳定性待目标机验证。
 
 `wait_stream`在服务状态为failed/cancelled时把返回的`error`或`message`截断后附在异常文本中（最多300字符），便于区分GPU抢占、服务重启和真实渲染失败；不输出密钥或请求路径。
 
@@ -77,7 +77,7 @@ DeepSeek发送Service冻结的完整actions目录，按组组织，共享完整�
 
 ## F06完整目录与输入预算
 
-DeepSeek按实际messages JSON的UTF-8字节加4096计算预算，包含完整目录/persona/text/playing/转义，只裁剪最旧完整记忆轮次。默认32000，任务可冻结其他有效预算；固定输入超限抛ContextBudgetError且不请求HTTP，供应商明确上下文超限同样转换为该错误，不回显供应商原始敏感信息。validate_decision(result,catalog=None)保留旧接口；有catalog时只接受当前组或分类。 验证见tests/test_action_catalog.py及原核心/评分回归；真实模型和目标机待验收。
+DeepSeek按实际messages JSON的UTF-8字节加4096计算预算，包含完整组级目录/persona/text/playing/转义，只裁剪最旧完整记忆轮次。默认32000，任务可冻结其他有效预算；固定输入超限抛ContextBudgetError，消息包含估算字节数与预算且不请求HTTP，供应商明确上下文超限同样转换为该错误，不回显供应商原始敏感信息。validate_decision(result,catalog=None)保留旧接口；有catalog时只接受当前组或分类。 验证见tests/test_action_catalog.py及原核心/评分回归；真实模型和目标机待验收。
 
 ## 素材策划结构化调用
 
@@ -119,7 +119,7 @@ prepare_avatar的HTTP503保留服务JSON detail并限制长度/换行，明确�
 
 DeepSeek将request_message（有界HTTP/choice.message）与原request_json（最终文本JSON）分开；普通直播/structured保持原路径。仅绑定tool_handler的策划实例执行原生tools/function多轮消息，真实assistant.tool_calls与role=tool配对，不伪造调用。保留原system逐字前缀，仅末尾追加planning_tools.POLICY；每次完整payload重新校验字节预算。4轮、总8次、单轮4次，共用剩余总期限；最终坏JSON仍包装供既有结构返修，网络/截断失败不自动重试。request_timeout余量不足5秒时连接期限随之收紧。prompt_messages记录实际发出消息；关闭在后续请求/读工具前检查。
 
-依据当前v0.5[日志与轮询方案](../../版本/v0.5/技术方案/运行日志与轮询优化方案.md)及[策划工具方案](../../版本/v0.5/技术方案/策划多轮文稿读取方案.md)。隔离回归及专项验证，真实MySQL写入量、供应商function支持和目标机长时效果待验收。
+依据当前v0.5[日志与轮询方案](../../版本/v0.5/技术方案/运行日志与轮询优化方案.md)及[策划工具方案](../../版本/v0.5/技术方案/策划多轮文稿读取方案.md)。隔离回归及专项验证，MySQL无运行日志写入的现场确认、供应商function支持和目标机长时效果待验收。
 
 ## 逐轮模拟复核（2026-10-28）
 

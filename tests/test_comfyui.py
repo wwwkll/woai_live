@@ -264,8 +264,8 @@ def test_remote_oom_skips_remaining_runs_and_continues(client, queue):
     queue.tick()
     assert queue.snapshot()['current']['id'] == b
     assert len(queue.remote.submissions) == 2
-    with queue.service.db.transaction() as db:
-        assert any(e.kind == 'comfy.confirmed_oom' for e in db.query(Event).all())
+    assert any(item['kind'] == 'comfy.confirmed_oom'
+               for item in queue.service.db.runtime.query(kind='comfy.confirmed_oom'))
 
 
 def test_stuck_cancel_restart_is_scoped_and_waits_for_ready(client, queue, monkeypatch):
@@ -340,6 +340,8 @@ def test_render_preserves_parameters_and_rejects_duration(monkeypatch):
     assert t['graph']['9']['inputs']['noise_seed'] == 42
     assert a['185'] == b['185'] and a['185']['inputs']['megapixels'] == .4
     assert a['185']['inputs']['first_frame'] == 'first.png'
+    assert a['185']['inputs']['last_frame'] == 'last.png'
+    assert a['185']['inputs']['main_mode'] == 'text_keyframes'
     assert t['graph']['185']['inputs']['prompt'] == ''
     for seconds in (1, 2.5, 31):
         with pytest.raises(ValueError, match='整数'):
@@ -348,7 +350,9 @@ def test_render_preserves_parameters_and_rejects_duration(monkeypatch):
 
 def test_file_paths_and_configuration_are_bounded():
     assert safe_file({'filename': 'a.mp4', 'subfolder': 'MiniMaxH3', 'type': 'output'}) == 'MiniMaxH3/a.mp4'
-    for file in ({'filename': '../a'}, {'filename': 'a', 'subfolder': '../x'}, {'filename': 'C:\\x'}):
+    assert safe_file({'filename': 'a.mp4', 'subfolder': '第一集\\段01', 'type': 'output'}) == '第一集/段01/a.mp4'
+    for file in ({'filename': '../a'}, {'filename': 'a', 'subfolder': '../x'}, {'filename': 'C:\\x'},
+                 {'filename': 'a.mp4', 'subfolder': '..\\x', 'type': 'output'}):
         with pytest.raises(ValueError):
             safe_file(file)
     with pytest.raises(ValueError):

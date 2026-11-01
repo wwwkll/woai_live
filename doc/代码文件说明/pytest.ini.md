@@ -1,4 +1,4 @@
-# pytest.ini
+# pytest.ini - 限定pytest只收集tests目录，不扫描数据与第三方
 
 代码路径：`pytest.ini`。适用业务版本：v0.5（MVP）。涉及媒体时协议版本为1.0。
 

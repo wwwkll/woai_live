@@ -1,4 +1,4 @@
-# requirements.txt
+# requirements.txt - 固定控制服务、工作台与测试使用的Python依赖版本清单
 
 代码路径：`requirements.txt`。适用业务版本：v0.5（MVP）。涉及媒体时协议版本为1.0。
 

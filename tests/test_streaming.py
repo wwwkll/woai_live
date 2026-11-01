@@ -879,6 +879,31 @@ def test_workbench_idle_rotates_pose_after_full_round():
     assert clip['id'] == 'to-q' and clip['end'] == 'Q'
 
 
+def test_workbench_idle_breath_rhythm_between_breath_and_normal():
+    import workbench.__main__ as wb
+    bridge = wb.Bridge.__new__(wb.Bridge)
+    bridge.state = {'idle_clips': [
+        {'id': 'breath', 'start': 'P', 'end': 'P', 'duration': 3, 'purpose': 'idle_breath'},
+        {'id': 'normal', 'start': 'P', 'end': 'P', 'duration': 3, 'purpose': 'idle'}],
+        'asset_labels': {}, 'session': {'usage': {}}, 'selection_weights': None}
+    bridge.pending_media = bridge.staged_video = None
+    bridge.next_ready = False
+    bridge.idle_use = {}
+    bridge.idle_pose_runs = 0
+    bridge.idle_pose_seconds = 0
+    bridge.idle_breath_seconds = 0
+    bridge.last_idle = None
+    assert bridge.choose_idle('P', None, [])['purpose'] == 'idle_breath'
+    # 呼吸累计不足10秒时连续选呼吸，达到后插一段同姿态普通待机。
+    bridge.idle_breath_seconds = wb.IDLE_BREATH_SECONDS
+    assert bridge.choose_idle('P', 'breath', ['breath'])['purpose'] == 'idle'
+    # 没有普通待机时继续用呼吸，不强行换成过渡而提前离开当前姿态。
+    bridge.state['idle_clips'] = [
+        {'id': 'breath', 'start': 'P', 'end': 'P', 'duration': 3, 'purpose': 'idle_breath'},
+        {'id': 'to-q', 'start': 'P', 'end': 'Q', 'duration': 1.2, 'purpose': 'transition'}]
+    assert bridge.choose_idle('P', 'breath', ['breath'])['purpose'] == 'idle_breath'
+
+
 def test_timestamp_migration_changes_only_three_mysql_columns(monkeypatch):
     import importlib
     from types import SimpleNamespace

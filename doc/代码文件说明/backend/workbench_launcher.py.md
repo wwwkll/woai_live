@@ -1,4 +1,4 @@
-# workbench_launcher.py
+# workbench_launcher.py - 用固定环境启动工作台，并通过Qt通道复用已有窗口
 
 代码路径：`backend/workbench_launcher.py`。适用版本：v0.5。状态：开发实现。
 

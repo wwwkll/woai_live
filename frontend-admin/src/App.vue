@@ -6,14 +6,17 @@ import VideoChains from './VideoChains.vue'
 import GenerationQueue from './GenerationQueue.vue'
 import AssetUpdateQueue from './AssetUpdateQueue.vue'
 import { createApiClient } from './api'
-import { createGenerationQueue, generationLabels } from './generationQueue'
+import { createGenerationQueue } from './generationQueue'
 import PromptManager from './PromptManager.vue'
 import AvatarImages from './AvatarImages.vue'
 import ColorSamplingEditor from './ColorSamplingEditor.vue'
 import AssetChecks from './AssetChecks.vue'
 import OriginalAudioEditor from './OriginalAudioEditor.vue'
+import DramaWorkspace from './DramaWorkspace.vue'
+import SystemSettings from './SystemSettings.vue'
 import { needsColorReview } from './colorStatus'
 type Row = Record<string, any>
+const settingsTab = ref('services')
 const openingWorkbench = ref(false)
 async function openWorkbench() {
   if(openingWorkbench.value)return
@@ -27,6 +30,18 @@ async function openWorkbench() {
     }
     throw new Error('工作台启动较慢或未能就绪，请稍后再点打开，或检查 logs/workbench-launch.log')
   } finally {openingWorkbench.value=false}
+}
+const module = ref(localStorage.getItem('woai-module') || 'live')
+const dramaView = ref('projects')
+const dramaNav = [['projects', '▤', '项目'], ['knowledge', '◫', '知识库'], ['roles', '◉', '角色与演员'], ['assets', '▦', '短剧素材库'], ['integration', '⇥', '外部剪辑']]
+function switchModule(value: string) {
+  module.value = value
+  localStorage.setItem('woai-module', value)
+}
+function openDramaView(value: string) {
+  module.value = 'drama'
+  localStorage.setItem('woai-module', 'drama')
+  dramaView.value = value
 }
 const tabs = ['数字人设置', '模型服务', '视频素材', '运行记录', '播放设置', '直播平台', '素材策划', '提示词管理', '视频链']
 const tab = ref(localStorage.getItem('woai-tab') || tabs[0])
@@ -121,7 +136,7 @@ function resolutionLabel(value: string) {
 }
 const idleCandidates = computed(() => {
   const groups=new Map<string,Row>()
-  for(const a of poolOptions.value.filter(a=>a.purpose==='idle'||a.purpose==='transition')) {
+  for(const a of poolOptions.value.filter(a=>a.purpose==='idle'||a.purpose==='idle_breath'||a.purpose==='transition')) {
     const id=a.group_id||a.id
     if(!groups.has(id))groups.set(id,{...a,id,name:a.group_name||a.name})
     if(a.id===avatar.value.initial_idle && a.id!==id)groups.set(a.id,{...a,name:a.name+'（历史初始视频）'})
@@ -141,7 +156,6 @@ const uploadLocked = computed(() => uploadGroupMode.value==='existing' && !!impo
 const labels: Row = {incomplete:'异常',unchecked:'异常',available:'可用',unavailable:'异常',failed:'异常',running:'运行中',paused:'已暂停',ended:'已结束',candidate:'候选',ready:'待播放',playing:'播放中',completed:'已完成',cancelled:'已取消',skipped:'已跳过',expired:'已过期',evicted:'容量淘汰',deciding:'判断中',preparing:'生成中',queued:'排队中',transcoding:'转码中',caching:'缓存中'}
 const mediaLabels: Row = {queued:'排队中',transcoding:'转码中',caching:'缓存中',ready:'已缓存',failed:'失败'}
 const lipLabels: Row = {pending:'待缓存',caching:'缓存中',ready:'已缓存',failed:'失败',skipped:'无需'}
-const mediaPending = computed(() => [...assets.value,...groupAssets.value].some(a => (a.color_pending || a.color_building || a.process_check_pending) || ['queued','transcoding','caching'].includes(a.media_state) || ['pending','caching'].includes(a.lip_cache_state)))
 function pick(row: Row, fields: string[]) { return Object.fromEntries(fields.map(k => [k, row[k]])) }
 const { api, authFetch } = createApiClient()
 const generationQueue = createGenerationQueue(api)
@@ -152,19 +166,27 @@ const plannedCurrent = computed(()=>plannedChecks.value[plannedIndex.value])
 async function run(action: () => Promise<unknown>) {
   if (busy.value) return
   busy.value = true; error.value = ''; notice.value = ''
-  try { await action() } catch (e) { error.value = String(e instanceof Error ? e.message : e) } finally { busy.value = false }
+  try { await action() } catch (e) {
+    error.value = String(e instanceof Error ? e.message : e)
+    // 服务端因会话未结束拒绝修改时，立即切回只读，避免继续点删除却只得到失败。
+    if (error.value.includes('请结束会话后修改')) active.value = true
+  } finally { busy.value = false }
 }
+async function refreshSessionState() {
+  try { const status = await api('/sessions/current'); active.value = !!status.session } catch { /* 保持当前状态 */ }
+}
+function onWindowFocus() { void refreshSessionState() }
+function onVisibilityChange() { if (!document.hidden) void refreshSessionState() }
+function notifyAssetsChanged() { try { localStorage.setItem('woai-assets-changed', crypto.randomUUID()) } catch { /* 本地存储不可用时仅当前窗口刷新 */ } }
 function assetQuery(targetPage:number, groupId='') {
   const params=new URLSearchParams({q:query.value,purpose:purpose.value,page:String(targetPage),emotion:assetEmotion.value,
     status:assetStatus.value,avatar_id:avatarId.value,color_warning:String(colorWarning.value),batch_id:assetBatch.value,group_id:groupId})
   if(assetEnabled.value)params.set('enabled',assetEnabled.value)
   return '/assets?'+params
 }
-let assetsGenerationSignature = ''
 let assetsRequest = 0
 async function refreshAssets() {
   const request = ++assetsRequest
-  const generationSignature = generationQueue.signature.value
   const owner = encodeURIComponent(avatarId.value)
   const sceneData=await api('/scenes?avatar_id='+owner); if(request!==assetsRequest)return; scenes.value=sceneData.items; sceneId.value=sceneData.selected
   const [data, poseRows, options, groups] = await Promise.all([
@@ -193,7 +215,7 @@ async function refreshAssets() {
   colorWarningCount.value=data.color_warning_count||0
   assetCounts.value=data.counts||assetCounts.value
   videoGroups.value=groups; assets.value = data.items; total.value = data.total; poses.value = poseRows; availableRes.value = options
-  syncUploadResults();assetsGenerationSignature=generationSignature
+  syncUploadResults()
   if (expandedGroup.value && !groups.some((g:Row)=>g.id===expandedGroup.value)) { expandedGroup.value=''; groupAssets.value=[]; groupAssetTotal.value=0 }
   else if (expandedGroup.value) { const pages=groupAssetPage.value; await loadGroupAssets(expandedGroup.value,1); for(let p=2;p<=pages;p++) await loadGroupAssets(expandedGroup.value,p) }
 }
@@ -303,14 +325,14 @@ async function startUpload() {
     const name = uploadNewGroupName.value.trim() || pendingFiles.value[0].file.name.replace(/\.[^.]+$/,'').slice(0,50)
     const group = await api('/video-groups','POST',{name,avatar_id:avatarId.value,purpose:importPurpose.value,
       category:batchCategory.value,emotions:batchEmotion.value,description:batchDescription.value,
-      start:batchStart.value,end:batchEnd.value,allow_speech:importPurpose.value!=='transition'})
+      start:batchStart.value,end:batchEnd.value,allow_speech:!['transition','idle_breath'].includes(importPurpose.value)})
     groupId = group.id
   } else if (uploadGroupMode.value==='existing') groupId = importGroup.value
   const batch = await api('/import-batches','POST',{purpose:importPurpose.value,avatar_id:avatarId.value,group_id:groupId})
   batchId.value = batch.id; batchAvatar.value = batch.avatar_id || avatarId.value
   await api('/import-batches/'+batch.id,'PUT',{defaults:{purpose:importPurpose.value,category:batchCategory.value,
     emotions:batchEmotion.value,description:batchDescription.value,start:batchStart.value,end:batchEnd.value,
-    allow_speech:importPurpose.value!=='transition'},overwrite:false,auto_enable:autoEnable.value})
+    allow_speech:!['transition','idle_breath'].includes(importPurpose.value)},overwrite:false,auto_enable:autoEnable.value})
   uploadResults.value = pendingFiles.value.map(item=>({id:item.id,filename:item.file.name,status:'等待上传'}))
   uploadFiles.clear()
   for (const item of pendingFiles.value) uploadFiles.set(item.id,item.file)
@@ -598,7 +620,13 @@ async function batchToggle(flag:boolean){
   const reasons=(r.skipped||[]).slice(0,3).map((s:Row)=>s.reason).join('；')
   batchReport.value=`已${flag?'启用':'停用'} ${r.updated.length}/${r.total} 个${r.skipped?.length?`；${r.skipped.length} 个未变更（${reasons}）`:''}`
 }
-async function remove(a: Row) { if (confirm(`移除“${a.name}”的？如来自素材策划，两处会同步移除；用户原文件保留。`)) { await api('/assets/'+a.id,'DELETE'); await refreshAssets() } }
+async function remove(a: Row) {
+  rowErrors.value[a.id]=''
+  if (confirm(`移除“${a.name}”？该视频及其正向/反向视频会一起移除；同组其它视频保留；用户原文件保留。`)) {
+    try { await api('/assets/'+a.id,'DELETE'); await refreshAssets(); planningRefresh.value++; notifyAssetsChanged() }
+    catch(e){ rowErrors.value[a.id]=e instanceof Error?e.message:String(e); throw e }
+  }
+}
 async function addPose(asset?: Row, side?: string) {
   if (!poseName.value.trim()) throw new Error('请填写姿态名称')
   const row = await api('/pose-states','POST',{name:poseName.value,description:poseDescription.value.trim(),chain_only:poseChainOnly.value,asset_id:asset?.id,side,avatar_id:avatarId.value})
@@ -632,17 +660,20 @@ watch([recordKind,recordQuery,recordStatus],()=>{
   if(filterTimer)clearTimeout(filterTimer)
   filterTimer=setTimeout(()=>{void refreshRecords().catch(e=>{error.value=String(e)})},180)
 })
-let mediaPollTimer: ReturnType<typeof setInterval> | undefined
 onMounted(() => {
+  window.addEventListener('focus', onWindowFocus)
+  document.addEventListener('visibilitychange', onVisibilityChange)
   run(async () => {const boot=await api('/bootstrap');simulation.value=boot.simulation;generationQueue.start();await loadTab()})
-  mediaPollTimer=setInterval(() => {
-    if (tab.value === tabs[2] && (mediaPending.value || assetsGenerationSignature!==generationQueue.signature.value) && !busy.value) void refreshAssets().catch(e=>{error.value=String(e)})
-  }, 3000)
 })
-onUnmounted(()=>{if(filterTimer)clearTimeout(filterTimer);generationQueue.stop();if(mediaPollTimer)clearInterval(mediaPollTimer)})
+onUnmounted(()=>{if(filterTimer)clearTimeout(filterTimer);window.removeEventListener('focus', onWindowFocus);document.removeEventListener('visibilitychange', onVisibilityChange);generationQueue.stop()})
 window.addEventListener('beforeunload', e => { if(dirty.value || edit.value || promptDirty.value || planningDirty.value || chainDirty.value) { e.preventDefault(); e.returnValue='' } })
 window.addEventListener('storage', e => {
   // 同一浏览器多个后台标签页共享所选数字人，避免在旧标签页把素材传到上一个人物。
+  if (e.key === 'woai-assets-changed') {
+    if (tab.value === tabs[2]) void refreshAssets().catch(err => { error.value = String(err) })
+    planningRefresh.value++
+    return
+  }
   if (e.key === 'woai-avatar' && e.newValue && e.newValue !== avatarId.value && !active.value) {
     if(planningDirty.value){error.value='另一个页面切换了人物，当前策划草稿尚未保存，请先保存再切换';return}
     avatarId.value = e.newValue; resetBatch(); run(loadTab)
@@ -650,6 +681,7 @@ window.addEventListener('storage', e => {
 })
 
 async function openPlanningGroup(id:string){await planningRef.value?.flush();await refreshAssets();const group=videoGroups.value.find(g=>g.id===id);if(!group)throw new Error('视频组已移除或不在当前场景');groupEdit.value=JSON.parse(JSON.stringify(group))}
+async function onPlanningAssetsChanged(){ if(avatarId.value) await refreshAssets(); notifyAssetsChanged() }
 async function openPlannedChecks(items:Row[]){await planningRef.value?.flush();plannedChecks.value=items;plannedIndex.value=0;await openPlannedCurrent()}
 async function openPlannedCurrent(){const item=plannedCurrent.value;if(!item){edit.value=null;return}await refreshAssets();const row=await api('/assets/'+item.asset.id+'/check','POST');openAsset(row,true)}
 async function advancePlanned(){planningRefresh.value++;plannedIndex.value++;if(plannedIndex.value>=plannedChecks.value.length){edit.value=null;plannedChecks.value=[];notice.value='本轮首尾检查完成，可到视频素材统一处理与启用'}else await openPlannedCurrent()}
@@ -660,13 +692,12 @@ async function locateGeneration(job:Row){await planningRef.value?.flush();if(act
 
 <template>
   <div class="shell">
-    <aside><div class="brand">WOAI <span>LIVE</span></div><p class="sub">数字人互动平台 · v0.5</p><nav><button v-for="t in tabs" :key="t" :class="{selected:tab===t}" @click="run(()=>navigate(t))">{{ t }}</button></nav><div class="aside-foot">本机管理 · 单人物<br>真实模型验收留待目标机</div></aside>
-    <main>
-      <header><div><p class="eyebrow">管理后台 / {{ tab }}</p><h1>{{ tab }}</h1></div><div class="toolbar"><button @click="queueVisible=true">视频生成队列 · {{generationQueue.snapshot.value.queued.length}} 等待<template v-if="generationQueue.snapshot.value.current"> · {{generationLabels[generationQueue.snapshot.value.current.status]}} {{generationQueue.snapshot.value.current.finished}}/{{generationQueue.snapshot.value.current.batch_size}}</template></button><AssetUpdateQueue ref="updateQueueRef" :api="api" @changed="updateQueueChanged" /><button :disabled="busy||openingWorkbench" @click="run(openWorkbench)">{{openingWorkbench?'正在打开…':'打开工作台 ↗'}}</button></div></header>
+    <aside><div class="brand">WOAI <span>LIVE</span></div><p class="sub">数字人互动平台 · v1.1</p><div class="module-switch"><button :class="{active:module==='live'}" @click="switchModule('live')">数字人直播</button><button :class="{active:module==='drama'}" @click="switchModule('drama')">短剧创作</button><button :class="{active:module==='settings'}" @click="switchModule('settings')">系统设置</button></div><nav v-if="module==='live'"><button v-for="t in tabs" :key="t" :class="{selected:tab===t}" @click="run(()=>navigate(t))">{{ t }}</button></nav><nav v-else-if="module==='drama'"><button v-for="item in dramaNav" :key="item[0]" :class="{selected:dramaView===item[0]}" @click="openDramaView(item[0])"><span class="navicon">{{item[1]}}</span> {{item[2]}}</button></nav><div v-if="module==='live'" class="aside-foot">本机管理 · 单人物<br>真实模型验收留待目标机</div><div v-else-if="module==='drama'" class="aside-foot">短剧创作 · 项目与分镜<br>数据与直播隔离</div><div v-else class="aside-foot">系统设置 · 模型与提示词<br>运行模式统一入口</div></aside>
+    <main v-if="module==='live'">
+      <header><div><p class="eyebrow">管理后台 / {{ tab }}</p><h1>{{ tab }}</h1></div><div class="toolbar"><button @click="queueVisible=true">视频生成队列</button><AssetUpdateQueue ref="updateQueueRef" :api="api" @changed="updateQueueChanged" /><button :disabled="busy||openingWorkbench" @click="run(openWorkbench)">{{openingWorkbench?'正在打开…':'打开工作台 ↗'}}</button></div></header>
       <div v-if="simulation" class="banner">模拟后端已启用 · 测试音与合成画面，仅验证流程、编排和异常，不代表真实语音、口型或性能通过</div>
       <div v-if="active" class="banner">会话进行中：素材、姿态和模型服务只读。人设与音色保存仅影响后续接纳任务。</div>
       <p v-if="generationQueue.error.value&&!queueVisible" class="error" role="alert">生成队列：{{generationQueue.error.value}}</p>
-      <GenerationQueue :queue="generationQueue" :open="queueVisible" @close="queueVisible=false" @locate="job=>run(()=>locateGeneration(job))" />
       <div v-if="tab===tabs[8]" class="panel toolbar"><strong>数字人</strong><select :value="avatarId" :disabled="active||busy||chainDirty" @change="switchAvatar($event)"><option v-for="a in avatars" :key="a.id" :value="a.id">{{a.name}}</option></select><strong>场景</strong><select :value="sceneId" :disabled="active||busy||chainDirty" @change="run(()=>selectScene($event))"><option v-for="s in scenes" :key="s.id" :value="s.id">{{s.name}}</option></select><button :disabled="active||busy||chainDirty" @click="run(createScene)">新建场景</button><button :disabled="active||busy||chainDirty||!currentScene" @click="sceneEditor={...currentScene}">编辑场景</button></div>
       <PromptManager v-if="tab===tabs[7]" :api="api" :avatars="avatars" :avatar-id="avatarId" @dirty="promptDirty=$event" />
       <div v-if="avatarId && (tab===tabs[0] || tab===tabs[6])" class="panel toolbar"><strong>当前场景</strong><select :value="sceneId" :disabled="active||busy||chainDirty" @change="run(()=>selectScene($event))"><option v-for="s in scenes" :key="s.id" :value="s.id">{{s.name}}</option></select><button :disabled="active||busy||chainDirty" @click="run(createScene)">新建场景</button><button :disabled="active||busy||chainDirty||!currentScene" @click="sceneEditor={...currentScene}">编辑场景</button><span class="muted">开播沿用当前场景；素材、动作与候选按场景隔离。历史素材可在编辑中归类。</span></div>
@@ -758,10 +789,10 @@ async function locateGeneration(job:Row){await planningRef.value?.flush();if(act
         </section>
 
         <section class="panel">
-          <div class="asset-list-heading"><h2>视频组</h2><div class="toolbar"><button :disabled="active||busy||!avatarId" @click="createGroup">新建组</button><button class="primary" :disabled="active||!avatarId" @click="openUpload">上传视频</button></div></div>
+          <div class="asset-list-heading"><h2>视频组</h2><div class="toolbar"><button :disabled="active||busy||!avatarId" @click="createGroup">新建组</button><button :disabled="busy||!avatarId" @click="run(refreshAssets)">刷新列表</button><button class="primary" :disabled="active||!avatarId" @click="openUpload">上传视频</button></div></div>
           <div class="toolbar">
             <input v-model="query" placeholder="搜索素材名称或编号">
-            <select v-model="purpose"><option value="">全部用途</option><option value="idle">待机</option><option value="interaction">互动</option><option value="transition">衔接</option></select>
+            <select v-model="purpose"><option value="">全部用途</option><option value="idle">待机</option><option value="idle_breath">待机呼吸</option><option value="interaction">互动</option><option value="transition">衔接</option></select>
             <select v-model="assetEmotion"><option value="">全部情绪</option><option v-for="e in ['平静','开心','安慰','疑问','惊讶']">{{e}}</option></select>
             <select v-model="assetStatus"><option value="">全部状态</option><option value="available">可用</option><option value="abnormal">异常</option></select>
             <select v-model="assetEnabled"><option value="">全部启用状态</option><option value="true">已启用</option><option value="false">未启用</option></select>
@@ -808,7 +839,7 @@ async function locateGeneration(job:Row){await planningRef.value?.flush();if(act
                                     <button :disabled="active||busy" :title="a.enabled?'停用':a.enable_block_reason||'启用视频'" @click="run(()=>toggle(a))">{{a.enabled?'停用':'启用'}}</button>
                                     <button v-if="needsColorReview(a)" :disabled="active||busy||!a.object" @click="openAsset(a)">白平衡人工处理</button>
                                     <button :disabled="active||busy||!a.can_reverse" :title="a.reverse_disabled_reason || '生成独立反向视频'" @click="openReverse(a)">反向生成</button>
-                                    <button :disabled="active||busy" @click="run(()=>remove(a))">移除</button>
+                                    <button :disabled="active||busy" :title="active?'会话进行中，结束会话后才能移除':''" @click="run(()=>remove(a))">移除</button>
                                   </div>
                                 </td>
                               </tr>
@@ -837,7 +868,7 @@ async function locateGeneration(job:Row){await planningRef.value?.flush();if(act
       </section>
       <LivePlatforms v-if="tab===tabs[5]" :api="api" />
       <VideoChains v-if="tab===tabs[8]" :key="avatarId+':'+sceneId" :api="api" :avatar-id="avatarId" :active="active" @dirty="chainDirty=$event" @materials="run(()=>navigate(tabs[2]))" />
-      <PlanningWorkspace ref="planningRef" :key="avatarId+':'+sceneId" v-if="tab===tabs[6]" :api="api" :avatar-id="avatarId" :avatars="avatars" :queue="generationQueue" :active="active" :refresh-key="planningRefresh" :target-card-id="planningTarget" @select-avatar="id=>run(()=>switchPlanningAvatar(id))" @check-assets="items=>run(()=>openPlannedChecks(items))" @edit-group="id=>run(()=>openPlanningGroup(id))" @open-queue="queueVisible=true" @dirty="planningDirty=$event" @located="planningTarget=''" />
+      <PlanningWorkspace ref="planningRef" :key="avatarId+':'+sceneId" v-if="tab===tabs[6]" :api="api" :avatar-id="avatarId" :avatars="avatars" :queue="generationQueue" :active="active" :refresh-key="planningRefresh" :target-card-id="planningTarget" @select-avatar="id=>run(()=>switchPlanningAvatar(id))" @check-assets="items=>run(()=>openPlannedChecks(items))" @edit-group="id=>run(()=>openPlanningGroup(id))" @open-queue="queueVisible=true" @dirty="planningDirty=$event" @located="planningTarget=''" @assets-changed="run(onPlanningAssetsChanged)" @session-active="active=true" />
       <section v-if="tab===tabs[3]" class="panel"><div class="toolbar"><select v-model="recordKind"><option value="session">会话</option><option value="message">消息</option><option value="task">任务</option></select><input v-model="recordQuery" placeholder="原弹幕文本"><input v-model="recordStatus" placeholder="状态，如 completed"><button @click="parent='';recordQuery='';recordStatus='';page=1;run(refreshRecords)">清除筛选</button><a href="/api/diagnostics" download>导出脱敏诊断</a></div><p v-if="!records.length" class="empty">暂无运行记录</p><article v-for="r in records" class="record" @click="run(()=>showRecord(r))"><strong>{{r.id}}</strong> · {{labels[r.status]||r.status}}<small>{{new Date(r.created*1000).toLocaleString()}} {{r.source? r.source.platform+' · '+r.source.display_name+' · ':''}}{{r.text}}</small><small v-if="r.speech_repair">{{r.speech_repair.message}}（{{r.speech_repair.attempt}}/{{r.speech_repair.limit}}）</small></article><footer><button :disabled="page<=1" @click="page--;run(refreshRecords)">上一页</button>{{page}}<button :disabled="page*20>=total" @click="page++;run(refreshRecords)">下一页</button></footer></section>
       <section v-if="tab===tabs[4]" class="panel form">
         <h2>播放设置</h2>
@@ -847,6 +878,10 @@ async function locateGeneration(job:Row){await planningRef.value?.flush();if(act
       </section>
       <section v-if="checks" class="panel"><h2>{{checks.can_start?'可以开播':'暂时不能开播'}}</h2><p v-if="checks.can_start">当前没有阻止开播的条件。</p><p v-for="reason in checks.errors" :key="reason">{{reason}}</p></section>
     </main>
+    <main v-else-if="module==='settings'" class="settings-main"><SystemSettings :api="api" :tab="settingsTab" :avatars="avatars" :avatar-id="avatarId" @tab="settingsTab=$event" /></main>
+    <main v-else class="drama-main"><DramaWorkspace :api="api" :view="dramaView" @view="dramaView=$event" /></main>
+    <button v-if="module!=='live'" class="queue-trigger-fixed" @click="queueVisible=true">视频生成队列</button>
+    <GenerationQueue :queue="generationQueue" :api="api" :open="queueVisible" @close="queueVisible=false" @locate="job=>run(()=>locateGeneration(job))" />
   </div>
   <dialog ref="uploadDialog" class="upload-dialog" aria-labelledby="upload-title" @close="dragging=false">
           <div class="upload-heading"><h2 id="upload-title">上传视频</h2><button autofocus aria-label="关闭上传视频弹窗" @click="closeUpload">关闭</button></div>
@@ -871,7 +906,7 @@ async function locateGeneration(job:Row){await planningRef.value?.flush();if(act
             <section class="batch-block">
               <h3>2. 本批共享规则</h3>
               <div class="grid">
-                <label>用途<select v-model="importPurpose" :disabled="active||busy||uploadLocked"><option value="interaction">互动</option><option value="idle">待机</option><option value="transition">衔接</option></select></label>
+                <label>用途<select v-model="importPurpose" :disabled="active||busy||uploadLocked"><option value="interaction">互动</option><option value="idle">待机</option><option value="idle_breath">待机呼吸</option><option value="transition">衔接</option></select></label>
                 <label>动作类别<input v-model="batchCategory" maxlength="20" placeholder="例如：普通说话" :disabled="active||busy||uploadLocked"></label>
                 <label>情绪<select v-model="batchEmotion" multiple :disabled="active||busy||uploadLocked"><option v-for="e in ['平静','开心','安慰','疑问','惊讶']">{{e}}</option></select></label>
                 <label>首帧姿态<select v-model="batchStart" :disabled="active||busy||uploadLocked"><option value="">不指定</option><option v-for="p in poses" :value="p.id">{{p.name}}</option></select></label>
@@ -907,7 +942,7 @@ async function locateGeneration(job:Row){await planningRef.value?.flush();if(act
   </dialog>
   <div v-if="rollDialog" class="modal"><section class="dialog form"><h2>音色抽卡</h2><p class="muted">按 TTS 接口字段生成一次语音。满意后点“采用并保存”，会把 seed 与实际音色标签写入人设，后续请求沿用这些参数。</p><template v-if="roll"><div class="grid"><label>音色<select v-model="roll.params.voice"><option value="">按标签自动</option><option v-for="v in (voiceCatalog.preset && voiceCatalog.preset.items) || []" :key="v.id" :value="v.id">{{v.id}} · {{v.description}}</option></select></label><label>语言<select v-model="roll.params.language"><option>Chinese</option><option>English</option><option>Japanese</option><option>Korean</option><option>Auto</option></select></label><label>性别<select v-model="roll.params.gender"><option value="">不限</option><option value="female">female</option><option value="male">male</option></select></label><label>年龄<select v-model="roll.params.age"><option value="">不限</option><option value="child">child</option><option value="teen">teen</option><option value="young">young</option><option value="middle">middle</option><option value="senior">senior</option></select></label><label>seed<input v-model.number="roll.params.seed" type="number" min="0"></label><label>temperature<input v-model.number="roll.params.temperature" type="number" step="0.05" min="0.1" max="2"></label><label>top_k<input v-model.number="roll.params.top_k" type="number" min="1" max="200"></label><label>top_p<input v-model.number="roll.params.top_p" type="number" step="0.01" min="0.01" max="1"></label></div><label>情感/风格指令<input v-model="roll.params.instruct" maxlength="200"></label></template><label>试听文本<input v-model="rollText" maxlength="200"></label><div v-if="rollResolved" class="notice">实际音色：{{rollResolved.voice}} · {{rollResolved.gender}}/{{rollResolved.age}} · {{decodeHeader(rollResolved.accent)}} · seed {{rollResolved.seed}}</div><div class="toolbar"><button :disabled="busy" @click="run(rollVoice)">随机参数</button><button :disabled="busy||!roll" @click="run(previewRoll)">生成试听</button><button :disabled="busy||!roll" @click="adoptVoice">采用并保存</button><button @click="rollDialog=false">关闭</button></div><audio v-if="rollAudio" :src="rollAudio" controls></audio></section></div>
   <div v-if="reverseEdit" class="modal"><section class="dialog form"><h2>反向生成独立视频组</h2><p>保留原视频，倒放当前已保存的有效裁剪范围；无音轨，首尾姿态对调。</p><p>{{poseNameLabel(reverseEdit.source.end)}} → {{poseNameLabel(reverseEdit.source.start)}}</p><label>新视频组名称<input v-model="reverseEdit.name" maxlength="50"></label><label>反向动作描述<textarea v-model="reverseEdit.description" maxlength="500" placeholder="请描述反向播放后人物的动作"></textarea></label><label>动作类别<input v-model="reverseEdit.category" maxlength="20"></label><label>情绪<select multiple v-model="reverseEdit.emotions"><option v-for="e in ['平静','开心','安慰','疑问','惊讶']">{{e}}</option></select></label><label class="check"><input type="checkbox" v-model="reverseEdit.allow_speech">允许后续对口型</label><p class="error">{{error}}</p><footer><button :disabled="busy||!reverseEdit.name.trim()||!reverseEdit.description.trim()" @click="run(saveReverse)">生成反向视频</button><button :disabled="busy" @click="reverseEdit=null">取消</button></footer></section></div>
-  <div v-if="groupEdit" class="modal"><section class="dialog form"><h2>{{groupEdit.isNew?'新建组':'编辑视频组'}}</h2><label>组名<input v-model="groupEdit.name" maxlength="50"></label><label>用途<select v-model="groupEdit.purpose"><option value="idle">待机</option><option value="interaction">互动</option><option value="transition">衔接</option></select></label><label>动作类别<input v-model="groupEdit.category" maxlength="20"></label><label>动作描述<textarea v-model="groupEdit.description" maxlength="500"></textarea></label><label>情绪<select v-model="groupEdit.emotions" multiple><option v-for="e in ['平静','开心','安慰','疑问','惊讶']">{{e}}</option></select></label><label v-for="side in ['start','end']" :key="side">{{side==='start'?'起始':'结束'}}姿态<select v-model="groupEdit[side]"><option value="">请选择</option><option v-for="p in poses" :key="p.id" :value="p.id">{{p.id}} · {{p.name}}</option></select></label><label class="check"><input v-model="groupEdit.allow_speech" type="checkbox">允许说话</label><label class="check"><input v-model="groupEdit.chain_only" type="checkbox">视频链专用（普通编排不调用）</label><p class="muted">编排规则变更会同步组内所有视频，取消确认与启用，需逐项重审。仅改组名不影响视频授权。</p><p class="error">{{error}}</p><footer><button :disabled="busy" @click="run(saveGroup)">保存视频组</button><button @click="groupEdit=null">取消</button></footer></section></div>
+  <div v-if="groupEdit" class="modal"><section class="dialog form"><h2>{{groupEdit.isNew?'新建组':'编辑视频组'}}</h2><label>组名<input v-model="groupEdit.name" maxlength="50"></label><label>用途<select v-model="groupEdit.purpose"><option value="idle">待机</option><option value="idle_breath">待机呼吸</option><option value="interaction">互动</option><option value="transition">衔接</option></select></label><label>动作类别<input v-model="groupEdit.category" maxlength="20"></label><label>动作描述<textarea v-model="groupEdit.description" maxlength="500"></textarea></label><label>情绪<select v-model="groupEdit.emotions" multiple><option v-for="e in ['平静','开心','安慰','疑问','惊讶']">{{e}}</option></select></label><label v-for="side in ['start','end']" :key="side">{{side==='start'?'起始':'结束'}}姿态<select v-model="groupEdit[side]"><option value="">请选择</option><option v-for="p in poses" :key="p.id" :value="p.id">{{p.id}} · {{p.name}}</option></select></label><label class="check"><input v-model="groupEdit.allow_speech" type="checkbox">允许说话</label><label class="check"><input v-model="groupEdit.chain_only" type="checkbox">视频链专用（普通编排不调用）</label><p class="muted">编排规则变更会同步组内所有视频，取消确认与启用，需逐项重审。仅改组名不影响视频授权。</p><p class="error">{{error}}</p><footer><button :disabled="busy" @click="run(saveGroup)">保存视频组</button><button @click="groupEdit=null">取消</button></footer></section></div>
 
   <div v-if="sceneEditor" class="modal"><section class="dialog form"><h2>{{sceneEditor.isNew?'新建场景':'编辑场景'}}</h2><label>场景名称<input v-model="sceneEditor.name" maxlength="30" :disabled="!sceneEditor.isNew&&!sceneEditor.id" placeholder="例如：客厅、户外"></label><label>人物服装与外貌说明<textarea v-model="sceneEditor.appearance" maxlength="4000" rows="5" placeholder="服装、发型、妆容和需要保持一致的外貌特征"></textarea></label><label>场景与背景说明<textarea v-model="sceneEditor.background" maxlength="4000" rows="5" placeholder="空间布局、背景物件、机位与光线"></textarea></label><p v-if="error" class="error">{{error}}</p><footer><button :disabled="busy||!sceneEditor.name?.trim()" @click="run(saveScene)">保存场景</button><button :disabled="busy" @click="sceneEditor=null">取消</button></footer></section></div>
   <div v-if="edit" class="modal"><section class="dialog form"><h2>编辑素材 · {{edit.name}}</h2><label>归类到场景（整个视频组）<select v-model="sceneTarget"><option v-for="s in scenes" :key="s.id" :value="s.id">{{s.name}}</option></select></label><button :disabled="active||busy||sceneTarget===sceneId" @click="run(moveScene)">移动到场景</button>

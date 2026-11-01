@@ -11,7 +11,7 @@ from dataclasses import replace
 from pathlib import Path
 from sqlalchemy import select
 from .database import Database, Entity, Event, Receipt, VideoGroup, dump, uid
-from .video_groups import GROUP_FIELDS, shared, ensure_group, members, sync_singleton, group_key
+from .video_groups import GROUP_FIELDS, shared, ensure_group, members, sync_singleton, group_key, IDLE_PURPOSES, SILENT_PURPOSES
 from .schemas import Avatar, AvatarCreate, AssetEdit, PlaybackSettings
 from .choreography import inspect_pools, path, plan, usable, PlanError, media_ready
 from .storage import create_store
@@ -62,6 +62,10 @@ class Service(Materials):
         self.closed = False
         self.materials_ready = False
         self.suspended = False
+        # 主控制循环空闲时等待此事件；有新会话、弹幕或播放确认时立即唤醒，避免空转查库。
+        self.wake = threading.Event()
+        # 队列等后台线程也订阅此事件，直播开始/结束时无需定时查库就能立即让路或恢复。
+        self.wake_hooks = set()
         self.error_sink=lambda task_id:None
         self.workers = set()
         # 已看完LLM/语音、正在等待上一条回复完成句段规划的任务；等待队列不计入模型超时。
@@ -70,6 +74,8 @@ class Service(Materials):
         self.speech_lock = threading.Lock()
         # 上传后的转码/口型缓存串行执行；MuseTalk单卡不能并发准备素材。
         self.pipeline = queue.Queue()
+        # 空闲维护（取消收尾、素材更新派发、颜色待处理扫描）只在素材变化时执行。
+        self.material_wake = threading.Event()
         # 口型缓存prepare是GPU长任务，移交独立单线程串行执行；CPU流水线并行处理下一条素材。
         self.gpu_pipeline = queue.Queue()
         self._gpu_working = False
@@ -89,7 +95,8 @@ class Service(Materials):
             try:
                 job = self.pipeline.get(timeout=2)
             except queue.Empty:
-                if self.materials_ready:
+                if self.materials_ready and self.material_wake.is_set():
+                    self.material_wake.clear()
                     try:
                         self.asset_updates.finish_idle_cancellations()
                         if self.asset_updates.dispatch_next():
@@ -107,6 +114,8 @@ class Service(Materials):
                 continue
             if job is None:
                 break
+            # 有素材任务就绪：处理完立即允许下一轮维护对账/派发，不依赖定时轮询。
+            self.material_wake.set()
             if isinstance(job, PostGpuCheck):
                 # GPU口型完成后的CPU尾段：只做检查、停止确认与对账，不再处理媒体。
                 asset_id, resolution = job.asset_id, job.resolution
@@ -492,11 +501,62 @@ class Service(Materials):
         return result
 
     def auto_pools(self, db, avatar, exclude=None):
-        """自动候选：待机=已启用的待机/衔接素材，说话=已启用且允许说话的素材。"""
-        assets = [a for a in self.assets(db, avatar.id) if a['id'] != exclude]
-        idle = [a['id'] for a in usable(assets) if a.get('purpose') in ('idle', 'transition')]
+        """自动候选：待机=已启用的待机/待机呼吸/衔接素材，说话=已启用且允许说话的素材。"""
+        excluded = {exclude} if isinstance(exclude, str) else set(exclude or ())
+        assets = [a for a in self.assets(db, avatar.id) if a['id'] not in excluded]
+        idle = [a['id'] for a in usable(assets) if a.get('purpose') in IDLE_PURPOSES]
         speaking = [a['id'] for a in usable(assets, True)]
         return idle, speaking
+
+    def reverse_pair(self, db, asset_id):
+        """返回应一起移除的正反视频：自身、来源正向及该正向的全部存续反向成员。"""
+        rows = self.db.list(db, 'asset')
+        live = {row.id: row for row in rows if row.status != 'removed'}
+        row = live.get(asset_id)
+        if row is None:
+            return set()
+        ids = {asset_id}
+        source_id = (row.data.get('reverse_job') or {}).get('source_asset_id')
+        if source_id in live:
+            ids.add(source_id)
+        linked = live.get(row.data.get('reverse_asset_id'))
+        if linked is not None and (linked.data.get('reverse_job') or {}).get('source_asset_id') in (None, '', asset_id):
+            ids.add(linked.id)
+        for source_id in list(ids):
+            for other in live.values():
+                if (other.data.get('reverse_job') or {}).get('source_asset_id') == source_id:
+                    ids.add(other.id)
+        return ids
+
+    def remove_assets(self, db, asset_ids):
+        """移除视频及其正反成员；仍会破坏兜底回路或会话未结束时整批拒绝。"""
+        ids = list(dict.fromkeys(asset_ids))
+        rows = [db.get(Entity, id) for id in ids]
+        live = [row for row in rows if row is not None and row.kind == 'asset' and row.status != 'removed']
+        if not live:
+            raise ValueError('素材不存在')
+        self.unlocked(db)
+        by_avatar = {}
+        for row in live:
+            by_avatar.setdefault(self.owner_id(db, row.data), []).append(row.id)
+        for avatar_id, current_ids in by_avatar.items():
+            avatar = self.avatar(db, avatar_id)
+            previous = self.auto_pools(db, avatar)
+            used = any(id in previous[0] + previous[1] for id in current_ids)
+            remaining = [a for a in self.assets(db, avatar.id) if a['id'] not in current_ids]
+            idle, speaking = self.auto_pools(db, avatar, exclude=current_ids)
+            if used:
+                from .choreography import inspect_pools
+                result = inspect_pools(remaining, idle, speaking)
+                if not result['ok']:
+                    raise ValueError('移除会破坏兜底回路，请先补充或调整素材')
+            data = avatar.data.copy()
+            data['idle_pool'], data['speaking_pool'] = idle, speaking
+            self.db.change(avatar, data)
+        for row in live:
+            self.db.change(row, {**row.data, 'enabled': False}, 'removed')
+            self.db.event(db, 'asset.removed', {'asset_id': row.id})
+        return [row.id for row in live]
 
     def _group_data(self, db, group):
         data = shared(group.data)
@@ -647,9 +707,9 @@ class Service(Materials):
             if values.get('initial_idle'):
                 candidates = [a for a in usable(self.assets(db, row.id))
                               if (a['id'] == values['initial_idle'] or group_key(a) == values['initial_idle'])
-                              and a.get('purpose') in ('idle', 'transition')]
+                              and a.get('purpose') in IDLE_PURPOSES]
                 if not candidates:
-                    raise ValueError('初始待机动作必须是已启用、媒体就绪的待机或衔接素材')
+                    raise ValueError('初始待机动作必须是已启用、媒体就绪的待机、待机呼吸或衔接素材')
             # 池成员不再由后台手动维护，保存时按当前素材自动生成。
             values['idle_pool'], values['speaking_pool'] = self.auto_pools(db, row)
             if 'legacy_scene' in row.data:
@@ -680,6 +740,9 @@ class Service(Materials):
             errors.append('请先结束音色试听')
         if self.active(db):
             errors.append('已有活动会话，请先结束当前会话')
+        from .drama.queue import drama_active
+        if drama_active(db):
+            errors.append('短剧正在生成或导出，请先结束或取消短剧任务')
         return errors
 
     def readiness(self, db, avatar_id=None):
@@ -924,7 +987,7 @@ class Service(Materials):
                     references = copy.deepcopy(batch.data['generation_reference_snapshots'])
             purpose = defaults.get('purpose', 'interaction')
             values = AssetEdit(name=filename.rsplit('.', 1)[0][:50], purpose=purpose,
-                               allow_speech=purpose != 'transition').model_dump()
+                               allow_speech=purpose not in SILENT_PURPOSES).model_dump()
             for field in ('category','emotions','start','end','allow_speech','description'):
                 if field in defaults:values[field]=defaults[field]
             values.pop('manual_overrides',None)
@@ -1397,7 +1460,7 @@ class Service(Materials):
             for field, default in (('loop_start',0),('loop_end',None),('safe_ends',[]),('advanced_confirmed',False)):
                 if v[field]!=old.get(field,default):manual.add(field)
             if v['purpose']!=old['purpose'] and 'allow_speech' not in set(old.get('overrides',[]))|manual:
-                v['allow_speech']=v['purpose']!='transition'
+                v['allow_speech']=v['purpose'] not in SILENT_PURPOSES
             end = v['trim_end'] or old.get('source_duration')
             duration = old.get('source_duration')
             if not duration:
@@ -1573,7 +1636,7 @@ class Service(Materials):
                                   else '运行时代理缺失，请重新导入或重建代理')
             if not updates.get('confirmed', row.data.get('confirmed')):
                 warnings.append('实际首尾与姿态参考图尚未确认')
-            if row.data.get('purpose') == 'idle' and row.data.get('duration', 0) > 3:
+            if row.data.get('purpose') in ('idle', 'idle_breath') and row.data.get('duration', 0) > 3:
                 warnings.append('待机片段超过3秒，建议裁剪以减少回复切入等待')
             if not media_ready(row.data):
                 if row.data.get('media_state') not in (None, 'ready'):
@@ -1633,16 +1696,21 @@ class Service(Materials):
                     warnings.append('初始待机动作当前不可达，已改用自动待机入口')
                     initial = ''
             now = time.time()
+            idle_set = set(idle_pool)
+            idle_wait = max((a.data.get('duration', 0) for a in self.db.list(db, 'asset')
+                             if a.id in idle_set), default=0)
             row = self.db.add(db, 'session', {'epoch': uid(), 'entry': entry, 'cursor': entry,
                              'avatar_id': avatar.id, 'avatar_name': avatar.data.get('name', ''),
                              'scene_id': avatar.data.get('scene_id', ''),
                              'idle_pool': idle_pool, 'speaking_pool': speaking_pool, 'initial_idle': initial,
+                             'idle_wait_seconds': idle_wait,
                              'memory': [], 'recent': [], 'usage': {}, 'current': None, 'next': None, 'queue': [], 'end_deadline': None,
                              'simulation': self.simulation, 'started_at': now, 'warnings': warnings}, 'running')
             self.heartbeat = time.monotonic()
             self.db.event(db, 'session.started', {'simulation': self.simulation}, session_id=row.id)
             result = dump(row)
             db.add(Receipt(scope='start', key=key, result=result))
+            self.wake_all()
             return result
 
     def command(self, action):
@@ -1678,6 +1746,7 @@ class Service(Materials):
                 raise ValueError('当前状态不支持该操作')
             self.db.change(s, data, state)
             self.db.event(db, 'session.' + state, session_id=s.id)
+            self.wake_all()
             return dump(s)
 
     def finish_task(self, db, task, status, error=None):
@@ -1711,6 +1780,7 @@ class Service(Materials):
             self.db.event(db, 'message.received', {'message_id': row.id}, session_id=session.id)
             result = dump(row)
             db.add(Receipt(scope=scope, key=key, result=result))
+            self.wake_all()
             return result
 
     def tick(self):
@@ -1731,7 +1801,8 @@ class Service(Materials):
                 self.db.event(db, 'session.end_timeout', session_id=s.id)
                 return
             playback_timeout = self.config['timeouts']['playback_no_progress_seconds']
-            idle_ids = set(self.auto_pools(db, self.avatar(db))[0])
+            # 待机片段时长在开播时冻结；tick不再全量重算素材池，避免每0.1秒占用控制锁数秒。
+            idle_wait = data.get('idle_wait_seconds', 0)
             if not self.simulation and data.get('current'):
                 playing = db.get(Entity, data['current'])
                 if playing and playing.data.get('streaming'):
@@ -1739,8 +1810,6 @@ class Service(Materials):
                     index = playing.data.get('playing_chunk_index', 0)
                     boundary = chunks and playing.data.get('played_pts', 0) == chunks[index]['offset'] + chunks[index]['plan']['end_pts']
                     if boundary or playing.data.get('buffering_since') is not None:
-                        idle_wait = max((a['duration'] for a in self.assets(db)
-                                         if a['id'] in idle_ids), default=0)
                         playback_timeout = max(playback_timeout, self.config['timeouts']['model_first_chunk_seconds'], min(60, idle_wait + 10))
                         if boundary and index + 1 < len(chunks):
                             # 后句刚发布时从它的就绪时刻开始等待切入，不把生成等待算成播放器停滞。
@@ -1748,8 +1817,6 @@ class Service(Materials):
                             playback_timeout += max(0, time.monotonic() - self.heartbeat - age)
                 if playing and not playing.data.get('started_at'):
                     # 文件下载/待机边界切入有独立且有界的宽限；开播后恢复消费停滞阈值。
-                    idle_wait = max((a['duration'] for a in self.assets(db)
-                                     if a['id'] in idle_ids), default=0)
                     playback_timeout = max(playback_timeout, min(60, idle_wait + 10))
                     if any(c.get('lip_job') for c in playing.data.get('media_chunks', [])):
                         # 口型服务冷启动含模型加载和首帧预处理，首块宽限独立于句内缓冲。
@@ -2239,12 +2306,31 @@ class Service(Materials):
             if not chunks:
                 raise SpeechRepairError(error)
             chunks[-1]['final'] = True
-            data.update(planning_complete=True, generation_error=error,
-                        generation_complete=all(c.get('render_complete', True) for c in chunks))
+            # 返修失败后不会再有新分块；已发布分块就是最终可播范围，封口后可正常结束消费确认。
+            data.update(planning_complete=True, generation_error=error, generation_complete=True)
             if data.get('speech_repair'):
                 data['speech_repair'] = {**data['speech_repair'], 'state': 'failed', 'message': '语音时长调整失败'}
             self.db.change(task, data)
-        if data['generation_complete']:
+            covered = max((chunk.get('offset', 0) + chunk.get('plan', {}).get('end_pts', 0)
+                           for chunk in chunks), default=0)
+            consumed = bool(covered and data.get('played_pts', 0) >= covered)
+            if consumed:
+                # 已发布范围已全部消费，在同一事务内结束为失败，避免页面临时看到“已播但未结束”。
+                self.finish_task(db, task, 'failed', error)
+                session = db.get(Entity, task.parent)
+                if session and session.data.get('current') == task_id:
+                    memory = session.data.get('memory', []) + [{
+                        'message': data.get('text', ''),
+                        'reply': [seg['text'] for seg in data.get('segments', [])],
+                        'complete': False}]
+                    values = {**session.data, 'current': None, 'memory': memory[-20:],
+                              'cursor': data['plan']['end']}
+                    if session.status == 'ending':
+                        values['ended_at'] = time.time()
+                    self.db.change(session, values,
+                                   'ended' if session.status == 'ending' else session.status)
+                    self.db.event(db, 'playback.ended', task_id=task.id, session_id=session.id)
+        if not consumed and data['generation_complete']:
             self.complete_chunk(task_id, len(chunks) - 1)
 
     def complete_chunk(self, task_id, index):
@@ -2295,7 +2381,7 @@ class Service(Materials):
             if (asset is None or asset.kind != 'asset' or asset.status != 'available'
                     or not asset.data.get('enabled')
                     or self.owner_id(db, asset.data) != s.data.get('avatar_id', 'avatar')
-                    or (asset.data.get('purpose') != 'idle' and values.asset_id not in idle_pool)):
+                    or (asset.data.get('purpose') not in ('idle', 'idle_breath') and values.asset_id not in idle_pool)):
                 raise ValueError('待机片段不存在或不可用')
             if values.selection_id:
                 receipt = db.scalar(select(Receipt).where(Receipt.scope == 'idle:' + s.id,
@@ -2312,7 +2398,17 @@ class Service(Materials):
                 'duration': values.duration, 'choice': values.choice}, session_id=s.id)
             return {'ok': True}
 
+    def wake_all(self):
+        """唤醒控制循环和订阅的后台队列；只在状态真正变化时调用。"""
+        self.wake.set()
+        for hook in list(self.wake_hooks):
+            try:
+                hook()
+            except Exception:
+                pass
+
     def acknowledge(self, ack):
+        self.wake_all()
         with self.lock, self.db.transaction() as db:
             s = self.active(db)
             if not s or ack.epoch != s.data['epoch'] or ack.task_id != s.data.get('current'):
@@ -2375,7 +2471,8 @@ class Service(Materials):
             data['played_asset_indices'] = sorted(recorded)
             if usage != s.data.get('usage', {}) or recent != s.data.get('recent', []):
                 self.db.change(s, {**s.data, 'usage': usage, 'recent': recent})
-            new_status = 'playing' if ack.played_pts > 0 else task.status
+            new_status = ('playing' if ack.played_pts > 0 and task.status not in TERMINAL
+                          else task.status)
             if data != task.data or new_status != task.status:
                 self.db.change(task, data, new_status)
             if ack.fault:
@@ -2415,7 +2512,8 @@ class Service(Materials):
                     voiced = chunk['plan']['speech_start'] <= local < chunk['plan']['speech_end']
                 if voiced and current.data.get('started_at'):
                     overlay = current.data['text'][:80] + ('…' if len(current.data['text']) > 80 else '')
-            idle_ids = self.check_library(db)['idle'] if s and not self.simulation else []
+            # 会话已冻结待机池；状态查询只读冻结值，避免每次轮询重算全部素材的图回路。
+            idle_ids = (s.data.get('idle_pool') or []) if s and not self.simulation else []
             failures = [t for t in self.db.list(db, 'task', s.id) if t.status == 'failed'] if s else []
             latest_failure = max(failures, key=lambda t: t.data.get('ended_at', 0), default=None)
             candidates = [m for m in self.db.list(db, 'message', s.id) if m.status == 'candidate'] if s else []
@@ -2444,11 +2542,20 @@ class Service(Materials):
                 'waiting': {'count': len(waiting_items), 'items': waiting_items},
                 'speech': {'count': len(speech_items), 'items': speech_items},
                 'render': {'count': len(render_items), 'items': render_items}}
-            all_assets = self.assets(db)
-            # 工作台只拿到素材编号；附带中文显示名和英文编码，界面不显示裸编号。
-            asset_labels = {a['id']: {'name': a.get('name') or a.get('filename') or a['id'],
-                                      'group_id': group_key(a),
-                                      'code': a.get('code') or self.asset_code(a['id'])} for a in all_assets}
+            # 标签与待机清单只需要素材行的少量字段；不能走带启用原因、组规则和资格计算的完整素材输出。
+            asset_rows = self.db.list(db, 'asset')
+            asset_labels, idle_clips = {}, []
+            for row in asset_rows:
+                item = row.data
+                asset_labels[row.id] = {'name': item.get('name') or item.get('filename') or row.id,
+                                        'group_id': group_key({'id': row.id, 'group_id': row.group_id}),
+                                        'code': item.get('code') or self.asset_code(row.id)}
+                if row.id in idle_ids:
+                    idle_clips.append({'id': row.id,
+                                       **{k: item.get(k) for k in ('object', 'proxy', 'start', 'end', 'trim_start',
+                                                                   'duration', 'allow_self_loop', 'purpose', 'group_id', 'reverse_job',
+                                                                   'has_original_audio', 'original_audio_types',
+                                                                   'original_audio_description', 'original_audio_source')}})
             return {'simulation': self.simulation, 'session': data, 'current': dump(current) if current else None,
                     'selection_weights': self.playback_settings(db)['selection_weights'],
                     'stream_settings': {'startup_ms': self.config['media']['startup_buffer_ms'],
@@ -2459,8 +2566,4 @@ class Service(Materials):
                     'queues': queues, 'asset_labels': asset_labels,
                     'initial_idle': s.data.get('initial_idle', '') if s else '',
                     'avatar': dump(self.avatar(db)),
-                    'idle_clips': [{k: a.get(k) for k in ('id','object','proxy','start','end','trim_start',
-                                                          'duration','allow_self_loop','purpose','group_id','reverse_job',
-                                                          'has_original_audio','original_audio_types',
-                                                          'original_audio_description','original_audio_source')}
-                                   for a in all_assets if a['id'] in idle_ids]}
+                    'idle_clips': idle_clips}

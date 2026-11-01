@@ -1,4 +1,4 @@
-# start_tts_compat.py
+# start_tts_compat.py - 以禁用内存映射方式启动TTS服务的兼容启动器
 
 代码路径：`scripts/start_tts_compat.py`。适用业务版本：v0.5（MVP）。状态：本机TTS依赖兼容启动器。
 

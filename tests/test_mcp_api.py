@@ -1,4 +1,4 @@
-"""素材策划 MCP 接口：规则凭证、查询、写入、行级编辑和试运行。"""
+"""素材策划 MCP 接口：技能读取、规则凭证、查询、写入、行级编辑和试运行。"""
 import copy
 
 from backend.h3_validation import mock_prompt
@@ -32,17 +32,27 @@ def script(seconds=3, prompt=None, **extra):
 
 
 def token(client):
-    data = call(client, 'query', {'action': 'skill'})
+    data = call(client, 'skill', {'skill_id': 'planning_rules'})
     assert not data.get('isError'), data
     return data['rules_token']
 
 
-def test_skill_returns_rules_and_token(client):
-    data = call(client, 'query', {'action': 'skill'})
-    assert data['skill_id'] == 'planning_rules'
-    assert data['rules_token'].startswith('rt_')
-    assert data['checks'] and data['limits']['generate_seconds_max'] == 7
-    assert '首尾帧' in data['content']
+def test_skill_tool_catalog_and_detail(client):
+    catalog = call(client, 'skill', {})
+    assert '技能库' in catalog['content']
+    assert any(item['skill_id'] == 'planning_rules' for item in catalog['skills'])
+    detail = call(client, 'skill', {'skill_id': 'planning_rules'})
+    assert detail['skill_id'] == 'planning_rules'
+    assert detail['main_file'] == 'SKILL.md'
+    assert [file['name'] for file in detail['files']] == ['SKILL.md', 'template.md']
+    assert all(file['content'] for file in detail['files'])
+    assert detail['rules_token'].startswith('rt_')
+    assert detail['checks'] and detail['limits']['generate_seconds_max'] == 7
+    assert '首尾帧' in detail['content'] and detail['content'].count('<!-- file:') == 2
+    # MCP 技能正文必须让第三方 agent 能理解待机呼吸是什么、怎么生成和怎么播放。
+    assert 'idle_breath' in detail['content'] and '待机呼吸' in detail['content']
+    assert 'purpose`只使用四个值' in detail['content']
+    assert call(client, 'skill', {'skill_id': '../mcp_api'})['isError']
 
 
 def test_create_batch_rejects_over_seven_seconds(client):
@@ -74,6 +84,18 @@ def test_save_cards_then_list_and_detail(client):
     assert 'First-last-frame' in detail['item']['prompts'][0]['content']
 
 
+def test_idle_breath_card_is_allowed_in_legacy_three_purpose_batch(client):
+    # 旧批次只登记 idle/transition/interaction；待机呼吸作为 idle 的细分仍应可写入。
+    row = batch(client, purposes=['idle', 'transition', 'interaction'])
+    created = call(client, 'write', {'action': 'save_cards', 'batch_id': row['id'],
+                                     'rules_token': token(client),
+                                     'payload': {'cards': [{'script': script(
+                                         purpose='idle_breath', name='正面待机呼吸',
+                                         category='待机呼吸', allow_speech=False)}]}})
+    assert not created.get('isError'), created
+    assert created['cards_created'], created
+
+
 def test_save_cards_dry_run_does_not_write(client):
     row = batch(client)
     result = call(client, 'write', {'action': 'save_cards', 'batch_id': row['id'], 'dry_run': True,
@@ -82,6 +104,114 @@ def test_save_cards_dry_run_does_not_write(client):
     assert result['dry_run'] and result['valid']
     listed = call(client, 'query', {'action': 'list', 'resource': 'card', 'avatar_id': 'avatar'})
     assert listed['total'] == 0
+
+
+def test_save_cards_rejects_prompts_inside_script(client):
+    row = batch(client)
+    bad = script()
+    bad['prompts'] = [mock_prompt(3)]
+    data = call(client, 'write', {'action': 'save_cards', 'batch_id': row['id'],
+                                  'rules_token': token(client),
+                                  'payload': {'cards': [{'script': bad}]}})
+    assert data['isError']
+    issue = data['error']['issues'][0]
+    assert issue['code'] == 'INVALID_FIELD' and 'extra_prompts' in issue['message']
+
+
+def test_add_prompt_appends_multiple_prompts(client):
+    row = batch(client)
+    created = call(client, 'write', {'action': 'save_cards', 'batch_id': row['id'],
+                                     'rules_token': token(client),
+                                     'payload': {'cards': [{'script': script()}]}})
+    card_id = created['cards_created'][0]['card_id']
+    detail = call(client, 'query', {'action': 'detail', 'resource': 'card', 'avatar_id': 'avatar', 'id': card_id})
+    assert detail['item']['prompt_count'] == 1
+    version = detail['item']['version']
+    result = call(client, 'write', {'action': 'add_prompt', 'card_id': card_id,
+                                    'expected_version': version, 'rules_token': token(client),
+                                    'prompts': [mock_prompt(3), mock_prompt(3)]})
+    assert not result.get('isError'), result
+    assert result['prompt_count'] == 3 and len(result['prompts']) == 2
+    assert result['version'] == version + 1
+    added = [p['prompt_id'] for p in result['prompts']]
+    assert len(set(added)) == 2 and 'prompt-1' not in added
+    after = call(client, 'query', {'action': 'detail', 'resource': 'card', 'avatar_id': 'avatar', 'id': card_id})
+    assert after['item']['prompt_count'] == 3
+    assert [p['prompt_id'] for p in after['item']['prompts']] == ['prompt-1', *added]
+    assert after['item']['script']['prompt'] == detail['item']['script']['prompt']
+
+
+def test_add_prompt_requires_token_and_dry_run_does_not_write(client):
+    row = batch(client)
+    created = call(client, 'write', {'action': 'save_cards', 'batch_id': row['id'],
+                                     'rules_token': token(client),
+                                     'payload': {'cards': [{'script': script()}]}})
+    card_id = created['cards_created'][0]['card_id']
+    detail = call(client, 'query', {'action': 'detail', 'resource': 'card', 'avatar_id': 'avatar', 'id': card_id})
+    version = detail['item']['version']
+    missing = call(client, 'write', {'action': 'add_prompt', 'card_id': card_id,
+                                     'expected_version': version, 'prompts': [mock_prompt(3)]})
+    assert missing['error']['code'] == 'RULES_NOT_READ'
+    stale = call(client, 'write', {'action': 'add_prompt', 'card_id': card_id,
+                                   'expected_version': version + 5, 'rules_token': token(client),
+                                   'prompts': [mock_prompt(3)]})
+    assert stale['error']['code'] == 'VERSION_CONFLICT'
+    dry = call(client, 'write', {'action': 'add_prompt', 'card_id': card_id, 'dry_run': True,
+                                 'expected_version': version, 'rules_token': token(client),
+                                 'prompts': [mock_prompt(3)]})
+    assert dry['dry_run'] and dry['valid'] and dry['prompt_count'] == 2
+    after = call(client, 'query', {'action': 'detail', 'resource': 'card', 'avatar_id': 'avatar', 'id': card_id})
+    assert after['item']['prompt_count'] == 1 and after['item']['version'] == version
+
+
+def test_delete_prompt_requires_token_and_dry_run_does_not_write(client):
+    row = batch(client)
+    created = call(client, 'write', {'action': 'save_cards', 'batch_id': row['id'],
+                                     'rules_token': token(client),
+                                     'payload': {'cards': [{'script': script(),
+                                                            'extra_prompts': [mock_prompt(3)]}]}})
+    card_id = created['cards_created'][0]['card_id']
+    detail = call(client, 'query', {'action': 'detail', 'resource': 'card', 'avatar_id': 'avatar', 'id': card_id})
+    version = detail['item']['version']
+    second = detail['item']['prompts'][1]['prompt_id']
+    missing = call(client, 'write', {'action': 'delete_prompt', 'card_id': card_id,
+                                     'prompt_id': second, 'expected_version': version})
+    assert missing['error']['code'] == 'RULES_NOT_READ'
+    dry = call(client, 'write', {'action': 'delete_prompt', 'card_id': card_id, 'prompt_id': second,
+                                 'expected_version': version, 'rules_token': token(client), 'dry_run': True})
+    assert dry['dry_run'] and dry['valid'] and dry['prompt_count'] == 1
+    after = call(client, 'query', {'action': 'detail', 'resource': 'card', 'avatar_id': 'avatar', 'id': card_id})
+    assert after['item']['prompt_count'] == 2 and after['item']['version'] == version
+
+
+def test_delete_prompt_blocks_prompt_with_video_and_last_prompt(client):
+    row = batch(client)
+    created = call(client, 'write', {'action': 'save_cards', 'batch_id': row['id'],
+                                     'rules_token': token(client),
+                                     'payload': {'cards': [{'script': script(),
+                                                            'extra_prompts': [mock_prompt(3)]}]}})
+    card_id = created['cards_created'][0]['card_id']
+    detail = call(client, 'query', {'action': 'detail', 'resource': 'card', 'avatar_id': 'avatar', 'id': card_id})
+    version = detail['item']['version']
+    first, second = [p['prompt_id'] for p in detail['item']['prompts']]
+    with client.service.db.transaction() as db:
+        client.service.db.add(db, 'planning_asset', {
+            'asset_id': 'a', 'script_revision': detail['item']['script_revision'],
+            'prompt_version_id': second}, 'review', card_id)
+    blocked = call(client, 'write', {'action': 'delete_prompt', 'card_id': card_id, 'prompt_id': second,
+                                     'expected_version': version, 'rules_token': token(client)})
+    assert blocked['error']['code'] == 'VALIDATION_FAILED'
+    assert blocked['error']['issues'][0]['code'] == 'PROMPT_HAS_VIDEO'
+    result = call(client, 'write', {'action': 'delete_prompt', 'card_id': card_id, 'prompt_id': first,
+                                    'expected_version': version, 'rules_token': token(client)})
+    assert not result.get('isError'), result
+    assert result['prompt_count'] == 1 and result['version'] == version + 1
+    after = call(client, 'query', {'action': 'detail', 'resource': 'card', 'avatar_id': 'avatar', 'id': card_id})
+    assert [p['prompt_id'] for p in after['item']['prompts']] == [second]
+    assert after['item']['script']['prompt'] == after['item']['prompts'][0]['content']
+    last = call(client, 'write', {'action': 'delete_prompt', 'card_id': card_id, 'prompt_id': second,
+                                  'expected_version': after['item']['version'], 'rules_token': token(client)})
+    assert last['error']['code'] == 'VALIDATION_FAILED'
 
 
 def test_edit_prompt_line_mismatch_and_ambiguous(client):
@@ -151,12 +281,12 @@ def test_update_public_fields_without_token(client):
     assert after['item']['name'] == '改名后的策略'
 
 
-def test_stdio_protocol_exposes_two_tools():
+def test_stdio_protocol_exposes_three_tools():
     from backend.mcp_stdio import handle
     init = handle(None, {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {}})
     assert init['result']['protocolVersion']
     listing = handle(None, {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'})
-    assert [tool['name'] for tool in listing['result']['tools']] == ['query_materials', 'write_materials']
+    assert [tool['name'] for tool in listing['result']['tools']] == ['skill', 'query_materials', 'write_materials']
     missing = handle(None, {'jsonrpc': '2.0', 'id': 3, 'method': 'unknown/method'})
     assert missing['error']['code'] == -32601
 

@@ -12,8 +12,12 @@ def load_workflow(path):
     return workflow, hashlib.sha256(raw).hexdigest()
 
 
-def compile_workflow(workflow, info):
-    """仅适配本次MiniMax工作流，未知虚拟节点/映射失败时拒绝，避免猜参数。"""
+def compile_workflow(workflow, info, require_combat=True):
+    """仅适配本次MiniMax工作流，未知虚拟节点/映射失败时拒绝，避免猜参数。
+
+    短剧 v4 画布没有素材策划的武打 LoRA 组，调用时传 require_combat=False；
+    直播仍使用默认严格检查，不改变原有行为。
+    """
     nodes = {str(n['id']): n for n in workflow['nodes']}
     links = {l[0]: l for l in workflow['links']}
     integration = [k for k, n in nodes.items() if n['type'] == 'MiniMaxH3IntegrationGH']
@@ -23,9 +27,10 @@ def compile_workflow(workflow, info):
     combat = {'267', '268', '269', '270'}
     expected = {'267': 'Motion_Repair_V2.safetensors', '268': 'H3_Combat_V2.safetensors',
                 '269': 'H3_Fight_Flow_V1.safetensors', '270': 'motion_speed_slider_mmh3_v1.1.safetensors'}
-    for k, name in expected.items():
-        if nodes.get(k, {}).get('widgets_values_named', {}).get('lora_name') != name:
-            raise ValueError('武打LoRA节点已变化，请重新核对映射')
+    if require_combat:
+        for k, name in expected.items():
+            if nodes.get(k, {}).get('widgets_values_named', {}).get('lora_name') != name:
+                raise ValueError('武打LoRA节点已变化，请重新核对映射')
     setters = {n.get('widgets_values_named', {}).get('Constant'): n for n in nodes.values()
                if n['type'] == 'SetNode'}
     graph, visiting = {}, set()
@@ -108,9 +113,10 @@ def render_workflow(template, script, first, last):
     if int(duration) != duration or not 2 <= duration <= 30:
         raise ValueError('当前MiniMax工作流只接受2～30秒整数时长，请修改并重新确认剧本')
     graph = copy.deepcopy(template['graph'])
+    # 队列只提供首尾帧，画布若保存为all_reference会忽略首尾图并因Picture标签报错。
     graph[template['input_node']]['inputs'].update(
         prompt=script['prompt'], duration_seconds=int(duration), first_frame=first, last_frame=last,
-        gh_state_json='')
+        gh_state_json='', main_mode='text_keyframes')
     # randomize是网页控件行为；API提交须显式生成随机种子，包括首个变体。
     for node in graph.values():
         if node['class_type'] == 'RandomNoise':

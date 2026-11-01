@@ -1,4 +1,4 @@
-# avatar_images.py
+# avatar_images.py - 保存人物人设原图的上传记录并按人物读取文件
 
 代码路径：backend/avatar_images.py。适用版本v0.5，开发实现。依据：[人物人设图上传方案](../../版本/v0.5/技术方案/人物人设图上传方案.md)。
 

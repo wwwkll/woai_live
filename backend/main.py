@@ -11,10 +11,10 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
-from sqlalchemy import select
+from sqlalchemy import String, and_, cast, or_, select
 from .config import ROOT, load, project_path
-from .database import Entity, Event, VideoGroup, dump, uid
-from .video_groups import sync_singleton, group_key
+from .database import Entity, VideoGroup, dump, uid
+from .video_groups import sync_singleton, group_key, SILENT_PURPOSES
 from .schemas import Avatar, AvatarCreate, StartSession, ResolutionSetting, Service as ServiceSchema, AssetEdit, Message, TestPlan, PlaybackAck, PlaybackMetric, IdleSelection, VoicePreview, VoiceRoll, VoiceDesignPreview, PlaybackSettings
 from .service import Service
 from .schemas import WhiteBalanceSettings, WhiteBalanceReview
@@ -32,6 +32,12 @@ from .polling import interval as polling_interval
 from . import prompts
 from . import avatar_images
 from .comfy_queue import ComfyQueue, router as comfy_router
+from .drama.api import create_router as drama_router
+from .drama.mcp_api import create_router as drama_mcp_router
+from .drama.queue import DramaQueue, create_router as drama_queue_router
+from .drama.reference import ReferenceWorker, create_router as drama_reference_router
+from .drama.export import create_router as drama_export_router
+from .drama.service import DramaError
 
 
 def create_app(config=None, background=True):
@@ -40,6 +46,14 @@ def create_app(config=None, background=True):
     live_inputs = LiveInputs(service)
     planning = Planning(service)
     comfy_queue = ComfyQueue(service, planning)
+    drama_queue = DramaQueue(service)
+    drama_reference = ReferenceWorker(service)
+    # 队列线程订阅会话变化：直播开始/结束时立即让路或恢复，不靠定时查库。
+    # 会话变化时要求队列下一轮完整刷新，而不是只做ComfyUI远端对账。
+    service.wake_hooks.add(comfy_queue.notify_change)
+    service.wake_hooks.add(drama_queue.notify_change)
+    # ComfyUI WebSocket 推送同时唤醒短剧队列，短剧任务不需要自己轮询远端或数据库。
+    comfy_queue.push_hooks.add(drama_queue.wake.set)
     token = secrets.token_urlsafe(32)
     allowed_origin = f"http://127.0.0.1:{config['app']['port']}"
 
@@ -48,6 +62,8 @@ def create_app(config=None, background=True):
         service.initialize()
         planning.initialize()
         comfy_queue.initialize(background=background)
+        drama_queue.initialize(background=background)
+        drama_reference.initialize(background=background)
         diagnostics = Diagnostics(project_path(config['logging']['root']), config['logging'])
         app.state.diagnostics = diagnostics
         diagnostics.cleanup()
@@ -102,7 +118,8 @@ def create_app(config=None, background=True):
                             active=service.active(db)
                             recovery_session=active.id if active else None
                             next_interval = polling_interval(dump(active) if active else None,
-                                bool(active and (active.data.get('current') or service.queued(active.data))))
+                                bool(active and (active.data.get('current') or service.queued(active.data))),
+                                idle=30.0)
                     rows = service.db.runtime.query(after=last_seq, limit=100)
                     for row in rows:
                         diagnostics.emit(row['kind'], event_seq=row['seq'], event_id=row['event_id'],
@@ -117,15 +134,23 @@ def create_app(config=None, background=True):
                         diagnostics.spool({'event_id':uid(),'event_type':'control.persistence_failed','time_utc':time.time(),
                                            'session_id':recovery_session,'error_code':'PERSISTENCE_UNAVAILABLE'})
                     recovery_needed=True
-                await asyncio.sleep(next_interval)
+                if next_interval >= 1:
+                    # 空闲时无限等待唤醒事件；只有会话、弹幕或播放确认才会唤醒。
+                    await asyncio.to_thread(service.wake.wait)
+                    service.wake.clear()
+                else:
+                    await asyncio.sleep(next_interval)
         task = asyncio.create_task(loop()) if background else None
         try:
             yield
         finally:
             await asyncio.to_thread(comfy_queue.shutdown)
+            await asyncio.to_thread(drama_queue.shutdown)
+            await asyncio.to_thread(drama_reference.shutdown)
             await asyncio.to_thread(planning.shutdown)
             await asyncio.to_thread(live_inputs.shutdown)
             if task:
+                service.wake.set()
                 task.cancel()
                 try:
                     await task
@@ -141,9 +166,21 @@ def create_app(config=None, background=True):
     app.state.live_inputs = live_inputs
     app.state.planning = planning
     app.state.comfy_queue = comfy_queue
+    app.state.drama_queue = drama_queue
+    app.state.drama_reference = drama_reference
     app.include_router(comfy_router(comfy_queue))
+    app.include_router(drama_router(service))
+    app.include_router(drama_queue_router(drama_queue))
+    app.include_router(drama_reference_router(drama_reference, service))
+    app.include_router(drama_export_router(service))
+    app.include_router(drama_mcp_router(service, drama_queue, drama_reference))
     from .mcp_api import create_mcp_router
     app.include_router(create_mcp_router(service, planning, comfy_queue))
+
+    @app.exception_handler(DramaError)
+    async def drama_error_handler(request, exc):
+        return JSONResponse(status_code=exc.status,
+                            content={'ok': False, 'error': {'code': exc.code, 'message': exc.message}})
     app.state.token = token
     app.state.runtime_error = None
     app.state.workbench_launcher = WorkbenchLauncher(ROOT)
@@ -205,6 +242,12 @@ def create_app(config=None, background=True):
                 if app.state.runtime_error and request.url.path not in ('/api/sessions/end','/api/playback/ack','/api/workbench/open'):
                     return JSONResponse({'detail': app.state.runtime_error}, status_code=503)
         response = await call_next(request)
+        if os.environ.get('WOAI_HTTP_DEBUG') == '1' and request.url.path.startswith('/api'):
+            try:
+                with open(project_path('logs/http-debug.log'), 'a', encoding='utf-8') as handle:
+                    handle.write('%s %s %s\n' % (time.time(), request.method, request.url.path))
+            except OSError:
+                pass
         response.headers['X-Content-Type-Options'] = 'nosniff'
         response.headers['Referrer-Policy'] = 'no-referrer'
         if (request.url.path.startswith('/api')
@@ -686,7 +729,7 @@ def create_app(config=None, background=True):
         with service.lock, service.db.transaction() as db:
             service.unlocked(db)
             purpose = values.get('purpose', 'interaction')
-            if purpose not in ('idle', 'interaction', 'transition'):
+            if purpose not in ('idle', 'idle_breath', 'interaction', 'transition'):
                 raise ValueError('用途非法')
             avatar = service.avatar(db, values.get('avatar_id'))
             group_id = values.get('group_id')
@@ -734,7 +777,7 @@ def create_app(config=None, background=True):
                     if 'start' in defaults:data['head']=refs['start']
                     if 'end' in defaults:data['tail']=refs['end']
                     data['endpoint_source']='batch_pose' if (data.get('head') or data.get('tail')) else None
-                if 'purpose' in defaults and 'allow_speech' not in overrides:data['allow_speech']=data['purpose']!='transition'
+                if 'purpose' in defaults and 'allow_speech' not in overrides:data['allow_speech']=data['purpose'] not in SILENT_PURPOSES
                 data['overrides']=sorted(overrides)
                 if data!=row.data:
                     data.update(confirmed=False,enabled=False,lip_ready=False)
@@ -1008,34 +1051,22 @@ def create_app(config=None, background=True):
     @app.delete('/api/assets/{id}')
     def remove_asset(id: str):
         with service.lock, service.db.transaction() as db:
-            service.unlocked(db)
-            row = entity(db, id, 'asset')
-            avatar = service.avatar(db, row.data.get('avatar_id'))
-            data = avatar.data.copy()
-            previous = service.auto_pools(db, avatar)
-            used = id in previous[0] + previous[1]
-            remaining = [a for a in service.assets(db, avatar.id) if a['id'] != id]
-            data['idle_pool'], data['speaking_pool'] = service.auto_pools(db, avatar, exclude=id)
-            if used:
-                from .choreography import inspect_pools
-                result = inspect_pools(remaining, data['idle_pool'], data['speaking_pool'])
-                if not result['ok']:
-                    raise ValueError('移除破坏兜底回路，请先补充或调整素材')
-            service.db.change(avatar, data)
-            service.db.change(row, {**row.data, 'enabled': False}, 'removed')
-            service.db.event(db, 'asset.removed', {'asset_id': id})
-            return {'ok': True}
+            removed = service.remove_assets(db, service.reverse_pair(db, id))
+            return {'ok': True, 'removed_ids': removed}
 
     @app.get('/api/objects/{checksum}')
     def get_object(checksum: str):
         if len(checksum) != 64 or any(c not in '0123456789abcdef' for c in checksum):
             raise ValueError('对象编号非法')
         key = 'sha256/' + checksum
-        # 不暴露任意磁盘文件，只提供数据库实际引用对象。
+        # 不暴露任意磁盘文件，只提供数据库实际引用对象；媒体请求频繁，匹配放在数据库内完成，
+        # 不加载并序列化整张实体表，避免播放和缩略图被无关的大段 JSON 拖慢。
+        allowed = or_(and_(Entity.kind == 'asset', Entity.status != 'removed'), Entity.kind == 'pose',
+                      and_(Entity.kind == 'task', Entity.status.in_(('preparing', 'ready', 'playing'))))
         with service.db.transaction() as db:
-            rows = [row for row in db.scalars(select(Entity)) if (row.kind=='asset' and row.status!='removed') or row.kind=='pose'
-                    or (row.kind=='task' and row.status in ('preparing','ready','playing'))]
-            if not any(checksum in json.dumps(r.data) for r in rows):
+            rows = list(db.scalars(select(Entity).where(
+                allowed, cast(Entity.data, String).contains(checksum))))
+            if not rows:
                 raise ValueError('对象未被当前记录引用')
             types = {'reference': 'image/png', 'head': 'image/png', 'tail': 'image/png',
                      'object': 'video/mp4', 'proxy': 'video/mp4', 'video': 'video/mp4'}

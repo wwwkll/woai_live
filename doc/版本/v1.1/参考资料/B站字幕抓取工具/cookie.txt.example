@@ -1,0 +1,11 @@
+# 把这个文件复制成 cookie.txt，然后把整段 Cookie 粘进来（一行，不要换行）
+#
+# 获取方式：浏览器登录 B 站 → F12 → Network → 点任意请求 → 复制 Request Headers 里的 Cookie
+# 关键字段是 SESSDATA，没它拿不到 AI 字幕。
+#
+# 也可以不用这个文件，改用环境变量：
+#   PowerShell:  $env:BILI_COOKIE = "SESSDATA=xxx; ..."
+#   或者命令加参数: python bili_subs.py video BV1xxx --cookie "SESSDATA=xxx; ..."
+#
+# 安全：cookie.txt 已在 .gitignore 里，不要提交到仓库，不要发给别人。
+SESSDATA=在此粘贴你的Cookie

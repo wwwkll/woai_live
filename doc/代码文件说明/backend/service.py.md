@@ -1,10 +1,10 @@
-# service.py
+# service.py - 管理单会话生命周期、任务队列、播放确认和媒体流水线
 
 ## 实际语音超长返修
 
 prepare为每条回复创建共享两次额度的SpeechDurationRepair，使用原LLM、问题、冻结快照及记忆，透传模拟与真实逐句生成。audit保存duration_repairs业务历史和speech_repair中文状态；完整反馈及请求消息不进入普通事件，成功请求写model_call并标purpose=speech_duration_repair。取消／结束在返修边界拒收，终态不写迟到记录；finish_task同步失败／取消提示。
 
-seal_failed_generation只封口已有可播放chunks并记录generation_error；先前口型继续完成，消费至原计划出口后acknowledge将任务标为failed，记忆只含实际消费段并标complete=false，会话及后续队列继续。首句返修失败不触发默认素材库故障；真实媒体故障仍走原fault。依据[方案](../../版本/v0.5/技术方案/语音超长反馈与重新生成方案.md)。test_speech_repair覆盖任务／记忆收尾，真实效果待验收。
+seal_failed_generation只封口已有可播放chunks并记录generation_error，且将已发布范围视为最终可播范围；若播放器已消费到该范围末尾，在同一事务内把任务标为failed、清理会话current、写入complete=false的记忆和playback.ended事件，避免停留在playing。acknowledge不再把终态任务改回playing。先前口型继续完成；首句返修失败不触发默认素材库故障，真实媒体故障仍走原fault。依据[方案](../../版本/v0.5/技术方案/语音超长反馈与重新生成方案.md)。test_speech_repair覆盖任务／记忆收尾，真实效果待验收。
 
 ## CPU/GPU媒体流水线（2026-10-27）
 
@@ -135,7 +135,7 @@ prepare以会话`cursor`（上次任务结束姿态）作为规划起点，以�
 
 `save_service`接受lip_sync的`render_fps`，只允许12或25，其他服务提交该字段明确拒绝；未提交时保留旧值，`public_service`为旧记录补25。接纳任务快照冻结`lip_sync_options={gfpgan,render_fps}`，prepare据此设置LocalLipSync，任务执行期间不读取后续配置变化。prepare同时从lip_sync实体读取可选的`stream_preset`/`stream_crf`，缺省为`veryfast`/`20`，交给LocalLipSync随流式任务提交；它们只影响编码速度与画质，不改变帧数、音频、口型推理或prepare缓存键。
 
-`edit_asset`校验内部循环区间和安全结束点：区间必须满足`0≤起点＜终点≤有效片段时长`且至少一帧，安全点必须位于有效片段内；存在任一高级切点时必须`advanced_confirmed=true`。裁剪或有效终点变化会清空循环区间、安全结束点和高级确认，并要求重新确认端点，避免把旧帧位置套到新裁剪上。`idle_selected`在活动会话代次匹配、素材仍启用且用途为待机或该素材在会话`idle_pool`中时记录`playback.idle_selected`，供重放工作台实际选择的待机片段。允许`idle_pool`中的互动素材作为待机使用，是因为工作台实际按姿态回路播放它；此前只校验`purpose='idle'`会拒绝4.04秒短视频的选择记录，日志只剩10.04秒长片段。
+`edit_asset`校验内部循环区间和安全结束点：区间必须满足`0≤起点＜终点≤有效片段时长`且至少一帧，安全点必须位于有效片段内；存在任一高级切点时必须`advanced_confirmed=true`。裁剪或有效终点变化会清空循环区间、安全结束点和高级确认，并要求重新确认端点，避免把旧帧位置套到新裁剪上。`idle_selected`在活动会话代次匹配、素材仍启用且用途为待机/待机呼吸或该素材在会话`idle_pool`中时记录`playback.idle_selected`，供重放工作台实际选择的待机片段。允许`idle_pool`中的互动素材作为待机使用，是因为工作台实际按姿态回路播放它；此前只校验`purpose='idle'`会拒绝4.04秒短视频的选择记录，日志只剩10.04秒长片段。
 
 ## 任意视频导入与缓存流水线（2026-10-18）
 
@@ -157,7 +157,7 @@ prepare以会话`cursor`（上次任务结束姿态）作为规划起点，以�
 
 `assets`、`check_library`、`readiness`、`start`均按数字人取素材；导入批次创建时冻结`avatar_id`，批次素材继承该归属。`save_avatar`只锁定正在开播数字人的名称和初始待机动作，其他人物的配置可继续编辑但不改变会话。会话数据新增`avatar_id/avatar_name`，`prepare`显式按会话数字人取素材和候选，`status`返回的`avatar`与`idle_clips`也随之切换。新增回归覆盖第二数字人开播、素材隔离、运行中改名/删除拒绝、结束后删除及至少保留一个。
 
-`auto_pools(db, avatar, exclude=None)`按素材自动派生候选：待机候选为可用的待机/衔接素材，说话候选为可用且允许说话的素材；保存人物时覆盖旧池字段，`check_library`、任务快照、待机看门狗和素材移除检查统一使用。`initial_idle`保存时校验为可用的待机/衔接素材；开始会话时若仍在可达待机集合内，就用其起始姿态作为入口，否则回退自动入口并写入预警。会话保存`initial_idle`，`status`把它交给工作台，工作台只在第一次待机选择时优先该片段，之后仍实时避重编排。
+`auto_pools(db, avatar, exclude=None)`按素材自动派生候选：待机候选为可用的待机、待机呼吸和衔接素材，说话候选为可用且允许说话的素材；保存人物时覆盖旧池字段，`check_library`、任务快照、待机看门狗和素材移除检查统一使用。`initial_idle`保存时校验为可用的待机、待机呼吸或衔接素材；开始会话时若仍在可达待机集合内，就用其起始姿态作为入口，否则回退自动入口并写入预警。会话保存`initial_idle`，`status`把它交给工作台，工作台只在第一次待机选择时优先该片段，之后仍实时避重编排。
 
 ## 多分辨率代理与口型缓存（2026-10-18）
 
@@ -172,6 +172,10 @@ prepare以会话`cursor`（上次任务结束姿态）作为规划起点，以�
 `check_asset` 对未确认素材调用 `pose_matching.recognize`：只读取同数字人参考图，锁内冻结素材/参考版本，事务外解码原视频并比较，写回前核对素材版本和完整参考集合；变化则返回冲突，禁止旧结果覆盖新编辑。结果保存于 `endpoint_recognition`，`observed_head/observed_tail` 单独保存真实端点。只填空白或此前自动填写且未人工覆盖的姿态；手动或批次设置、已存在 head/tail 保留。确认后跳过识别；识别不会设置 confirmed、循环确认或新启用授权。识别失败清除旧建议并增加预警，保留手动处理入口。
 
 `edit_asset` 人工确认时将起止姿态纳入 overrides；裁剪清除旧识别证据、auto_endpoint_sides 标记的自动端点图片与自动标记并使确认失效，手动图片保留。`upload_endpoint` 记录手动上传侧。`asset.checked` 事件记录算法、候选、相似分、实际位置、应用情况或失败提示，不记录文件系统路径和凭据。验证见 tests/test_pose_matching.py；生成模型输出的实际命中率尚未验证。
+
+## 待机呼吸用途（2026-10-31）
+
+导入和批次默认在`purpose=idle_breath`时自动关闭`allow_speech`，检查仅为待机类片段给出超过3秒的切入等待提示；自动待机池、初始待机与`playback.idle_selected`均接受待机呼吸。内部规则和后台选项见[视频组与评分调度](../../版本/v0.5/技术方案/视频组与评分调度.md)。
 
 ## 视频组与加权评分（2026-10-19）
 
@@ -212,7 +216,7 @@ prepare对所有模型适配器的decide结果统一调用validate_decision，�
 
 ## 开播条件检查
 
-start_blockers提取test_active、preview_active及已有活动会话的真实冲突；readiness返回can_start及errors，start在幂等回执之后复用相同规则。warnings/library保留配置素材诊断，ok保留完整诊断语义；预警本身不阻止开播。音色试听与编排测试使用各自明确说明。tests/test_core.py验证检查与真正开始拒绝原因一致、占用释放后可开始及已有会话阻塞。
+start_blockers提取test_active、preview_active及已有活动会话的真实冲突；readiness返回can_start及errors，start在幂等回执之后复用相同规则。warnings/library保留配置素材诊断，ok保留完整诊断语义；预警本身不阻止开播。音色试听与编排测试使用各自明确说明。tests/test_core.py验证检查与真正开始拒绝原因一致、占用释放后可开始及已有会话阻塞。2026-10-31增加短剧任务检查：存在排队、生成、提交、运行或回收中的 `drama_job` 时拒绝开播，避免短剧与直播同时占用同一台机器。
 
 
 ## 自动校正通过后的人工处理提示
@@ -237,6 +241,10 @@ publish_chunk原样持久化生成端lip_parts；自然句仍只有一个media_c
 
 依据：[原声控制方案](../../版本/v0.5/技术方案/原声标记与播放控制方案.md)。验证以相关隔离回归和前端类型/构建为准；真实设备、模型声音和目标机听感待验收。
 
+## 正反视频联动删除（2026-11-01）
+
+`reverse_pair`按`reverse_job.source_asset_id`和`reverse_asset_id`计算同一条正向/反向视频集合；`remove_assets`在一个事务内按人物重新计算待机/说话候选，仍被使用且移除后兜底回路不成立时整批拒绝，否则统一置为removed并逐条写`asset.removed`。删除视频只处理正反成员，不删除同组其他视频；删除策略复用该入口。活动会话未结束时仍由`unlocked`拒绝。验证见tests/test_asset_processing.py新增正反删除与同组保留用例。
+
 ## 强制缓存与安全释放调度
 
 Service初始化LipCache；既有素材线程空闲时调用tick，沿用串行处理。旧process_media路径同样通过LipCache.prepare传递process_force_pending，保存缓存命中/重建/代次及media_ready事件证据；初始化兼容变体和切换分辨率同步这些字段。颜色路径由Materials负责。清理独立失败不恢复已删视频，直播等占用时暂停；具体引用与重试见[lip_cache.py](lip_cache.py.md)。无新增数据库表；口型prepare自2026-10-27起经GPU线程执行，见文首流水线小节。缓存专项、核心与批量回归替身通过，运行服务需重载，真实接口与磁盘回收待验收。
@@ -246,15 +254,19 @@ Service初始化LipCache；既有素材线程空闲时调用tick，沿用串行�
 
 媒体线程在执行前、媒体返回后、检查前后确认停止，空闲线程收尾待停止项；取消后跳过旧内存任务，显式处理/重试清除取消标记。旧媒体路径在转码及缓存发布边界检查，事务标记media_published。暂停只影响统一队列派发，不强杀外部prepare；GPU线程内的prepare与发布同样在安全边界确认停止，见文首流水线小节。
 
+## 素材空闲维护事件化（2026-11-01）
+
+`pipeline` 线程的 2 秒超时分支不再查库：新增 `material_wake` 事件。素材任务出队、统一更新队列提交/暂停/停止时置位；取消收尾、更新派发、LipCache 清理和颜色待处理扫描只在置位时执行，不设时间兜底。无变化的空闲期只剩内存判断，不再定时扫描 `asset`/`asset_update_job`。口型缓存清理也从固定每分钟改为随素材变化执行。处理顺序、GPU 线程和取消语义不变。
+
 ## 空闲会话写库收敛（2026-10-27）
 
 `tick` 只有在会话数据实际变化时才调用`db.change`写回，避免会话运行但无操作时每100ms提交一次无意义UPDATE（version/updated）。有current、queue、candidate或状态变化时仍照常写回。后台100ms轮询和工作台250ms status读取保留用于实时推进；结束会话或关闭工作台后读取会明显下降。tests/test_core.py 103项通过；需重载控制服务生效，真实MySQL读写速率待复核。
 
 ## 日志、轮询与策划读取增量（2026-10-28）
 
-initialize先初始化本地事件索引；ACK设备遥测最多每秒或故障时通过本地playback.device_state保存，task不再持续持有player_state/接收/日志时间；watchdog从本地最新遥测计算诊断年龄。played_pts、归属、缓冲状态、起止及合法出口仍按原业务约束持久化；重复ACK数据无变化时不改写task/session。高频事件经Database.event进入本地，必要审计保留MySQL。模型请求快照与低频模型调用记录仍作为业务审计，未移动实际消费时钟或错误恢复规则。
+initialize先初始化本地事件索引；ACK设备遥测最多每秒或故障时通过本地playback.device_state保存，task不再持续持有player_state/接收/日志时间；watchdog从本地最新遥测计算诊断年龄。played_pts、归属、缓冲状态、起止及合法出口仍按原业务约束持久化；重复ACK数据无变化时不改写task/session。所有运行事件经Database.event进入本地索引，任何日志都不写MySQL。模型请求快照与低频模型调用记录作为任务诊断业务数据保留，不属于运行日志；未移动实际消费时钟或错误恢复规则。
 
-依据当前v0.5[日志与轮询方案](../../版本/v0.5/技术方案/运行日志与轮询优化方案.md)及[策划工具方案](../../版本/v0.5/技术方案/策划多轮文稿读取方案.md)。隔离回归及专项验证，真实MySQL写入量、供应商function支持和目标机长时效果待验收。
+依据当前v0.5[日志与轮询方案](../../版本/v0.5/技术方案/运行日志与轮询优化方案.md)及[策划工具方案](../../版本/v0.5/技术方案/策划多轮文稿读取方案.md)。隔离回归及专项验证，MySQL无运行日志写入的现场确认、供应商function支持和目标机长时效果待验收。
 
 ## 其他调用链路复核（2026-10-28）
 
@@ -269,3 +281,9 @@ prepare仅在可安全分类的DecisionValidationError时，把固定原因放�
 
 
 2026-10-28超时规则修正：待播背压改用playback_queue_wait_seconds（缺省600秒），按任务状态/已播位置变化重置无进展时钟，不累计正常播放时间。全部句段发布后等待render_complete不再受model_request_total_seconds总期限约束；发布前本地准备仍有限时，取消/终态拒收不变。
+
+## 控制锁占用修正（2026-11-01）
+
+现场播放开始后1～2秒即被判“播放器消费无进展或连接中断”，工作台记录到消费确认请求`Operation timed out`。核对发现控制推进每0.1秒执行一次，每次都通过`auto_pools`全量构建素材列表（当时332个素材，逐个读取启用原因、组、首尾、资格并输出公开字段），并且在持有控制锁的整段事务内完成；单次推进占用共用锁数秒，状态查询与其他请求排队，消费确认超过5秒超时，最终触发无进展看门狗。
+
+修正：开播时把待机池中最长片段时长写入会话`idle_wait_seconds`，控制推进只读该冻结值，不再重算素材池；工作台状态查询改用会话冻结的`idle_pool`生成待机片段清单，不再调用`check_library`；状态包里的素材标签和待机清单改为只读素材行本身的少量字段，不再走带启用原因、组规则和资格计算的完整素材输出。素材变更仍通过开播时的池冻结生效，不会在播放过程中改动当前会话的候选池。修复后同一现场状态查询由2～5秒降到0.12～0.17秒，相邻两条回复的播放间隔由2～3秒缩短到约1秒；真实长时播放与目标机观感待验收。

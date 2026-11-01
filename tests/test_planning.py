@@ -15,6 +15,15 @@ from backend.planning import Script, SYSTEM
 from test_core import client, edge, seed, started
 
 
+def test_legacy_batch_purposes_gain_idle_breath_without_repeat():
+    from backend.planning import migrate_purposes
+    migrated = migrate_purposes({'brief': {'purposes': ['idle', 'transition', 'interaction']}})
+    assert migrated['brief']['purposes'] == ['idle', 'transition', 'interaction', 'idle_breath']
+    assert migrated['purpose_glossary_version'] == 2
+    # 已迁移批次即使显式不含 idle_breath 也不再自动追加，保留用户选择。
+    assert migrate_purposes({**migrated, 'brief': {'purposes': ['idle']}}) is None
+
+
 def create(client, **extra):
     with client.service.db.transaction() as db:
         seeded = db.get(Entity, 'a') is not None
@@ -294,6 +303,21 @@ def test_discarded_card_cannot_export_or_resume_generation_without_reselection(c
     assert selected['confirmed_revision'] is None
 
 
+def test_discarded_card_removes_its_videos_only(client):
+    batch, card = confirmed(client)
+    with client.service.db.transaction() as db:
+        base = db.get(Entity, 'a')
+        for id in ('card-video', 'other-video'):
+            client.service.db.add(db, 'asset',
+                {**base.data, 'name': id, 'enabled': False}, 'available', id=id)
+        client.service.db.add(db, 'planning_asset',
+            {'asset_id': 'card-video', 'script_revision': card['script_revision']}, 'review', parent=card['id'])
+    action(client, card, 'discard')
+    remaining = {row['id'] for row in client.get('/api/assets').json()['items']}
+    assert 'card-video' not in remaining and 'other-video' in remaining
+    assert not detail(client, batch['id'])['assets']
+
+
 def test_target_group_must_match_owner_and_shared_rules(client):
     batch = create(client)
     card = turn(client, batch['id'])['cards'][0]
@@ -335,9 +359,10 @@ def test_h3_default_protocol_and_source_constraints(client):
     assert 'NO INSTRUMENTAL AUDIO.' in SYSTEM
     assert 'integrated_multimodal_description' in SYSTEM
     assert 'allow_speech只表示' in SYSTEM
+    assert '允许极小幅、缓慢、均匀的平静呼吸' in SYSTEM and '不写深呼吸' in SYSTEM
     template = next(p for p in client.get('/api/prompts').json()['items'] if p['id'] == 'planning')
     assert template['content'] == SYSTEM
-    assert template['prompt_version'] == 'v0.5-planning-14-prompt-context'
+    assert template['prompt_version'] == 'v0.5-planning-15-idle-breathing'
     assert '【策略生产交互 v1】' in template['content']
 
 

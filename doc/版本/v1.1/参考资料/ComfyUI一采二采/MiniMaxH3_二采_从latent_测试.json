@@ -1,0 +1,3671 @@
+{
+ "id": "ba84bd01-04bd-4bed-804b-87973b017c18",
+ "revision": 0,
+ "last_node_id": 278,
+ "last_link_id": 381,
+ "nodes": [
+  {
+   "id": 118,
+   "type": "GetNode",
+   "pos": [
+    -2767.234523579919,
+    -567.6548711763655
+   ],
+   "size": [
+    245,
+    65
+   ],
+   "flags": {},
+   "order": 0,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "label": "MiniMax",
+     "name": "MiniMax",
+     "type": "MiniMax",
+     "links": [
+      144
+     ]
+    }
+   ],
+   "title": "Get_minimax",
+   "properties": {
+    "Node name for S&R": "GetNode",
+    "aux_id": "kijai/ComfyUI-KJNodes",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {}
+   },
+   "widgets_values": [
+    "minimax"
+   ],
+   "widgets_values_named": {
+    "Constant": "minimax"
+   }
+  },
+  {
+   "id": 8,
+   "type": "BasicGuider",
+   "pos": [
+    -415,
+    -1060
+   ],
+   "size": [
+    230,
+    80
+   ],
+   "flags": {
+    "disabled": false
+   },
+   "order": 32,
+   "mode": 0,
+   "inputs": [
+    {
+     "label": "model",
+     "localized_name": "模型",
+     "name": "model",
+     "type": "MODEL",
+     "link": 157
+    },
+    {
+     "label": "conditioning",
+     "localized_name": "条件",
+     "name": "conditioning",
+     "type": "CONDITIONING",
+     "link": 145
+    }
+   ],
+   "outputs": [
+    {
+     "label": "GUIDER",
+     "localized_name": "引导器",
+     "name": "GUIDER",
+     "type": "GUIDER",
+     "links": [
+      267
+     ]
+    }
+   ],
+   "properties": {
+    "cnr_id": "comfy-core",
+    "ver": "0.30.0",
+    "Node name for S&R": "BasicGuider",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {}
+   }
+  },
+  {
+   "id": 117,
+   "type": "SetNode",
+   "pos": [
+    252.3094940185547,
+    235
+   ],
+   "size": [
+    225,
+    35
+   ],
+   "flags": {
+    "collapsed": true,
+    "disabled": false
+   },
+   "order": 20,
+   "mode": 0,
+   "inputs": [
+    {
+     "label": "MiniMax",
+     "name": "MiniMax",
+     "type": "MiniMax",
+     "link": 180
+    }
+   ],
+   "outputs": [
+    {
+     "label": "MiniMax",
+     "name": "MiniMax",
+     "type": "MiniMax",
+     "links": null
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "SetNode",
+    "aux_id": "kijai/ComfyUI-KJNodes",
+    "previousName": "minimax",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {}
+   },
+   "widgets_values": [
+    "minimax"
+   ],
+   "widgets_values_named": {
+    "Constant": "minimax"
+   }
+  },
+  {
+   "id": 126,
+   "type": "MiniMaxH3DualClockT8GH",
+   "pos": [
+    -773.7904436267186,
+    -1083.6739626940896
+   ],
+   "size": [
+    305,
+    195
+   ],
+   "flags": {
+    "disabled": false
+   },
+   "order": 31,
+   "mode": 0,
+   "inputs": [
+    {
+     "label": "model",
+     "localized_name": "模型",
+     "name": "model",
+     "type": "MODEL",
+     "link": 368
+    },
+    {
+     "label": "av_latent",
+     "localized_name": "音视频潜空间",
+     "name": "av_latent",
+     "type": "LATENT",
+     "link": 156
+    },
+    {
+     "label": "steps",
+     "localized_name": "步数",
+     "name": "steps",
+     "type": "INT",
+     "widget": {
+      "name": "steps"
+     },
+     "link": null
+    },
+    {
+     "label": "shift_video",
+     "localized_name": "视频偏移",
+     "name": "shift_video",
+     "type": "FLOAT",
+     "widget": {
+      "name": "shift_video"
+     },
+     "link": null
+    },
+    {
+     "label": "shift_audio",
+     "localized_name": "音频偏移",
+     "name": "shift_audio",
+     "type": "FLOAT",
+     "widget": {
+      "name": "shift_audio"
+     },
+     "link": null
+    },
+    {
+     "label": "sampler_name",
+     "localized_name": "采样器",
+     "name": "sampler_name",
+     "shape": 7,
+     "type": "COMBO",
+     "widget": {
+      "name": "sampler_name"
+     },
+     "link": null
+    },
+    {
+     "label": "scheduler",
+     "localized_name": "调度器",
+     "name": "scheduler",
+     "shape": 7,
+     "type": "COMBO",
+     "widget": {
+      "name": "scheduler"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "label": "model",
+     "localized_name": "模型",
+     "name": "model",
+     "type": "MODEL",
+     "links": [
+      157
+     ]
+    },
+    {
+     "label": "sampler",
+     "localized_name": "采样器",
+     "name": "sampler",
+     "type": "SAMPLER",
+     "links": [
+      268
+     ]
+    },
+    {
+     "label": "sigmas",
+     "localized_name": "Sigmas",
+     "name": "sigmas",
+     "type": "SIGMAS",
+     "links": [
+      186
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "MiniMaxH3DualClockT8GH",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {}
+   },
+   "widgets_values": [
+    8,
+    12,
+    3,
+    "dual_clock_euler",
+    "native_flow"
+   ],
+   "widgets_values_named": {
+    "steps": 8,
+    "shift_video": 12,
+    "shift_audio": 3,
+    "sampler_name": "dual_clock_euler",
+    "scheduler": "native_flow"
+   }
+  },
+  {
+   "id": 223,
+   "type": "GetNode",
+   "pos": [
+    -1244.8563232421875,
+    245
+   ],
+   "size": [
+    210,
+    55
+   ],
+   "flags": {
+    "collapsed": true,
+    "disabled": false
+   },
+   "order": 3,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "label": "IMAGE",
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      296
+     ]
+    }
+   ],
+   "title": "Get_V-image_2",
+   "properties": {
+    "Node name for S&R": "GetNode",
+    "aux_id": "kijai/ComfyUI-KJNodes",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {}
+   },
+   "widgets_values": [
+    "V-image_2"
+   ],
+   "widgets_values_named": {
+    "Constant": "V-image_2"
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 232,
+   "type": "GoohaiAnyExists",
+   "pos": [
+    -1244.8563232421875,
+    295
+   ],
+   "size": [
+    210,
+    80
+   ],
+   "flags": {
+    "collapsed": true,
+    "disabled": false
+   },
+   "order": 18,
+   "mode": 0,
+   "inputs": [
+    {
+     "label": "图像",
+     "localized_name": "Any",
+     "name": "Any",
+     "shape": 7,
+     "type": "IMAGE",
+     "link": 296
+    }
+   ],
+   "outputs": [
+    {
+     "label": "图像",
+     "localized_name": "Any",
+     "name": "Any",
+     "type": "IMAGE",
+     "links": [
+      300
+     ]
+    },
+    {
+     "label": "布尔",
+     "localized_name": "布尔",
+     "name": "布尔",
+     "type": "BOOLEAN",
+     "links": [
+      301
+     ]
+    }
+   ],
+   "properties": {
+    "aux_id": "goohai/Goohaitools-comfyui",
+    "Node name for S&R": "GoohaiAnyExists",
+    "ver": "83abca47fa10d47a1ffd0c7cb62b7fa2a9dc0ddc",
+    "gh_input_type": "IMAGE",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {}
+   },
+   "widgets_values": [
+    "IMAGE"
+   ],
+   "widgets_values_named": {
+    "gh_input_type": "IMAGE"
+   }
+  },
+  {
+   "id": 235,
+   "type": "SetNode",
+   "pos": [
+    877.6360473632812,
+    403.36712646484375
+   ],
+   "size": [
+    210,
+    60
+   ],
+   "flags": {
+    "collapsed": true
+   },
+   "order": 19,
+   "mode": 0,
+   "inputs": [
+    {
+     "label": "*",
+     "name": "*",
+     "type": "*",
+     "link": 302
+    }
+   ],
+   "outputs": [
+    {
+     "label": "*",
+     "name": "*",
+     "type": "*",
+     "links": null
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "SetNode",
+    "aux_id": "kijai/ComfyUI-KJNodes",
+    "previousName": "放大倍数",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {}
+   },
+   "widgets_values": [
+    "放大倍数"
+   ],
+   "widgets_values_named": {
+    "Constant": "放大倍数"
+   }
+  },
+  {
+   "id": 111,
+   "type": "孤海注释",
+   "pos": [
+    -1360,
+    -105
+   ],
+   "size": [
+    1930,
+    145
+   ],
+   "flags": {
+    "pinned": true,
+    "allow_interaction": true
+   },
+   "order": 4,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [],
+   "properties": {
+    "text": "MiniMax - H3 智能一体化视频创作 V3",
+    "fontSize": 103,
+    "fontColor": "#62b5d0",
+    "backgroundColor": "#1B4669",
+    "backgroundAlpha": 0,
+    "borderRadius": 20,
+    "padding": 12,
+    "lineHeight": 1.4,
+    "textAlign": "center",
+    "stroke": true,
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {}
+   },
+   "color": "#fff0",
+   "bgcolor": "transparent"
+  },
+  {
+   "id": 187,
+   "type": "SplitSigmas",
+   "pos": [
+    -408.1843017790212,
+    -921.0137197519832
+   ],
+   "size": [
+    225,
+    80
+   ],
+   "flags": {
+    "disabled": false
+   },
+   "order": 33,
+   "mode": 0,
+   "inputs": [
+    {
+     "label": "sigmas",
+     "localized_name": "Sigmas",
+     "name": "sigmas",
+     "type": "SIGMAS",
+     "link": 186
+    },
+    {
+     "label": "step",
+     "localized_name": "步数",
+     "name": "step",
+     "type": "INT",
+     "widget": {
+      "name": "step"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "label": "high_sigmas",
+     "localized_name": "高Sigmas",
+     "name": "high_sigmas",
+     "type": "SIGMAS",
+     "links": []
+    },
+    {
+     "label": "low_sigmas",
+     "localized_name": "低Sigmas",
+     "name": "low_sigmas",
+     "type": "SIGMAS",
+     "links": [
+      269
+     ]
+    }
+   ],
+   "properties": {
+    "cnr_id": "comfy-core",
+    "ver": "0.31.1",
+    "Node name for S&R": "SplitSigmas",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {
+     "step": true
+    }
+   },
+   "widgets_values": [
+    4
+   ],
+   "widgets_values_named": {
+    "step": 4
+   },
+   "color": "#432"
+  },
+  {
+   "id": 9,
+   "type": "RandomNoise",
+   "pos": [
+    -436.784304779039,
+    -697.2519650069221
+   ],
+   "size": [
+    255,
+    90
+   ],
+   "flags": {
+    "disabled": false
+   },
+   "order": 5,
+   "mode": 0,
+   "inputs": [
+    {
+     "label": "noise_seed",
+     "localized_name": "噪波随机种",
+     "name": "noise_seed",
+     "type": "INT",
+     "widget": {
+      "name": "noise_seed"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "label": "NOISE",
+     "localized_name": "噪波",
+     "name": "NOISE",
+     "type": "NOISE",
+     "links": [
+      266
+     ]
+    }
+   ],
+   "properties": {
+    "cnr_id": "comfy-core",
+    "ver": "0.30.0",
+    "Node name for S&R": "RandomNoise",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {}
+   },
+   "widgets_values": [
+    493270004145605,
+    "randomize"
+   ],
+   "widgets_values_named": {
+    "noise_seed": 493270004145605,
+    "control_after_generate": "randomize"
+   }
+  },
+  {
+   "id": 236,
+   "type": "GetNode",
+   "pos": [
+    724.1916194670677,
+    -906.1903240688108
+   ],
+   "size": [
+    210,
+    60
+   ],
+   "flags": {
+    "disabled": false
+   },
+   "order": 6,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "label": "*",
+     "name": "*",
+     "type": "*",
+     "links": [
+      367
+     ]
+    }
+   ],
+   "title": "Get_放大倍数",
+   "properties": {
+    "Node name for S&R": "GetNode",
+    "aux_id": "kijai/ComfyUI-KJNodes",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {}
+   },
+   "widgets_values": [
+    "放大倍数"
+   ],
+   "widgets_values_named": {
+    "Constant": "放大倍数"
+   }
+  },
+  {
+   "id": 228,
+   "type": "GoohaiUniversalSlider",
+   "pos": [
+    579.6510831451419,
+    364.3745935821533
+   ],
+   "size": [
+    445,
+    120
+   ],
+   "flags": {},
+   "order": 8,
+   "mode": 0,
+   "inputs": [
+    {
+     "label": "值",
+     "localized_name": "值",
+     "name": "值",
+     "type": "FLOAT",
+     "widget": {
+      "name": "值"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "label": "*",
+     "localized_name": "*",
+     "name": "*",
+     "type": "*",
+     "links": [
+      302
+     ]
+    }
+   ],
+   "title": "二采放大倍数",
+   "properties": {
+    "aux_id": "goohai/Goohaitools-comfyui",
+    "Node name for S&R": "GoohaiUniversalSlider",
+    "sliderType": "float",
+    "sliderMin": 1,
+    "sliderMax": 4,
+    "sliderStep": 0.5,
+    "sliderLabel": "放大倍数",
+    "sliderColor": "#68bfd4",
+    "ver": "83abca47fa10d47a1ffd0c7cb62b7fa2a9dc0ddc",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {}
+   },
+   "widgets_values": [
+    1.5,
+    "float"
+   ],
+   "widgets_values_named": {
+    "值": 1.5,
+    "output_type": "float"
+   },
+   "color": "#3a4f64"
+  },
+  {
+   "id": 78,
+   "type": "UNETLoader",
+   "pos": [
+    -2741.2337875033363,
+    -1122.365456150833
+   ],
+   "size": [
+    495,
+    105
+   ],
+   "flags": {
+    "disabled": false
+   },
+   "order": 9,
+   "mode": 0,
+   "inputs": [
+    {
+     "label": "unet_name",
+     "localized_name": "UNet名称",
+     "name": "unet_name",
+     "type": "COMBO",
+     "widget": {
+      "name": "unet_name"
+     },
+     "link": null
+    },
+    {
+     "label": "weight_dtype",
+     "localized_name": "数据类型",
+     "name": "weight_dtype",
+     "type": "COMBO",
+     "widget": {
+      "name": "weight_dtype"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "label": "MODEL",
+     "localized_name": "模型",
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      363
+     ]
+    }
+   ],
+   "properties": {
+    "cnr_id": "comfy-core",
+    "ver": "0.30.0",
+    "Node name for S&R": "UNETLoader",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {}
+   },
+   "widgets_values": [
+    "minimax_h3_hybrid_fl2va_ref2va_b20-49-int8.safetensors",
+    "default"
+   ],
+   "widgets_values_named": {
+    "unet_name": "minimax_h3_hybrid_fl2va_ref2va_b20-49-int8.safetensors",
+    "weight_dtype": "default"
+   },
+   "color": "#447387"
+  },
+  {
+   "id": 242,
+   "type": "UNETLoader",
+   "pos": [
+    -2741.9284325068584,
+    -924.9704755482246
+   ],
+   "size": [
+    495,
+    105
+   ],
+   "flags": {
+    "disabled": false
+   },
+   "order": 10,
+   "mode": 0,
+   "inputs": [
+    {
+     "label": "unet_name",
+     "localized_name": "UNet名称",
+     "name": "unet_name",
+     "type": "COMBO",
+     "widget": {
+      "name": "unet_name"
+     },
+     "link": null
+    },
+    {
+     "label": "weight_dtype",
+     "localized_name": "数据类型",
+     "name": "weight_dtype",
+     "type": "COMBO",
+     "widget": {
+      "name": "weight_dtype"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "label": "MODEL",
+     "localized_name": "模型",
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": []
+    }
+   ],
+   "properties": {
+    "cnr_id": "comfy-core",
+    "ver": "0.30.0",
+    "Node name for S&R": "UNETLoader",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {}
+   },
+   "widgets_values": [
+    "minimax_h3_ref2va_int8_convrot.safetensors",
+    "default"
+   ],
+   "widgets_values_named": {
+    "unet_name": "minimax_h3_ref2va_int8_convrot.safetensors",
+    "weight_dtype": "default"
+   },
+   "color": "#447387"
+  },
+  {
+   "id": 17,
+   "type": "MiniMaxH3MemoryEfficientSageAttentionPatch",
+   "pos": [
+    -1747.0354159760839,
+    -620.1467968341295
+   ],
+   "size": [
+    320.323828125,
+    67.63147699671242
+   ],
+   "flags": {
+    "disabled": false
+   },
+   "order": 29,
+   "mode": 0,
+   "inputs": [
+    {
+     "label": "model",
+     "localized_name": "model",
+     "name": "model",
+     "type": "MODEL",
+     "link": 375
+    }
+   ],
+   "outputs": [
+    {
+     "label": "model",
+     "localized_name": "model",
+     "name": "model",
+     "type": "MODEL",
+     "links": [
+      166
+     ]
+    }
+   ],
+   "properties": {
+    "aux_id": "kijai/ComfyUI-KJNodes",
+    "Node name for S&R": "MiniMaxH3MemoryEfficientSageAttentionPatch",
+    "cnr_id": "comfyui-kjnodes",
+    "ver": "b8b887cee3bb697c35002a29cc66bd35514b3ebe",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {}
+   }
+  },
+  {
+   "id": 124,
+   "type": "MiniMaxH3IntegrationAdapterGH",
+   "pos": [
+    -763.6124773822947,
+    -826.8456406351551
+   ],
+   "size": [
+    275,
+    215
+   ],
+   "flags": {},
+   "order": 16,
+   "mode": 0,
+   "inputs": [
+    {
+     "label": "integration",
+     "localized_name": "<",
+     "name": "integration",
+     "type": "MiniMax",
+     "link": 144
+    }
+   ],
+   "outputs": [
+    {
+     "label": "positive",
+     "localized_name": "正面条件",
+     "name": "positive",
+     "type": "CONDITIONING",
+     "links": [
+      145
+     ]
+    },
+    {
+     "label": "av_latent",
+     "localized_name": "音视频潜空间",
+     "name": "av_latent",
+     "type": "LATENT",
+     "links": [
+      156
+     ]
+    },
+    {
+     "label": "video_vae",
+     "localized_name": "视频 VAE",
+     "name": "video_vae",
+     "type": "VAE",
+     "links": [
+      263
+     ]
+    },
+    {
+     "label": "audio_vae",
+     "localized_name": "音频 VAE",
+     "name": "audio_vae",
+     "type": "VAE",
+     "links": [
+      264
+     ]
+    },
+    {
+     "label": "models number",
+     "localized_name": "模型序号",
+     "name": "models number",
+     "type": "INT",
+     "links": [
+      366
+     ]
+    },
+    {
+     "label": "mux_audio",
+     "localized_name": "原始音频",
+     "name": "mux_audio",
+     "type": "AUDIO",
+     "links": []
+    },
+    {
+     "label": "is_original_audio",
+     "localized_name": "是否原声",
+     "name": "is_original_audio",
+     "type": "BOOLEAN",
+     "links": []
+    },
+    {
+     "label": "conditioned_prompt",
+     "localized_name": "条件提示词",
+     "name": "conditioned_prompt",
+     "type": "STRING",
+     "links": []
+    },
+    {
+     "label": "media_map_json",
+     "localized_name": "媒体映射 JSON",
+     "name": "media_map_json",
+     "type": "STRING",
+     "links": null
+    },
+    {
+     "label": "report",
+     "localized_name": "报告",
+     "name": "report",
+     "type": "STRING",
+     "links": null
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "MiniMaxH3IntegrationAdapterGH",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {}
+   }
+  },
+  {
+   "id": 243,
+   "type": "LoraLoaderBypassModelOnly",
+   "pos": [
+    -2203.0111587776237,
+    -955.243314573373
+   ],
+   "size": [
+    430.3076477050781,
+    104.04656219482422
+   ],
+   "flags": {
+    "disabled": false
+   },
+   "order": 23,
+   "mode": 0,
+   "inputs": [
+    {
+     "label": "model",
+     "localized_name": "model",
+     "name": "model",
+     "type": "MODEL",
+     "link": 365
+    },
+    {
+     "label": "lora_name",
+     "localized_name": "lora_name",
+     "name": "lora_name",
+     "type": "COMBO",
+     "widget": {
+      "name": "lora_name"
+     },
+     "link": null
+    },
+    {
+     "label": "strength_model",
+     "localized_name": "strength_model",
+     "name": "strength_model",
+     "type": "FLOAT",
+     "widget": {
+      "name": "strength_model"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "label": "MODEL",
+     "localized_name": "模型",
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      376
+     ]
+    }
+   ],
+   "title": "lora only",
+   "properties": {
+    "cnr_id": "comfy-core",
+    "ver": "0.30.0",
+    "Node name for S&R": "LoraLoaderBypassModelOnly",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {}
+   },
+   "widgets_values": [
+    "minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16(1).safetensors",
+    1
+   ],
+   "widgets_values_named": {
+    "lora_name": "minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16(1).safetensors",
+    "strength_model": 1
+   }
+  },
+  {
+   "id": 264,
+   "type": "easy anythingIndexSwitch",
+   "pos": [
+    -2186.063836287412,
+    -1121.2103840778848
+   ],
+   "size": [
+    210,
+    118
+   ],
+   "flags": {
+    "disabled": false
+   },
+   "order": 21,
+   "mode": 0,
+   "inputs": [
+    {
+     "label": "value0",
+     "localized_name": "值0",
+     "name": "value0",
+     "shape": 7,
+     "type": "*",
+     "link": 363
+    },
+    {
+     "label": "value1",
+     "localized_name": "值1",
+     "name": "value1",
+     "shape": 7,
+     "type": "*",
+     "link": null
+    },
+    {
+     "label": "index",
+     "localized_name": "编号",
+     "name": "index",
+     "type": "INT",
+     "widget": {
+      "name": "index"
+     },
+     "link": 366
+    },
+    {
+     "label": "value2",
+     "name": "value2",
+     "type": "*",
+     "link": null
+    },
+    {
+     "label": "value3",
+     "name": "value3",
+     "type": "*",
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "label": "value",
+     "localized_name": "值",
+     "name": "value",
+     "type": "*",
+     "links": [
+      365
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "easy anythingIndexSwitch",
+    "widget_ue_connectable": {}
+   },
+   "widgets_values": [
+    0
+   ],
+   "widgets_values_named": {
+    "index": 0
+   }
+  },
+  {
+   "id": 208,
+   "type": "MiniMaxH3AVDecodeT8GH",
+   "pos": [
+    1631.6773979830205,
+    -1077.3217677055395
+   ],
+   "size": [
+    280.8158874511719,
+    100.65449523925781
+   ],
+   "flags": {
+    "disabled": false
+   },
+   "order": 41,
+   "mode": 0,
+   "inputs": [
+    {
+     "label": "av_latent",
+     "localized_name": "音视频潜空间",
+     "name": "av_latent",
+     "type": "LATENT",
+     "link": 282
+    },
+    {
+     "label": "video_vae",
+     "localized_name": "视频 VAE",
+     "name": "video_vae",
+     "type": "VAE",
+     "link": 263
+    },
+    {
+     "label": "audio_vae",
+     "localized_name": "音频 VAE",
+     "name": "audio_vae",
+     "type": "VAE",
+     "link": 264
+    }
+   ],
+   "outputs": [
+    {
+     "label": "frames",
+     "localized_name": "图像",
+     "name": "frames",
+     "type": "IMAGE",
+     "links": [
+      331
+     ]
+    },
+    {
+     "label": "generated_audio",
+     "localized_name": "生成音频",
+     "name": "generated_audio",
+     "type": "AUDIO",
+     "links": [
+      381
+     ]
+    },
+    {
+     "label": "video_latent",
+     "localized_name": "视频潜空间",
+     "name": "video_latent",
+     "type": "LATENT",
+     "links": null
+    },
+    {
+     "label": "audio_latent",
+     "localized_name": "音频潜空间",
+     "name": "audio_latent",
+     "type": "LATENT",
+     "links": null
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "MiniMaxH3AVDecodeT8GH",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {}
+   }
+  },
+  {
+   "id": 252,
+   "type": "ColorCorrect",
+   "pos": [
+    1635.880627208338,
+    -932.1719515976916
+   ],
+   "size": [
+    277.2396240234375,
+    178
+   ],
+   "flags": {
+    "disabled": false
+   },
+   "order": 42,
+   "mode": 0,
+   "inputs": [
+    {
+     "label": "image",
+     "localized_name": "image",
+     "name": "image",
+     "type": "IMAGE",
+     "link": 331
+    },
+    {
+     "label": "temperature",
+     "localized_name": "temperature",
+     "name": "temperature",
+     "type": "FLOAT",
+     "widget": {
+      "name": "temperature"
+     },
+     "link": null
+    },
+    {
+     "label": "hue",
+     "localized_name": "hue",
+     "name": "hue",
+     "type": "FLOAT",
+     "widget": {
+      "name": "hue"
+     },
+     "link": null
+    },
+    {
+     "label": "brightness",
+     "localized_name": "brightness",
+     "name": "brightness",
+     "type": "FLOAT",
+     "widget": {
+      "name": "brightness"
+     },
+     "link": null
+    },
+    {
+     "label": "contrast",
+     "localized_name": "contrast",
+     "name": "contrast",
+     "type": "FLOAT",
+     "widget": {
+      "name": "contrast"
+     },
+     "link": null
+    },
+    {
+     "label": "saturation",
+     "localized_name": "saturation",
+     "name": "saturation",
+     "type": "FLOAT",
+     "widget": {
+      "name": "saturation"
+     },
+     "link": null
+    },
+    {
+     "label": "gamma",
+     "localized_name": "gamma",
+     "name": "gamma",
+     "type": "FLOAT",
+     "widget": {
+      "name": "gamma"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "label": "IMAGE",
+     "localized_name": "图像",
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      344
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "ColorCorrect",
+    "cnr_id": "comfyui-art-venture",
+    "ver": "1.1.4",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {
+     "saturation": true,
+     "brightness": true,
+     "contrast": true,
+     "temperature": true,
+     "hue": true,
+     "gamma": true
+    }
+   },
+   "widgets_values": [
+    0,
+    1,
+    0,
+    -10,
+    -10,
+    1
+   ],
+   "widgets_values_named": {
+    "temperature": 0,
+    "hue": 1,
+    "brightness": 0,
+    "contrast": -10,
+    "saturation": -10,
+    "gamma": 1
+   }
+  },
+  {
+   "id": 222,
+   "type": "SetNode",
+   "pos": [
+    1672.8239407644633,
+    -677.6634536255704
+   ],
+   "size": [
+    210,
+    60
+   ],
+   "flags": {
+    "collapsed": false,
+    "disabled": false
+   },
+   "order": 43,
+   "mode": 0,
+   "inputs": [
+    {
+     "label": "IMAGE",
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "link": 344
+    }
+   ],
+   "outputs": [
+    {
+     "label": "IMAGE",
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": null
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "SetNode",
+    "aux_id": "kijai/ComfyUI-KJNodes",
+    "previousName": "V-image_2",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {}
+   },
+   "widgets_values": [
+    "V-image_2"
+   ],
+   "widgets_values_named": {
+    "Constant": "V-image_2"
+   },
+   "color": "#2a363b",
+   "bgcolor": "#3f5159"
+  },
+  {
+   "id": 207,
+   "type": "VHS_VideoCombine",
+   "pos": [
+    -1248.973488353225,
+    190
+   ],
+   "size": [
+    399.1171651110376,
+    556.5144408110707
+   ],
+   "flags": {
+    "collapsed": false,
+    "disabled": false
+   },
+   "order": 22,
+   "mode": 0,
+   "inputs": [
+    {
+     "label": "images",
+     "localized_name": "images",
+     "name": "images",
+     "type": "IMAGE",
+     "link": 300
+    },
+    {
+     "label": "audio",
+     "localized_name": "audio",
+     "name": "audio",
+     "shape": 7,
+     "type": "AUDIO",
+     "link": 381
+    },
+    {
+     "label": "meta_batch",
+     "localized_name": "meta_batch",
+     "name": "meta_batch",
+     "shape": 7,
+     "type": "VHS_BatchManager",
+     "link": null
+    },
+    {
+     "label": "vae",
+     "localized_name": "vae",
+     "name": "vae",
+     "shape": 7,
+     "type": "VAE",
+     "link": null
+    },
+    {
+     "label": "frame_rate",
+     "localized_name": "frame_rate",
+     "name": "frame_rate",
+     "type": "FLOAT",
+     "widget": {
+      "name": "frame_rate"
+     },
+     "link": null
+    },
+    {
+     "label": "loop_count",
+     "localized_name": "loop_count",
+     "name": "loop_count",
+     "type": "INT",
+     "widget": {
+      "name": "loop_count"
+     },
+     "link": null
+    },
+    {
+     "label": "filename_prefix",
+     "localized_name": "filename_prefix",
+     "name": "filename_prefix",
+     "type": "STRING",
+     "widget": {
+      "name": "filename_prefix"
+     },
+     "link": null
+    },
+    {
+     "label": "format",
+     "localized_name": "format",
+     "name": "format",
+     "type": "COMBO",
+     "widget": {
+      "name": "format"
+     },
+     "link": null
+    },
+    {
+     "label": "pingpong",
+     "localized_name": "pingpong",
+     "name": "pingpong",
+     "type": "BOOLEAN",
+     "widget": {
+      "name": "pingpong"
+     },
+     "link": null
+    },
+    {
+     "label": "save_output",
+     "localized_name": "save_output",
+     "name": "save_output",
+     "type": "BOOLEAN",
+     "widget": {
+      "name": "save_output"
+     },
+     "link": 301
+    },
+    {
+     "label": "save_metadata",
+     "localized_name": "保存元数据",
+     "name": "save_metadata",
+     "type": "BOOLEAN",
+     "widget": {
+      "name": "save_metadata"
+     },
+     "link": null
+    },
+    {
+     "label": "trim_to_audio",
+     "name": "trim_to_audio",
+     "type": "BOOLEAN",
+     "widget": {
+      "name": "trim_to_audio"
+     },
+     "link": null
+    },
+    {
+     "label": "pix_fmt",
+     "name": "pix_fmt",
+     "type": [
+      "yuv420p",
+      "yuv420p10le"
+     ],
+     "widget": {
+      "name": "pix_fmt"
+     },
+     "link": null
+    },
+    {
+     "label": "crf",
+     "name": "crf",
+     "type": "INT",
+     "widget": {
+      "name": "crf"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "label": "Filenames",
+     "localized_name": "Filenames",
+     "name": "Filenames",
+     "type": "VHS_FILENAMES",
+     "links": null
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "VHS_VideoCombine",
+    "cnr_id": "comfyui-videohelpersuite",
+    "ver": "02dfc5ee26ceaaabd4c4dbff53e2075e258a626f",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {
+     "save_output": true,
+     "filename_prefix": true,
+     "loop_count": true,
+     "save_metadata": true,
+     "trim_to_audio": true,
+     "format": true,
+     "frame_rate": true,
+     "pingpong": true
+    }
+   },
+   "widgets_values": {
+    "frame_rate": 24,
+    "loop_count": 0,
+    "filename_prefix": "MiniMaxH3/二采",
+    "format": "video/h264-mp4",
+    "pix_fmt": "yuv420p",
+    "crf": 19,
+    "save_metadata": false,
+    "trim_to_audio": false,
+    "pingpong": false,
+    "save_output": false,
+    "videopreview": {
+     "paused": false,
+     "hidden": false,
+     "params": {
+      "storageProvider": "cos",
+      "cos_url": "https://rh-images.xiaoyaoyou.com//83b6ab85b9aeb2ee7d7af0a376e2aeaa/output/MiniMaxH3/二采_00001_p85-audio_vrcpr_1788773549.mp4",
+      "workflow": "二采_00016.png",
+      "format": "video/h264-mp4",
+      "subfolder": "MiniMaxH3",
+      "label": "Normal",
+      "type": "output",
+      "frame_rate": 24,
+      "bucket": "rh-images-1252422369",
+      "score": 2,
+      "filename": "二采_00016-audio.mp4",
+      "fullpath": "D:\\ComfyUI-aki-v1.5\\output\\MiniMaxH3\\二采_00016-audio.mp4",
+      "objectKey": "83b6ab85b9aeb2ee7d7af0a376e2aeaa/output/MiniMaxH3/二采_00001_p85-audio_vrcpr_1788773549.mp4",
+      "metadata": {
+       "kind": "video",
+       "width": 1280,
+       "height": 704,
+       "duration": 5.166666666666667,
+       "fps": 24,
+       "frame_count": 124
+      }
+     }
+    }
+   },
+   "widgets_values_named": {
+    "frame_rate": 24,
+    "loop_count": 0,
+    "filename_prefix": "MiniMaxH3/二采",
+    "format": "video/h264-mp4",
+    "pix_fmt": "yuv420p",
+    "crf": 19,
+    "save_metadata": false,
+    "trim_to_audio": false,
+    "pingpong": false,
+    "save_output": false,
+    "videopreview": {
+     "paused": false,
+     "hidden": false,
+     "params": {
+      "storageProvider": "cos",
+      "cos_url": "https://rh-images.xiaoyaoyou.com//83b6ab85b9aeb2ee7d7af0a376e2aeaa/output/MiniMaxH3/二采_00001_p85-audio_vrcpr_1788773549.mp4",
+      "workflow": "二采_00016.png",
+      "format": "video/h264-mp4",
+      "subfolder": "MiniMaxH3",
+      "label": "Normal",
+      "type": "output",
+      "frame_rate": 24,
+      "bucket": "rh-images-1252422369",
+      "score": 2,
+      "filename": "二采_00016-audio.mp4",
+      "fullpath": "D:\\ComfyUI-aki-v1.5\\output\\MiniMaxH3\\二采_00016-audio.mp4",
+      "objectKey": "83b6ab85b9aeb2ee7d7af0a376e2aeaa/output/MiniMaxH3/二采_00001_p85-audio_vrcpr_1788773549.mp4",
+      "metadata": {
+       "kind": "video",
+       "width": 1280,
+       "height": 704,
+       "duration": 5.166666666666667,
+       "fps": 24,
+       "frame_count": 124
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": 227,
+   "type": "忽略多组孤海",
+   "pos": [
+    587.6360473632812,
+    173.36715698242188
+   ],
+   "size": [
+    441.41827392578125,
+    92.88468170166016
+   ],
+   "flags": {},
+   "order": 11,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [],
+   "properties": {
+    "aux_id": "goohai/Goohaitools-comfyui",
+    "Node name for S&R": "忽略多组孤海",
+    "guhai_ig_filter": "二采高清",
+    "guhai_ig_mode": "default",
+    "guhai_ig_active": null,
+    "guhai_ig_active_set": [
+     "MODELS",
+     "一采",
+     "INPUT",
+     "OUTPUT 二采",
+     "二采高清",
+     "OUTPUT 一采",
+     "武打lora"
+    ],
+    "guhai_ig_name_color": "#62b5d0",
+    "guhai_ig_disable": false,
+    "guhai_ig_sort_order": "position",
+    "guhai_ig_color_filter": "none",
+    "guhai_ig_ui_scale": 1.3,
+    "ver": "83abca47fa10d47a1ffd0c7cb62b7fa2a9dc0ddc",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {}
+   },
+   "widgets_values": [
+    ""
+   ],
+   "widgets_values_named": {
+    "guhai_ig": ""
+   },
+   "color": "#4E464A"
+  },
+  {
+   "id": 244,
+   "type": "GoohaiMinimaxH3LatentUpscalerGH",
+   "pos": [
+    990.7577842988438,
+    -966.9113765650208
+   ],
+   "size": [
+    311.99658203125,
+    202
+   ],
+   "flags": {
+    "disabled": false
+   },
+   "order": 36,
+   "mode": 0,
+   "inputs": [
+    {
+     "label": "av_latent",
+     "localized_name": "av_latent",
+     "name": "av_latent",
+     "type": "LATENT",
+     "link": 380
+    },
+    {
+     "label": "model_name",
+     "localized_name": "放大模型",
+     "name": "model_name",
+     "type": "COMBO",
+     "widget": {
+      "name": "model_name"
+     },
+     "link": null
+    },
+    {
+     "label": "mode",
+     "localized_name": "放大模式",
+     "name": "mode",
+     "type": "COMFY_DYNAMICCOMBO_V3",
+     "widget": {
+      "name": "mode"
+     },
+     "link": null
+    },
+    {
+     "label": "mode.scale",
+     "localized_name": "scale",
+     "name": "mode.scale",
+     "type": "FLOAT",
+     "widget": {
+      "name": "mode.scale"
+     },
+     "link": 367
+    },
+    {
+     "label": "align",
+     "localized_name": "对齐像素",
+     "name": "align",
+     "type": "INT",
+     "widget": {
+      "name": "align"
+     },
+     "link": null
+    },
+    {
+     "label": "force_unload",
+     "localized_name": "强制卸载模型",
+     "name": "force_unload",
+     "type": "BOOLEAN",
+     "widget": {
+      "name": "force_unload"
+     },
+     "link": null
+    },
+    {
+     "label": "device",
+     "localized_name": "设备",
+     "name": "device",
+     "type": "COMBO",
+     "widget": {
+      "name": "device"
+     },
+     "link": null
+    },
+    {
+     "label": "precision",
+     "localized_name": "精度",
+     "name": "precision",
+     "type": "COMBO",
+     "widget": {
+      "name": "precision"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "label": "av_latent",
+     "localized_name": "AV_Latent",
+     "name": "av_latent",
+     "type": "LATENT",
+     "links": [
+      312
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "GoohaiMinimaxH3LatentUpscalerGH",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {
+     "mode.scale": true
+    }
+   },
+   "widgets_values": [
+    "minimax_h3_latent_upscaler_3d_fp16.safetensors",
+    "scale by multiplier",
+    2,
+    32,
+    true,
+    "cuda",
+    "fp16"
+   ],
+   "widgets_values_named": {
+    "model_name": "minimax_h3_latent_upscaler_3d_fp16.safetensors",
+    "mode": "scale by multiplier",
+    "mode.scale": 2,
+    "align": 32,
+    "force_unload": true,
+    "device": "cuda",
+    "precision": "fp16"
+   }
+  },
+  {
+   "id": 210,
+   "type": "GoohaiMinimaxH3TiledSampler",
+   "pos": [
+    1300.9235941256916,
+    -1115.9337284015528
+   ],
+   "size": [
+    311.53955078125,
+    475.1699523925781
+   ],
+   "flags": {
+    "disabled": false
+   },
+   "order": 39,
+   "mode": 0,
+   "inputs": [
+    {
+     "label": "noise",
+     "localized_name": "噪声",
+     "name": "noise",
+     "type": "NOISE",
+     "link": 266
+    },
+    {
+     "label": "guider",
+     "localized_name": "引导器",
+     "name": "guider",
+     "type": "GUIDER",
+     "link": 267
+    },
+    {
+     "label": "sampler",
+     "localized_name": "采样器",
+     "name": "sampler",
+     "type": "SAMPLER",
+     "link": 268
+    },
+    {
+     "label": "sigmas",
+     "localized_name": "Sigmas",
+     "name": "sigmas",
+     "type": "SIGMAS",
+     "link": 269
+    },
+    {
+     "label": "latent_image",
+     "localized_name": "AV_Latent",
+     "name": "latent_image",
+     "type": "LATENT",
+     "link": 312
+    },
+    {
+     "label": "enable_tiling",
+     "localized_name": "启用分块",
+     "name": "enable_tiling",
+     "type": "BOOLEAN",
+     "widget": {
+      "name": "enable_tiling"
+     },
+     "link": null
+    },
+    {
+     "label": "n_tiles",
+     "localized_name": "分块数量",
+     "name": "n_tiles",
+     "type": "INT",
+     "widget": {
+      "name": "n_tiles"
+     },
+     "link": null
+    },
+    {
+     "label": "tile_overlap",
+     "localized_name": "重叠像素",
+     "name": "tile_overlap",
+     "type": "INT",
+     "widget": {
+      "name": "tile_overlap"
+     },
+     "link": null
+    },
+    {
+     "label": "refine_seams",
+     "localized_name": "接缝修复",
+     "name": "refine_seams",
+     "type": "BOOLEAN",
+     "widget": {
+      "name": "refine_seams"
+     },
+     "link": null
+    },
+    {
+     "label": "refine_steps",
+     "localized_name": "修复步数",
+     "name": "refine_steps",
+     "type": "INT",
+     "widget": {
+      "name": "refine_steps"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "label": "输出",
+     "localized_name": "输出",
+     "name": "输出",
+     "type": "LATENT",
+     "links": [
+      282
+     ]
+    },
+    {
+     "label": "降噪输出",
+     "localized_name": "降噪输出",
+     "name": "降噪输出",
+     "type": "LATENT",
+     "links": []
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "GoohaiMinimaxH3TiledSampler",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {}
+   },
+   "widgets_values": [
+    false,
+    4,
+    128,
+    true,
+    4
+   ],
+   "widgets_values_named": {
+    "enable_tiling": false,
+    "n_tiles": 4,
+    "tile_overlap": 128,
+    "refine_seams": true,
+    "refine_steps": 4
+   }
+  },
+  {
+   "id": 185,
+   "type": "MiniMaxH3IntegrationGH",
+   "pos": [
+    -112.6905517578125,
+    200
+   ],
+   "size": [
+    500,
+    1076
+   ],
+   "flags": {
+    "disabled": false
+   },
+   "order": 12,
+   "mode": 0,
+   "inputs": [
+    {
+     "label": "prompt_override",
+     "localized_name": "提示词",
+     "name": "prompt_override",
+     "shape": 7,
+     "type": "STRING",
+     "link": null
+    },
+    {
+     "label": "main_mode",
+     "localized_name": "main_mode",
+     "name": "main_mode",
+     "type": "COMBO",
+     "widget": {
+      "name": "main_mode"
+     },
+     "link": null
+    },
+    {
+     "label": "clip_name",
+     "localized_name": "CLIP模型",
+     "name": "clip_name",
+     "type": "COMBO",
+     "widget": {
+      "name": "clip_name"
+     },
+     "link": null
+    },
+    {
+     "label": "video_vae_name",
+     "localized_name": "视频 VAE",
+     "name": "video_vae_name",
+     "type": "COMBO",
+     "widget": {
+      "name": "video_vae_name"
+     },
+     "link": null
+    },
+    {
+     "label": "audio_vae_name",
+     "localized_name": "音频 VAE",
+     "name": "audio_vae_name",
+     "type": "COMBO",
+     "widget": {
+      "name": "audio_vae_name"
+     },
+     "link": null
+    },
+    {
+     "label": "aspect",
+     "localized_name": "宽高比例",
+     "name": "aspect",
+     "type": "COMBO",
+     "widget": {
+      "name": "aspect"
+     },
+     "link": null
+    },
+    {
+     "label": "megapixels",
+     "localized_name": "百万像素",
+     "name": "megapixels",
+     "type": "FLOAT",
+     "widget": {
+      "name": "megapixels"
+     },
+     "link": null
+    },
+    {
+     "label": "duration_seconds",
+     "localized_name": "时长（秒）",
+     "name": "duration_seconds",
+     "type": "INT",
+     "widget": {
+      "name": "duration_seconds"
+     },
+     "link": null
+    },
+    {
+     "label": "prompt",
+     "localized_name": "prompt",
+     "name": "prompt",
+     "type": "STRING",
+     "widget": {
+      "name": "prompt"
+     },
+     "link": null
+    },
+    {
+     "label": "task_type",
+     "localized_name": "task_type",
+     "name": "task_type",
+     "type": "COMBO",
+     "widget": {
+      "name": "task_type"
+     },
+     "link": null
+    },
+    {
+     "label": "audio_mode",
+     "localized_name": "audio_mode",
+     "name": "audio_mode",
+     "type": "COMBO",
+     "widget": {
+      "name": "audio_mode"
+     },
+     "link": null
+    },
+    {
+     "label": "audio_denoise_strength",
+     "localized_name": "audio_denoise_strength",
+     "name": "audio_denoise_strength",
+     "type": "FLOAT",
+     "widget": {
+      "name": "audio_denoise_strength"
+     },
+     "link": null
+    },
+    {
+     "label": "drive_audio_ordinal",
+     "localized_name": "drive_audio_ordinal",
+     "name": "drive_audio_ordinal",
+     "type": "INT",
+     "widget": {
+      "name": "drive_audio_ordinal"
+     },
+     "link": null
+    },
+    {
+     "label": "strict_prompt_tags",
+     "localized_name": "strict_prompt_tags",
+     "name": "strict_prompt_tags",
+     "type": "BOOLEAN",
+     "widget": {
+      "name": "strict_prompt_tags"
+     },
+     "link": null
+    },
+    {
+     "label": "ref_image_size",
+     "localized_name": "ref_image_size",
+     "name": "ref_image_size",
+     "type": "COMBO",
+     "widget": {
+      "name": "ref_image_size"
+     },
+     "link": null
+    },
+    {
+     "label": "first_frame",
+     "localized_name": "first_frame",
+     "name": "first_frame",
+     "shape": 7,
+     "type": "STRING",
+     "widget": {
+      "name": "first_frame"
+     },
+     "link": null
+    },
+    {
+     "label": "last_frame",
+     "localized_name": "last_frame",
+     "name": "last_frame",
+     "shape": 7,
+     "type": "STRING",
+     "widget": {
+      "name": "last_frame"
+     },
+     "link": null
+    },
+    {
+     "label": "hybrid_audio",
+     "localized_name": "hybrid_audio",
+     "name": "hybrid_audio",
+     "shape": 7,
+     "type": "STRING",
+     "widget": {
+      "name": "hybrid_audio"
+     },
+     "link": null
+    },
+    {
+     "label": "ref_image_1",
+     "localized_name": "ref_image_1",
+     "name": "ref_image_1",
+     "shape": 7,
+     "type": "STRING",
+     "widget": {
+      "name": "ref_image_1"
+     },
+     "link": null
+    },
+    {
+     "label": "ref_image_2",
+     "localized_name": "ref_image_2",
+     "name": "ref_image_2",
+     "shape": 7,
+     "type": "STRING",
+     "widget": {
+      "name": "ref_image_2"
+     },
+     "link": null
+    },
+    {
+     "label": "ref_image_3",
+     "localized_name": "ref_image_3",
+     "name": "ref_image_3",
+     "shape": 7,
+     "type": "STRING",
+     "widget": {
+      "name": "ref_image_3"
+     },
+     "link": null
+    },
+    {
+     "label": "ref_image_4",
+     "localized_name": "ref_image_4",
+     "name": "ref_image_4",
+     "shape": 7,
+     "type": "STRING",
+     "widget": {
+      "name": "ref_image_4"
+     },
+     "link": null
+    },
+    {
+     "label": "ref_image_5",
+     "localized_name": "ref_image_5",
+     "name": "ref_image_5",
+     "shape": 7,
+     "type": "STRING",
+     "widget": {
+      "name": "ref_image_5"
+     },
+     "link": null
+    },
+    {
+     "label": "ref_image_6",
+     "localized_name": "ref_image_6",
+     "name": "ref_image_6",
+     "shape": 7,
+     "type": "STRING",
+     "widget": {
+      "name": "ref_image_6"
+     },
+     "link": null
+    },
+    {
+     "label": "ref_image_7",
+     "localized_name": "ref_image_7",
+     "name": "ref_image_7",
+     "shape": 7,
+     "type": "STRING",
+     "widget": {
+      "name": "ref_image_7"
+     },
+     "link": null
+    },
+    {
+     "label": "ref_image_8",
+     "localized_name": "ref_image_8",
+     "name": "ref_image_8",
+     "shape": 7,
+     "type": "STRING",
+     "widget": {
+      "name": "ref_image_8"
+     },
+     "link": null
+    },
+    {
+     "label": "ref_image_9",
+     "localized_name": "ref_image_9",
+     "name": "ref_image_9",
+     "shape": 7,
+     "type": "STRING",
+     "widget": {
+      "name": "ref_image_9"
+     },
+     "link": null
+    },
+    {
+     "label": "ref_video_1",
+     "localized_name": "ref_video_1",
+     "name": "ref_video_1",
+     "shape": 7,
+     "type": "STRING",
+     "widget": {
+      "name": "ref_video_1"
+     },
+     "link": null
+    },
+    {
+     "label": "ref_video_2",
+     "localized_name": "ref_video_2",
+     "name": "ref_video_2",
+     "shape": 7,
+     "type": "STRING",
+     "widget": {
+      "name": "ref_video_2"
+     },
+     "link": null
+    },
+    {
+     "label": "ref_video_3",
+     "localized_name": "ref_video_3",
+     "name": "ref_video_3",
+     "shape": 7,
+     "type": "STRING",
+     "widget": {
+      "name": "ref_video_3"
+     },
+     "link": null
+    },
+    {
+     "label": "ref_audio_1",
+     "localized_name": "ref_audio_1",
+     "name": "ref_audio_1",
+     "shape": 7,
+     "type": "STRING",
+     "widget": {
+      "name": "ref_audio_1"
+     },
+     "link": null
+    },
+    {
+     "label": "ref_audio_2",
+     "localized_name": "ref_audio_2",
+     "name": "ref_audio_2",
+     "shape": 7,
+     "type": "STRING",
+     "widget": {
+      "name": "ref_audio_2"
+     },
+     "link": null
+    },
+    {
+     "label": "ref_audio_3",
+     "localized_name": "ref_audio_3",
+     "name": "ref_audio_3",
+     "shape": 7,
+     "type": "STRING",
+     "widget": {
+      "name": "ref_audio_3"
+     },
+     "link": null
+    },
+    {
+     "label": "gh_state_json",
+     "localized_name": "gh_state_json",
+     "name": "gh_state_json",
+     "shape": 7,
+     "type": "STRING",
+     "widget": {
+      "name": "gh_state_json"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "label": ">",
+     "localized_name": ">",
+     "name": ">",
+     "type": "MiniMax",
+     "links": [
+      180
+     ]
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "MiniMaxH3IntegrationGH",
+    "gh_h3_state": "{\"mode\":\"text_keyframes\",\"media\":[],\"vacantMediaSlots\":[],\"prompt\":\"**subject_definitions:**\\r\\n\\r\\n<Subject 1> is a 28-year-old East Asian male fighter, text-defined only, no reference image. FACE LOCKED: sharp jawline, thick eyebrows, short neat black hair with full thickness on top, NOT balding. OUTFIT LOCKED: fitted black short-sleeve crew-neck T-shirt, black tactical cargo pants, black combat boots. POSITION LOCKED: starts on the LEFT side of the warehouse, facing Subject 2. Athletic muscular build. Silent, no dialogue. (S1)\\r\\n\\r\\n<Subject 2> is a 30-year-old East Asian male fighter, text-defined only, no reference image. FACE LOCKED: angular face, short textured dark hair, faint stubble, focused eyes. OUTFIT LOCKED: charcoal-gray long-sleeve athletic shirt with sleeves rolled to elbows, dark gray tactical pants, black training shoes. POSITION LOCKED: starts on the RIGHT side of the warehouse, facing Subject 1. Lean athletic build. Silent, no dialogue. (S2)\\r\\n\\r\\n<Subject 3> is an abandoned industrial warehouse, text-defined only, no reference image. Gray concrete floor, weathered walls, steel support beams, tall windows, wooden crates along the walls. The central concrete floor is the fixed fighting area. Bright natural daytime light. No background characters.\\r\\n\\r\\nNo Picture references are used. All subjects are text-defined only.\\r\\n\\r\\n**summary:**\\r\\n\\r\\n[reference generation] 5s realistic cinematic hand-to-hand combat test. 9:16 vertical video.\\r\\n\\r\\nSUBJECT 1 LOCKED: black T-shirt, black cargo pants, black combat boots, short thick black hair.\\r\\n\\r\\nSUBJECT 2 LOCKED: charcoal-gray long-sleeve shirt, dark gray tactical pants, black training shoes, short textured hair.\\r\\n\\r\\nBoth remain in the same warehouse fighting area. ONE CONTINUOUS CAMERA TAKE, NO CUTS.\\r\\n\\r\\n0–1.5s: Subject 1 attacks with two straight punches; Subject 2 blocks both.\\r\\n\\r\\n1.5–2.5s: Subject 1 throws a right hook; Subject 2 dodges sideways.\\r\\n\\r\\n2.5–4s: Subject 2 counters with a left body punch followed by a right palm strike to the chest.\\r\\n\\r\\n4–5s: Subject 1 staggers backward, regains balance and raises his guard.\\r\\n\\r\\nNo dialogue. No background music.\\r\\n\\r\\n**retention_analysis:**\\r\\n\\r\\n<Subject 1> (0–5s): fully_preserved - consistent facial identity, short thick black hair, fitted black T-shirt, black cargo pants, black boots, athletic proportions. Fighting movements new.\\r\\n\\r\\n<Subject 2> (0–5s): fully_preserved - consistent facial identity, short textured dark hair, charcoal-gray shirt, dark gray pants, black training shoes. Defensive and counterattack movements new.\\r\\n\\r\\n<Subject 3> (0–5s): fully_preserved - industrial warehouse, concrete floor, steel beams, high windows, natural daytime lighting, consistent spatial layout.\\r\\n\\r\\nNo reference images. All appearances remain consistent through text-defined identity locks.\\r\\n\\r\\n**detailed_description:**\\r\\n\\r\\nThe target video is in high-budget realistic Hong Kong martial arts action cinema style. Visual characteristics: cinematic realism, crisp details, bright natural warehouse daylight, realistic skin textures, subtle motion blur, dynamic handheld tracking, physically believable impacts, realistic gravity, natural body mechanics, 9:16 vertical composition.\\r\\n\\r\\nONE CONTINUOUS UNBROKEN 5-SECOND SHOT. NO CAMERA CUTS. NO SLOW MOTION. NO TELEPORTATION.\\r\\n\\r\\nSUBJECT 1 OUTFIT LOCKED THROUGHOUT: BLACK SHORT-SLEEVE T-SHIRT, BLACK CARGO PANTS, BLACK COMBAT BOOTS, SHORT THICK BLACK HAIR.\\r\\n\\r\\nSUBJECT 2 OUTFIT LOCKED THROUGHOUT: CHARCOAL-GRAY LONG-SLEEVE SHIRT WITH ROLLED SLEEVES, DARK GRAY TACTICAL PANTS, BLACK TRAINING SHOES, SHORT TEXTURED DARK HAIR.\\r\\n\\r\\n[Shot 1] At 00:00.000, dynamic medium shot. <Subject 1>, wearing his LOCKED BLACK T-SHIRT and BLACK CARGO PANTS, aggressively steps forward from screen-left and throws two rapid straight punches. <Subject 2>, wearing his LOCKED CHARCOAL-GRAY SHIRT and DARK GRAY PANTS, blocks both punches with his forearms. Clear physical contact, fast realistic reactions, natural footwork. Camera tracks smoothly alongside both fighters.\\r\\n\\r\\n[Shot 2] At 00:01.500, continuous medium close-up without cutting. <Subject 1>, BLACK T-SHIRT and SHORT BLACK HAIR clearly visible, rotates his hips and throws a powerful right hook. <Subject 2>, CHARCOAL-GRAY SHIRT and SHORT TEXTURED HAIR unchanged, shifts his upper body sideways and narrowly dodges the punch. The fist passes close to his face without contact. Realistic momentum and body rotation.\\r\\n\\r\\n[Shot 3] At 00:02.500, continuous dynamic medium shot. <Subject 2>, CHARCOAL-GRAY SHIRT and DARK GRAY PANTS clearly visible, immediately counters with a sharp left punch into <Subject 1>'s abdomen. Subject 1, wearing his BLACK T-SHIRT and BLACK CARGO PANTS, bends forward slightly from the impact. Subject 2 instantly follows with a right palm strike against Subject 1's upper chest. Two distinct impacts with believable force, recoil and weight transfer. Correct anatomy, no extra limbs.\\r\\n\\r\\n[Shot 4] At 00:04.000, continuous medium tracking shot. <Subject 1>, BLACK T-SHIRT and BLACK CARGO PANTS unchanged, staggers backward two quick steps, catches his balance and raises both fists. <Subject 2>, CHARCOAL-GRAY SHIRT and DARK GRAY PANTS unchanged, maintains his fighting stance. Both face each other on the same concrete floor as the camera settles at 00:05.000.\\r\\n\\r\\n**overall_soundscape:**\\r\\n\\r\\nNO BACKGROUND MUSIC. NO MUSICAL SCORE. NO INSTRUMENTAL AUDIO.\\r\\n\\r\\nOnly natural diegetic sound effects.\\r\\n\\r\\n0–1.5s: rapid footsteps, two distinct forearm blocking impacts, clothing friction.\\r\\n\\r\\n1.5–2.5s: sharp fist-swing whoosh, shoe pivot against concrete.\\r\\n\\r\\n2.5–4s: two distinct realistic body-impact thuds, short exertion breaths, fabric movement.\\r\\n\\r\\n4–5s: backward shoe scrapes, footsteps, controlled heavy breathing.\\r\\n\\r\\nSubtle warehouse room tone throughout. Realistic sound synchronization with every action. No dialogue, no narration, no artificial cinematic sound stingers.\\r\\n\\r\\n**non_diegetic_music:**\\r\\n\\r\\nN/A\",\"prompts\":{\"text_keyframes\":\"**subject_definitions:**\\r\\n\\r\\n<Subject 1> is a 28-year-old East Asian male fighter, text-defined only, no reference image. FACE LOCKED: sharp jawline, thick eyebrows, short neat black hair with full thickness on top, NOT balding. OUTFIT LOCKED: fitted black short-sleeve crew-neck T-shirt, black tactical cargo pants, black combat boots. POSITION LOCKED: starts on the LEFT side of the warehouse, facing Subject 2. Athletic muscular build. Silent, no dialogue. (S1)\\r\\n\\r\\n<Subject 2> is a 30-year-old East Asian male fighter, text-defined only, no reference image. FACE LOCKED: angular face, short textured dark hair, faint stubble, focused eyes. OUTFIT LOCKED: charcoal-gray long-sleeve athletic shirt with sleeves rolled to elbows, dark gray tactical pants, black training shoes. POSITION LOCKED: starts on the RIGHT side of the warehouse, facing Subject 1. Lean athletic build. Silent, no dialogue. (S2)\\r\\n\\r\\n<Subject 3> is an abandoned industrial warehouse, text-defined only, no reference image. Gray concrete floor, weathered walls, steel support beams, tall windows, wooden crates along the walls. The central concrete floor is the fixed fighting area. Bright natural daytime light. No background characters.\\r\\n\\r\\nNo Picture references are used. All subjects are text-defined only.\\r\\n\\r\\n**summary:**\\r\\n\\r\\n[reference generation] 5s realistic cinematic hand-to-hand combat test. 9:16 vertical video.\\r\\n\\r\\nSUBJECT 1 LOCKED: black T-shirt, black cargo pants, black combat boots, short thick black hair.\\r\\n\\r\\nSUBJECT 2 LOCKED: charcoal-gray long-sleeve shirt, dark gray tactical pants, black training shoes, short textured hair.\\r\\n\\r\\nBoth remain in the same warehouse fighting area. ONE CONTINUOUS CAMERA TAKE, NO CUTS.\\r\\n\\r\\n0–1.5s: Subject 1 attacks with two straight punches; Subject 2 blocks both.\\r\\n\\r\\n1.5–2.5s: Subject 1 throws a right hook; Subject 2 dodges sideways.\\r\\n\\r\\n2.5–4s: Subject 2 counters with a left body punch followed by a right palm strike to the chest.\\r\\n\\r\\n4–5s: Subject 1 staggers backward, regains balance and raises his guard.\\r\\n\\r\\nNo dialogue. No background music.\\r\\n\\r\\n**retention_analysis:**\\r\\n\\r\\n<Subject 1> (0–5s): fully_preserved - consistent facial identity, short thick black hair, fitted black T-shirt, black cargo pants, black boots, athletic proportions. Fighting movements new.\\r\\n\\r\\n<Subject 2> (0–5s): fully_preserved - consistent facial identity, short textured dark hair, charcoal-gray shirt, dark gray pants, black training shoes. Defensive and counterattack movements new.\\r\\n\\r\\n<Subject 3> (0–5s): fully_preserved - industrial warehouse, concrete floor, steel beams, high windows, natural daytime lighting, consistent spatial layout.\\r\\n\\r\\nNo reference images. All appearances remain consistent through text-defined identity locks.\\r\\n\\r\\n**detailed_description:**\\r\\n\\r\\nThe target video is in high-budget realistic Hong Kong martial arts action cinema style. Visual characteristics: cinematic realism, crisp details, bright natural warehouse daylight, realistic skin textures, subtle motion blur, dynamic handheld tracking, physically believable impacts, realistic gravity, natural body mechanics, 9:16 vertical composition.\\r\\n\\r\\nONE CONTINUOUS UNBROKEN 5-SECOND SHOT. NO CAMERA CUTS. NO SLOW MOTION. NO TELEPORTATION.\\r\\n\\r\\nSUBJECT 1 OUTFIT LOCKED THROUGHOUT: BLACK SHORT-SLEEVE T-SHIRT, BLACK CARGO PANTS, BLACK COMBAT BOOTS, SHORT THICK BLACK HAIR.\\r\\n\\r\\nSUBJECT 2 OUTFIT LOCKED THROUGHOUT: CHARCOAL-GRAY LONG-SLEEVE SHIRT WITH ROLLED SLEEVES, DARK GRAY TACTICAL PANTS, BLACK TRAINING SHOES, SHORT TEXTURED DARK HAIR.\\r\\n\\r\\n[Shot 1] At 00:00.000, dynamic medium shot. <Subject 1>, wearing his LOCKED BLACK T-SHIRT and BLACK CARGO PANTS, aggressively steps forward from screen-left and throws two rapid straight punches. <Subject 2>, wearing his LOCKED CHARCOAL-GRAY SHIRT and DARK GRAY PANTS, blocks both punches with his forearms. Clear physical contact, fast realistic reactions, natural footwork. Camera tracks smoothly alongside both fighters.\\r\\n\\r\\n[Shot 2] At 00:01.500, continuous medium close-up without cutting. <Subject 1>, BLACK T-SHIRT and SHORT BLACK HAIR clearly visible, rotates his hips and throws a powerful right hook. <Subject 2>, CHARCOAL-GRAY SHIRT and SHORT TEXTURED HAIR unchanged, shifts his upper body sideways and narrowly dodges the punch. The fist passes close to his face without contact. Realistic momentum and body rotation.\\r\\n\\r\\n[Shot 3] At 00:02.500, continuous dynamic medium shot. <Subject 2>, CHARCOAL-GRAY SHIRT and DARK GRAY PANTS clearly visible, immediately counters with a sharp left punch into <Subject 1>'s abdomen. Subject 1, wearing his BLACK T-SHIRT and BLACK CARGO PANTS, bends forward slightly from the impact. Subject 2 instantly follows with a right palm strike against Subject 1's upper chest. Two distinct impacts with believable force, recoil and weight transfer. Correct anatomy, no extra limbs.\\r\\n\\r\\n[Shot 4] At 00:04.000, continuous medium tracking shot. <Subject 1>, BLACK T-SHIRT and BLACK CARGO PANTS unchanged, staggers backward two quick steps, catches his balance and raises both fists. <Subject 2>, CHARCOAL-GRAY SHIRT and DARK GRAY PANTS unchanged, maintains his fighting stance. Both face each other on the same concrete floor as the camera settles at 00:05.000.\\r\\n\\r\\n**overall_soundscape:**\\r\\n\\r\\nNO BACKGROUND MUSIC. NO MUSICAL SCORE. NO INSTRUMENTAL AUDIO.\\r\\n\\r\\nOnly natural diegetic sound effects.\\r\\n\\r\\n0–1.5s: rapid footsteps, two distinct forearm blocking impacts, clothing friction.\\r\\n\\r\\n1.5–2.5s: sharp fist-swing whoosh, shoe pivot against concrete.\\r\\n\\r\\n2.5–4s: two distinct realistic body-impact thuds, short exertion breaths, fabric movement.\\r\\n\\r\\n4–5s: backward shoe scrapes, footsteps, controlled heavy breathing.\\r\\n\\r\\nSubtle warehouse room tone throughout. Realistic sound synchronization with every action. No dialogue, no narration, no artificial cinematic sound stingers.\\r\\n\\r\\n**non_diegetic_music:**\\r\\n\\r\\nN/A\",\"all_reference\":\"\"},\"height\":1076,\"advanced\":true,\"audioModeByMode\":{\"text_keyframes\":\"native\",\"all_reference\":\"native\"},\"audioModeAutoByMode\":{\"text_keyframes\":true,\"all_reference\":true},\"optimizer\":{\"mode\":\"api\",\"provider\":\"runninghub\",\"api_url\":\"https://www.runninghub.cn/openapi/v2\",\"api_key\":\"\",\"model\":\"google/gemini-3.6-flash\",\"protocol\":\"runninghub\",\"read_media\":true,\"output_language\":\"中文\",\"local_model\":\"Huihui-Qwen3.8-27B-abliterated-Q4_K.gguf\",\"local_mmproj\":\"Qwen3.8-27B-mmproj-BF16.gguf\",\"local_device\":\"cuda\",\"max_tokens\":4096,\"auto_optimize\":false,\"api_keys\":{\"runninghub\":\"\",\"runninghub_overseas\":\"\"},\"has_api_key\":false,\"runninghub_models\":[\"openai/gpt-5.6-sol\",\"openai/gpt-5.6-sol-saver\",\"openai/gpt-5.6-terra\",\"openai/gpt-5.6-terra-saver\",\"openai/gpt-5.5\",\"openai/gpt-5.5-saver\",\"openai/gpt-5.6-luna\",\"google/gemini-3.1-flash-lite-preview\",\"google/gemini-3.5-flash\",\"openai/gpt-5.5-pro\",\"anthropic/claude-fable-5\",\"openai/gpt-5.4-pro\",\"anthropic/claude-opus-5\",\"anthropic/claude-opus-4.8\",\"anthropic/claude-opus-4.7\",\"glm-5.2\",\"anthropic/claude-opus-4.6\",\"openai/gpt-5.4\",\"openai/gpt-5.3-codex\",\"glm-5.1\",\"glm-5-turbo\",\"qwen/qwen3.8-max\",\"anthropic/claude-sonnet-4.6\",\"glm-5\",\"anthropic/claude-sonnet-5\",\"qwen/qwen3.7-max\",\"glm-5v-turbo\",\"qwen/qwen3.7-plus\",\"deepseek/deepseek-v4-pro\",\"xai/grok-4.6\",\"xai/grok-4.5\",\"xai/grok-4.3\",\"qwen/qwen3.6-plus\",\"google/gemini-3.1-pro-preview\",\"bytedance/doubao-seed-evolving\",\"bytedance/doubao-seed-2.1-pro\",\"anthropic/claude-sonnet-4.5\",\"bytedance/doubao-seed-2.1-turbo\",\"anthropic/claude-opus-4.5\",\"bytedance/doubao-seed-2.0-pro\",\"bytedance/doubao-seed-2.0-code\",\"deepseek/deepseek-v4-flash\",\"qwen/qwen3.6-flash\",\"openai/gpt-5.4-mini\",\"openai/gpt-5.4-nano\",\"google/gemini-3-flash-preview\",\"google/gemini-2.5-flash\",\"bytedance/doubao-seed-2.0-lite\",\"bytedance/doubao-seed-2.0-mini\",\"minimax/minimax-m2.7\",\"anthropic/claude-haiku-4.5\",\"qwen/qwen3.6-max-preview\",\"anthropic/claude-haiku-4.5-saver\",\"anthropic/claude-opus-4.6-saver\",\"anthropic/claude-opus-4.7-saver\",\"anthropic/claude-opus-4.8-saver\",\"anthropic/claude-sonnet-4.6-saver\",\"google/gemini-2.5-pro\",\"google/gemini-3.5-flash-lite\",\"google/gemini-3.6-flash\",\"google/gemini-3.7-flash\"],\"runninghub_overseas_models\":[\"openai/gpt-5.6-sol\",\"openai/gpt-5.6-sol-saver\",\"openai/gpt-5.6-terra\",\"openai/gpt-5.6-terra-saver\",\"openai/gpt-5.5\",\"openai/gpt-5.5-saver\",\"openai/gpt-5.6-luna\",\"google/gemini-3.1-flash-lite-preview\",\"google/gemini-3.5-flash\",\"openai/gpt-5.5-pro\",\"anthropic/claude-fable-5\",\"openai/gpt-5.4-pro\",\"anthropic/claude-opus-5\",\"anthropic/claude-opus-4.8\",\"anthropic/claude-opus-4.7\",\"glm-5.2\",\"anthropic/claude-opus-4.6\",\"openai/gpt-5.4\",\"openai/gpt-5.3-codex\",\"glm-5.1\",\"glm-5-turbo\",\"qwen/qwen3.8-max\",\"anthropic/claude-sonnet-4.6\",\"glm-5\",\"anthropic/claude-sonnet-5\",\"qwen/qwen3.7-max\",\"glm-5v-turbo\",\"qwen/qwen3.7-plus\",\"deepseek/deepseek-v4-pro\",\"xai/grok-4.6\",\"xai/grok-4.5\",\"xai/grok-4.3\",\"qwen/qwen3.6-plus\",\"google/gemini-3.1-pro-preview\",\"bytedance/doubao-seed-evolving\",\"bytedance/doubao-seed-2.1-pro\",\"anthropic/claude-sonnet-4.5\",\"bytedance/doubao-seed-2.1-turbo\",\"anthropic/claude-opus-4.5\",\"bytedance/doubao-seed-2.0-pro\",\"bytedance/doubao-seed-2.0-code\",\"deepseek/deepseek-v4-flash\",\"qwen/qwen3.6-flash\",\"openai/gpt-5.4-mini\",\"openai/gpt-5.4-nano\",\"google/gemini-3-flash-preview\",\"google/gemini-2.5-flash\",\"bytedance/doubao-seed-2.0-lite\",\"bytedance/doubao-seed-2.0-mini\",\"minimax/minimax-m2.7\",\"anthropic/claude-haiku-4.5\",\"qwen/qwen3.6-max-preview\",\"anthropic/claude-haiku-4.5-saver\",\"anthropic/claude-opus-4.6-saver\",\"anthropic/claude-opus-4.7-saver\",\"anthropic/claude-opus-4.8-saver\",\"anthropic/claude-sonnet-4.6-saver\",\"google/gemini-2.5-pro\",\"google/gemini-3.5-flash-lite\",\"google/gemini-3.6-flash\",\"google/gemini-3.7-flash\"],\"models\":[{\"name\":\"base\",\"path\":\"/workspace/ComfyUI/models/LLM/base\",\"relative_path\":\"base\",\"format\":\"transformers\"},{\"name\":\"base-ft\",\"path\":\"/workspace/ComfyUI/models/LLM/base-ft\",\"relative_path\":\"base-ft\",\"format\":\"transformers\"},{\"name\":\"base-PromptGen\",\"path\":\"/workspace/ComfyUI/models/LLM/base-PromptGen\",\"relative_path\":\"base-PromptGen\",\"format\":\"transformers\"},{\"name\":\"CogFlorence-2-Large-Freeze\",\"path\":\"/workspace/ComfyUI/models/LLM/CogFlorence-2-Large-Freeze\",\"relative_path\":\"CogFlorence-2-Large-Freeze\",\"format\":\"transformers\"},{\"name\":\"CogFlorence-2.1-Large\",\"path\":\"/workspace/ComfyUI/models/LLM/CogFlorence-2.1-Large\",\"relative_path\":\"CogFlorence-2.1-Large\",\"format\":\"transformers\"},{\"name\":\"CogFlorence-2.2-Large\",\"path\":\"/workspace/ComfyUI/models/LLM/CogFlorence-2.2-Large\",\"relative_path\":\"CogFlorence-2.2-Large\",\"format\":\"transformers\"},{\"name\":\"DeepSeek-OCR\",\"path\":\"/workspace/ComfyUI/models/LLM/DeepSeek-OCR\",\"relative_path\":\"DeepSeek-OCR\",\"format\":\"transformers\"},{\"name\":\"DocVQA\",\"path\":\"/workspace/ComfyUI/models/LLM/DocVQA\",\"relative_path\":\"DocVQA\",\"format\":\"transformers\"},{\"name\":\"Florence-2-base\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-base\",\"relative_path\":\"Florence-2-base\",\"format\":\"transformers\"},{\"name\":\"Florence-2-base-ft\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-base-ft\",\"relative_path\":\"Florence-2-base-ft\",\"format\":\"transformers\"},{\"name\":\"Florence-2-base-PromptGen\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-base-PromptGen\",\"relative_path\":\"Florence-2-base-PromptGen\",\"format\":\"transformers\"},{\"name\":\"Florence-2-base-PromptGen-v1.5\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-base-PromptGen-v1.5\",\"relative_path\":\"Florence-2-base-PromptGen-v1.5\",\"format\":\"transformers\"},{\"name\":\"Florence-2-base-PromptGen-v2.0\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-base-PromptGen-v2.0\",\"relative_path\":\"Florence-2-base-PromptGen-v2.0\",\"format\":\"transformers\"},{\"name\":\"Florence-2-DocVQA\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-DocVQA\",\"relative_path\":\"Florence-2-DocVQA\",\"format\":\"transformers\"},{\"name\":\"Florence-2-Flux-Large\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-Flux-Large\",\"relative_path\":\"Florence-2-Flux-Large\",\"format\":\"transformers\"},{\"name\":\"Florence-2-large\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-large\",\"relative_path\":\"Florence-2-large\",\"format\":\"transformers\"},{\"name\":\"Florence-2-large-ft\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-large-ft\",\"relative_path\":\"Florence-2-large-ft\",\"format\":\"transformers\"},{\"name\":\"Florence-2-large-PromptGen-v1.5\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-large-PromptGen-v1.5\",\"relative_path\":\"Florence-2-large-PromptGen-v1.5\",\"format\":\"transformers\"},{\"name\":\"Florence-2-large-PromptGen-v2.0\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-large-PromptGen-v2.0\",\"relative_path\":\"Florence-2-large-PromptGen-v2.0\",\"format\":\"transformers\"},{\"name\":\"Florence-2-SD3-Captioner\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-SD3-Captioner\",\"relative_path\":\"Florence-2-SD3-Captioner\",\"format\":\"transformers\"},{\"name\":\"Huihui-Qwen3-VL-4B-Instruct-abliterated.Q8_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Huihui-Qwen3-VL-4B-Instruct-abliterated.Q8_0.gguf\",\"relative_path\":\"Huihui-Qwen3-VL-4B-Instruct-abliterated.Q8_0.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"Huihui-Qwen3-VL-4B-Instruct-abliterated.mmproj-Q8_0.gguf\"]},{\"name\":\"Huihui-Qwen3-VL-8B-Instruct-abliterated.Q8_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Huihui-Qwen3-VL-8B-Instruct-abliterated.Q8_0.gguf\",\"relative_path\":\"Huihui-Qwen3-VL-8B-Instruct-abliterated.Q8_0.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"Huihui-Qwen3-VL-8B-Instruct-abliterated.mmproj-Q8_0.gguf\"]},{\"name\":\"Huihui-Qwen3.8-27B-abliterated-Q4_K.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Huihui-Qwen3.8-27B-abliterated-Q4_K.gguf\",\"relative_path\":\"Huihui-Qwen3.8-27B-abliterated-Q4_K.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"Qwen3.8-27B-mmproj-BF16.gguf\"]},{\"name\":\"large\",\"path\":\"/workspace/ComfyUI/models/LLM/large\",\"relative_path\":\"large\",\"format\":\"transformers\"},{\"name\":\"large-ft\",\"path\":\"/workspace/ComfyUI/models/LLM/large-ft\",\"relative_path\":\"large-ft\",\"format\":\"transformers\"},{\"name\":\"llama-joycaption-alpha-two-hf-llava\",\"path\":\"/workspace/ComfyUI/models/LLM/llama-joycaption-alpha-two-hf-llava\",\"relative_path\":\"llama-joycaption-alpha-two-hf-llava\",\"format\":\"transformers\"},{\"name\":\"llama-joycaption-beta-one-hf-llava\",\"path\":\"/workspace/ComfyUI/models/LLM/llama-joycaption-beta-one-hf-llava\",\"relative_path\":\"llama-joycaption-beta-one-hf-llava\",\"format\":\"transformers\"},{\"name\":\"llava-llama-3-8b-v1_1-transformers\",\"path\":\"/workspace/ComfyUI/models/LLM/llava-llama-3-8b-v1_1-transformers\",\"relative_path\":\"llava-llama-3-8b-v1_1-transformers\",\"format\":\"transformers\"},{\"name\":\"MiniCPM-V-4\",\"path\":\"/workspace/ComfyUI/models/LLM/MiniCPM-V-4\",\"relative_path\":\"MiniCPM-V-4\",\"format\":\"transformers\"},{\"name\":\"MiniCPM-V-4-int4\",\"path\":\"/workspace/ComfyUI/models/LLM/MiniCPM-V-4-int4\",\"relative_path\":\"MiniCPM-V-4-int4\",\"format\":\"transformers\"},{\"name\":\"MiniCPM-V-4_5\",\"path\":\"/workspace/ComfyUI/models/LLM/MiniCPM-V-4_5\",\"relative_path\":\"MiniCPM-V-4_5\",\"format\":\"transformers\"},{\"name\":\"MiniCPM-V-4_5-int4\",\"path\":\"/workspace/ComfyUI/models/LLM/MiniCPM-V-4_5-int4\",\"relative_path\":\"MiniCPM-V-4_5-int4\",\"format\":\"transformers\"},{\"name\":\"OmniGen-v1\",\"path\":\"/workspace/ComfyUI/models/LLM/OmniGen-v1\",\"relative_path\":\"OmniGen-v1\",\"format\":\"transformers\"},{\"name\":\"Phi-3.5-vision-instruct\",\"path\":\"/workspace/ComfyUI/models/LLM/Phi-3.5-vision-instruct\",\"relative_path\":\"Phi-3.5-vision-instruct\",\"format\":\"transformers\"},{\"name\":\"Qwen2.5-Omni-3B\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen2.5-Omni-3B\",\"relative_path\":\"Qwen2.5-Omni-3B\",\"format\":\"transformers\"},{\"name\":\"Qwen2.5-Omni-7B\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen2.5-Omni-7B\",\"relative_path\":\"Qwen2.5-Omni-7B\",\"format\":\"transformers\"},{\"name\":\"Qwen2.5-VL-3B-Instruct\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen2.5-VL-3B-Instruct\",\"relative_path\":\"Qwen2.5-VL-3B-Instruct\",\"format\":\"transformers\"},{\"name\":\"Qwen2.5-VL-3B-Instruct-AWQ\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen2.5-VL-3B-Instruct-AWQ\",\"relative_path\":\"Qwen2.5-VL-3B-Instruct-AWQ\",\"format\":\"transformers\"},{\"name\":\"Qwen2.5-VL-7B-Instruct\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen2.5-VL-7B-Instruct\",\"relative_path\":\"Qwen2.5-VL-7B-Instruct\",\"format\":\"transformers\"},{\"name\":\"Qwen2.5-VL-7B-Instruct-AWQ\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen2.5-VL-7B-Instruct-AWQ\",\"relative_path\":\"Qwen2.5-VL-7B-Instruct-AWQ\",\"format\":\"transformers\"},{\"name\":\"Qwen2.5-VL-7B-SPC\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen2.5-VL-7B-SPC\",\"relative_path\":\"Qwen2.5-VL-7B-SPC\",\"format\":\"transformers\"},{\"name\":\"Qwen3.5-27B-heretic.Q4_K_M.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-27B-heretic.Q4_K_M.gguf\",\"relative_path\":\"Qwen3.5-27B-heretic.Q4_K_M.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"Qwen3.5-27B-heretic.mmproj-f16.gguf\",\"Qwen3.5-27B-heretic.mmproj-Q8_0.gguf\"]},{\"name\":\"Qwen3.5-27B-heretic.Q8_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-27B-heretic.Q8_0.gguf\",\"relative_path\":\"Qwen3.5-27B-heretic.Q8_0.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"Qwen3.5-27B-heretic.mmproj-f16.gguf\",\"Qwen3.5-27B-heretic.mmproj-Q8_0.gguf\"]},{\"name\":\"Qwen3.5-9B-Claude-4.6-Opus-Deckard-V4.2-Uncensored-Heretic-Thinking.i1-Q4_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-9B-Claude-4.6-Opus-Deckard-V4.2-Uncensored-Heretic-Thinking.i1-Q4_0.gguf\",\"relative_path\":\"Qwen3.5-9B-Claude-4.6-Opus-Deckard-V4.2-Uncensored-Heretic-Thinking.i1-Q4_0.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-BF16.gguf\"]},{\"name\":\"Qwen3.5-9b-heretic-v2-q8_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-9b-heretic-v2-q8_0.gguf\",\"relative_path\":\"Qwen3.5-9b-heretic-v2-q8_0.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"Qwen3.5-9B-mmproj-BF16.gguf\",\"Qwen3.5-9B-mmproj-F16.gguf\"]},{\"name\":\"Qwen3.5-9B-heretic.Q8_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-9B-heretic.Q8_0.gguf\",\"relative_path\":\"Qwen3.5-9B-heretic.Q8_0.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"Qwen3.5-9B-mmproj-BF16.gguf\",\"Qwen3.5-9B-mmproj-F16.gguf\"]},{\"name\":\"Qwen3.5-9B-Q4_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-9B-Q4_0.gguf\",\"relative_path\":\"Qwen3.5-9B-Q4_0.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"Qwen3.5-9B-mmproj-BF16.gguf\",\"Qwen3.5-9B-mmproj-F16.gguf\"]},{\"name\":\"Qwen3.5-9B-Q8_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-9B-Q8_0.gguf\",\"relative_path\":\"Qwen3.5-9B-Q8_0.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"Qwen3.5-9B-mmproj-BF16.gguf\",\"Qwen3.5-9B-mmproj-F16.gguf\"]},{\"name\":\"Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-Q8_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-Q8_0.gguf\",\"relative_path\":\"Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-Q8_0.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-BF16.gguf\"]},{\"name\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ2_M.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ2_M.gguf\",\"relative_path\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ2_M.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ3_M.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ3_M.gguf\",\"relative_path\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ3_M.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ3_XS.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ3_XS.gguf\",\"relative_path\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ3_XS.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ4_XS.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ4_XS.gguf\",\"relative_path\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ4_XS.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q2_K_P.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q2_K_P.gguf\",\"relative_path\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q2_K_P.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q3_K_P.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q3_K_P.gguf\",\"relative_path\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q3_K_P.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q4_K_P.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q4_K_P.gguf\",\"relative_path\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q4_K_P.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q5_K_P.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q5_K_P.gguf\",\"relative_path\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q5_K_P.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q6_K_P.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q6_K_P.gguf\",\"relative_path\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q6_K_P.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q8_K_P.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q8_K_P.gguf\",\"relative_path\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q8_K_P.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf\",\"relative_path\":\"Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-Q8_K_P.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-Q8_K_P.gguf\",\"relative_path\":\"Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-Q8_K_P.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.8-27B-IQ4_XS.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.8-27B-IQ4_XS.gguf\",\"relative_path\":\"Qwen3.8-27B-IQ4_XS.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"Qwen3.8-27B-mmproj-BF16.gguf\"]},{\"name\":\"SD3-Captioner\",\"path\":\"/workspace/ComfyUI/models/LLM/SD3-Captioner\",\"relative_path\":\"SD3-Captioner\",\"format\":\"transformers\"},{\"name\":\"SkyCaptioner-V1\",\"path\":\"/workspace/ComfyUI/models/LLM/SkyCaptioner-V1\",\"relative_path\":\"SkyCaptioner-V1\",\"format\":\"transformers\"},{\"name\":\"ToriiGate-0.5\",\"path\":\"/workspace/ComfyUI/models/LLM/ToriiGate-0.5\",\"relative_path\":\"ToriiGate-0.5\",\"format\":\"transformers\"}],\"mmproj_models\":[{\"name\":\"gemma-4-26B-A4B-it-heretic-mmproj.bf16.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/gemma-4-26B-A4B-it-heretic-mmproj.bf16.gguf\",\"relative_path\":\"gemma-4-26B-A4B-it-heretic-mmproj.bf16.gguf\"},{\"name\":\"gemma-4-26B-A4B-it-heretic-mmproj.q8_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/gemma-4-26B-A4B-it-heretic-mmproj.q8_0.gguf\",\"relative_path\":\"gemma-4-26B-A4B-it-heretic-mmproj.q8_0.gguf\"},{\"name\":\"gemma-4-31B-it-abliterated-mmproj-F16.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/gemma-4-31B-it-abliterated-mmproj-F16.gguf\",\"relative_path\":\"gemma-4-31B-it-abliterated-mmproj-F16.gguf\"},{\"name\":\"Huihui-Qwen3-VL-4B-Instruct-abliterated.mmproj-Q8_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Huihui-Qwen3-VL-4B-Instruct-abliterated.mmproj-Q8_0.gguf\",\"relative_path\":\"Huihui-Qwen3-VL-4B-Instruct-abliterated.mmproj-Q8_0.gguf\"},{\"name\":\"Huihui-Qwen3-VL-8B-Instruct-abliterated.mmproj-Q8_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Huihui-Qwen3-VL-8B-Instruct-abliterated.mmproj-Q8_0.gguf\",\"relative_path\":\"Huihui-Qwen3-VL-8B-Instruct-abliterated.mmproj-Q8_0.gguf\"},{\"name\":\"mmproj-Qwen2.5-Omni-7B-F16.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/mmproj-Qwen2.5-Omni-7B-F16.gguf\",\"relative_path\":\"mmproj-Qwen2.5-Omni-7B-F16.gguf\"},{\"name\":\"mmproj-Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-BF16.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/mmproj-Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-BF16.gguf\",\"relative_path\":\"mmproj-Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-BF16.gguf\"},{\"name\":\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\",\"relative_path\":\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\"},{\"name\":\"mmproj-Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-f16.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/mmproj-Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-f16.gguf\",\"relative_path\":\"mmproj-Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-f16.gguf\"},{\"name\":\"Qwen3.5-27B-heretic.mmproj-f16.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-27B-heretic.mmproj-f16.gguf\",\"relative_path\":\"Qwen3.5-27B-heretic.mmproj-f16.gguf\"},{\"name\":\"Qwen3.5-27B-heretic.mmproj-Q8_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-27B-heretic.mmproj-Q8_0.gguf\",\"relative_path\":\"Qwen3.5-27B-heretic.mmproj-Q8_0.gguf\"},{\"name\":\"Qwen3.5-9B-mmproj-BF16.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-9B-mmproj-BF16.gguf\",\"relative_path\":\"Qwen3.5-9B-mmproj-BF16.gguf\"},{\"name\":\"Qwen3.5-9B-mmproj-F16.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-9B-mmproj-F16.gguf\",\"relative_path\":\"Qwen3.5-9B-mmproj-F16.gguf\"},{\"name\":\"Qwen3.8-27B-mmproj-BF16.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.8-27B-mmproj-BF16.gguf\",\"relative_path\":\"Qwen3.8-27B-mmproj-BF16.gguf\"},{\"name\":\"ToriiGate-0.5-bf16.mmproj.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/ToriiGate-0.5-bf16.mmproj.gguf\",\"relative_path\":\"ToriiGate-0.5-bf16.mmproj.gguf\"},{\"name\":\"ToriiGate-0.5-Q8_0.mmproj.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/ToriiGate-0.5-Q8_0.mmproj.gguf\",\"relative_path\":\"ToriiGate-0.5-Q8_0.mmproj.gguf\"}],\"missing_dependencies\":[],\"gguf_dependency\":{\"available\":true,\"reason\":\"\",\"system\":\"Linux\",\"machine\":\"x86_64\",\"python_tag\":\"cp310\",\"cuda_tag\":\"cu130\",\"release_url\":\"https://github.com/JamePeng/llama-cpp-python/releases\",\"wheel_url\":\"\",\"wheel_name\":\"\",\"version\":\"0.3.46\"},\"provider_models\":{\"runninghub\":\"google/gemini-3.6-flash\",\"runninghub_overseas\":\"openai/gpt-5.6-sol\"}},\"optimizerCache\":{\"contextSignature\":\"{\\\"task\\\":\\\"Hybrid\\\",\\\"duration\\\":7,\\\"mode\\\":\\\"text_keyframes\\\",\\\"context\\\":{\\\"main_mode\\\":\\\"text_keyframes\\\",\\\"keyframes\\\":[{\\\"label\\\":\\\"<picture 1>\\\",\\\"role\\\":\\\"exact_first_frame\\\"}],\\\"audio_mode\\\":\\\"lock_source\\\"},\\\"media\\\":[[\\\"first_frame\\\",\\\"image\\\",\\\"<picture 1>\\\",\\\"d4b54ce243945f24e83944dd8818bd94d23271a704637c824dc111281fd6ee6b.png\\\",false],[\\\"hybrid_audio\\\",\\\"audio\\\",\\\"<audio 1>\\\",\\\"ee6db63656c66860a3eaaf9aa774ad334f1bffb212b68f8c01ceabf34d4a67f0.mp3\\\",false]],\\\"settings\\\":[\\\"api\\\",\\\"runninghub\\\",\\\"https://www.runninghub.cn/openapi/v2\\\",\\\"google/gemini-3.6-flash\\\",\\\"runninghub\\\",\\\"Huihui-Qwen3.8-27B-abliterated-Q4_K.gguf\\\",\\\"Qwen3.8-27B-mmproj-BF16.gguf\\\",\\\"cuda\\\",true,\\\"中文\\\"]}\",\"originalPrompt\":\"图1中的女子一边走路一边深情的唱着音频1中的歌曲，表情很伤心，情绪很丰富，搭配合适的闭眼动作\",\"result\":\"subject_definitions:\\n<Subject 1>: <picture 1>中的古装女子，身穿蓝白色华丽汉服，发型精致，容貌秀丽。\\n\\nsummary:\\n[keyframe completion, video continuation, audio reuse] 本视频承接<picture 1>的视觉画面，展示女子一边缓步前行一边深情演唱<audio 1>，表情伤感且伴随自然闭眼。\\n\\nretention_analysis:\\n<picture 1>: fully_preserved - 完整保留女子(S1)的外貌、服装发型样式及古风庭院背景。\\n<audio 1>: fully_copy - 原样保留音频信号作为视频的完整音频轨。\\n\\ndetailed_description:\\n[Shot 1] 镜头从<picture 1>开始，以中特写跟随女子(S1)。(S1)在古风庭院中沿着水畔缓步向前行走，一边深情演唱，唇形与嘴部动作与演唱完美同步，精准吻合音素变化与吐字。她的表情充满悲伤与深情，眼眶泛红，眉宇间流露出浓烈的情感。(S1)随着演唱节奏轻微摇晃身姿，手势配合歌词情感缓缓抬起，在演唱到高潮时自然地闭上双眼，感受歌曲中的伤感，随后微微睁开眼睛，眼神中流露出无尽的思念与落寞。镜头保持平稳跟拍，突出其丰富的面部表情与动人的表演，直到视频结束。\\n\\noverall_soundscape:\\n保留原视频音轨不变。\\n\\nnon_diegetic_music:\\n无非剧情音乐。\"},\"optimizerBefore\":\"图1中的女子一边走路一边深情的唱着音频1中的歌曲，表情很伤心，情绪很丰富，搭配合适的闭眼动作\",\"optimizerBeforeByMode\":{\"text_keyframes\":\"图1中的女子一边走路一边深情的唱着音频1中的歌曲，表情很伤心，情绪很丰富，搭配合适的闭眼动作\",\"all_reference\":null}}",
+    "ue_properties": {
+     "widget_ue_connectable": {},
+     "input_ue_unconnectable": {},
+     "version": "7.8"
+    },
+    "widget_ue_connectable": {}
+   },
+   "widgets_values": [
+    "text_keyframes",
+    "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+    "minimax_h3_video_vae_int8_convrot.safetensors",
+    "minimax_h3_audio_vae_fp32.safetensors",
+    "adaptive",
+    0.4,
+    10,
+    "**subject_definitions:**\r\n\r\n<Subject 1> is a 28-year-old East Asian male fighter, text-defined only, no reference image. FACE LOCKED: sharp jawline, thick eyebrows, short neat black hair with full thickness on top, NOT balding. OUTFIT LOCKED: fitted black short-sleeve crew-neck T-shirt, black tactical cargo pants, black combat boots. POSITION LOCKED: starts on the LEFT side of the warehouse, facing Subject 2. Athletic muscular build. Silent, no dialogue. (S1)\r\n\r\n<Subject 2> is a 30-year-old East Asian male fighter, text-defined only, no reference image. FACE LOCKED: angular face, short textured dark hair, faint stubble, focused eyes. OUTFIT LOCKED: charcoal-gray long-sleeve athletic shirt with sleeves rolled to elbows, dark gray tactical pants, black training shoes. POSITION LOCKED: starts on the RIGHT side of the warehouse, facing Subject 1. Lean athletic build. Silent, no dialogue. (S2)\r\n\r\n<Subject 3> is an abandoned industrial warehouse, text-defined only, no reference image. Gray concrete floor, weathered walls, steel support beams, tall windows, wooden crates along the walls. The central concrete floor is the fixed fighting area. Bright natural daytime light. No background characters.\r\n\r\nNo Picture references are used. All subjects are text-defined only.\r\n\r\n**summary:**\r\n\r\n[reference generation] 5s realistic cinematic hand-to-hand combat test. 9:16 vertical video.\r\n\r\nSUBJECT 1 LOCKED: black T-shirt, black cargo pants, black combat boots, short thick black hair.\r\n\r\nSUBJECT 2 LOCKED: charcoal-gray long-sleeve shirt, dark gray tactical pants, black training shoes, short textured hair.\r\n\r\nBoth remain in the same warehouse fighting area. ONE CONTINUOUS CAMERA TAKE, NO CUTS.\r\n\r\n0–1.5s: Subject 1 attacks with two straight punches; Subject 2 blocks both.\r\n\r\n1.5–2.5s: Subject 1 throws a right hook; Subject 2 dodges sideways.\r\n\r\n2.5–4s: Subject 2 counters with a left body punch followed by a right palm strike to the chest.\r\n\r\n4–5s: Subject 1 staggers backward, regains balance and raises his guard.\r\n\r\nNo dialogue. No background music.\r\n\r\n**retention_analysis:**\r\n\r\n<Subject 1> (0–5s): fully_preserved - consistent facial identity, short thick black hair, fitted black T-shirt, black cargo pants, black boots, athletic proportions. Fighting movements new.\r\n\r\n<Subject 2> (0–5s): fully_preserved - consistent facial identity, short textured dark hair, charcoal-gray shirt, dark gray pants, black training shoes. Defensive and counterattack movements new.\r\n\r\n<Subject 3> (0–5s): fully_preserved - industrial warehouse, concrete floor, steel beams, high windows, natural daytime lighting, consistent spatial layout.\r\n\r\nNo reference images. All appearances remain consistent through text-defined identity locks.\r\n\r\n**detailed_description:**\r\n\r\nThe target video is in high-budget realistic Hong Kong martial arts action cinema style. Visual characteristics: cinematic realism, crisp details, bright natural warehouse daylight, realistic skin textures, subtle motion blur, dynamic handheld tracking, physically believable impacts, realistic gravity, natural body mechanics, 9:16 vertical composition.\r\n\r\nONE CONTINUOUS UNBROKEN 5-SECOND SHOT. NO CAMERA CUTS. NO SLOW MOTION. NO TELEPORTATION.\r\n\r\nSUBJECT 1 OUTFIT LOCKED THROUGHOUT: BLACK SHORT-SLEEVE T-SHIRT, BLACK CARGO PANTS, BLACK COMBAT BOOTS, SHORT THICK BLACK HAIR.\r\n\r\nSUBJECT 2 OUTFIT LOCKED THROUGHOUT: CHARCOAL-GRAY LONG-SLEEVE SHIRT WITH ROLLED SLEEVES, DARK GRAY TACTICAL PANTS, BLACK TRAINING SHOES, SHORT TEXTURED DARK HAIR.\r\n\r\n[Shot 1] At 00:00.000, dynamic medium shot. <Subject 1>, wearing his LOCKED BLACK T-SHIRT and BLACK CARGO PANTS, aggressively steps forward from screen-left and throws two rapid straight punches. <Subject 2>, wearing his LOCKED CHARCOAL-GRAY SHIRT and DARK GRAY PANTS, blocks both punches with his forearms. Clear physical contact, fast realistic reactions, natural footwork. Camera tracks smoothly alongside both fighters.\r\n\r\n[Shot 2] At 00:01.500, continuous medium close-up without cutting. <Subject 1>, BLACK T-SHIRT and SHORT BLACK HAIR clearly visible, rotates his hips and throws a powerful right hook. <Subject 2>, CHARCOAL-GRAY SHIRT and SHORT TEXTURED HAIR unchanged, shifts his upper body sideways and narrowly dodges the punch. The fist passes close to his face without contact. Realistic momentum and body rotation.\r\n\r\n[Shot 3] At 00:02.500, continuous dynamic medium shot. <Subject 2>, CHARCOAL-GRAY SHIRT and DARK GRAY PANTS clearly visible, immediately counters with a sharp left punch into <Subject 1>'s abdomen. Subject 1, wearing his BLACK T-SHIRT and BLACK CARGO PANTS, bends forward slightly from the impact. Subject 2 instantly follows with a right palm strike against Subject 1's upper chest. Two distinct impacts with believable force, recoil and weight transfer. Correct anatomy, no extra limbs.\r\n\r\n[Shot 4] At 00:04.000, continuous medium tracking shot. <Subject 1>, BLACK T-SHIRT and BLACK CARGO PANTS unchanged, staggers backward two quick steps, catches his balance and raises both fists. <Subject 2>, CHARCOAL-GRAY SHIRT and DARK GRAY PANTS unchanged, maintains his fighting stance. Both face each other on the same concrete floor as the camera settles at 00:05.000.\r\n\r\n**overall_soundscape:**\r\n\r\nNO BACKGROUND MUSIC. NO MUSICAL SCORE. NO INSTRUMENTAL AUDIO.\r\n\r\nOnly natural diegetic sound effects.\r\n\r\n0–1.5s: rapid footsteps, two distinct forearm blocking impacts, clothing friction.\r\n\r\n1.5–2.5s: sharp fist-swing whoosh, shoe pivot against concrete.\r\n\r\n2.5–4s: two distinct realistic body-impact thuds, short exertion breaths, fabric movement.\r\n\r\n4–5s: backward shoe scrapes, footsteps, controlled heavy breathing.\r\n\r\nSubtle warehouse room tone throughout. Realistic sound synchronization with every action. No dialogue, no narration, no artificial cinematic sound stingers.\r\n\r\n**non_diegetic_music:**\r\n\r\nN/A",
+    "auto",
+    "native",
+    1,
+    0,
+    true,
+    "match",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "{\"mode\":\"text_keyframes\",\"media\":[],\"vacantMediaSlots\":[],\"prompt\":\"**subject_definitions:**\\r\\n\\r\\n<Subject 1> is a 28-year-old East Asian male fighter, text-defined only, no reference image. FACE LOCKED: sharp jawline, thick eyebrows, short neat black hair with full thickness on top, NOT balding. OUTFIT LOCKED: fitted black short-sleeve crew-neck T-shirt, black tactical cargo pants, black combat boots. POSITION LOCKED: starts on the LEFT side of the warehouse, facing Subject 2. Athletic muscular build. Silent, no dialogue. (S1)\\r\\n\\r\\n<Subject 2> is a 30-year-old East Asian male fighter, text-defined only, no reference image. FACE LOCKED: angular face, short textured dark hair, faint stubble, focused eyes. OUTFIT LOCKED: charcoal-gray long-sleeve athletic shirt with sleeves rolled to elbows, dark gray tactical pants, black training shoes. POSITION LOCKED: starts on the RIGHT side of the warehouse, facing Subject 1. Lean athletic build. Silent, no dialogue. (S2)\\r\\n\\r\\n<Subject 3> is an abandoned industrial warehouse, text-defined only, no reference image. Gray concrete floor, weathered walls, steel support beams, tall windows, wooden crates along the walls. The central concrete floor is the fixed fighting area. Bright natural daytime light. No background characters.\\r\\n\\r\\nNo Picture references are used. All subjects are text-defined only.\\r\\n\\r\\n**summary:**\\r\\n\\r\\n[reference generation] 5s realistic cinematic hand-to-hand combat test. 9:16 vertical video.\\r\\n\\r\\nSUBJECT 1 LOCKED: black T-shirt, black cargo pants, black combat boots, short thick black hair.\\r\\n\\r\\nSUBJECT 2 LOCKED: charcoal-gray long-sleeve shirt, dark gray tactical pants, black training shoes, short textured hair.\\r\\n\\r\\nBoth remain in the same warehouse fighting area. ONE CONTINUOUS CAMERA TAKE, NO CUTS.\\r\\n\\r\\n0–1.5s: Subject 1 attacks with two straight punches; Subject 2 blocks both.\\r\\n\\r\\n1.5–2.5s: Subject 1 throws a right hook; Subject 2 dodges sideways.\\r\\n\\r\\n2.5–4s: Subject 2 counters with a left body punch followed by a right palm strike to the chest.\\r\\n\\r\\n4–5s: Subject 1 staggers backward, regains balance and raises his guard.\\r\\n\\r\\nNo dialogue. No background music.\\r\\n\\r\\n**retention_analysis:**\\r\\n\\r\\n<Subject 1> (0–5s): fully_preserved - consistent facial identity, short thick black hair, fitted black T-shirt, black cargo pants, black boots, athletic proportions. Fighting movements new.\\r\\n\\r\\n<Subject 2> (0–5s): fully_preserved - consistent facial identity, short textured dark hair, charcoal-gray shirt, dark gray pants, black training shoes. Defensive and counterattack movements new.\\r\\n\\r\\n<Subject 3> (0–5s): fully_preserved - industrial warehouse, concrete floor, steel beams, high windows, natural daytime lighting, consistent spatial layout.\\r\\n\\r\\nNo reference images. All appearances remain consistent through text-defined identity locks.\\r\\n\\r\\n**detailed_description:**\\r\\n\\r\\nThe target video is in high-budget realistic Hong Kong martial arts action cinema style. Visual characteristics: cinematic realism, crisp details, bright natural warehouse daylight, realistic skin textures, subtle motion blur, dynamic handheld tracking, physically believable impacts, realistic gravity, natural body mechanics, 9:16 vertical composition.\\r\\n\\r\\nONE CONTINUOUS UNBROKEN 5-SECOND SHOT. NO CAMERA CUTS. NO SLOW MOTION. NO TELEPORTATION.\\r\\n\\r\\nSUBJECT 1 OUTFIT LOCKED THROUGHOUT: BLACK SHORT-SLEEVE T-SHIRT, BLACK CARGO PANTS, BLACK COMBAT BOOTS, SHORT THICK BLACK HAIR.\\r\\n\\r\\nSUBJECT 2 OUTFIT LOCKED THROUGHOUT: CHARCOAL-GRAY LONG-SLEEVE SHIRT WITH ROLLED SLEEVES, DARK GRAY TACTICAL PANTS, BLACK TRAINING SHOES, SHORT TEXTURED DARK HAIR.\\r\\n\\r\\n[Shot 1] At 00:00.000, dynamic medium shot. <Subject 1>, wearing his LOCKED BLACK T-SHIRT and BLACK CARGO PANTS, aggressively steps forward from screen-left and throws two rapid straight punches. <Subject 2>, wearing his LOCKED CHARCOAL-GRAY SHIRT and DARK GRAY PANTS, blocks both punches with his forearms. Clear physical contact, fast realistic reactions, natural footwork. Camera tracks smoothly alongside both fighters.\\r\\n\\r\\n[Shot 2] At 00:01.500, continuous medium close-up without cutting. <Subject 1>, BLACK T-SHIRT and SHORT BLACK HAIR clearly visible, rotates his hips and throws a powerful right hook. <Subject 2>, CHARCOAL-GRAY SHIRT and SHORT TEXTURED HAIR unchanged, shifts his upper body sideways and narrowly dodges the punch. The fist passes close to his face without contact. Realistic momentum and body rotation.\\r\\n\\r\\n[Shot 3] At 00:02.500, continuous dynamic medium shot. <Subject 2>, CHARCOAL-GRAY SHIRT and DARK GRAY PANTS clearly visible, immediately counters with a sharp left punch into <Subject 1>'s abdomen. Subject 1, wearing his BLACK T-SHIRT and BLACK CARGO PANTS, bends forward slightly from the impact. Subject 2 instantly follows with a right palm strike against Subject 1's upper chest. Two distinct impacts with believable force, recoil and weight transfer. Correct anatomy, no extra limbs.\\r\\n\\r\\n[Shot 4] At 00:04.000, continuous medium tracking shot. <Subject 1>, BLACK T-SHIRT and BLACK CARGO PANTS unchanged, staggers backward two quick steps, catches his balance and raises both fists. <Subject 2>, CHARCOAL-GRAY SHIRT and DARK GRAY PANTS unchanged, maintains his fighting stance. Both face each other on the same concrete floor as the camera settles at 00:05.000.\\r\\n\\r\\n**overall_soundscape:**\\r\\n\\r\\nNO BACKGROUND MUSIC. NO MUSICAL SCORE. NO INSTRUMENTAL AUDIO.\\r\\n\\r\\nOnly natural diegetic sound effects.\\r\\n\\r\\n0–1.5s: rapid footsteps, two distinct forearm blocking impacts, clothing friction.\\r\\n\\r\\n1.5–2.5s: sharp fist-swing whoosh, shoe pivot against concrete.\\r\\n\\r\\n2.5–4s: two distinct realistic body-impact thuds, short exertion breaths, fabric movement.\\r\\n\\r\\n4–5s: backward shoe scrapes, footsteps, controlled heavy breathing.\\r\\n\\r\\nSubtle warehouse room tone throughout. Realistic sound synchronization with every action. No dialogue, no narration, no artificial cinematic sound stingers.\\r\\n\\r\\n**non_diegetic_music:**\\r\\n\\r\\nN/A\",\"prompts\":{\"text_keyframes\":\"**subject_definitions:**\\r\\n\\r\\n<Subject 1> is a 28-year-old East Asian male fighter, text-defined only, no reference image. FACE LOCKED: sharp jawline, thick eyebrows, short neat black hair with full thickness on top, NOT balding. OUTFIT LOCKED: fitted black short-sleeve crew-neck T-shirt, black tactical cargo pants, black combat boots. POSITION LOCKED: starts on the LEFT side of the warehouse, facing Subject 2. Athletic muscular build. Silent, no dialogue. (S1)\\r\\n\\r\\n<Subject 2> is a 30-year-old East Asian male fighter, text-defined only, no reference image. FACE LOCKED: angular face, short textured dark hair, faint stubble, focused eyes. OUTFIT LOCKED: charcoal-gray long-sleeve athletic shirt with sleeves rolled to elbows, dark gray tactical pants, black training shoes. POSITION LOCKED: starts on the RIGHT side of the warehouse, facing Subject 1. Lean athletic build. Silent, no dialogue. (S2)\\r\\n\\r\\n<Subject 3> is an abandoned industrial warehouse, text-defined only, no reference image. Gray concrete floor, weathered walls, steel support beams, tall windows, wooden crates along the walls. The central concrete floor is the fixed fighting area. Bright natural daytime light. No background characters.\\r\\n\\r\\nNo Picture references are used. All subjects are text-defined only.\\r\\n\\r\\n**summary:**\\r\\n\\r\\n[reference generation] 5s realistic cinematic hand-to-hand combat test. 9:16 vertical video.\\r\\n\\r\\nSUBJECT 1 LOCKED: black T-shirt, black cargo pants, black combat boots, short thick black hair.\\r\\n\\r\\nSUBJECT 2 LOCKED: charcoal-gray long-sleeve shirt, dark gray tactical pants, black training shoes, short textured hair.\\r\\n\\r\\nBoth remain in the same warehouse fighting area. ONE CONTINUOUS CAMERA TAKE, NO CUTS.\\r\\n\\r\\n0–1.5s: Subject 1 attacks with two straight punches; Subject 2 blocks both.\\r\\n\\r\\n1.5–2.5s: Subject 1 throws a right hook; Subject 2 dodges sideways.\\r\\n\\r\\n2.5–4s: Subject 2 counters with a left body punch followed by a right palm strike to the chest.\\r\\n\\r\\n4–5s: Subject 1 staggers backward, regains balance and raises his guard.\\r\\n\\r\\nNo dialogue. No background music.\\r\\n\\r\\n**retention_analysis:**\\r\\n\\r\\n<Subject 1> (0–5s): fully_preserved - consistent facial identity, short thick black hair, fitted black T-shirt, black cargo pants, black boots, athletic proportions. Fighting movements new.\\r\\n\\r\\n<Subject 2> (0–5s): fully_preserved - consistent facial identity, short textured dark hair, charcoal-gray shirt, dark gray pants, black training shoes. Defensive and counterattack movements new.\\r\\n\\r\\n<Subject 3> (0–5s): fully_preserved - industrial warehouse, concrete floor, steel beams, high windows, natural daytime lighting, consistent spatial layout.\\r\\n\\r\\nNo reference images. All appearances remain consistent through text-defined identity locks.\\r\\n\\r\\n**detailed_description:**\\r\\n\\r\\nThe target video is in high-budget realistic Hong Kong martial arts action cinema style. Visual characteristics: cinematic realism, crisp details, bright natural warehouse daylight, realistic skin textures, subtle motion blur, dynamic handheld tracking, physically believable impacts, realistic gravity, natural body mechanics, 9:16 vertical composition.\\r\\n\\r\\nONE CONTINUOUS UNBROKEN 5-SECOND SHOT. NO CAMERA CUTS. NO SLOW MOTION. NO TELEPORTATION.\\r\\n\\r\\nSUBJECT 1 OUTFIT LOCKED THROUGHOUT: BLACK SHORT-SLEEVE T-SHIRT, BLACK CARGO PANTS, BLACK COMBAT BOOTS, SHORT THICK BLACK HAIR.\\r\\n\\r\\nSUBJECT 2 OUTFIT LOCKED THROUGHOUT: CHARCOAL-GRAY LONG-SLEEVE SHIRT WITH ROLLED SLEEVES, DARK GRAY TACTICAL PANTS, BLACK TRAINING SHOES, SHORT TEXTURED DARK HAIR.\\r\\n\\r\\n[Shot 1] At 00:00.000, dynamic medium shot. <Subject 1>, wearing his LOCKED BLACK T-SHIRT and BLACK CARGO PANTS, aggressively steps forward from screen-left and throws two rapid straight punches. <Subject 2>, wearing his LOCKED CHARCOAL-GRAY SHIRT and DARK GRAY PANTS, blocks both punches with his forearms. Clear physical contact, fast realistic reactions, natural footwork. Camera tracks smoothly alongside both fighters.\\r\\n\\r\\n[Shot 2] At 00:01.500, continuous medium close-up without cutting. <Subject 1>, BLACK T-SHIRT and SHORT BLACK HAIR clearly visible, rotates his hips and throws a powerful right hook. <Subject 2>, CHARCOAL-GRAY SHIRT and SHORT TEXTURED HAIR unchanged, shifts his upper body sideways and narrowly dodges the punch. The fist passes close to his face without contact. Realistic momentum and body rotation.\\r\\n\\r\\n[Shot 3] At 00:02.500, continuous dynamic medium shot. <Subject 2>, CHARCOAL-GRAY SHIRT and DARK GRAY PANTS clearly visible, immediately counters with a sharp left punch into <Subject 1>'s abdomen. Subject 1, wearing his BLACK T-SHIRT and BLACK CARGO PANTS, bends forward slightly from the impact. Subject 2 instantly follows with a right palm strike against Subject 1's upper chest. Two distinct impacts with believable force, recoil and weight transfer. Correct anatomy, no extra limbs.\\r\\n\\r\\n[Shot 4] At 00:04.000, continuous medium tracking shot. <Subject 1>, BLACK T-SHIRT and BLACK CARGO PANTS unchanged, staggers backward two quick steps, catches his balance and raises both fists. <Subject 2>, CHARCOAL-GRAY SHIRT and DARK GRAY PANTS unchanged, maintains his fighting stance. Both face each other on the same concrete floor as the camera settles at 00:05.000.\\r\\n\\r\\n**overall_soundscape:**\\r\\n\\r\\nNO BACKGROUND MUSIC. NO MUSICAL SCORE. NO INSTRUMENTAL AUDIO.\\r\\n\\r\\nOnly natural diegetic sound effects.\\r\\n\\r\\n0–1.5s: rapid footsteps, two distinct forearm blocking impacts, clothing friction.\\r\\n\\r\\n1.5–2.5s: sharp fist-swing whoosh, shoe pivot against concrete.\\r\\n\\r\\n2.5–4s: two distinct realistic body-impact thuds, short exertion breaths, fabric movement.\\r\\n\\r\\n4–5s: backward shoe scrapes, footsteps, controlled heavy breathing.\\r\\n\\r\\nSubtle warehouse room tone throughout. Realistic sound synchronization with every action. No dialogue, no narration, no artificial cinematic sound stingers.\\r\\n\\r\\n**non_diegetic_music:**\\r\\n\\r\\nN/A\",\"all_reference\":\"\"},\"height\":1076,\"advanced\":true,\"audioModeByMode\":{\"text_keyframes\":\"native\",\"all_reference\":\"native\"},\"audioModeAutoByMode\":{\"text_keyframes\":true,\"all_reference\":true},\"optimizer\":{\"mode\":\"api\",\"provider\":\"runninghub\",\"api_url\":\"https://www.runninghub.cn/openapi/v2\",\"api_key\":\"\",\"model\":\"google/gemini-3.6-flash\",\"protocol\":\"runninghub\",\"read_media\":true,\"output_language\":\"中文\",\"local_model\":\"Huihui-Qwen3.8-27B-abliterated-Q4_K.gguf\",\"local_mmproj\":\"Qwen3.8-27B-mmproj-BF16.gguf\",\"local_device\":\"cuda\",\"max_tokens\":4096,\"auto_optimize\":false,\"api_keys\":{\"runninghub\":\"\",\"runninghub_overseas\":\"\"},\"has_api_key\":false,\"runninghub_models\":[\"openai/gpt-5.6-sol\",\"openai/gpt-5.6-sol-saver\",\"openai/gpt-5.6-terra\",\"openai/gpt-5.6-terra-saver\",\"openai/gpt-5.5\",\"openai/gpt-5.5-saver\",\"openai/gpt-5.6-luna\",\"google/gemini-3.1-flash-lite-preview\",\"google/gemini-3.5-flash\",\"openai/gpt-5.5-pro\",\"anthropic/claude-fable-5\",\"openai/gpt-5.4-pro\",\"anthropic/claude-opus-5\",\"anthropic/claude-opus-4.8\",\"anthropic/claude-opus-4.7\",\"glm-5.2\",\"anthropic/claude-opus-4.6\",\"openai/gpt-5.4\",\"openai/gpt-5.3-codex\",\"glm-5.1\",\"glm-5-turbo\",\"qwen/qwen3.8-max\",\"anthropic/claude-sonnet-4.6\",\"glm-5\",\"anthropic/claude-sonnet-5\",\"qwen/qwen3.7-max\",\"glm-5v-turbo\",\"qwen/qwen3.7-plus\",\"deepseek/deepseek-v4-pro\",\"xai/grok-4.6\",\"xai/grok-4.5\",\"xai/grok-4.3\",\"qwen/qwen3.6-plus\",\"google/gemini-3.1-pro-preview\",\"bytedance/doubao-seed-evolving\",\"bytedance/doubao-seed-2.1-pro\",\"anthropic/claude-sonnet-4.5\",\"bytedance/doubao-seed-2.1-turbo\",\"anthropic/claude-opus-4.5\",\"bytedance/doubao-seed-2.0-pro\",\"bytedance/doubao-seed-2.0-code\",\"deepseek/deepseek-v4-flash\",\"qwen/qwen3.6-flash\",\"openai/gpt-5.4-mini\",\"openai/gpt-5.4-nano\",\"google/gemini-3-flash-preview\",\"google/gemini-2.5-flash\",\"bytedance/doubao-seed-2.0-lite\",\"bytedance/doubao-seed-2.0-mini\",\"minimax/minimax-m2.7\",\"anthropic/claude-haiku-4.5\",\"qwen/qwen3.6-max-preview\",\"anthropic/claude-haiku-4.5-saver\",\"anthropic/claude-opus-4.6-saver\",\"anthropic/claude-opus-4.7-saver\",\"anthropic/claude-opus-4.8-saver\",\"anthropic/claude-sonnet-4.6-saver\",\"google/gemini-2.5-pro\",\"google/gemini-3.5-flash-lite\",\"google/gemini-3.6-flash\",\"google/gemini-3.7-flash\"],\"runninghub_overseas_models\":[\"openai/gpt-5.6-sol\",\"openai/gpt-5.6-sol-saver\",\"openai/gpt-5.6-terra\",\"openai/gpt-5.6-terra-saver\",\"openai/gpt-5.5\",\"openai/gpt-5.5-saver\",\"openai/gpt-5.6-luna\",\"google/gemini-3.1-flash-lite-preview\",\"google/gemini-3.5-flash\",\"openai/gpt-5.5-pro\",\"anthropic/claude-fable-5\",\"openai/gpt-5.4-pro\",\"anthropic/claude-opus-5\",\"anthropic/claude-opus-4.8\",\"anthropic/claude-opus-4.7\",\"glm-5.2\",\"anthropic/claude-opus-4.6\",\"openai/gpt-5.4\",\"openai/gpt-5.3-codex\",\"glm-5.1\",\"glm-5-turbo\",\"qwen/qwen3.8-max\",\"anthropic/claude-sonnet-4.6\",\"glm-5\",\"anthropic/claude-sonnet-5\",\"qwen/qwen3.7-max\",\"glm-5v-turbo\",\"qwen/qwen3.7-plus\",\"deepseek/deepseek-v4-pro\",\"xai/grok-4.6\",\"xai/grok-4.5\",\"xai/grok-4.3\",\"qwen/qwen3.6-plus\",\"google/gemini-3.1-pro-preview\",\"bytedance/doubao-seed-evolving\",\"bytedance/doubao-seed-2.1-pro\",\"anthropic/claude-sonnet-4.5\",\"bytedance/doubao-seed-2.1-turbo\",\"anthropic/claude-opus-4.5\",\"bytedance/doubao-seed-2.0-pro\",\"bytedance/doubao-seed-2.0-code\",\"deepseek/deepseek-v4-flash\",\"qwen/qwen3.6-flash\",\"openai/gpt-5.4-mini\",\"openai/gpt-5.4-nano\",\"google/gemini-3-flash-preview\",\"google/gemini-2.5-flash\",\"bytedance/doubao-seed-2.0-lite\",\"bytedance/doubao-seed-2.0-mini\",\"minimax/minimax-m2.7\",\"anthropic/claude-haiku-4.5\",\"qwen/qwen3.6-max-preview\",\"anthropic/claude-haiku-4.5-saver\",\"anthropic/claude-opus-4.6-saver\",\"anthropic/claude-opus-4.7-saver\",\"anthropic/claude-opus-4.8-saver\",\"anthropic/claude-sonnet-4.6-saver\",\"google/gemini-2.5-pro\",\"google/gemini-3.5-flash-lite\",\"google/gemini-3.6-flash\",\"google/gemini-3.7-flash\"],\"models\":[{\"name\":\"base\",\"path\":\"/workspace/ComfyUI/models/LLM/base\",\"relative_path\":\"base\",\"format\":\"transformers\"},{\"name\":\"base-ft\",\"path\":\"/workspace/ComfyUI/models/LLM/base-ft\",\"relative_path\":\"base-ft\",\"format\":\"transformers\"},{\"name\":\"base-PromptGen\",\"path\":\"/workspace/ComfyUI/models/LLM/base-PromptGen\",\"relative_path\":\"base-PromptGen\",\"format\":\"transformers\"},{\"name\":\"CogFlorence-2-Large-Freeze\",\"path\":\"/workspace/ComfyUI/models/LLM/CogFlorence-2-Large-Freeze\",\"relative_path\":\"CogFlorence-2-Large-Freeze\",\"format\":\"transformers\"},{\"name\":\"CogFlorence-2.1-Large\",\"path\":\"/workspace/ComfyUI/models/LLM/CogFlorence-2.1-Large\",\"relative_path\":\"CogFlorence-2.1-Large\",\"format\":\"transformers\"},{\"name\":\"CogFlorence-2.2-Large\",\"path\":\"/workspace/ComfyUI/models/LLM/CogFlorence-2.2-Large\",\"relative_path\":\"CogFlorence-2.2-Large\",\"format\":\"transformers\"},{\"name\":\"DeepSeek-OCR\",\"path\":\"/workspace/ComfyUI/models/LLM/DeepSeek-OCR\",\"relative_path\":\"DeepSeek-OCR\",\"format\":\"transformers\"},{\"name\":\"DocVQA\",\"path\":\"/workspace/ComfyUI/models/LLM/DocVQA\",\"relative_path\":\"DocVQA\",\"format\":\"transformers\"},{\"name\":\"Florence-2-base\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-base\",\"relative_path\":\"Florence-2-base\",\"format\":\"transformers\"},{\"name\":\"Florence-2-base-ft\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-base-ft\",\"relative_path\":\"Florence-2-base-ft\",\"format\":\"transformers\"},{\"name\":\"Florence-2-base-PromptGen\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-base-PromptGen\",\"relative_path\":\"Florence-2-base-PromptGen\",\"format\":\"transformers\"},{\"name\":\"Florence-2-base-PromptGen-v1.5\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-base-PromptGen-v1.5\",\"relative_path\":\"Florence-2-base-PromptGen-v1.5\",\"format\":\"transformers\"},{\"name\":\"Florence-2-base-PromptGen-v2.0\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-base-PromptGen-v2.0\",\"relative_path\":\"Florence-2-base-PromptGen-v2.0\",\"format\":\"transformers\"},{\"name\":\"Florence-2-DocVQA\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-DocVQA\",\"relative_path\":\"Florence-2-DocVQA\",\"format\":\"transformers\"},{\"name\":\"Florence-2-Flux-Large\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-Flux-Large\",\"relative_path\":\"Florence-2-Flux-Large\",\"format\":\"transformers\"},{\"name\":\"Florence-2-large\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-large\",\"relative_path\":\"Florence-2-large\",\"format\":\"transformers\"},{\"name\":\"Florence-2-large-ft\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-large-ft\",\"relative_path\":\"Florence-2-large-ft\",\"format\":\"transformers\"},{\"name\":\"Florence-2-large-PromptGen-v1.5\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-large-PromptGen-v1.5\",\"relative_path\":\"Florence-2-large-PromptGen-v1.5\",\"format\":\"transformers\"},{\"name\":\"Florence-2-large-PromptGen-v2.0\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-large-PromptGen-v2.0\",\"relative_path\":\"Florence-2-large-PromptGen-v2.0\",\"format\":\"transformers\"},{\"name\":\"Florence-2-SD3-Captioner\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-SD3-Captioner\",\"relative_path\":\"Florence-2-SD3-Captioner\",\"format\":\"transformers\"},{\"name\":\"Huihui-Qwen3-VL-4B-Instruct-abliterated.Q8_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Huihui-Qwen3-VL-4B-Instruct-abliterated.Q8_0.gguf\",\"relative_path\":\"Huihui-Qwen3-VL-4B-Instruct-abliterated.Q8_0.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"Huihui-Qwen3-VL-4B-Instruct-abliterated.mmproj-Q8_0.gguf\"]},{\"name\":\"Huihui-Qwen3-VL-8B-Instruct-abliterated.Q8_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Huihui-Qwen3-VL-8B-Instruct-abliterated.Q8_0.gguf\",\"relative_path\":\"Huihui-Qwen3-VL-8B-Instruct-abliterated.Q8_0.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"Huihui-Qwen3-VL-8B-Instruct-abliterated.mmproj-Q8_0.gguf\"]},{\"name\":\"Huihui-Qwen3.8-27B-abliterated-Q4_K.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Huihui-Qwen3.8-27B-abliterated-Q4_K.gguf\",\"relative_path\":\"Huihui-Qwen3.8-27B-abliterated-Q4_K.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"Qwen3.8-27B-mmproj-BF16.gguf\"]},{\"name\":\"large\",\"path\":\"/workspace/ComfyUI/models/LLM/large\",\"relative_path\":\"large\",\"format\":\"transformers\"},{\"name\":\"large-ft\",\"path\":\"/workspace/ComfyUI/models/LLM/large-ft\",\"relative_path\":\"large-ft\",\"format\":\"transformers\"},{\"name\":\"llama-joycaption-alpha-two-hf-llava\",\"path\":\"/workspace/ComfyUI/models/LLM/llama-joycaption-alpha-two-hf-llava\",\"relative_path\":\"llama-joycaption-alpha-two-hf-llava\",\"format\":\"transformers\"},{\"name\":\"llama-joycaption-beta-one-hf-llava\",\"path\":\"/workspace/ComfyUI/models/LLM/llama-joycaption-beta-one-hf-llava\",\"relative_path\":\"llama-joycaption-beta-one-hf-llava\",\"format\":\"transformers\"},{\"name\":\"llava-llama-3-8b-v1_1-transformers\",\"path\":\"/workspace/ComfyUI/models/LLM/llava-llama-3-8b-v1_1-transformers\",\"relative_path\":\"llava-llama-3-8b-v1_1-transformers\",\"format\":\"transformers\"},{\"name\":\"MiniCPM-V-4\",\"path\":\"/workspace/ComfyUI/models/LLM/MiniCPM-V-4\",\"relative_path\":\"MiniCPM-V-4\",\"format\":\"transformers\"},{\"name\":\"MiniCPM-V-4-int4\",\"path\":\"/workspace/ComfyUI/models/LLM/MiniCPM-V-4-int4\",\"relative_path\":\"MiniCPM-V-4-int4\",\"format\":\"transformers\"},{\"name\":\"MiniCPM-V-4_5\",\"path\":\"/workspace/ComfyUI/models/LLM/MiniCPM-V-4_5\",\"relative_path\":\"MiniCPM-V-4_5\",\"format\":\"transformers\"},{\"name\":\"MiniCPM-V-4_5-int4\",\"path\":\"/workspace/ComfyUI/models/LLM/MiniCPM-V-4_5-int4\",\"relative_path\":\"MiniCPM-V-4_5-int4\",\"format\":\"transformers\"},{\"name\":\"OmniGen-v1\",\"path\":\"/workspace/ComfyUI/models/LLM/OmniGen-v1\",\"relative_path\":\"OmniGen-v1\",\"format\":\"transformers\"},{\"name\":\"Phi-3.5-vision-instruct\",\"path\":\"/workspace/ComfyUI/models/LLM/Phi-3.5-vision-instruct\",\"relative_path\":\"Phi-3.5-vision-instruct\",\"format\":\"transformers\"},{\"name\":\"Qwen2.5-Omni-3B\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen2.5-Omni-3B\",\"relative_path\":\"Qwen2.5-Omni-3B\",\"format\":\"transformers\"},{\"name\":\"Qwen2.5-Omni-7B\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen2.5-Omni-7B\",\"relative_path\":\"Qwen2.5-Omni-7B\",\"format\":\"transformers\"},{\"name\":\"Qwen2.5-VL-3B-Instruct\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen2.5-VL-3B-Instruct\",\"relative_path\":\"Qwen2.5-VL-3B-Instruct\",\"format\":\"transformers\"},{\"name\":\"Qwen2.5-VL-3B-Instruct-AWQ\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen2.5-VL-3B-Instruct-AWQ\",\"relative_path\":\"Qwen2.5-VL-3B-Instruct-AWQ\",\"format\":\"transformers\"},{\"name\":\"Qwen2.5-VL-7B-Instruct\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen2.5-VL-7B-Instruct\",\"relative_path\":\"Qwen2.5-VL-7B-Instruct\",\"format\":\"transformers\"},{\"name\":\"Qwen2.5-VL-7B-Instruct-AWQ\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen2.5-VL-7B-Instruct-AWQ\",\"relative_path\":\"Qwen2.5-VL-7B-Instruct-AWQ\",\"format\":\"transformers\"},{\"name\":\"Qwen2.5-VL-7B-SPC\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen2.5-VL-7B-SPC\",\"relative_path\":\"Qwen2.5-VL-7B-SPC\",\"format\":\"transformers\"},{\"name\":\"Qwen3.5-27B-heretic.Q4_K_M.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-27B-heretic.Q4_K_M.gguf\",\"relative_path\":\"Qwen3.5-27B-heretic.Q4_K_M.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"Qwen3.5-27B-heretic.mmproj-f16.gguf\",\"Qwen3.5-27B-heretic.mmproj-Q8_0.gguf\"]},{\"name\":\"Qwen3.5-27B-heretic.Q8_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-27B-heretic.Q8_0.gguf\",\"relative_path\":\"Qwen3.5-27B-heretic.Q8_0.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"Qwen3.5-27B-heretic.mmproj-f16.gguf\",\"Qwen3.5-27B-heretic.mmproj-Q8_0.gguf\"]},{\"name\":\"Qwen3.5-9B-Claude-4.6-Opus-Deckard-V4.2-Uncensored-Heretic-Thinking.i1-Q4_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-9B-Claude-4.6-Opus-Deckard-V4.2-Uncensored-Heretic-Thinking.i1-Q4_0.gguf\",\"relative_path\":\"Qwen3.5-9B-Claude-4.6-Opus-Deckard-V4.2-Uncensored-Heretic-Thinking.i1-Q4_0.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-BF16.gguf\"]},{\"name\":\"Qwen3.5-9b-heretic-v2-q8_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-9b-heretic-v2-q8_0.gguf\",\"relative_path\":\"Qwen3.5-9b-heretic-v2-q8_0.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"Qwen3.5-9B-mmproj-BF16.gguf\",\"Qwen3.5-9B-mmproj-F16.gguf\"]},{\"name\":\"Qwen3.5-9B-heretic.Q8_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-9B-heretic.Q8_0.gguf\",\"relative_path\":\"Qwen3.5-9B-heretic.Q8_0.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"Qwen3.5-9B-mmproj-BF16.gguf\",\"Qwen3.5-9B-mmproj-F16.gguf\"]},{\"name\":\"Qwen3.5-9B-Q4_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-9B-Q4_0.gguf\",\"relative_path\":\"Qwen3.5-9B-Q4_0.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"Qwen3.5-9B-mmproj-BF16.gguf\",\"Qwen3.5-9B-mmproj-F16.gguf\"]},{\"name\":\"Qwen3.5-9B-Q8_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-9B-Q8_0.gguf\",\"relative_path\":\"Qwen3.5-9B-Q8_0.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"Qwen3.5-9B-mmproj-BF16.gguf\",\"Qwen3.5-9B-mmproj-F16.gguf\"]},{\"name\":\"Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-Q8_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-Q8_0.gguf\",\"relative_path\":\"Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-Q8_0.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-BF16.gguf\"]},{\"name\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ2_M.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ2_M.gguf\",\"relative_path\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ2_M.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ3_M.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ3_M.gguf\",\"relative_path\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ3_M.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ3_XS.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ3_XS.gguf\",\"relative_path\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ3_XS.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ4_XS.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ4_XS.gguf\",\"relative_path\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ4_XS.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q2_K_P.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q2_K_P.gguf\",\"relative_path\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q2_K_P.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q3_K_P.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q3_K_P.gguf\",\"relative_path\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q3_K_P.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q4_K_P.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q4_K_P.gguf\",\"relative_path\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q4_K_P.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q5_K_P.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q5_K_P.gguf\",\"relative_path\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q5_K_P.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q6_K_P.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q6_K_P.gguf\",\"relative_path\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q6_K_P.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q8_K_P.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q8_K_P.gguf\",\"relative_path\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q8_K_P.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf\",\"relative_path\":\"Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-Q8_K_P.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-Q8_K_P.gguf\",\"relative_path\":\"Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-Q8_K_P.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.8-27B-IQ4_XS.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.8-27B-IQ4_XS.gguf\",\"relative_path\":\"Qwen3.8-27B-IQ4_XS.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"Qwen3.8-27B-mmproj-BF16.gguf\"]},{\"name\":\"SD3-Captioner\",\"path\":\"/workspace/ComfyUI/models/LLM/SD3-Captioner\",\"relative_path\":\"SD3-Captioner\",\"format\":\"transformers\"},{\"name\":\"SkyCaptioner-V1\",\"path\":\"/workspace/ComfyUI/models/LLM/SkyCaptioner-V1\",\"relative_path\":\"SkyCaptioner-V1\",\"format\":\"transformers\"},{\"name\":\"ToriiGate-0.5\",\"path\":\"/workspace/ComfyUI/models/LLM/ToriiGate-0.5\",\"relative_path\":\"ToriiGate-0.5\",\"format\":\"transformers\"}],\"mmproj_models\":[{\"name\":\"gemma-4-26B-A4B-it-heretic-mmproj.bf16.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/gemma-4-26B-A4B-it-heretic-mmproj.bf16.gguf\",\"relative_path\":\"gemma-4-26B-A4B-it-heretic-mmproj.bf16.gguf\"},{\"name\":\"gemma-4-26B-A4B-it-heretic-mmproj.q8_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/gemma-4-26B-A4B-it-heretic-mmproj.q8_0.gguf\",\"relative_path\":\"gemma-4-26B-A4B-it-heretic-mmproj.q8_0.gguf\"},{\"name\":\"gemma-4-31B-it-abliterated-mmproj-F16.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/gemma-4-31B-it-abliterated-mmproj-F16.gguf\",\"relative_path\":\"gemma-4-31B-it-abliterated-mmproj-F16.gguf\"},{\"name\":\"Huihui-Qwen3-VL-4B-Instruct-abliterated.mmproj-Q8_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Huihui-Qwen3-VL-4B-Instruct-abliterated.mmproj-Q8_0.gguf\",\"relative_path\":\"Huihui-Qwen3-VL-4B-Instruct-abliterated.mmproj-Q8_0.gguf\"},{\"name\":\"Huihui-Qwen3-VL-8B-Instruct-abliterated.mmproj-Q8_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Huihui-Qwen3-VL-8B-Instruct-abliterated.mmproj-Q8_0.gguf\",\"relative_path\":\"Huihui-Qwen3-VL-8B-Instruct-abliterated.mmproj-Q8_0.gguf\"},{\"name\":\"mmproj-Qwen2.5-Omni-7B-F16.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/mmproj-Qwen2.5-Omni-7B-F16.gguf\",\"relative_path\":\"mmproj-Qwen2.5-Omni-7B-F16.gguf\"},{\"name\":\"mmproj-Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-BF16.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/mmproj-Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-BF16.gguf\",\"relative_path\":\"mmproj-Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-BF16.gguf\"},{\"name\":\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\",\"relative_path\":\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\"},{\"name\":\"mmproj-Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-f16.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/mmproj-Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-f16.gguf\",\"relative_path\":\"mmproj-Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-f16.gguf\"},{\"name\":\"Qwen3.5-27B-heretic.mmproj-f16.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-27B-heretic.mmproj-f16.gguf\",\"relative_path\":\"Qwen3.5-27B-heretic.mmproj-f16.gguf\"},{\"name\":\"Qwen3.5-27B-heretic.mmproj-Q8_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-27B-heretic.mmproj-Q8_0.gguf\",\"relative_path\":\"Qwen3.5-27B-heretic.mmproj-Q8_0.gguf\"},{\"name\":\"Qwen3.5-9B-mmproj-BF16.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-9B-mmproj-BF16.gguf\",\"relative_path\":\"Qwen3.5-9B-mmproj-BF16.gguf\"},{\"name\":\"Qwen3.5-9B-mmproj-F16.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-9B-mmproj-F16.gguf\",\"relative_path\":\"Qwen3.5-9B-mmproj-F16.gguf\"},{\"name\":\"Qwen3.8-27B-mmproj-BF16.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.8-27B-mmproj-BF16.gguf\",\"relative_path\":\"Qwen3.8-27B-mmproj-BF16.gguf\"},{\"name\":\"ToriiGate-0.5-bf16.mmproj.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/ToriiGate-0.5-bf16.mmproj.gguf\",\"relative_path\":\"ToriiGate-0.5-bf16.mmproj.gguf\"},{\"name\":\"ToriiGate-0.5-Q8_0.mmproj.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/ToriiGate-0.5-Q8_0.mmproj.gguf\",\"relative_path\":\"ToriiGate-0.5-Q8_0.mmproj.gguf\"}],\"missing_dependencies\":[],\"gguf_dependency\":{\"available\":true,\"reason\":\"\",\"system\":\"Linux\",\"machine\":\"x86_64\",\"python_tag\":\"cp310\",\"cuda_tag\":\"cu130\",\"release_url\":\"https://github.com/JamePeng/llama-cpp-python/releases\",\"wheel_url\":\"\",\"wheel_name\":\"\",\"version\":\"0.3.46\"},\"provider_models\":{\"runninghub\":\"google/gemini-3.6-flash\",\"runninghub_overseas\":\"openai/gpt-5.6-sol\"}},\"optimizerCache\":{\"contextSignature\":\"{\\\"task\\\":\\\"Hybrid\\\",\\\"duration\\\":7,\\\"mode\\\":\\\"text_keyframes\\\",\\\"context\\\":{\\\"main_mode\\\":\\\"text_keyframes\\\",\\\"keyframes\\\":[{\\\"label\\\":\\\"<picture 1>\\\",\\\"role\\\":\\\"exact_first_frame\\\"}],\\\"audio_mode\\\":\\\"lock_source\\\"},\\\"media\\\":[[\\\"first_frame\\\",\\\"image\\\",\\\"<picture 1>\\\",\\\"d4b54ce243945f24e83944dd8818bd94d23271a704637c824dc111281fd6ee6b.png\\\",false],[\\\"hybrid_audio\\\",\\\"audio\\\",\\\"<audio 1>\\\",\\\"ee6db63656c66860a3eaaf9aa774ad334f1bffb212b68f8c01ceabf34d4a67f0.mp3\\\",false]],\\\"settings\\\":[\\\"api\\\",\\\"runninghub\\\",\\\"https://www.runninghub.cn/openapi/v2\\\",\\\"google/gemini-3.6-flash\\\",\\\"runninghub\\\",\\\"Huihui-Qwen3.8-27B-abliterated-Q4_K.gguf\\\",\\\"Qwen3.8-27B-mmproj-BF16.gguf\\\",\\\"cuda\\\",true,\\\"中文\\\"]}\",\"originalPrompt\":\"图1中的女子一边走路一边深情的唱着音频1中的歌曲，表情很伤心，情绪很丰富，搭配合适的闭眼动作\",\"result\":\"subject_definitions:\\n<Subject 1>: <picture 1>中的古装女子，身穿蓝白色华丽汉服，发型精致，容貌秀丽。\\n\\nsummary:\\n[keyframe completion, video continuation, audio reuse] 本视频承接<picture 1>的视觉画面，展示女子一边缓步前行一边深情演唱<audio 1>，表情伤感且伴随自然闭眼。\\n\\nretention_analysis:\\n<picture 1>: fully_preserved - 完整保留女子(S1)的外貌、服装发型样式及古风庭院背景。\\n<audio 1>: fully_copy - 原样保留音频信号作为视频的完整音频轨。\\n\\ndetailed_description:\\n[Shot 1] 镜头从<picture 1>开始，以中特写跟随女子(S1)。(S1)在古风庭院中沿着水畔缓步向前行走，一边深情演唱，唇形与嘴部动作与演唱完美同步，精准吻合音素变化与吐字。她的表情充满悲伤与深情，眼眶泛红，眉宇间流露出浓烈的情感。(S1)随着演唱节奏轻微摇晃身姿，手势配合歌词情感缓缓抬起，在演唱到高潮时自然地闭上双眼，感受歌曲中的伤感，随后微微睁开眼睛，眼神中流露出无尽的思念与落寞。镜头保持平稳跟拍，突出其丰富的面部表情与动人的表演，直到视频结束。\\n\\noverall_soundscape:\\n保留原视频音轨不变。\\n\\nnon_diegetic_music:\\n无非剧情音乐。\"},\"optimizerBefore\":\"图1中的女子一边走路一边深情的唱着音频1中的歌曲，表情很伤心，情绪很丰富，搭配合适的闭眼动作\",\"optimizerBeforeByMode\":{\"text_keyframes\":\"图1中的女子一边走路一边深情的唱着音频1中的歌曲，表情很伤心，情绪很丰富，搭配合适的闭眼动作\",\"all_reference\":null}}",
+    "",
+    [
+     false,
+     true
+    ]
+   ],
+   "widgets_values_named": {
+    "main_mode": "text_keyframes",
+    "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+    "video_vae_name": "minimax_h3_video_vae_int8_convrot.safetensors",
+    "audio_vae_name": "minimax_h3_audio_vae_fp32.safetensors",
+    "aspect": "adaptive",
+    "megapixels": 0.4,
+    "duration_seconds": 10,
+    "prompt": "**subject_definitions:**\r\n\r\n<Subject 1> is a 28-year-old East Asian male fighter, text-defined only, no reference image. FACE LOCKED: sharp jawline, thick eyebrows, short neat black hair with full thickness on top, NOT balding. OUTFIT LOCKED: fitted black short-sleeve crew-neck T-shirt, black tactical cargo pants, black combat boots. POSITION LOCKED: starts on the LEFT side of the warehouse, facing Subject 2. Athletic muscular build. Silent, no dialogue. (S1)\r\n\r\n<Subject 2> is a 30-year-old East Asian male fighter, text-defined only, no reference image. FACE LOCKED: angular face, short textured dark hair, faint stubble, focused eyes. OUTFIT LOCKED: charcoal-gray long-sleeve athletic shirt with sleeves rolled to elbows, dark gray tactical pants, black training shoes. POSITION LOCKED: starts on the RIGHT side of the warehouse, facing Subject 1. Lean athletic build. Silent, no dialogue. (S2)\r\n\r\n<Subject 3> is an abandoned industrial warehouse, text-defined only, no reference image. Gray concrete floor, weathered walls, steel support beams, tall windows, wooden crates along the walls. The central concrete floor is the fixed fighting area. Bright natural daytime light. No background characters.\r\n\r\nNo Picture references are used. All subjects are text-defined only.\r\n\r\n**summary:**\r\n\r\n[reference generation] 5s realistic cinematic hand-to-hand combat test. 9:16 vertical video.\r\n\r\nSUBJECT 1 LOCKED: black T-shirt, black cargo pants, black combat boots, short thick black hair.\r\n\r\nSUBJECT 2 LOCKED: charcoal-gray long-sleeve shirt, dark gray tactical pants, black training shoes, short textured hair.\r\n\r\nBoth remain in the same warehouse fighting area. ONE CONTINUOUS CAMERA TAKE, NO CUTS.\r\n\r\n0–1.5s: Subject 1 attacks with two straight punches; Subject 2 blocks both.\r\n\r\n1.5–2.5s: Subject 1 throws a right hook; Subject 2 dodges sideways.\r\n\r\n2.5–4s: Subject 2 counters with a left body punch followed by a right palm strike to the chest.\r\n\r\n4–5s: Subject 1 staggers backward, regains balance and raises his guard.\r\n\r\nNo dialogue. No background music.\r\n\r\n**retention_analysis:**\r\n\r\n<Subject 1> (0–5s): fully_preserved - consistent facial identity, short thick black hair, fitted black T-shirt, black cargo pants, black boots, athletic proportions. Fighting movements new.\r\n\r\n<Subject 2> (0–5s): fully_preserved - consistent facial identity, short textured dark hair, charcoal-gray shirt, dark gray pants, black training shoes. Defensive and counterattack movements new.\r\n\r\n<Subject 3> (0–5s): fully_preserved - industrial warehouse, concrete floor, steel beams, high windows, natural daytime lighting, consistent spatial layout.\r\n\r\nNo reference images. All appearances remain consistent through text-defined identity locks.\r\n\r\n**detailed_description:**\r\n\r\nThe target video is in high-budget realistic Hong Kong martial arts action cinema style. Visual characteristics: cinematic realism, crisp details, bright natural warehouse daylight, realistic skin textures, subtle motion blur, dynamic handheld tracking, physically believable impacts, realistic gravity, natural body mechanics, 9:16 vertical composition.\r\n\r\nONE CONTINUOUS UNBROKEN 5-SECOND SHOT. NO CAMERA CUTS. NO SLOW MOTION. NO TELEPORTATION.\r\n\r\nSUBJECT 1 OUTFIT LOCKED THROUGHOUT: BLACK SHORT-SLEEVE T-SHIRT, BLACK CARGO PANTS, BLACK COMBAT BOOTS, SHORT THICK BLACK HAIR.\r\n\r\nSUBJECT 2 OUTFIT LOCKED THROUGHOUT: CHARCOAL-GRAY LONG-SLEEVE SHIRT WITH ROLLED SLEEVES, DARK GRAY TACTICAL PANTS, BLACK TRAINING SHOES, SHORT TEXTURED DARK HAIR.\r\n\r\n[Shot 1] At 00:00.000, dynamic medium shot. <Subject 1>, wearing his LOCKED BLACK T-SHIRT and BLACK CARGO PANTS, aggressively steps forward from screen-left and throws two rapid straight punches. <Subject 2>, wearing his LOCKED CHARCOAL-GRAY SHIRT and DARK GRAY PANTS, blocks both punches with his forearms. Clear physical contact, fast realistic reactions, natural footwork. Camera tracks smoothly alongside both fighters.\r\n\r\n[Shot 2] At 00:01.500, continuous medium close-up without cutting. <Subject 1>, BLACK T-SHIRT and SHORT BLACK HAIR clearly visible, rotates his hips and throws a powerful right hook. <Subject 2>, CHARCOAL-GRAY SHIRT and SHORT TEXTURED HAIR unchanged, shifts his upper body sideways and narrowly dodges the punch. The fist passes close to his face without contact. Realistic momentum and body rotation.\r\n\r\n[Shot 3] At 00:02.500, continuous dynamic medium shot. <Subject 2>, CHARCOAL-GRAY SHIRT and DARK GRAY PANTS clearly visible, immediately counters with a sharp left punch into <Subject 1>'s abdomen. Subject 1, wearing his BLACK T-SHIRT and BLACK CARGO PANTS, bends forward slightly from the impact. Subject 2 instantly follows with a right palm strike against Subject 1's upper chest. Two distinct impacts with believable force, recoil and weight transfer. Correct anatomy, no extra limbs.\r\n\r\n[Shot 4] At 00:04.000, continuous medium tracking shot. <Subject 1>, BLACK T-SHIRT and BLACK CARGO PANTS unchanged, staggers backward two quick steps, catches his balance and raises both fists. <Subject 2>, CHARCOAL-GRAY SHIRT and DARK GRAY PANTS unchanged, maintains his fighting stance. Both face each other on the same concrete floor as the camera settles at 00:05.000.\r\n\r\n**overall_soundscape:**\r\n\r\nNO BACKGROUND MUSIC. NO MUSICAL SCORE. NO INSTRUMENTAL AUDIO.\r\n\r\nOnly natural diegetic sound effects.\r\n\r\n0–1.5s: rapid footsteps, two distinct forearm blocking impacts, clothing friction.\r\n\r\n1.5–2.5s: sharp fist-swing whoosh, shoe pivot against concrete.\r\n\r\n2.5–4s: two distinct realistic body-impact thuds, short exertion breaths, fabric movement.\r\n\r\n4–5s: backward shoe scrapes, footsteps, controlled heavy breathing.\r\n\r\nSubtle warehouse room tone throughout. Realistic sound synchronization with every action. No dialogue, no narration, no artificial cinematic sound stingers.\r\n\r\n**non_diegetic_music:**\r\n\r\nN/A",
+    "task_type": "auto",
+    "audio_mode": "native",
+    "audio_denoise_strength": 1,
+    "drive_audio_ordinal": 0,
+    "strict_prompt_tags": true,
+    "ref_image_size": "match",
+    "first_frame": "",
+    "last_frame": "",
+    "hybrid_audio": "",
+    "ref_image_1": "",
+    "ref_image_2": "",
+    "ref_image_3": "",
+    "ref_image_4": "",
+    "ref_image_5": "",
+    "ref_image_6": "",
+    "ref_image_7": "",
+    "ref_image_8": "",
+    "ref_image_9": "",
+    "ref_video_1": "",
+    "ref_video_2": "",
+    "ref_video_3": "",
+    "ref_audio_1": "",
+    "ref_audio_2": "",
+    "ref_audio_3": "",
+    "gh_state_json": "{\"mode\":\"text_keyframes\",\"media\":[],\"vacantMediaSlots\":[],\"prompt\":\"**subject_definitions:**\\r\\n\\r\\n<Subject 1> is a 28-year-old East Asian male fighter, text-defined only, no reference image. FACE LOCKED: sharp jawline, thick eyebrows, short neat black hair with full thickness on top, NOT balding. OUTFIT LOCKED: fitted black short-sleeve crew-neck T-shirt, black tactical cargo pants, black combat boots. POSITION LOCKED: starts on the LEFT side of the warehouse, facing Subject 2. Athletic muscular build. Silent, no dialogue. (S1)\\r\\n\\r\\n<Subject 2> is a 30-year-old East Asian male fighter, text-defined only, no reference image. FACE LOCKED: angular face, short textured dark hair, faint stubble, focused eyes. OUTFIT LOCKED: charcoal-gray long-sleeve athletic shirt with sleeves rolled to elbows, dark gray tactical pants, black training shoes. POSITION LOCKED: starts on the RIGHT side of the warehouse, facing Subject 1. Lean athletic build. Silent, no dialogue. (S2)\\r\\n\\r\\n<Subject 3> is an abandoned industrial warehouse, text-defined only, no reference image. Gray concrete floor, weathered walls, steel support beams, tall windows, wooden crates along the walls. The central concrete floor is the fixed fighting area. Bright natural daytime light. No background characters.\\r\\n\\r\\nNo Picture references are used. All subjects are text-defined only.\\r\\n\\r\\n**summary:**\\r\\n\\r\\n[reference generation] 5s realistic cinematic hand-to-hand combat test. 9:16 vertical video.\\r\\n\\r\\nSUBJECT 1 LOCKED: black T-shirt, black cargo pants, black combat boots, short thick black hair.\\r\\n\\r\\nSUBJECT 2 LOCKED: charcoal-gray long-sleeve shirt, dark gray tactical pants, black training shoes, short textured hair.\\r\\n\\r\\nBoth remain in the same warehouse fighting area. ONE CONTINUOUS CAMERA TAKE, NO CUTS.\\r\\n\\r\\n0–1.5s: Subject 1 attacks with two straight punches; Subject 2 blocks both.\\r\\n\\r\\n1.5–2.5s: Subject 1 throws a right hook; Subject 2 dodges sideways.\\r\\n\\r\\n2.5–4s: Subject 2 counters with a left body punch followed by a right palm strike to the chest.\\r\\n\\r\\n4–5s: Subject 1 staggers backward, regains balance and raises his guard.\\r\\n\\r\\nNo dialogue. No background music.\\r\\n\\r\\n**retention_analysis:**\\r\\n\\r\\n<Subject 1> (0–5s): fully_preserved - consistent facial identity, short thick black hair, fitted black T-shirt, black cargo pants, black boots, athletic proportions. Fighting movements new.\\r\\n\\r\\n<Subject 2> (0–5s): fully_preserved - consistent facial identity, short textured dark hair, charcoal-gray shirt, dark gray pants, black training shoes. Defensive and counterattack movements new.\\r\\n\\r\\n<Subject 3> (0–5s): fully_preserved - industrial warehouse, concrete floor, steel beams, high windows, natural daytime lighting, consistent spatial layout.\\r\\n\\r\\nNo reference images. All appearances remain consistent through text-defined identity locks.\\r\\n\\r\\n**detailed_description:**\\r\\n\\r\\nThe target video is in high-budget realistic Hong Kong martial arts action cinema style. Visual characteristics: cinematic realism, crisp details, bright natural warehouse daylight, realistic skin textures, subtle motion blur, dynamic handheld tracking, physically believable impacts, realistic gravity, natural body mechanics, 9:16 vertical composition.\\r\\n\\r\\nONE CONTINUOUS UNBROKEN 5-SECOND SHOT. NO CAMERA CUTS. NO SLOW MOTION. NO TELEPORTATION.\\r\\n\\r\\nSUBJECT 1 OUTFIT LOCKED THROUGHOUT: BLACK SHORT-SLEEVE T-SHIRT, BLACK CARGO PANTS, BLACK COMBAT BOOTS, SHORT THICK BLACK HAIR.\\r\\n\\r\\nSUBJECT 2 OUTFIT LOCKED THROUGHOUT: CHARCOAL-GRAY LONG-SLEEVE SHIRT WITH ROLLED SLEEVES, DARK GRAY TACTICAL PANTS, BLACK TRAINING SHOES, SHORT TEXTURED DARK HAIR.\\r\\n\\r\\n[Shot 1] At 00:00.000, dynamic medium shot. <Subject 1>, wearing his LOCKED BLACK T-SHIRT and BLACK CARGO PANTS, aggressively steps forward from screen-left and throws two rapid straight punches. <Subject 2>, wearing his LOCKED CHARCOAL-GRAY SHIRT and DARK GRAY PANTS, blocks both punches with his forearms. Clear physical contact, fast realistic reactions, natural footwork. Camera tracks smoothly alongside both fighters.\\r\\n\\r\\n[Shot 2] At 00:01.500, continuous medium close-up without cutting. <Subject 1>, BLACK T-SHIRT and SHORT BLACK HAIR clearly visible, rotates his hips and throws a powerful right hook. <Subject 2>, CHARCOAL-GRAY SHIRT and SHORT TEXTURED HAIR unchanged, shifts his upper body sideways and narrowly dodges the punch. The fist passes close to his face without contact. Realistic momentum and body rotation.\\r\\n\\r\\n[Shot 3] At 00:02.500, continuous dynamic medium shot. <Subject 2>, CHARCOAL-GRAY SHIRT and DARK GRAY PANTS clearly visible, immediately counters with a sharp left punch into <Subject 1>'s abdomen. Subject 1, wearing his BLACK T-SHIRT and BLACK CARGO PANTS, bends forward slightly from the impact. Subject 2 instantly follows with a right palm strike against Subject 1's upper chest. Two distinct impacts with believable force, recoil and weight transfer. Correct anatomy, no extra limbs.\\r\\n\\r\\n[Shot 4] At 00:04.000, continuous medium tracking shot. <Subject 1>, BLACK T-SHIRT and BLACK CARGO PANTS unchanged, staggers backward two quick steps, catches his balance and raises both fists. <Subject 2>, CHARCOAL-GRAY SHIRT and DARK GRAY PANTS unchanged, maintains his fighting stance. Both face each other on the same concrete floor as the camera settles at 00:05.000.\\r\\n\\r\\n**overall_soundscape:**\\r\\n\\r\\nNO BACKGROUND MUSIC. NO MUSICAL SCORE. NO INSTRUMENTAL AUDIO.\\r\\n\\r\\nOnly natural diegetic sound effects.\\r\\n\\r\\n0–1.5s: rapid footsteps, two distinct forearm blocking impacts, clothing friction.\\r\\n\\r\\n1.5–2.5s: sharp fist-swing whoosh, shoe pivot against concrete.\\r\\n\\r\\n2.5–4s: two distinct realistic body-impact thuds, short exertion breaths, fabric movement.\\r\\n\\r\\n4–5s: backward shoe scrapes, footsteps, controlled heavy breathing.\\r\\n\\r\\nSubtle warehouse room tone throughout. Realistic sound synchronization with every action. No dialogue, no narration, no artificial cinematic sound stingers.\\r\\n\\r\\n**non_diegetic_music:**\\r\\n\\r\\nN/A\",\"prompts\":{\"text_keyframes\":\"**subject_definitions:**\\r\\n\\r\\n<Subject 1> is a 28-year-old East Asian male fighter, text-defined only, no reference image. FACE LOCKED: sharp jawline, thick eyebrows, short neat black hair with full thickness on top, NOT balding. OUTFIT LOCKED: fitted black short-sleeve crew-neck T-shirt, black tactical cargo pants, black combat boots. POSITION LOCKED: starts on the LEFT side of the warehouse, facing Subject 2. Athletic muscular build. Silent, no dialogue. (S1)\\r\\n\\r\\n<Subject 2> is a 30-year-old East Asian male fighter, text-defined only, no reference image. FACE LOCKED: angular face, short textured dark hair, faint stubble, focused eyes. OUTFIT LOCKED: charcoal-gray long-sleeve athletic shirt with sleeves rolled to elbows, dark gray tactical pants, black training shoes. POSITION LOCKED: starts on the RIGHT side of the warehouse, facing Subject 1. Lean athletic build. Silent, no dialogue. (S2)\\r\\n\\r\\n<Subject 3> is an abandoned industrial warehouse, text-defined only, no reference image. Gray concrete floor, weathered walls, steel support beams, tall windows, wooden crates along the walls. The central concrete floor is the fixed fighting area. Bright natural daytime light. No background characters.\\r\\n\\r\\nNo Picture references are used. All subjects are text-defined only.\\r\\n\\r\\n**summary:**\\r\\n\\r\\n[reference generation] 5s realistic cinematic hand-to-hand combat test. 9:16 vertical video.\\r\\n\\r\\nSUBJECT 1 LOCKED: black T-shirt, black cargo pants, black combat boots, short thick black hair.\\r\\n\\r\\nSUBJECT 2 LOCKED: charcoal-gray long-sleeve shirt, dark gray tactical pants, black training shoes, short textured hair.\\r\\n\\r\\nBoth remain in the same warehouse fighting area. ONE CONTINUOUS CAMERA TAKE, NO CUTS.\\r\\n\\r\\n0–1.5s: Subject 1 attacks with two straight punches; Subject 2 blocks both.\\r\\n\\r\\n1.5–2.5s: Subject 1 throws a right hook; Subject 2 dodges sideways.\\r\\n\\r\\n2.5–4s: Subject 2 counters with a left body punch followed by a right palm strike to the chest.\\r\\n\\r\\n4–5s: Subject 1 staggers backward, regains balance and raises his guard.\\r\\n\\r\\nNo dialogue. No background music.\\r\\n\\r\\n**retention_analysis:**\\r\\n\\r\\n<Subject 1> (0–5s): fully_preserved - consistent facial identity, short thick black hair, fitted black T-shirt, black cargo pants, black boots, athletic proportions. Fighting movements new.\\r\\n\\r\\n<Subject 2> (0–5s): fully_preserved - consistent facial identity, short textured dark hair, charcoal-gray shirt, dark gray pants, black training shoes. Defensive and counterattack movements new.\\r\\n\\r\\n<Subject 3> (0–5s): fully_preserved - industrial warehouse, concrete floor, steel beams, high windows, natural daytime lighting, consistent spatial layout.\\r\\n\\r\\nNo reference images. All appearances remain consistent through text-defined identity locks.\\r\\n\\r\\n**detailed_description:**\\r\\n\\r\\nThe target video is in high-budget realistic Hong Kong martial arts action cinema style. Visual characteristics: cinematic realism, crisp details, bright natural warehouse daylight, realistic skin textures, subtle motion blur, dynamic handheld tracking, physically believable impacts, realistic gravity, natural body mechanics, 9:16 vertical composition.\\r\\n\\r\\nONE CONTINUOUS UNBROKEN 5-SECOND SHOT. NO CAMERA CUTS. NO SLOW MOTION. NO TELEPORTATION.\\r\\n\\r\\nSUBJECT 1 OUTFIT LOCKED THROUGHOUT: BLACK SHORT-SLEEVE T-SHIRT, BLACK CARGO PANTS, BLACK COMBAT BOOTS, SHORT THICK BLACK HAIR.\\r\\n\\r\\nSUBJECT 2 OUTFIT LOCKED THROUGHOUT: CHARCOAL-GRAY LONG-SLEEVE SHIRT WITH ROLLED SLEEVES, DARK GRAY TACTICAL PANTS, BLACK TRAINING SHOES, SHORT TEXTURED DARK HAIR.\\r\\n\\r\\n[Shot 1] At 00:00.000, dynamic medium shot. <Subject 1>, wearing his LOCKED BLACK T-SHIRT and BLACK CARGO PANTS, aggressively steps forward from screen-left and throws two rapid straight punches. <Subject 2>, wearing his LOCKED CHARCOAL-GRAY SHIRT and DARK GRAY PANTS, blocks both punches with his forearms. Clear physical contact, fast realistic reactions, natural footwork. Camera tracks smoothly alongside both fighters.\\r\\n\\r\\n[Shot 2] At 00:01.500, continuous medium close-up without cutting. <Subject 1>, BLACK T-SHIRT and SHORT BLACK HAIR clearly visible, rotates his hips and throws a powerful right hook. <Subject 2>, CHARCOAL-GRAY SHIRT and SHORT TEXTURED HAIR unchanged, shifts his upper body sideways and narrowly dodges the punch. The fist passes close to his face without contact. Realistic momentum and body rotation.\\r\\n\\r\\n[Shot 3] At 00:02.500, continuous dynamic medium shot. <Subject 2>, CHARCOAL-GRAY SHIRT and DARK GRAY PANTS clearly visible, immediately counters with a sharp left punch into <Subject 1>'s abdomen. Subject 1, wearing his BLACK T-SHIRT and BLACK CARGO PANTS, bends forward slightly from the impact. Subject 2 instantly follows with a right palm strike against Subject 1's upper chest. Two distinct impacts with believable force, recoil and weight transfer. Correct anatomy, no extra limbs.\\r\\n\\r\\n[Shot 4] At 00:04.000, continuous medium tracking shot. <Subject 1>, BLACK T-SHIRT and BLACK CARGO PANTS unchanged, staggers backward two quick steps, catches his balance and raises both fists. <Subject 2>, CHARCOAL-GRAY SHIRT and DARK GRAY PANTS unchanged, maintains his fighting stance. Both face each other on the same concrete floor as the camera settles at 00:05.000.\\r\\n\\r\\n**overall_soundscape:**\\r\\n\\r\\nNO BACKGROUND MUSIC. NO MUSICAL SCORE. NO INSTRUMENTAL AUDIO.\\r\\n\\r\\nOnly natural diegetic sound effects.\\r\\n\\r\\n0–1.5s: rapid footsteps, two distinct forearm blocking impacts, clothing friction.\\r\\n\\r\\n1.5–2.5s: sharp fist-swing whoosh, shoe pivot against concrete.\\r\\n\\r\\n2.5–4s: two distinct realistic body-impact thuds, short exertion breaths, fabric movement.\\r\\n\\r\\n4–5s: backward shoe scrapes, footsteps, controlled heavy breathing.\\r\\n\\r\\nSubtle warehouse room tone throughout. Realistic sound synchronization with every action. No dialogue, no narration, no artificial cinematic sound stingers.\\r\\n\\r\\n**non_diegetic_music:**\\r\\n\\r\\nN/A\",\"all_reference\":\"\"},\"height\":1076,\"advanced\":true,\"audioModeByMode\":{\"text_keyframes\":\"native\",\"all_reference\":\"native\"},\"audioModeAutoByMode\":{\"text_keyframes\":true,\"all_reference\":true},\"optimizer\":{\"mode\":\"api\",\"provider\":\"runninghub\",\"api_url\":\"https://www.runninghub.cn/openapi/v2\",\"api_key\":\"\",\"model\":\"google/gemini-3.6-flash\",\"protocol\":\"runninghub\",\"read_media\":true,\"output_language\":\"中文\",\"local_model\":\"Huihui-Qwen3.8-27B-abliterated-Q4_K.gguf\",\"local_mmproj\":\"Qwen3.8-27B-mmproj-BF16.gguf\",\"local_device\":\"cuda\",\"max_tokens\":4096,\"auto_optimize\":false,\"api_keys\":{\"runninghub\":\"\",\"runninghub_overseas\":\"\"},\"has_api_key\":false,\"runninghub_models\":[\"openai/gpt-5.6-sol\",\"openai/gpt-5.6-sol-saver\",\"openai/gpt-5.6-terra\",\"openai/gpt-5.6-terra-saver\",\"openai/gpt-5.5\",\"openai/gpt-5.5-saver\",\"openai/gpt-5.6-luna\",\"google/gemini-3.1-flash-lite-preview\",\"google/gemini-3.5-flash\",\"openai/gpt-5.5-pro\",\"anthropic/claude-fable-5\",\"openai/gpt-5.4-pro\",\"anthropic/claude-opus-5\",\"anthropic/claude-opus-4.8\",\"anthropic/claude-opus-4.7\",\"glm-5.2\",\"anthropic/claude-opus-4.6\",\"openai/gpt-5.4\",\"openai/gpt-5.3-codex\",\"glm-5.1\",\"glm-5-turbo\",\"qwen/qwen3.8-max\",\"anthropic/claude-sonnet-4.6\",\"glm-5\",\"anthropic/claude-sonnet-5\",\"qwen/qwen3.7-max\",\"glm-5v-turbo\",\"qwen/qwen3.7-plus\",\"deepseek/deepseek-v4-pro\",\"xai/grok-4.6\",\"xai/grok-4.5\",\"xai/grok-4.3\",\"qwen/qwen3.6-plus\",\"google/gemini-3.1-pro-preview\",\"bytedance/doubao-seed-evolving\",\"bytedance/doubao-seed-2.1-pro\",\"anthropic/claude-sonnet-4.5\",\"bytedance/doubao-seed-2.1-turbo\",\"anthropic/claude-opus-4.5\",\"bytedance/doubao-seed-2.0-pro\",\"bytedance/doubao-seed-2.0-code\",\"deepseek/deepseek-v4-flash\",\"qwen/qwen3.6-flash\",\"openai/gpt-5.4-mini\",\"openai/gpt-5.4-nano\",\"google/gemini-3-flash-preview\",\"google/gemini-2.5-flash\",\"bytedance/doubao-seed-2.0-lite\",\"bytedance/doubao-seed-2.0-mini\",\"minimax/minimax-m2.7\",\"anthropic/claude-haiku-4.5\",\"qwen/qwen3.6-max-preview\",\"anthropic/claude-haiku-4.5-saver\",\"anthropic/claude-opus-4.6-saver\",\"anthropic/claude-opus-4.7-saver\",\"anthropic/claude-opus-4.8-saver\",\"anthropic/claude-sonnet-4.6-saver\",\"google/gemini-2.5-pro\",\"google/gemini-3.5-flash-lite\",\"google/gemini-3.6-flash\",\"google/gemini-3.7-flash\"],\"runninghub_overseas_models\":[\"openai/gpt-5.6-sol\",\"openai/gpt-5.6-sol-saver\",\"openai/gpt-5.6-terra\",\"openai/gpt-5.6-terra-saver\",\"openai/gpt-5.5\",\"openai/gpt-5.5-saver\",\"openai/gpt-5.6-luna\",\"google/gemini-3.1-flash-lite-preview\",\"google/gemini-3.5-flash\",\"openai/gpt-5.5-pro\",\"anthropic/claude-fable-5\",\"openai/gpt-5.4-pro\",\"anthropic/claude-opus-5\",\"anthropic/claude-opus-4.8\",\"anthropic/claude-opus-4.7\",\"glm-5.2\",\"anthropic/claude-opus-4.6\",\"openai/gpt-5.4\",\"openai/gpt-5.3-codex\",\"glm-5.1\",\"glm-5-turbo\",\"qwen/qwen3.8-max\",\"anthropic/claude-sonnet-4.6\",\"glm-5\",\"anthropic/claude-sonnet-5\",\"qwen/qwen3.7-max\",\"glm-5v-turbo\",\"qwen/qwen3.7-plus\",\"deepseek/deepseek-v4-pro\",\"xai/grok-4.6\",\"xai/grok-4.5\",\"xai/grok-4.3\",\"qwen/qwen3.6-plus\",\"google/gemini-3.1-pro-preview\",\"bytedance/doubao-seed-evolving\",\"bytedance/doubao-seed-2.1-pro\",\"anthropic/claude-sonnet-4.5\",\"bytedance/doubao-seed-2.1-turbo\",\"anthropic/claude-opus-4.5\",\"bytedance/doubao-seed-2.0-pro\",\"bytedance/doubao-seed-2.0-code\",\"deepseek/deepseek-v4-flash\",\"qwen/qwen3.6-flash\",\"openai/gpt-5.4-mini\",\"openai/gpt-5.4-nano\",\"google/gemini-3-flash-preview\",\"google/gemini-2.5-flash\",\"bytedance/doubao-seed-2.0-lite\",\"bytedance/doubao-seed-2.0-mini\",\"minimax/minimax-m2.7\",\"anthropic/claude-haiku-4.5\",\"qwen/qwen3.6-max-preview\",\"anthropic/claude-haiku-4.5-saver\",\"anthropic/claude-opus-4.6-saver\",\"anthropic/claude-opus-4.7-saver\",\"anthropic/claude-opus-4.8-saver\",\"anthropic/claude-sonnet-4.6-saver\",\"google/gemini-2.5-pro\",\"google/gemini-3.5-flash-lite\",\"google/gemini-3.6-flash\",\"google/gemini-3.7-flash\"],\"models\":[{\"name\":\"base\",\"path\":\"/workspace/ComfyUI/models/LLM/base\",\"relative_path\":\"base\",\"format\":\"transformers\"},{\"name\":\"base-ft\",\"path\":\"/workspace/ComfyUI/models/LLM/base-ft\",\"relative_path\":\"base-ft\",\"format\":\"transformers\"},{\"name\":\"base-PromptGen\",\"path\":\"/workspace/ComfyUI/models/LLM/base-PromptGen\",\"relative_path\":\"base-PromptGen\",\"format\":\"transformers\"},{\"name\":\"CogFlorence-2-Large-Freeze\",\"path\":\"/workspace/ComfyUI/models/LLM/CogFlorence-2-Large-Freeze\",\"relative_path\":\"CogFlorence-2-Large-Freeze\",\"format\":\"transformers\"},{\"name\":\"CogFlorence-2.1-Large\",\"path\":\"/workspace/ComfyUI/models/LLM/CogFlorence-2.1-Large\",\"relative_path\":\"CogFlorence-2.1-Large\",\"format\":\"transformers\"},{\"name\":\"CogFlorence-2.2-Large\",\"path\":\"/workspace/ComfyUI/models/LLM/CogFlorence-2.2-Large\",\"relative_path\":\"CogFlorence-2.2-Large\",\"format\":\"transformers\"},{\"name\":\"DeepSeek-OCR\",\"path\":\"/workspace/ComfyUI/models/LLM/DeepSeek-OCR\",\"relative_path\":\"DeepSeek-OCR\",\"format\":\"transformers\"},{\"name\":\"DocVQA\",\"path\":\"/workspace/ComfyUI/models/LLM/DocVQA\",\"relative_path\":\"DocVQA\",\"format\":\"transformers\"},{\"name\":\"Florence-2-base\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-base\",\"relative_path\":\"Florence-2-base\",\"format\":\"transformers\"},{\"name\":\"Florence-2-base-ft\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-base-ft\",\"relative_path\":\"Florence-2-base-ft\",\"format\":\"transformers\"},{\"name\":\"Florence-2-base-PromptGen\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-base-PromptGen\",\"relative_path\":\"Florence-2-base-PromptGen\",\"format\":\"transformers\"},{\"name\":\"Florence-2-base-PromptGen-v1.5\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-base-PromptGen-v1.5\",\"relative_path\":\"Florence-2-base-PromptGen-v1.5\",\"format\":\"transformers\"},{\"name\":\"Florence-2-base-PromptGen-v2.0\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-base-PromptGen-v2.0\",\"relative_path\":\"Florence-2-base-PromptGen-v2.0\",\"format\":\"transformers\"},{\"name\":\"Florence-2-DocVQA\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-DocVQA\",\"relative_path\":\"Florence-2-DocVQA\",\"format\":\"transformers\"},{\"name\":\"Florence-2-Flux-Large\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-Flux-Large\",\"relative_path\":\"Florence-2-Flux-Large\",\"format\":\"transformers\"},{\"name\":\"Florence-2-large\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-large\",\"relative_path\":\"Florence-2-large\",\"format\":\"transformers\"},{\"name\":\"Florence-2-large-ft\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-large-ft\",\"relative_path\":\"Florence-2-large-ft\",\"format\":\"transformers\"},{\"name\":\"Florence-2-large-PromptGen-v1.5\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-large-PromptGen-v1.5\",\"relative_path\":\"Florence-2-large-PromptGen-v1.5\",\"format\":\"transformers\"},{\"name\":\"Florence-2-large-PromptGen-v2.0\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-large-PromptGen-v2.0\",\"relative_path\":\"Florence-2-large-PromptGen-v2.0\",\"format\":\"transformers\"},{\"name\":\"Florence-2-SD3-Captioner\",\"path\":\"/workspace/ComfyUI/models/LLM/Florence-2-SD3-Captioner\",\"relative_path\":\"Florence-2-SD3-Captioner\",\"format\":\"transformers\"},{\"name\":\"Huihui-Qwen3-VL-4B-Instruct-abliterated.Q8_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Huihui-Qwen3-VL-4B-Instruct-abliterated.Q8_0.gguf\",\"relative_path\":\"Huihui-Qwen3-VL-4B-Instruct-abliterated.Q8_0.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"Huihui-Qwen3-VL-4B-Instruct-abliterated.mmproj-Q8_0.gguf\"]},{\"name\":\"Huihui-Qwen3-VL-8B-Instruct-abliterated.Q8_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Huihui-Qwen3-VL-8B-Instruct-abliterated.Q8_0.gguf\",\"relative_path\":\"Huihui-Qwen3-VL-8B-Instruct-abliterated.Q8_0.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"Huihui-Qwen3-VL-8B-Instruct-abliterated.mmproj-Q8_0.gguf\"]},{\"name\":\"Huihui-Qwen3.8-27B-abliterated-Q4_K.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Huihui-Qwen3.8-27B-abliterated-Q4_K.gguf\",\"relative_path\":\"Huihui-Qwen3.8-27B-abliterated-Q4_K.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"Qwen3.8-27B-mmproj-BF16.gguf\"]},{\"name\":\"large\",\"path\":\"/workspace/ComfyUI/models/LLM/large\",\"relative_path\":\"large\",\"format\":\"transformers\"},{\"name\":\"large-ft\",\"path\":\"/workspace/ComfyUI/models/LLM/large-ft\",\"relative_path\":\"large-ft\",\"format\":\"transformers\"},{\"name\":\"llama-joycaption-alpha-two-hf-llava\",\"path\":\"/workspace/ComfyUI/models/LLM/llama-joycaption-alpha-two-hf-llava\",\"relative_path\":\"llama-joycaption-alpha-two-hf-llava\",\"format\":\"transformers\"},{\"name\":\"llama-joycaption-beta-one-hf-llava\",\"path\":\"/workspace/ComfyUI/models/LLM/llama-joycaption-beta-one-hf-llava\",\"relative_path\":\"llama-joycaption-beta-one-hf-llava\",\"format\":\"transformers\"},{\"name\":\"llava-llama-3-8b-v1_1-transformers\",\"path\":\"/workspace/ComfyUI/models/LLM/llava-llama-3-8b-v1_1-transformers\",\"relative_path\":\"llava-llama-3-8b-v1_1-transformers\",\"format\":\"transformers\"},{\"name\":\"MiniCPM-V-4\",\"path\":\"/workspace/ComfyUI/models/LLM/MiniCPM-V-4\",\"relative_path\":\"MiniCPM-V-4\",\"format\":\"transformers\"},{\"name\":\"MiniCPM-V-4-int4\",\"path\":\"/workspace/ComfyUI/models/LLM/MiniCPM-V-4-int4\",\"relative_path\":\"MiniCPM-V-4-int4\",\"format\":\"transformers\"},{\"name\":\"MiniCPM-V-4_5\",\"path\":\"/workspace/ComfyUI/models/LLM/MiniCPM-V-4_5\",\"relative_path\":\"MiniCPM-V-4_5\",\"format\":\"transformers\"},{\"name\":\"MiniCPM-V-4_5-int4\",\"path\":\"/workspace/ComfyUI/models/LLM/MiniCPM-V-4_5-int4\",\"relative_path\":\"MiniCPM-V-4_5-int4\",\"format\":\"transformers\"},{\"name\":\"OmniGen-v1\",\"path\":\"/workspace/ComfyUI/models/LLM/OmniGen-v1\",\"relative_path\":\"OmniGen-v1\",\"format\":\"transformers\"},{\"name\":\"Phi-3.5-vision-instruct\",\"path\":\"/workspace/ComfyUI/models/LLM/Phi-3.5-vision-instruct\",\"relative_path\":\"Phi-3.5-vision-instruct\",\"format\":\"transformers\"},{\"name\":\"Qwen2.5-Omni-3B\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen2.5-Omni-3B\",\"relative_path\":\"Qwen2.5-Omni-3B\",\"format\":\"transformers\"},{\"name\":\"Qwen2.5-Omni-7B\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen2.5-Omni-7B\",\"relative_path\":\"Qwen2.5-Omni-7B\",\"format\":\"transformers\"},{\"name\":\"Qwen2.5-VL-3B-Instruct\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen2.5-VL-3B-Instruct\",\"relative_path\":\"Qwen2.5-VL-3B-Instruct\",\"format\":\"transformers\"},{\"name\":\"Qwen2.5-VL-3B-Instruct-AWQ\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen2.5-VL-3B-Instruct-AWQ\",\"relative_path\":\"Qwen2.5-VL-3B-Instruct-AWQ\",\"format\":\"transformers\"},{\"name\":\"Qwen2.5-VL-7B-Instruct\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen2.5-VL-7B-Instruct\",\"relative_path\":\"Qwen2.5-VL-7B-Instruct\",\"format\":\"transformers\"},{\"name\":\"Qwen2.5-VL-7B-Instruct-AWQ\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen2.5-VL-7B-Instruct-AWQ\",\"relative_path\":\"Qwen2.5-VL-7B-Instruct-AWQ\",\"format\":\"transformers\"},{\"name\":\"Qwen2.5-VL-7B-SPC\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen2.5-VL-7B-SPC\",\"relative_path\":\"Qwen2.5-VL-7B-SPC\",\"format\":\"transformers\"},{\"name\":\"Qwen3.5-27B-heretic.Q4_K_M.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-27B-heretic.Q4_K_M.gguf\",\"relative_path\":\"Qwen3.5-27B-heretic.Q4_K_M.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"Qwen3.5-27B-heretic.mmproj-f16.gguf\",\"Qwen3.5-27B-heretic.mmproj-Q8_0.gguf\"]},{\"name\":\"Qwen3.5-27B-heretic.Q8_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-27B-heretic.Q8_0.gguf\",\"relative_path\":\"Qwen3.5-27B-heretic.Q8_0.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"Qwen3.5-27B-heretic.mmproj-f16.gguf\",\"Qwen3.5-27B-heretic.mmproj-Q8_0.gguf\"]},{\"name\":\"Qwen3.5-9B-Claude-4.6-Opus-Deckard-V4.2-Uncensored-Heretic-Thinking.i1-Q4_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-9B-Claude-4.6-Opus-Deckard-V4.2-Uncensored-Heretic-Thinking.i1-Q4_0.gguf\",\"relative_path\":\"Qwen3.5-9B-Claude-4.6-Opus-Deckard-V4.2-Uncensored-Heretic-Thinking.i1-Q4_0.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-BF16.gguf\"]},{\"name\":\"Qwen3.5-9b-heretic-v2-q8_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-9b-heretic-v2-q8_0.gguf\",\"relative_path\":\"Qwen3.5-9b-heretic-v2-q8_0.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"Qwen3.5-9B-mmproj-BF16.gguf\",\"Qwen3.5-9B-mmproj-F16.gguf\"]},{\"name\":\"Qwen3.5-9B-heretic.Q8_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-9B-heretic.Q8_0.gguf\",\"relative_path\":\"Qwen3.5-9B-heretic.Q8_0.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"Qwen3.5-9B-mmproj-BF16.gguf\",\"Qwen3.5-9B-mmproj-F16.gguf\"]},{\"name\":\"Qwen3.5-9B-Q4_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-9B-Q4_0.gguf\",\"relative_path\":\"Qwen3.5-9B-Q4_0.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"Qwen3.5-9B-mmproj-BF16.gguf\",\"Qwen3.5-9B-mmproj-F16.gguf\"]},{\"name\":\"Qwen3.5-9B-Q8_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-9B-Q8_0.gguf\",\"relative_path\":\"Qwen3.5-9B-Q8_0.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"Qwen3.5-9B-mmproj-BF16.gguf\",\"Qwen3.5-9B-mmproj-F16.gguf\"]},{\"name\":\"Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-Q8_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-Q8_0.gguf\",\"relative_path\":\"Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-Q8_0.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-BF16.gguf\"]},{\"name\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ2_M.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ2_M.gguf\",\"relative_path\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ2_M.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ3_M.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ3_M.gguf\",\"relative_path\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ3_M.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ3_XS.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ3_XS.gguf\",\"relative_path\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ3_XS.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ4_XS.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ4_XS.gguf\",\"relative_path\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-IQ4_XS.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q2_K_P.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q2_K_P.gguf\",\"relative_path\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q2_K_P.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q3_K_P.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q3_K_P.gguf\",\"relative_path\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q3_K_P.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q4_K_P.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q4_K_P.gguf\",\"relative_path\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q4_K_P.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q5_K_P.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q5_K_P.gguf\",\"relative_path\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q5_K_P.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q6_K_P.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q6_K_P.gguf\",\"relative_path\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q6_K_P.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q8_K_P.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q8_K_P.gguf\",\"relative_path\":\"Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-Q8_K_P.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf\",\"relative_path\":\"Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-Q4_K_M.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-Q8_K_P.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-Q8_K_P.gguf\",\"relative_path\":\"Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-Q8_K_P.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"mmproj-Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-f16.gguf\"]},{\"name\":\"Qwen3.8-27B-IQ4_XS.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.8-27B-IQ4_XS.gguf\",\"relative_path\":\"Qwen3.8-27B-IQ4_XS.gguf\",\"format\":\"gguf\",\"mmproj_candidates\":[\"Qwen3.8-27B-mmproj-BF16.gguf\"]},{\"name\":\"SD3-Captioner\",\"path\":\"/workspace/ComfyUI/models/LLM/SD3-Captioner\",\"relative_path\":\"SD3-Captioner\",\"format\":\"transformers\"},{\"name\":\"SkyCaptioner-V1\",\"path\":\"/workspace/ComfyUI/models/LLM/SkyCaptioner-V1\",\"relative_path\":\"SkyCaptioner-V1\",\"format\":\"transformers\"},{\"name\":\"ToriiGate-0.5\",\"path\":\"/workspace/ComfyUI/models/LLM/ToriiGate-0.5\",\"relative_path\":\"ToriiGate-0.5\",\"format\":\"transformers\"}],\"mmproj_models\":[{\"name\":\"gemma-4-26B-A4B-it-heretic-mmproj.bf16.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/gemma-4-26B-A4B-it-heretic-mmproj.bf16.gguf\",\"relative_path\":\"gemma-4-26B-A4B-it-heretic-mmproj.bf16.gguf\"},{\"name\":\"gemma-4-26B-A4B-it-heretic-mmproj.q8_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/gemma-4-26B-A4B-it-heretic-mmproj.q8_0.gguf\",\"relative_path\":\"gemma-4-26B-A4B-it-heretic-mmproj.q8_0.gguf\"},{\"name\":\"gemma-4-31B-it-abliterated-mmproj-F16.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/gemma-4-31B-it-abliterated-mmproj-F16.gguf\",\"relative_path\":\"gemma-4-31B-it-abliterated-mmproj-F16.gguf\"},{\"name\":\"Huihui-Qwen3-VL-4B-Instruct-abliterated.mmproj-Q8_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Huihui-Qwen3-VL-4B-Instruct-abliterated.mmproj-Q8_0.gguf\",\"relative_path\":\"Huihui-Qwen3-VL-4B-Instruct-abliterated.mmproj-Q8_0.gguf\"},{\"name\":\"Huihui-Qwen3-VL-8B-Instruct-abliterated.mmproj-Q8_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Huihui-Qwen3-VL-8B-Instruct-abliterated.mmproj-Q8_0.gguf\",\"relative_path\":\"Huihui-Qwen3-VL-8B-Instruct-abliterated.mmproj-Q8_0.gguf\"},{\"name\":\"mmproj-Qwen2.5-Omni-7B-F16.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/mmproj-Qwen2.5-Omni-7B-F16.gguf\",\"relative_path\":\"mmproj-Qwen2.5-Omni-7B-F16.gguf\"},{\"name\":\"mmproj-Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-BF16.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/mmproj-Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-BF16.gguf\",\"relative_path\":\"mmproj-Qwen3.5-9B-Uncensored-HauhauCS-Aggressive-BF16.gguf\"},{\"name\":\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\",\"relative_path\":\"mmproj-Qwen3.6-27B-Uncensored-HauhauCS-Aggressive-f16.gguf\"},{\"name\":\"mmproj-Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-f16.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/mmproj-Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-f16.gguf\",\"relative_path\":\"mmproj-Qwen3.6-35B-A3B-Uncensored-HauhauCS-Aggressive-f16.gguf\"},{\"name\":\"Qwen3.5-27B-heretic.mmproj-f16.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-27B-heretic.mmproj-f16.gguf\",\"relative_path\":\"Qwen3.5-27B-heretic.mmproj-f16.gguf\"},{\"name\":\"Qwen3.5-27B-heretic.mmproj-Q8_0.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-27B-heretic.mmproj-Q8_0.gguf\",\"relative_path\":\"Qwen3.5-27B-heretic.mmproj-Q8_0.gguf\"},{\"name\":\"Qwen3.5-9B-mmproj-BF16.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-9B-mmproj-BF16.gguf\",\"relative_path\":\"Qwen3.5-9B-mmproj-BF16.gguf\"},{\"name\":\"Qwen3.5-9B-mmproj-F16.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.5-9B-mmproj-F16.gguf\",\"relative_path\":\"Qwen3.5-9B-mmproj-F16.gguf\"},{\"name\":\"Qwen3.8-27B-mmproj-BF16.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/Qwen3.8-27B-mmproj-BF16.gguf\",\"relative_path\":\"Qwen3.8-27B-mmproj-BF16.gguf\"},{\"name\":\"ToriiGate-0.5-bf16.mmproj.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/ToriiGate-0.5-bf16.mmproj.gguf\",\"relative_path\":\"ToriiGate-0.5-bf16.mmproj.gguf\"},{\"name\":\"ToriiGate-0.5-Q8_0.mmproj.gguf\",\"path\":\"/workspace/ComfyUI/models/LLM/ToriiGate-0.5-Q8_0.mmproj.gguf\",\"relative_path\":\"ToriiGate-0.5-Q8_0.mmproj.gguf\"}],\"missing_dependencies\":[],\"gguf_dependency\":{\"available\":true,\"reason\":\"\",\"system\":\"Linux\",\"machine\":\"x86_64\",\"python_tag\":\"cp310\",\"cuda_tag\":\"cu130\",\"release_url\":\"https://github.com/JamePeng/llama-cpp-python/releases\",\"wheel_url\":\"\",\"wheel_name\":\"\",\"version\":\"0.3.46\"},\"provider_models\":{\"runninghub\":\"google/gemini-3.6-flash\",\"runninghub_overseas\":\"openai/gpt-5.6-sol\"}},\"optimizerCache\":{\"contextSignature\":\"{\\\"task\\\":\\\"Hybrid\\\",\\\"duration\\\":7,\\\"mode\\\":\\\"text_keyframes\\\",\\\"context\\\":{\\\"main_mode\\\":\\\"text_keyframes\\\",\\\"keyframes\\\":[{\\\"label\\\":\\\"<picture 1>\\\",\\\"role\\\":\\\"exact_first_frame\\\"}],\\\"audio_mode\\\":\\\"lock_source\\\"},\\\"media\\\":[[\\\"first_frame\\\",\\\"image\\\",\\\"<picture 1>\\\",\\\"d4b54ce243945f24e83944dd8818bd94d23271a704637c824dc111281fd6ee6b.png\\\",false],[\\\"hybrid_audio\\\",\\\"audio\\\",\\\"<audio 1>\\\",\\\"ee6db63656c66860a3eaaf9aa774ad334f1bffb212b68f8c01ceabf34d4a67f0.mp3\\\",false]],\\\"settings\\\":[\\\"api\\\",\\\"runninghub\\\",\\\"https://www.runninghub.cn/openapi/v2\\\",\\\"google/gemini-3.6-flash\\\",\\\"runninghub\\\",\\\"Huihui-Qwen3.8-27B-abliterated-Q4_K.gguf\\\",\\\"Qwen3.8-27B-mmproj-BF16.gguf\\\",\\\"cuda\\\",true,\\\"中文\\\"]}\",\"originalPrompt\":\"图1中的女子一边走路一边深情的唱着音频1中的歌曲，表情很伤心，情绪很丰富，搭配合适的闭眼动作\",\"result\":\"subject_definitions:\\n<Subject 1>: <picture 1>中的古装女子，身穿蓝白色华丽汉服，发型精致，容貌秀丽。\\n\\nsummary:\\n[keyframe completion, video continuation, audio reuse] 本视频承接<picture 1>的视觉画面，展示女子一边缓步前行一边深情演唱<audio 1>，表情伤感且伴随自然闭眼。\\n\\nretention_analysis:\\n<picture 1>: fully_preserved - 完整保留女子(S1)的外貌、服装发型样式及古风庭院背景。\\n<audio 1>: fully_copy - 原样保留音频信号作为视频的完整音频轨。\\n\\ndetailed_description:\\n[Shot 1] 镜头从<picture 1>开始，以中特写跟随女子(S1)。(S1)在古风庭院中沿着水畔缓步向前行走，一边深情演唱，唇形与嘴部动作与演唱完美同步，精准吻合音素变化与吐字。她的表情充满悲伤与深情，眼眶泛红，眉宇间流露出浓烈的情感。(S1)随着演唱节奏轻微摇晃身姿，手势配合歌词情感缓缓抬起，在演唱到高潮时自然地闭上双眼，感受歌曲中的伤感，随后微微睁开眼睛，眼神中流露出无尽的思念与落寞。镜头保持平稳跟拍，突出其丰富的面部表情与动人的表演，直到视频结束。\\n\\noverall_soundscape:\\n保留原视频音轨不变。\\n\\nnon_diegetic_music:\\n无非剧情音乐。\"},\"optimizerBefore\":\"图1中的女子一边走路一边深情的唱着音频1中的歌曲，表情很伤心，情绪很丰富，搭配合适的闭眼动作\",\"optimizerBeforeByMode\":{\"text_keyframes\":\"图1中的女子一边走路一边深情的唱着音频1中的歌曲，表情很伤心，情绪很丰富，搭配合适的闭眼动作\",\"all_reference\":null}}",
+    "gh_h3_panel": "",
+    "speak_and_recognation": [
+     false,
+     true
+    ]
+   }
+  },
+  {
+   "id": 265,
+   "type": "MiniMaxChunkFeedForward",
+   "pos": [
+    -1361.6894238042073,
+    -636.7760730795635
+   ],
+   "size": [
+    320,
+    130
+   ],
+   "flags": {},
+   "order": 30,
+   "mode": 0,
+   "inputs": [
+    {
+     "label": "model",
+     "localized_name": "model",
+     "name": "model",
+     "type": "MODEL",
+     "link": 166
+    },
+    {
+     "label": "chunks",
+     "localized_name": "chunks",
+     "name": "chunks",
+     "type": "INT",
+     "widget": {
+      "name": "chunks"
+     },
+     "link": null
+    },
+    {
+     "label": "seq_threshold",
+     "localized_name": "seq_threshold",
+     "name": "seq_threshold",
+     "type": "INT",
+     "widget": {
+      "name": "seq_threshold"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "label": "model",
+     "localized_name": "model",
+     "name": "model",
+     "type": "MODEL",
+     "slot_index": 0,
+     "links": [
+      368
+     ]
+    }
+   ],
+   "title": "MiniMax H3 前馈分块（16G测试）",
+   "properties": {
+    "Node name for S&R": "MiniMaxChunkFeedForward",
+    "cnr_id": "comfyui-kjnodes"
+   },
+   "widgets_values": [
+    4,
+    2048
+   ],
+   "widgets_values_named": {
+    "chunks": 4,
+    "seq_threshold": 2048
+   },
+   "color": "#233"
+  },
+  {
+   "id": 266,
+   "type": "忽略多组孤海",
+   "pos": [
+    -2186.736638869743,
+    -673.1761309540327
+   ],
+   "size": [
+    350,
+    89.17500305636486
+   ],
+   "flags": {
+    "disabled": false
+   },
+   "order": 13,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [],
+   "properties": {
+    "aux_id": "goohai/Goohaitools-comfyui",
+    "Node name for S&R": "忽略多组孤海",
+    "guhai_ig_filter": "武打lora",
+    "guhai_ig_mode": "default",
+    "guhai_ig_active": "武打lora",
+    "guhai_ig_active_set": [
+     "MODELS",
+     "一采",
+     "INPUT",
+     "OUTPUT 二采",
+     "二采高清",
+     "OUTPUT 一采",
+     "武打lora"
+    ],
+    "guhai_ig_name_color": "#18e2df",
+    "guhai_ig_disable": false,
+    "guhai_ig_sort_order": "position",
+    "guhai_ig_color_filter": "none",
+    "guhai_ig_ui_scale": 0.8,
+    "ver": "78dcaf74e21dd30b1a1439b7c44bd5c17018ffa9",
+    "widget_ue_connectable": {}
+   },
+   "widgets_values": [
+    ""
+   ],
+   "widgets_values_named": {
+    "guhai_ig": ""
+   },
+   "color": "#4E464A"
+  },
+  {
+   "id": 267,
+   "type": "LoraLoaderModelOnly",
+   "pos": [
+    -1655.3611123936364,
+    -954.1855239071455
+   ],
+   "size": [
+    294.13873291015625,
+    82
+   ],
+   "flags": {
+    "disabled": false
+   },
+   "order": 26,
+   "mode": 0,
+   "inputs": [
+    {
+     "label": "model",
+     "localized_name": "模型",
+     "name": "model",
+     "type": "MODEL",
+     "link": 370
+    },
+    {
+     "label": "lora_name",
+     "localized_name": "LoRA名称",
+     "name": "lora_name",
+     "type": "COMBO",
+     "widget": {
+      "name": "lora_name"
+     },
+     "link": null
+    },
+    {
+     "label": "strength_model",
+     "localized_name": "模型强度",
+     "name": "strength_model",
+     "type": "FLOAT",
+     "widget": {
+      "name": "strength_model"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "label": "MODEL",
+     "localized_name": "模型",
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      371
+     ]
+    }
+   ],
+   "properties": {
+    "cnr_id": "comfy-core",
+    "ver": "0.39.2",
+    "Node name for S&R": "LoraLoaderModelOnly",
+    "widget_ue_connectable": {}
+   },
+   "widgets_values": [
+    "Motion_Repair_V2.safetensors",
+    0.3500000000000001
+   ],
+   "widgets_values_named": {
+    "lora_name": "Motion_Repair_V2.safetensors",
+    "strength_model": 0.3500000000000001
+   },
+   "color": "#2a363b"
+  },
+  {
+   "id": 268,
+   "type": "LoraLoaderModelOnly",
+   "pos": [
+    -1659.1601872678548,
+    -1078.874076924932
+   ],
+   "size": [
+    296.6236267089844,
+    82
+   ],
+   "flags": {
+    "disabled": false
+   },
+   "order": 25,
+   "mode": 0,
+   "inputs": [
+    {
+     "label": "model",
+     "localized_name": "模型",
+     "name": "model",
+     "type": "MODEL",
+     "link": 377
+    },
+    {
+     "label": "lora_name",
+     "localized_name": "LoRA名称",
+     "name": "lora_name",
+     "type": "COMBO",
+     "widget": {
+      "name": "lora_name"
+     },
+     "link": null
+    },
+    {
+     "label": "strength_model",
+     "localized_name": "模型强度",
+     "name": "strength_model",
+     "type": "FLOAT",
+     "widget": {
+      "name": "strength_model"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "label": "MODEL",
+     "localized_name": "模型",
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      370
+     ]
+    }
+   ],
+   "properties": {
+    "cnr_id": "comfy-core",
+    "ver": "0.39.2",
+    "Node name for S&R": "LoraLoaderModelOnly",
+    "widget_ue_connectable": {}
+   },
+   "widgets_values": [
+    "H3_Combat_V2.safetensors",
+    0.6500000000000001
+   ],
+   "widgets_values_named": {
+    "lora_name": "H3_Combat_V2.safetensors",
+    "strength_model": 0.6500000000000001
+   },
+   "color": "#233"
+  },
+  {
+   "id": 269,
+   "type": "LoraLoaderModelOnly",
+   "pos": [
+    -1658.7163396116048,
+    -816.8096130329529
+   ],
+   "size": [
+    295.7253112792969,
+    82
+   ],
+   "flags": {
+    "disabled": false
+   },
+   "order": 27,
+   "mode": 0,
+   "inputs": [
+    {
+     "label": "model",
+     "localized_name": "模型",
+     "name": "model",
+     "type": "MODEL",
+     "link": 371
+    },
+    {
+     "label": "lora_name",
+     "localized_name": "LoRA名称",
+     "name": "lora_name",
+     "type": "COMBO",
+     "widget": {
+      "name": "lora_name"
+     },
+     "link": null
+    },
+    {
+     "label": "strength_model",
+     "localized_name": "模型强度",
+     "name": "strength_model",
+     "type": "FLOAT",
+     "widget": {
+      "name": "strength_model"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "label": "MODEL",
+     "localized_name": "模型",
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      372
+     ]
+    }
+   ],
+   "properties": {
+    "cnr_id": "comfy-core",
+    "ver": "0.39.2",
+    "Node name for S&R": "LoraLoaderModelOnly",
+    "widget_ue_connectable": {}
+   },
+   "widgets_values": [
+    "H3_Fight_Flow_V1.safetensors",
+    0.3500000000000001
+   ],
+   "widgets_values_named": {
+    "lora_name": "H3_Fight_Flow_V1.safetensors",
+    "strength_model": 0.3500000000000001
+   },
+   "color": "#323"
+  },
+  {
+   "id": 270,
+   "type": "LoraLoaderModelOnly",
+   "pos": [
+    -1342.5774484373867,
+    -809.0682163683013
+   ],
+   "size": [
+    286.1007995605469,
+    82
+   ],
+   "flags": {
+    "disabled": false
+   },
+   "order": 28,
+   "mode": 0,
+   "inputs": [
+    {
+     "label": "model",
+     "localized_name": "模型",
+     "name": "model",
+     "type": "MODEL",
+     "link": 372
+    },
+    {
+     "label": "lora_name",
+     "localized_name": "LoRA名称",
+     "name": "lora_name",
+     "type": "COMBO",
+     "widget": {
+      "name": "lora_name"
+     },
+     "link": null
+    },
+    {
+     "label": "strength_model",
+     "localized_name": "模型强度",
+     "name": "strength_model",
+     "type": "FLOAT",
+     "widget": {
+      "name": "strength_model"
+     },
+     "link": 373
+    }
+   ],
+   "outputs": [
+    {
+     "label": "MODEL",
+     "localized_name": "模型",
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      375
+     ]
+    }
+   ],
+   "properties": {
+    "cnr_id": "comfy-core",
+    "ver": "0.39.2",
+    "Node name for S&R": "LoraLoaderModelOnly",
+    "widget_ue_connectable": {}
+   },
+   "widgets_values": [
+    "motion_speed_slider_mmh3_v1.1.safetensors",
+    3.0000000000000004
+   ],
+   "widgets_values_named": {
+    "lora_name": "motion_speed_slider_mmh3_v1.1.safetensors",
+    "strength_model": 3.0000000000000004
+   },
+   "color": "#232"
+  },
+  {
+   "id": 271,
+   "type": "GoohaiUniversalSlider",
+   "pos": [
+    -1346.555695080352,
+    -959.2092209679005
+   ],
+   "size": [
+    285.1305847167969,
+    98
+   ],
+   "flags": {
+    "disabled": false
+   },
+   "order": 14,
+   "mode": 0,
+   "inputs": [
+    {
+     "label": "值",
+     "localized_name": "值",
+     "name": "值",
+     "type": "FLOAT",
+     "widget": {
+      "name": "值"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "label": "*",
+     "localized_name": "*",
+     "name": "*",
+     "type": "*",
+     "links": [
+      373
+     ]
+    }
+   ],
+   "title": "速度滑块（-10 - +10）",
+   "properties": {
+    "aux_id": "goohai/Goohaitools-comfyui",
+    "Node name for S&R": "GoohaiUniversalSlider",
+    "sliderType": "int",
+    "sliderMin": -10,
+    "sliderMax": 10,
+    "sliderStep": 1,
+    "sliderLabel": "值",
+    "sliderColor": "#f0f406",
+    "ver": "78dcaf74e21dd30b1a1439b7c44bd5c17018ffa9",
+    "widget_ue_connectable": {}
+   },
+   "widgets_values": [
+    2,
+    "int"
+   ],
+   "widgets_values_named": {
+    "值": 2,
+    "output_type": "int"
+   },
+   "color": "#2D384D"
+  },
+  {
+   "id": 274,
+   "type": "easy positive",
+   "pos": [
+    -1908.4700446230263,
+    -345.5848507490198
+   ],
+   "size": [
+    400,
+    200
+   ],
+   "flags": {},
+   "order": 15,
+   "mode": 0,
+   "inputs": [
+    {
+     "label": "positive",
+     "localized_name": "positive",
+     "name": "positive",
+     "type": "STRING",
+     "widget": {
+      "name": "positive"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "label": "positive",
+     "localized_name": "正面提示词",
+     "name": "positive",
+     "type": "STRING",
+     "links": null
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "easy positive"
+   },
+   "widgets_values": [
+    "运行记录：\n1 武打速度小于等于2，二采不可分块enable_tiling=false，否则质量差\n2 7s+0.4质量，10步  二采爆显存，0.3可以，5s可以。6s没测\n3 \n",
+    [
+     false,
+     true
+    ]
+   ],
+   "widgets_values_named": {
+    "positive": "运行记录：\n1 武打速度小于等于2，二采不可分块enable_tiling=false，否则质量差\n2 7s+0.4质量，10步  二采爆显存，0.3可以，5s可以。6s没测\n3 \n",
+    "speak_and_recognation": [
+     false,
+     true
+    ]
+   },
+   "color": "#232",
+   "bgcolor": "#353"
+  },
+  {
+   "id": 275,
+   "type": "LoraLoaderModelOnly",
+   "pos": [
+    -2196.6546546732593,
+    -808.3407837439911
+   ],
+   "size": [
+    368.88824462890625,
+    82
+   ],
+   "flags": {
+    "collapsed": false,
+    "disabled": false
+   },
+   "order": 24,
+   "mode": 0,
+   "inputs": [
+    {
+     "label": "model",
+     "localized_name": "模型",
+     "name": "model",
+     "type": "MODEL",
+     "link": 376
+    },
+    {
+     "label": "lora_name",
+     "localized_name": "LoRA名称",
+     "name": "lora_name",
+     "type": "COMBO",
+     "widget": {
+      "name": "lora_name"
+     },
+     "link": null
+    },
+    {
+     "label": "strength_model",
+     "localized_name": "模型强度",
+     "name": "strength_model",
+     "type": "FLOAT",
+     "widget": {
+      "name": "strength_model"
+     },
+     "link": null
+    }
+   ],
+   "outputs": [
+    {
+     "label": "MODEL",
+     "localized_name": "模型",
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      377
+     ]
+    }
+   ],
+   "title": "LoRA加载器（仅模型，去油腻感）",
+   "properties": {
+    "cnr_id": "comfy-core",
+    "ver": "0.39.2",
+    "Node name for S&R": "LoraLoaderModelOnly",
+    "widget_ue_connectable": {}
+   },
+   "widgets_values": [
+    "MysticXXX_MMH3-V1.safetensors",
+    0.45000000000000007
+   ],
+   "widgets_values_named": {
+    "lora_name": "MysticXXX_MMH3-V1.safetensors",
+    "strength_model": 0.45000000000000007
+   },
+   "color": "#232"
+  },
+  {
+   "id": 276,
+   "type": "LoadLatent",
+   "pos": [
+    500,
+    -1300
+   ],
+   "size": [
+    315,
+    106
+   ],
+   "flags": {},
+   "order": 0,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "LATENT",
+     "type": "LATENT",
+     "links": [
+      378
+     ],
+     "slot_index": 0,
+     "shape": 3
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "LoadLatent"
+   },
+   "widgets_values": [
+    "一采_video_00002_.latent"
+   ]
+  },
+  {
+   "id": 277,
+   "type": "LoadLatent",
+   "pos": [
+    500,
+    -1160
+   ],
+   "size": [
+    315,
+    106
+   ],
+   "flags": {},
+   "order": 0,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "LATENT",
+     "type": "LATENT",
+     "links": [
+      379
+     ],
+     "slot_index": 0,
+     "shape": 3
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "LoadLatent"
+   },
+   "widgets_values": [
+    "一采_audio_00002_.latent"
+   ]
+  },
+  {
+   "id": 278,
+   "type": "LTXVConcatAVLatent",
+   "pos": [
+    820,
+    -1230
+   ],
+   "size": [
+    270,
+    80
+   ],
+   "flags": {},
+   "order": 0,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "video_latent",
+     "type": "LATENT",
+     "link": 378
+    },
+    {
+     "name": "audio_latent",
+     "type": "LATENT",
+     "link": 379
+    }
+   ],
+   "outputs": [
+    {
+     "name": "LATENT",
+     "type": "LATENT",
+     "links": [
+      380
+     ],
+     "slot_index": 0,
+     "shape": 3
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "LTXVConcatAVLatent"
+   },
+   "widgets_values": []
+  }
+ ],
+ "links": [
+  [
+   144,
+   118,
+   0,
+   124,
+   0,
+   "MiniMax"
+  ],
+  [
+   145,
+   124,
+   0,
+   8,
+   1,
+   "CONDITIONING"
+  ],
+  [
+   156,
+   124,
+   1,
+   126,
+   1,
+   "LATENT"
+  ],
+  [
+   157,
+   126,
+   0,
+   8,
+   0,
+   "MODEL"
+  ],
+  [
+   166,
+   17,
+   0,
+   265,
+   0,
+   "MODEL"
+  ],
+  [
+   180,
+   185,
+   0,
+   117,
+   0,
+   "MiniMax"
+  ],
+  [
+   186,
+   126,
+   2,
+   187,
+   0,
+   "SIGMAS"
+  ],
+  [
+   263,
+   124,
+   2,
+   208,
+   1,
+   "VAE"
+  ],
+  [
+   264,
+   124,
+   3,
+   208,
+   2,
+   "VAE"
+  ],
+  [
+   266,
+   9,
+   0,
+   210,
+   0,
+   "NOISE"
+  ],
+  [
+   267,
+   8,
+   0,
+   210,
+   1,
+   "GUIDER"
+  ],
+  [
+   268,
+   126,
+   1,
+   210,
+   2,
+   "SAMPLER"
+  ],
+  [
+   269,
+   187,
+   1,
+   210,
+   3,
+   "SIGMAS"
+  ],
+  [
+   282,
+   210,
+   0,
+   208,
+   0,
+   "LATENT"
+  ],
+  [
+   296,
+   223,
+   0,
+   232,
+   0,
+   "IMAGE"
+  ],
+  [
+   302,
+   228,
+   0,
+   235,
+   0,
+   "*"
+  ],
+  [
+   312,
+   244,
+   0,
+   210,
+   4,
+   "LATENT"
+  ],
+  [
+   331,
+   208,
+   0,
+   252,
+   0,
+   "IMAGE"
+  ],
+  [
+   344,
+   252,
+   0,
+   222,
+   0,
+   "*"
+  ],
+  [
+   363,
+   78,
+   0,
+   264,
+   0,
+   "*"
+  ],
+  [
+   365,
+   264,
+   0,
+   243,
+   0,
+   "MODEL"
+  ],
+  [
+   366,
+   124,
+   4,
+   264,
+   2,
+   "INT"
+  ],
+  [
+   300,
+   232,
+   0,
+   207,
+   0,
+   "IMAGE"
+  ],
+  [
+   301,
+   232,
+   1,
+   207,
+   9,
+   "BOOLEAN"
+  ],
+  [
+   368,
+   265,
+   0,
+   126,
+   0,
+   "MODEL"
+  ],
+  [
+   370,
+   268,
+   0,
+   267,
+   0,
+   "MODEL"
+  ],
+  [
+   371,
+   267,
+   0,
+   269,
+   0,
+   "MODEL"
+  ],
+  [
+   372,
+   269,
+   0,
+   270,
+   0,
+   "MODEL"
+  ],
+  [
+   373,
+   271,
+   0,
+   270,
+   2,
+   "FLOAT"
+  ],
+  [
+   375,
+   270,
+   0,
+   17,
+   0,
+   "MODEL"
+  ],
+  [
+   376,
+   243,
+   0,
+   275,
+   0,
+   "MODEL"
+  ],
+  [
+   377,
+   275,
+   0,
+   268,
+   0,
+   "MODEL"
+  ],
+  [
+   367,
+   236,
+   0,
+   244,
+   3,
+   "FLOAT"
+  ],
+  [
+   378,
+   276,
+   0,
+   278,
+   0,
+   "LATENT"
+  ],
+  [
+   379,
+   277,
+   0,
+   278,
+   1,
+   "LATENT"
+  ],
+  [
+   380,
+   278,
+   0,
+   244,
+   0,
+   "LATENT"
+  ],
+  [
+   381,
+   208,
+   1,
+   207,
+   1,
+   "AUDIO"
+  ]
+ ],
+ "groups": [
+  {
+   "id": 1,
+   "title": "MODELS",
+   "bounding": [
+    -2782.015976821104,
+    -1207.0227922340985,
+    1767.1002925113362,
+    727.9884588032346
+   ],
+   "color": "#3f789e",
+   "flags": {}
+  },
+  {
+   "id": 2,
+   "title": "一采",
+   "bounding": [
+    -805,
+    -1170,
+    1375.9999428785877,
+    644.606220448296
+   ],
+   "color": "#3f9e64",
+   "flags": {}
+  },
+  {
+   "id": 3,
+   "title": "INPUT",
+   "bounding": [
+    -227.69052124023438,
+    95,
+    718.2664794921875,
+    1206.404541015625
+   ],
+   "color": "#3f789e",
+   "flags": {}
+  },
+  {
+   "id": 5,
+   "title": "OUTPUT 二采",
+   "bounding": [
+    -1285.457275390625,
+    95,
+    448.5476989746094,
+    1204.188232421875
+   ],
+   "color": "#3f789e",
+   "flags": {}
+  },
+  {
+   "id": 6,
+   "title": "二采高清",
+   "bounding": [
+    689.4245903658328,
+    -1167.696889775852,
+    1275,
+    645
+   ],
+   "color": "#3f789e",
+   "flags": {}
+  },
+  {
+   "id": 8,
+   "title": "OUTPUT 一采",
+   "bounding": [
+    -820.9467163085938,
+    95.21157836914062,
+    445.6512756347656,
+    1205.46630859375
+   ],
+   "color": "#3f789e",
+   "flags": {}
+  },
+  {
+   "id": 9,
+   "title": "武打lora",
+   "bounding": [
+    -1669.1601872678548,
+    -1152.4740525108703,
+    620.236328125,
+    439.2560729980469
+   ],
+   "color": "#3f789e",
+   "flags": {}
+  }
+ ],
+ "config": {},
+ "extra": {
+  "links_added_by_ue": [],
+  "KKvideo_latentpreview": false,
+  "0246.VERSION": [
+   0,
+   0,
+   4
+  ],
+  "VHS_latentpreview": false,
+  "ds": {
+   "scale": 0.9229599817707549,
+   "offset": [
+    -250.9056214431448,
+    1519.4432933580028
+   ]
+  },
+  "VHS_KeepIntermediate": true,
+  "gradientNodeSettings": {
+   "45": {
+    "titleTextAlign": "left",
+    "collapseButtonColor": "#05d9e8",
+    "gradientColors": [
+     "#1c3045",
+     "to right"
+    ],
+    "bgGradientColors": [
+     "#1c3045"
+    ],
+    "enableTitleGradient": false,
+    "titleGradientDirection": "to bottom",
+    "borderRadius": 8,
+    "fontSize": 14,
+    "titleGradientColors": [],
+    "bgGradientDirection": "to right",
+    "fontColor": "#ffffff",
+    "titleTextY": 0
+   }
+  },
+  "xzgGroups": {},
+  "ue_links": [],
+  "VHS_MetadataImage": true,
+  "KKvideo_latentpreviewrate": 0,
+  "pixaromaGroups": [],
+  "VHS_latentpreviewrate": 0,
+  "frontendVersion": "1.49.6"
+ },
+ "version": 0.4
+}

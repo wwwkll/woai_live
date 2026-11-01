@@ -1,13 +1,11 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 type Row = Record<string, any>
 const props = defineProps<{api:(path:string,method?:string,data?:any)=>Promise<any>}>()
 const platforms = [{id:'bilibili',name:'B站'},{id:'douyin',name:'抖音'}]
 const inputs=ref<Row>({}), outputs=ref<Row>({}), states=ref<Row>({}), records=ref<Row[]>([])
 const error=ref(''), notice=ref(''), busy=ref(false), kind=ref('gift'), filter=ref(''), page=ref(1), more=ref(false)
 const labels:Row={disconnected:'未连接',connecting:'连接中',connected:'接收中',reconnecting:'重连中',failed:'失败'}
-let timer:ReturnType<typeof setInterval>|undefined
-let polling=false
 async function run(action:()=>Promise<void>) {
   if(busy.value)return
   busy.value=true;error.value='';notice.value=''
@@ -33,14 +31,13 @@ async function command(id:string,action:string) {await props.api(`/live-inputs/$
 onMounted(()=>run(async()=>{
   const [live,stream]=await Promise.all([props.api('/live-inputs'),props.api('/streaming/settings')])
   inputs.value=live.settings;outputs.value=stream;await refresh()
-  timer=setInterval(async()=>{if(polling||busy.value)return;polling=true;try{await refresh()}catch(e){error.value=e instanceof Error?e.message:String(e)}finally{polling=false}},2000)
 }))
-onUnmounted(()=>{if(timer)clearInterval(timer)})
 </script>
 
 <template>
   <section>
     <p class="error" v-if="error">{{error}}</p><p v-if="notice">{{notice}}</p>
+    <div class="toolbar"><button :disabled="busy" @click="run(refresh)">刷新状态</button></div>
     <p>接收、生成会话、推流分别控制。礼物只展示和记录，不调用模型、不自动感谢。接收连接不代表平台已开播。</p>
     <article v-for="p in platforms" :key="p.id" class="panel">
       <h2>{{p.name}} · 弹幕与礼物接收</h2>

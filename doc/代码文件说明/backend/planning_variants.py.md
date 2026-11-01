@@ -1,8 +1,10 @@
-# planning_variants.py
+# planning_variants.py - 管理多提示词迁移、编辑删除及文字一致性检查修复
 
 代码路径：`backend/planning_variants.py`。适用版本：v0.5，2026-10-27。
 
-保存同策划多个提示词，按旧版及任务快照原文迁移、解析成品来源并管理文字一致性检查。依据v0.5多提示词与一致性检查需求/方案。ensure/selected/link_prompt是Planning和ComfyQueue使用的来源入口；edit接收version/content，保存旧卡片、仅修改指定提示词，重置检查。fingerprint覆盖公共Script与全部提示词id/content/revision，不含视频数量。
+保存同策划多个提示词，按旧版及任务快照原文迁移、解析成品来源、管理文字一致性检查，并删除无关联视频的提示词。依据v0.5多提示词与一致性检查需求/方案。ensure/selected/link_prompt是Planning和ComfyQueue使用的来源入口；edit接收version/content，保存旧卡片、仅修改指定提示词，重置检查。fingerprint覆盖公共Script与全部提示词id/content/revision，不含视频数量。
+
+linked_videos按与ComfyQueue相同的link_prompt口径统计某提示词仍关联、未移除的视频，旧记录缺少prompt_version_id时按script_revision来源解析；remove要求服务锁与事务，校验版本、废弃状态、在途生成、至少保留一条和视频为空，再保存旧版本、移除目标提示词并把新首条正文同步到script.prompt。
 
 start_check接收version/repair并冻结模板、卡片与配置来源，run_check最多执行检查、仅修复失败id、独立复检三个阶段；校验id完整唯一、修复范围与H3时长，最终核对指纹后一次写入。模拟模式标明不做真实语义判断，网络/结构失败不重试或保存半成品。原文模板只在本次请求尾部追加CHECK_INSTRUCTION，凭据从Vault取用，不写日志。
 

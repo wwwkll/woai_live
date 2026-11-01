@@ -1,4 +1,4 @@
-# AssetChecks.vue
+# AssetChecks.vue - 只读展示单个素材上传、转码、白平衡、首尾等八项检查状态
 
 代码路径：`frontend-admin/src/AssetChecks.vue`。适用v0.5。依据[视频素材交互与统一处理需求](../../../版本/v0.5/业务需求/视频素材交互与统一处理需求.md)。
 

@@ -28,7 +28,7 @@ def defaults(id):
         return '直播回复与动作编排', LIVE_SYSTEM, PROMPT_VERSION
     if id == 'planning':
         from .planning import SYSTEM
-        return '素材策划助手', SYSTEM, 'v0.5-planning-14-prompt-context'
+        return '素材策划助手', SYSTEM, 'v0.5-planning-15-idle-breathing'
     raise ValueError('提示词模块不存在')
 
 
@@ -37,9 +37,10 @@ def current(db, id):
     row = db.get(Entity, 'prompt:' + id)
     active_content = row.data['content'] if row else content
     if id == 'planning':
-        from .planning_prompt import (STABILITY_PROTOCOL, EMOTION_PROTOCOL, VARIANT_PROTOCOL,
-                                      PAGE_INDEX_PROTOCOL, SILENT_AUDIO_PROTOCOL, PROMPT_CONTEXT_PROTOCOL)
-        for protocol in (STABILITY_PROTOCOL, EMOTION_PROTOCOL, VARIANT_PROTOCOL,
+        from .planning_prompt import (STABILITY_PROTOCOL, IDLE_BREATHING_PROTOCOL, EMOTION_PROTOCOL,
+                                      VARIANT_PROTOCOL, PAGE_INDEX_PROTOCOL, SILENT_AUDIO_PROTOCOL,
+                                      PROMPT_CONTEXT_PROTOCOL)
+        for protocol in (STABILITY_PROTOCOL, IDLE_BREATHING_PROTOCOL, EMOTION_PROTOCOL, VARIANT_PROTOCOL,
                          PAGE_INDEX_PROTOCOL, SILENT_AUDIO_PROTOCOL, PROMPT_CONTEXT_PROTOCOL):
             if protocol.strip() not in active_content:
                 active_content += '\n\n' + protocol

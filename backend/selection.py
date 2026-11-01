@@ -5,6 +5,8 @@ from .video_groups import group_key
 
 DEFAULT_WEIGHTS = {'group': {'llm': 60.0, 'freshness': 25.0, 'duration': 15.0},
                    'video': {'llm': 60.0, 'freshness': 25.0, 'duration': 15.0}}
+# 待机呼吸本来就是高频插播片段：近期惩罚更轻、累计次数衰减更慢，允许连续选中。
+BREATH_FRESHNESS = {'recent_last': .9, 'recent_near': .97, 'count_factor': .25}
 
 
 def duration_fit(asset, target):
@@ -26,7 +28,11 @@ def weighted_scores(metrics, weights):
             'total': sum(metrics[key] * normalized[key] for key in metrics)}
 
 
-def freshness(id, count, recent):
+def freshness(id, count, recent, purpose=None):
+    if purpose == 'idle_breath':
+        penalty = (BREATH_FRESHNESS['recent_last'] if recent and id == recent[-1]
+                   else BREATH_FRESHNESS['recent_near'] if id in recent[-3:] else 1.0)
+        return penalty / (1 + BREATH_FRESHNESS['count_factor'] * count)
     penalty = .5 if recent and id == recent[-1] else .85 if id in recent[-3:] else 1.0
     return penalty / (1 + count)
 
@@ -62,8 +68,9 @@ def choose_grouped(options, assets, usage, recent, rng, cost=None, *, target=Non
     # 后续增加维度时，在此提供同为0～1的指标并扩展配置校验/UI；所有指标进入同一加权入口。
     group_scores = {}
     for id, values in groups.items():
+        purpose = next((a.get('purpose') for a in values if a.get('purpose')), None)
         metrics = {'llm': max(llm_score(a) if llm_score else 1.0 for a in values),
-                   'freshness': freshness(id, group_counts[id], recent_groups),
+                   'freshness': freshness(id, group_counts[id], recent_groups, purpose),
                    'duration': max(duration_fit(a, target) for a in values)}
         group_scores[id] = weighted_scores(metrics, weights['group'])
     eligible_groups = [id for id in groups if any(a['id'] in preferred_ids for a in groups[id])]
@@ -77,7 +84,7 @@ def choose_grouped(options, assets, usage, recent, rng, cost=None, *, target=Non
     video_scores = {}
     for asset in groups[selected_group]:
         metrics = {'llm': llm_score(asset) if llm_score else 1.0,
-                   'freshness': freshness(asset['id'], counts[asset['id']], recent),
+                   'freshness': freshness(asset['id'], counts[asset['id']], recent, asset.get('purpose')),
                    'duration': duration_fit(asset, target)}
         video_scores[asset['id']] = weighted_scores(metrics, weights['video'])
     eligible = [a for a in groups[selected_group] if a['id'] in preferred_ids]

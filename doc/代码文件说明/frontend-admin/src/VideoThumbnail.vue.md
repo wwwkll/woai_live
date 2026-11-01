@@ -1,4 +1,4 @@
-# VideoThumbnail.vue
+# VideoThumbnail.vue - 从本地视频对象读取首帧，生成方形JPEG缩略图供列表展示
 
 代码路径：`frontend-admin/src/VideoThumbnail.vue`。适用版本：v0.5，2026-10-27。
 

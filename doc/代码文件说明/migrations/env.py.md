@@ -1,4 +1,4 @@
-# env.py
+# env.py - Alembic迁移环境，用本项目数据库连接执行事务迁移
 
 代码路径：`migrations/env.py`。适用业务版本：v0.5（MVP）。涉及媒体时协议版本为1.0。
 

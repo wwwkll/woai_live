@@ -1,4 +1,4 @@
-# AvatarImages.vue
+# AvatarImages.vue - 按人物加载人设图列表，支持多选逐张上传并即时保存
 
 代码路径：frontend-admin/src/AvatarImages.vue。适用版本v0.5，开发实现。依据：[人物人设图上传需求](../../../版本/v0.5/业务需求/人物人设图上传需求.md)。
 

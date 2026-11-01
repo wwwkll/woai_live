@@ -7,6 +7,7 @@ import math
 import os
 import shutil
 import tempfile
+import threading
 import wave
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -24,6 +25,28 @@ from .speech_repair import SpeechRepairError
 from .media import probe
 from .source_audio import attach_playback_audio
 from .mimo_tts import validate_voice
+
+
+_probe_cache, _probe_lock = {}, threading.Lock()
+
+
+def cached_probe(path):
+    """同一文件未变化时复用已读取的媒体参数，避免每句重新打开全部素材。"""
+    try:
+        status = os.stat(path)
+        signature = (status.st_mtime_ns, status.st_size)
+    except OSError:
+        return probe(path)
+    with _probe_lock:
+        entry = _probe_cache.get(str(path))
+        if entry and entry[0] == signature:
+            return dict(entry[1])
+    metadata = probe(path)
+    with _probe_lock:
+        if len(_probe_cache) >= 1024:
+            _probe_cache.clear()
+        _probe_cache[str(path)] = (signature, dict(metadata))
+    return dict(metadata)
 
 
 @contextmanager
@@ -276,7 +299,7 @@ def prepare_performance(request, snapshot, assets, pools, tts, store, cancelled,
     for asset in assets:
         if not asset.get('enabled') or not asset.get('object'):
             continue
-        metadata = probe(store.path(media_object(asset)['key']))
+        metadata = cached_probe(store.path(media_object(asset)['key']))
         start = asset.get('trim_start', 0)
         end = min(asset.get('trim_end') or metadata['source_duration'], metadata['source_duration'])
         if end <= start:

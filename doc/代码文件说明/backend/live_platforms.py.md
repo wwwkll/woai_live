@@ -1,4 +1,4 @@
-# live_platforms.py
+# live_platforms.py - 接收B站与抖音直播事件，去重分流弹幕和礼物
 
 代码路径：`backend/live_platforms.py`。适用版本：v0.5当前增量F01。状态：已实现接收核心、B站官方适配和抖音本地事件桥；真实平台未验收。
 

@@ -5,11 +5,13 @@ import json
 import random
 import sys
 import time
+import traceback
 import uuid
 import wave
 import hashlib
 from collections import deque
 import tempfile
+import threading
 from pathlib import Path
 from urllib.parse import quote
 from PySide6.QtCore import QObject, Property, Signal, Slot, QTimer, QUrl, QByteArray, Qt
@@ -33,6 +35,16 @@ from . import overlay as overlay_style
 
 IDLE_POSE_SECONDS = 60  # 同一姿态连续待机时长上限，达到后优先换到可返回的相邻姿态
 IDLE_POSE_RUNS = 20  # 同一姿态连续待机片段数上限，与时长上限先到者生效
+IDLE_BREATH_SECONDS = 10  # 连续待机呼吸累计时长，达到后插一段同姿态普通待机再继续呼吸
+
+
+def log_workbench(text):
+    """把工作台异常与断线原因写入诊断日志，供现场排查。"""
+    try:
+        with (ROOT / 'logs/workbench-errors.log').open('a', encoding='utf-8') as fh:
+            fh.write('%s %s\n' % (time.strftime('%Y-%m-%d %H:%M:%S'), text))
+    except OSError:
+        pass
 
 
 class Frames(QQuickImageProvider):
@@ -48,6 +60,7 @@ class Frames(QQuickImageProvider):
 
 class Bridge(QObject):
     changed = Signal()
+    frameChanged = Signal()
     sent = Signal()
     mayClose = Signal()
     avatarsChanged = Signal()
@@ -78,6 +91,11 @@ class Bridge(QObject):
         self.close_requested = False
         self.frame_id = 0
         self.last_ack = 0
+        self.ui_beat = time.monotonic()
+        self.beat_timer = QTimer(self)
+        self.beat_timer.setInterval(200)
+        self.beat_timer.timeout.connect(self.beat)
+        self.beat_timer.start()
         self.test_result = '{}'
         self.recent = []
         self.detail_result = '{}'
@@ -123,6 +141,7 @@ class Bridge(QObject):
         self.idle_use = {}
         self.idle_pose_runs = 0
         self.idle_pose_seconds = 0.0
+        self.idle_breath_seconds = 0.0
         self.idle_started = None
         self.pending_media = None
         self.next_media = None
@@ -149,11 +168,26 @@ class Bridge(QObject):
 
     @Property(str, notify=changed)
     def statusJson(self):
-        return json.dumps({**self.state, 'error': self.error, 'connected': self.connection,
+        # 只序列化界面实际使用的字段；素材标签、待机片段等大块数据留在Python侧，
+        # 避免播放时每帧重建十几万字节状态并让QML重复解析。
+        return json.dumps({'session': self.state.get('session'), 'current': self.state.get('current'),
+                           'next': self.state.get('next'), 'avatar': self.state.get('avatar') or {},
+                           'queues': self.state.get('queues') or {}, 'overlay': self.state.get('overlay', ''),
+                           'error': self.error, 'runtime_error': self.state.get('runtime_error'),
+                           'task_error': self.state.get('task_error'), 'simulation': self.state.get('simulation'),
+                           'connected': self.connection,
                            'media_warning': self.media_warning,
-                           'pending': self.pending, 'frame_id': self.frame_id, 'messages':self.recent,
+                           'pending': self.pending, 'messages':self.recent,
                            'live': self.live_panel, 'streaming': {**self.stream_output.status(), 'pending': self.stream_pending},
                            'playback_queue': self.playback_queue()}, ensure_ascii=False)
+
+    @Property(int, notify=frameChanged)
+    def frameId(self):
+        return self.frame_id
+
+    @Slot()
+    def beat(self):
+        self.ui_beat = time.monotonic()
 
     def playback_queue(self):
         """播放队列：当前与待播视频标注口型、待机或衔接，避免把等待误认为卡住。"""
@@ -294,7 +328,8 @@ class Bridge(QObject):
         request = QNetworkRequest(QUrl('http://127.0.0.1:8765/api' + path))
         request.setRawHeader(b'x-control-token', self.token.encode())
         request.setRawHeader(b'Content-Type', b'application/json')
-        request.setTransferTimeout(5000)
+        if not single_read:
+            request.setTransferTimeout(5000)
         if key:
             request.setRawHeader(b'Idempotency-Key', key.encode())
         payload = QByteArray(json.dumps(data).encode()) if data is not None else QByteArray()
@@ -313,7 +348,16 @@ class Bridge(QObject):
                     on_error()
                     return
                 if not code or code in (401, 403):
-                    self.control_lost('控制连接或令牌已失效，正在重新同步')
+                    log_workbench('status/no-code path=%s code=%s net=%s' % (path, code, reply.errorString()))
+                    if single_read:
+                        self.control_lost('控制连接或令牌已失效，正在重新同步')
+                    else:
+                        # 单次消费确认或待机上报超时只影响本次请求；连接健康由状态读取判断，
+                        # 不能因为一次POST超时就停播并把正在播放的回复判成断线。
+                        self.error = '控制请求超时，已忽略本次'
+                        if method != 'GET':
+                            self.pending = False
+                        self.changed.emit()
                     return
                 if reply.error() != QNetworkReply.NetworkError.NoError or not code or code >= 400:
                     if path == '/playback/ack' and code == 409:
@@ -328,6 +372,14 @@ class Bridge(QObject):
                 if callback:
                     callback(result)
             except Exception as exc:
+                try:
+                    with (ROOT / 'logs/workbench-errors.log').open('a', encoding='utf-8') as fh:
+                        fh.write('===== %s %s code=%s net=%s\n'
+                                 % (time.strftime('%Y-%m-%d %H:%M:%S'), path, code, reply.errorString()))
+                        traceback.print_exc(file=fh)
+                except OSError:
+                    pass
+                log_workbench('request-failed path=%s exc=%r' % (path, exc))
                 if on_error:
                     on_error()
                     return
@@ -348,6 +400,7 @@ class Bridge(QObject):
         reply.finished.connect(finish)
 
     def control_lost(self, reason):
+        log_workbench('control_lost %s\n%s' % (reason, ''.join(traceback.format_stack(limit=8))))
         self.stopStreaming()
         self.request_generation += 1
         self.connection = False
@@ -386,7 +439,8 @@ class Bridge(QObject):
 
     def update(self, state):
         self.state = state
-        delay = polling_interval(state.get('session'), bool(state.get('current') or state.get('next')))
+        # 状态包包含全部素材与队列信息；按不低于0.2秒的节拍拉取，兼顾接续速度与控制服务负载。
+        delay = max(.2, polling_interval(state.get('session'), bool(state.get('current') or state.get('next'))))
         self.timer.setInterval(round(delay * 1000))
         self.retry_delay = .25
         # 未开播时定期刷新可选数字人；开播后只显示会话冻结的人物。
@@ -515,6 +569,7 @@ class Bridge(QObject):
                 self.idle_recent, self.idle_use = [], {}
                 self.idle_pose_runs = 0
                 self.idle_pose_seconds = 0.0
+                self.idle_breath_seconds = 0.0
                 self.idle_pose = session.get('cursor')
             if not self.idle_clip:
                 self.start_idle()
@@ -533,6 +588,7 @@ class Bridge(QObject):
             self.idle_recent, self.idle_use = [], {}
             self.idle_pose_runs = 0
             self.idle_pose_seconds = 0.0
+            self.idle_breath_seconds = 0.0
             self.loading = False
             self.idle_pose = session['cursor']
         self.player.start_session((self.state.get('session') or {}).get('id'))
@@ -854,6 +910,7 @@ class Bridge(QObject):
         self.idle_clip = None
         self.idle_pose_runs = 0
         self.idle_pose_seconds = 0.0
+        self.idle_breath_seconds = 0.0
         self.video_mode = 'task'
         self.video.open(path)
 
@@ -901,6 +958,7 @@ class Bridge(QObject):
         self.idle_started = None
         self.idle_pose_runs = 0
         self.idle_pose_seconds = 0.0
+        self.idle_breath_seconds = 0.0
         self.video_mode = 'task'
         old.stop()
         self.opening_media = None
@@ -1033,6 +1091,8 @@ class Bridge(QObject):
                         and (self.idle_pose_seconds >= IDLE_POSE_SECONDS
                              or self.idle_pose_runs >= IDLE_POSE_RUNS))
         preferred = self.state.get('initial_idle')
+        bridging = bool(self.pending_media or self.staged_video is not None or self.next_ready
+                        or self.state.get('current') or self.state.get('next'))
         if target_options:
             options = target_options
         elif rotating:
@@ -1042,19 +1102,25 @@ class Bridge(QObject):
             if quiet:
                 options = quiet
         else:
+            matched = []
             if preferred and not recent:
                 # 会话开始时优先播放后台选择的初始待机动作，之后仍按实时避重编排。
                 matched = [c for c in options if c['id'] == preferred or group_key(c) == preferred]
                 if matched:
                     options = matched
+            if not matched and not bridging:
+                breath = [c for c in options if c.get('purpose') == 'idle_breath']
+                other = [c for c in options if c.get('purpose') != 'idle_breath' and c['start'] == c['end']]
+                if breath and other:
+                    # 呼吸块连续约10秒后插一段同姿态普通待机，再继续呼吸；换姿态仍由60秒上限决定。
+                    options = (breath if getattr(self, 'idle_breath_seconds', 0.0) < IDLE_BREATH_SECONDS
+                               else other)
             # 稳定待机仍是偏好；最近已经用过的稳定片段不再阻挡合法过渡，否则单一姿态会永久循环。
             stable = [c for c in options if c['start'] == c['end']]
             unseen = [c for c in stable if c['id'] not in recent]
             if unseen:
                 options = unseen
         # 同一套两层避重规则用于待机和说话；最短过渡只在同等避重条件下优先。
-        bridging = bool(self.pending_media or self.staged_video is not None or self.next_ready
-                        or self.state.get('current') or self.state.get('next'))
         usage = dict((self.state.get('session') or {}).get('usage', {}))
         for id, count in self.idle_use.items():
             usage[id] = max(usage.get(id, 0), count)
@@ -1119,6 +1185,10 @@ class Bridge(QObject):
                 self.idle_pose_runs = self.idle_pose_runs + 1 if clip['end'] == self.idle_pose else 0
                 self.idle_pose_seconds = (self.idle_pose_seconds + clip['duration']
                                           if clip['end'] == self.idle_pose else 0.0)
+                # 呼吸块内累计；普通待机或过渡插入后清零，形成“呼吸10秒→普通待机→再呼吸”。
+                self.idle_breath_seconds = (self.idle_breath_seconds + clip['duration']
+                                            if clip.get('purpose') == 'idle_breath'
+                                            and clip['end'] == self.idle_pose else 0.0)
                 # 姿态在片段完整播放后由 video_tick 更新，避免过渡中断时提前换姿态。
                 if self.connection:
                     self.request('/playback/idle', 'POST', {'epoch': self.epoch, 'asset_id': clip['id'],
@@ -1335,6 +1405,7 @@ class Bridge(QObject):
         self.frames.image = QImage(pixels, width, height, QImage.Format_ARGB32).copy()
         self.ring.release(descriptor)
         self.frame_id += 1
+        self.frameChanged.emit()
 
     @Property(str, notify=changed)
     def overlayStyleJson(self):
@@ -1396,6 +1467,8 @@ class Bridge(QObject):
                 self.request('/playback/ack', 'POST', {'epoch': session['epoch'], 'task_id': current['id'],
                              'played_pts': absolute, 'clock_quality': quality, 'chunk_index': view['chunk_index'],
                              'buffering': self.player.buffering, 'player_state': player_state})
+                # 状态快照按确认节拍刷新；画面单独走frameId，避免每20ms重建整份状态阻塞界面线程。
+                self.changed.emit()
             if pts == p['end_pts']:
                 self.idle_pose = p['end']
                 self.stream_active = None
@@ -1407,7 +1480,6 @@ class Bridge(QObject):
                     # Player.tick在本次progress返回后才释放旧句，切换延后一个事件循环。
                     QTimer.singleShot(0, lambda: self.update_stream(self.state['current'])
                                       if (self.state.get('current') or {}).get('id') == self.stream_id else None)
-            self.changed.emit()
             return
         # 本地画面按消费位置更新，服务端按同一位置更新叠加。
         if current['plan']['speech_start'] <= pts < current['plan']['speech_end'] and self.state.get('avatar', {}).get('overlay', True):
@@ -1419,7 +1491,7 @@ class Bridge(QObject):
             self.last_ack = time.monotonic()
             self.request('/playback/ack', 'POST', {'epoch': session['epoch'], 'task_id': current['id'],
                          'played_pts': pts, 'clock_quality': quality})
-        self.changed.emit()
+            self.changed.emit()
 
     @Slot(str)
     def fail(self, reason):
@@ -1570,6 +1642,23 @@ def run(args):
         bridge.close()
         return 1
     bridge.mayClose.connect(app.quit)
+    if os.environ.get('WOAI_WORKBENCH_LAG_LOG', '1') == '1':
+        # 卡顿诊断：独立线程监视界面心跳，界面线程被阻塞超过1.5秒时导出全部线程栈。
+        import faulthandler
+        lag_path = ROOT / 'logs/workbench-lag.log'
+        lag_path.parent.mkdir(parents=True, exist_ok=True)
+        lag_file = lag_path.open('a', buffering=1)
+
+        def watch_lag():
+            while True:
+                time.sleep(0.5)
+                lag = time.monotonic() - bridge.ui_beat
+                if lag > 1.5:
+                    lag_file.write('===== %s 界面阻塞 %.1f 秒 =====\n'
+                                   % (time.strftime('%Y-%m-%d %H:%M:%S'), lag))
+                    faulthandler.dump_traceback(file=lag_file)
+                    time.sleep(1.0)
+        threading.Thread(target=watch_lag, daemon=True).start()
     activation = serve_activation(ROOT, engine.rootObjects()[0], app)
     if args.smoke_test:
         QTimer.singleShot(1500, app.quit)

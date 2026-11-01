@@ -46,6 +46,8 @@ def test_discard_cancels_waiting_atomically_and_restore_needs_no_confirm(client,
     url = '/api/planning/cards/' + card['id']
     response = client.post(url + '/state', json={'version': card['version'], 'action': 'discard'})
     assert response.status_code == 200
+    # 测试客户端不启动队列后台循环，人工触发一次快照重建以核对取消结果。
+    queue.cache_dirty = True
     assert queue.snapshot()['version'] > before and not queue.snapshot()['queued']
     assert queue.current_data(first)['status'] == 'cancelled'
     hidden = client.get('/api/planning/cards', params={'avatar_id': 'avatar', 'exclude_discarded': True}).json()

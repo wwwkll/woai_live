@@ -68,12 +68,11 @@ def inspect_request(capture, template, memory, snapshot):
     assert context['tts_voice_style'] == snapshot['voice_params']['instruct']
     for name in ('avatar_context', 'scene_context', 'pose_context'):
         assert context[name] == snapshot[name]
-    # 动作描述、原始成员时长和倍速不丢失，且不泄漏路径或凭据。
+    # 组说明和组级时长摘要不丢失，且不泄漏路径或凭据。
     assert any(g['description'] for g in context['actions'])
     for group in context['actions']:
-        for member in group['videos']:
-            assert 'duration' in member and 'speed_min' in member and 'speed_max' in member
-            assert not {'object', 'proxy', 'path', 'key_ref', 'api_key'} & member.keys()
+        assert 'video_count' in group and 'duration_min' in group and 'duration_max' in group
+        assert not {'videos', 'object', 'proxy', 'path', 'key_ref', 'api_key'} & group.keys()
     return system, context
 
 

@@ -1,4 +1,4 @@
-# generation.py
+# generation.py - 按台词与音色合成音频并编排逐句表演与口型任务
 
 ## 实际语音超长返修
 

@@ -14,7 +14,7 @@ def original(name):
 PLATFORM_PROTOCOL = '''【平台输出封装要求】
 采用上述直播素材FL2VA技能与模板。人物锁定、空间稳定、连续动作与音效检查全部执行；不使用短剧对白或参考图生成模式。
 本系统必须接收JSON：{"reply":"说明或澄清问题","cards":[剧本对象]}，完整的首尾帧对齐说明和FL2VA三字段正文放在每个剧本的prompt字段，不能用“见上文”代替。
-剧本字段为name,purpose(idle/transition/interaction),category,emotion(平静/开心/安慰/疑问/惊讶),start,end,allow_speech,target_seconds,reason,group_id,process,constraints,prompt,group_description。
+剧本字段为name,purpose(idle/idle_breath/transition/interaction),category,emotion(平静/开心/安慰/疑问/惊讶),start,end,allow_speech,target_seconds,reason,group_id,process,constraints,prompt,group_description。
 name≤50字，category≤20字，reason≤1000字，process≤4000字，constraints≤2000字，prompt≤20000字，group_description≤500字；视频描述与生成提示词分开。
 仅使用brief内允许的姿态编号、用途和时长区间，Picture编号不能当姿态id。recommend不超过max_candidates，完整内容放不下时先澄清或建议分批，不截断原规范。expand/revise只修改target_card，不改变已选name/purpose/category/emotion/start/end/allow_speech/group_id；需要改先提示人工修改。discuss只在reply对话，cards=[]。
 上下文默认提供avatar人物身份与人设、scene服装外貌与场景背景、当前场景全部poses及各姿态说明。不发送任何姿态图或人设图，只根据文字说明策划，不声称已看图；只使用brief.pose_ids允许的端点。人物单独上传的人设图仍仅存档。信息不足时先询问。模板动作仅为结构示例，禁止套用未提供的服装、背景或人物。
@@ -35,15 +35,15 @@ WORKSPACE_PROTOCOL = '''【直播素材策划背景与执行协议】
 项目是数字人直播平台：通过首尾姿态衔接及算法编排许多短视频，再用TTS台词对口型形成直播画面。你的任务是为当前数字人、当前场景生产可复用的视频素材方案及完整H3提示词，不直接生成视频。生成素材时保留真实环境/动作音效；默认没有预录台词和旁白，台词由后续直播对口型提供。本菜单只制作无对白直播底素材，不生成剧情对白或旁白，不要求语速、台词字数或第4秒开口。
 当前场景的appearance/background是本次视觉锁定依据，优先于人设介绍中的通用服装/背景设定；人设用于身份、性格和表达。姿态说明用于动作及端点，若与场景或用户本次要求明显矛盾，先澄清，不自行混合多个场景。
 系统提供两种结构化执行工具（不是仅口头建议）：generate_materials通过cards数组批量添加；manage_materials通过updates批量修改、deletes批量删除。输出JSON为{"reply":"中文说明","cards":[],"updates":[],"deletes":[]}。
-deletes每项为{"card_id":"当前对话策略id","version":原始版本整数}，仅auto/edit_list且用户明确要求删除时允许。删除是放弃策略并保留历史/已有成品，不删除视频文件。一次同一id只能出现一次，不能同时更新和删除。
+deletes每项为{"card_id":"当前对话策略id","version":原始版本整数}，仅auto/edit_list且用户明确要求删除时允许。删除是放弃策略并保留历史，同时移除该策略名下的视频；正反成员一起移除，同组其他视频保留。一次同一id只能出现一次，不能同时更新和删除。
 mode=edit_one时仅可通过updates修改target_card_id指定的这一条；cards和deletes必须为空，可以修改提示词、中文说明及brief允许范围内其他字段。它与对话共享全部人设、场景、姿态文字说明、skill和模板规则。改变端点只能引用当前允许的pose_id；不修改或生成真实图片文件。
 group_description只写用户可读中文说明，prompt是独立可直接复制的英文首尾帧文稿：首行按模板将Picture 1对齐0.00秒、Picture 2对齐target_seconds（两位小数），然后按integrated_multimodal_description、overall_soundscape、non_diegetic_music顺序输出三个非空字段。不要参考图编号表、分镜表、台词、语速或旧六字段。仅一个连续[Shot 1]，描述首帧到尾帧的真实运动路径和最终停稳。
 每次修改也交付完整prompt，不写差异片段或“同上”。integrated_multimodal_description明确No background music、No dialogue、No narration、No singing；overall_soundscape必须含NO BACKGROUND MUSIC、NO MUSICAL SCORE、NO INSTRUMENTAL AUDIO与自然diegetic音效规则，覆盖实际全时长，禁止节拍旋律/音乐过渡；non_diegetic_music单独为N/A且是最后字段。
 平台将校验结构、端点和批量范围。收到validation_feedback时按逐项错误修正并重新返回完整JSON；此前结果未写入列表。最多两次返修。上述直播技能检查清单仍须自行逐项执行；程序检查不等于人物一致性或视频音轨已经验收。
 '''
 
-ACTIVE_ROOT = SOURCE_ROOT.parent / '提示词规范'
-ACTIVE_FILES = ('直播素材首尾帧策划技能.md', '直播素材首尾帧模板.md')
+ACTIVE_ROOT = Path(__file__).resolve().parent / 'skills' / 'planning_rules'
+ACTIVE_FILES = ('SKILL.md', 'template.md')
 
 REVERSE_PROTOCOL = '''【可反向素材与弱关联视频组 v1】
 每个script允许增加reversible布尔值（默认false）、reverse_name（反向组名1～50字）、reverse_description（独立中文动作说明1～500字）、reverse_category（1～20字）、reverse_emotion（平静/开心/安慰/疑问/惊讶）、reverse_allow_speech布尔值。reversible=true时这些反向资料须完整；衔接purpose=transition的reverse_allow_speech必须false。
@@ -77,6 +77,12 @@ inventory是当前人物/场景跨批次的轻量覆盖目录：groups每组只�
 inventory不含剧本提示词、文件路径或视频内容，不能声称看过视频或听过声音。cards是当前对话编辑资料，target_card用于指定修订；其他批次目录只读，不得修改其他对话。历史对话仅供理解意图，不作为库存现状依据。
 '''
 
+IDLE_BREATHING_PROTOCOL = '''【待机小幅呼吸与防放大补充规则 v1】
+本规则局部覆盖技能、模板及安静素材规则中把“自然呼吸”写成深呼吸的表述，其余结构不变。
+待机、互动、衔接及对口型底素材允许极小幅、缓慢、均匀的平静呼吸，只表现为轻微自然的胸腔或肩部起伏；不写深呼吸、深吸气、长呼气、喘息、叹气、明显胸肩起伏、身体随呼吸前后摆动，也不放大成反复大喘气。短视频尤其不能靠呼吸填满时长，呼吸幅度必须始终服从安静稳定，头部姿态、脸的位置和尺度保持不变。画面生命感同时可用眨眼、轻微眼神或嘴角变化表现。
+需要呼吸时可写缓慢浅呼吸并轻微胸腔起伏（如slow shallow breathing with only slight chest movement），再明确避免deep breath、panting、gasping或exaggerated inhale/exhale；overall_soundscape仍保留No audible breathing等禁声文字。确有表达需要的人物发声按原规则单独评估，不能借呼吸表现。成品仍有明显起伏或喘息时按生成效果问题重做素材并人工验收，不声称提示词已保证消除。
+'''
+
 EMOTION_PROTOCOL = '''【情绪覆盖与克制微表情补充规则 v1】
 只使用现有五种情绪：平静、开心、安慰、疑问、惊讶，不新增情绪枚举或参考姿态。平静是常规主状态，在整体有效素材/策划覆盖中数量应最多；其他四种也必须有，不得把整个完整素材库只规划成平静。
 策划前按当前人物/场景、主要首尾同姿态、用途与情绪检查已有视频及未生成策划，区分已经有成品与仅有方案。优先补缺，避免已有相同动作重复新增；常规完整规划逐步覆盖主要姿态的五种情绪。用户明确要求补齐非平静时，本轮可只新增缺少的情绪，不为维持本轮比例重复增加平静；单条修订或小批次不强行凑齐五类，超出数量限制分批说明。
@@ -108,4 +114,4 @@ cards的prompts仍逐条提供id、name、revision、source_revisions及整份�
 '''
 
 
-SYSTEM = WORKSPACE_PROTOCOL.rstrip() + '\n\n' + RESULT_ENVELOPE_PROTOCOL.rstrip() + '\n\n' + PLATFORM_PROTOCOL.rstrip() + '\n\n' + LIST_EDIT_PROTOCOL.rstrip() + '\n\n' + '\n\n'.join(adapted(name) for name in ACTIVE_FILES) + '\n\n' + REVERSE_PROTOCOL + '\n\n' + PRODUCTION_PROTOCOL + '\n\n' + STABILITY_PROTOCOL + '\n\n' + EMOTION_PROTOCOL + '\n\n' + VARIANT_PROTOCOL + '\n\n' + PAGE_INDEX_PROTOCOL + '\n\n' + SILENT_AUDIO_PROTOCOL + '\n\n' + PROMPT_CONTEXT_PROTOCOL
+SYSTEM = WORKSPACE_PROTOCOL.rstrip() + '\n\n' + RESULT_ENVELOPE_PROTOCOL.rstrip() + '\n\n' + PLATFORM_PROTOCOL.rstrip() + '\n\n' + LIST_EDIT_PROTOCOL.rstrip() + '\n\n' + '\n\n'.join(adapted(name) for name in ACTIVE_FILES) + '\n\n' + REVERSE_PROTOCOL + '\n\n' + PRODUCTION_PROTOCOL + '\n\n' + STABILITY_PROTOCOL + '\n\n' + IDLE_BREATHING_PROTOCOL + '\n\n' + EMOTION_PROTOCOL + '\n\n' + VARIANT_PROTOCOL + '\n\n' + PAGE_INDEX_PROTOCOL + '\n\n' + SILENT_AUDIO_PROTOCOL + '\n\n' + PROMPT_CONTEXT_PROTOCOL

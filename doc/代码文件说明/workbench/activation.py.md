@@ -1,4 +1,4 @@
-# activation.py
+# activation.py - 经本机套接字把已运行的工作台窗口激活并置前
 
 代码路径：`workbench/activation.py`。适用版本：v0.5。状态：开发实现。
 

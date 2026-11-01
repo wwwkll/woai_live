@@ -1,4 +1,4 @@
-# source_audio.py
+# source_audio.py - 从原片解码音效，按时间线叠加TTS并发布播放音轨
 
 代码路径：`backend/source_audio.py`。适用版本：v0.5；开发实现。
 

@@ -1,4 +1,4 @@
-# musetalk.py
+# musetalk.py - 封装MuseTalk口型推理内核与按索引取帧的有界帧提供器
 
 代码路径：`model_workers/musetalk.py`。适用业务版本：v0.5（MVP）。涉及媒体时协议版本为1.0。
 

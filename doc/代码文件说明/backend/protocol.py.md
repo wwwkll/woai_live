@@ -1,4 +1,4 @@
-# protocol.py
+# protocol.py - 定义本地媒体控制封包、共享内存环和消费时钟校验
 
 代码路径：`backend/protocol.py`。适用业务版本：v0.5（MVP）。涉及媒体时协议版本为1.0。
 

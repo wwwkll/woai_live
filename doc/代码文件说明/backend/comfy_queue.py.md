@@ -1,4 +1,16 @@
-# comfy_queue.py
+# comfy_queue.py - 调度ComfyUI视频生成，负责入队、冻结、回收与故障恢复
+
+## 内存快照与活动任务对账（2026-11-01）
+
+`snapshot()` 改为只读内存缓存：启动、`tick()`、`change()`、入队、编辑、暂停/继续、重试回收等写入点把 `cache_dirty` 置位，下一次查询才重建；同一版本被反复查询时不再访问数据库。新增 `active_job` 保存当前任务的内存副本，新增 `session_dirty` 与 `notify_change()`：控制服务会话变化时要求下一轮完整调度；其余时间若任务处于 `submitting/unknown/running`，`loop` 每 `poll_seconds` 只经 `check_remote→watch` 核对 ComfyUI `/queue`、`/history`，状态不变不读写数据库。队列空闲时仍无限等待 `wake`。`monitor_loop` 用内存 `live` 判断直播/短剧占用，GPU 采样只在 `running_target` 存在时进行，不再每轮查库。`health` 增加 `ws_connected/ws_error`，推送断线只记录并每秒重连，不改业务状态。新增 `POST /api/comfyui/queue/refresh` 供页面手动刷新：只核对当前活动任务并返回最新快照，不派发新任务。
+
+## 空闲队列与GPU监控（2026-10-31）
+
+队列线程新增 `wake` 事件：入队、编辑、暂停/继续和会话变化主动唤醒；队列空闲时只等待事件，不设置超时，因此空闲不访问数据库也不访问远端。新增 `ws_listen` 订阅 ComfyUI `/ws` 推送，只有 `execution_success`、`execution_error`、`execution_interrupted` 才唤醒队列；短剧队列通过 `push_hooks` 同时被唤醒。WebSocket 连接必须使用提交时相同的 `client_id`（`woai-offline-generation`），否则 ComfyUI 的完成事件只发给提交客户端，队列收不到。推送仍可能断线或发给其他客户端，因此存在活动任务时 `wake.wait` 使用 `poll_seconds` 作为超时，定时对账远端 `/queue` 与 `/history`，避免一直停在生成中；任务结束后清空活动标记，恢复纯事件等待。GPU 监控线程在 `running_target` 为空时也不访问数据库，只等待 `monitor_wake`。`snapshot()` 的头像和场景名改为一次批量读取，避免每个历史任务重复查同一条记录。
+
+## 与短剧生成互斥（2026-10-31）
+
+`live_active()` 除直播会话外，也检查 `drama_job` 是否有活动任务；短剧任务排队、提交、运行或回收时，直播队列暂停派发并停止 GPU 采样，避免同一台机器同时跑两个重任务。`snapshot()` 新增 `deferred_for_drama`，`deferred_for_live` 仍只表示直播。短剧队列通过 `drama_active()` 复用同一判定，直播原有任务模型和恢复流程不变。
 
 ## 当前多提示词行为（2026-10-27）
 
@@ -21,7 +33,7 @@ entities的comfy_queue保存全局顺序和暂停原因，comfy_job保存冻结�
 
 initialize恢复状态，后台串行线程只在enabled且background时启动；GPU独立线程不等待HTTP。shutdown设置stop，等待两线程退出，main随后关闭数据库。未知回执按预存UUID对账，不自动重发；已开始任务不重新开放次数编辑。当前用户Web远端队列非空时等待。离线任务不拦开播；live_active在tick、prepare/submit_next、collect导入、取消/重启、监控与HTTP故障恢复处检查活动会话，期间暂缓本地推进并重置GPU窗口。已提交任务不强制停止，下载中开播保留collecting，结束后继续回收且不自动启用。snapshot.deferred_for_live为动态字段，不改写用户暂停状态。
 
-单剧本上传一次双图，建立冻结参考图的Planning导入批次，每次回收后推进计数，每次提交生成独立随机种子，其他编码输入保持以尝试复用缓存；提交前持久化noise_seeds并与prompt_id关联，回收结果保存实际种子映射。旧历史seed_offset仍可读取，不用于新任务。207二采成品以稳定ID进入Service.import_item，回收失败只重试下载，原批次/版本与auto_enable=false保持。已采用/启用仍走既有人工检查。
+单剧本上传一次双图，建立冻结参考图的Planning导入批次，每次回收后推进计数，每次提交生成独立随机种子，其他编码输入保持以尝试复用缓存；提交前持久化noise_seeds并与prompt_id关联，回收结果保存实际种子映射。旧历史seed_offset仍可读取，不用于新任务。207二采成品以稳定ID进入Service.import_item，文件名和子目录完全取ComfyUI history返回值，子目录中的Windows反斜杠先统一为URL分隔符；监控阶段未留存输出时按prompt_id再取一次，回收失败只重试下载，原批次/版本与auto_enable=false保持。已采用/启用仍走既有人工检查。
 
 OOM按异常类型或独立GPU窗口区分确认/疑似，保存样本并写comfy事件。按ID取消、等待、校验独占队列及进程身份、隐藏重启、等待服务就绪，成功后跳过当前剧本剩余次数。恢复失败暂停，不无限重启；历史丢失可人工skip-unknown，运行或存在历史时不允许跳过。日志与具体限制见方案。
 

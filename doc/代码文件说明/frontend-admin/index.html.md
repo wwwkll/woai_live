@@ -1,4 +1,4 @@
-# index.html
+# index.html - 后台HTML入口，声明编码、挂载点并加载main.ts
 
 代码路径：`frontend-admin/index.html`。适用业务版本：v0.5（MVP）。涉及媒体时协议版本为1.0。
 

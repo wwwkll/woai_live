@@ -1,4 +1,8 @@
-# AssetUpdateQueue.vue
+# AssetUpdateQueue.vue - 提供素材统一更新队列入口，提交批量请求并展示进度与失败
+
+## 改为手动刷新（2026-10-31）
+
+不再在挂载后自动轮询：打开页面只查询一次，之后由用户点击“刷新”或执行队列操作后重新读取。避免空闲页面持续访问 MySQL。后端事件和队列状态仍由 `asset_updates` 维护。
 
 代码路径：`frontend-admin/src/AssetUpdateQueue.vue`。适用v0.5，依据[素材统一更新队列需求](../../../版本/v0.5/业务需求/素材统一更新队列需求.md)。
 

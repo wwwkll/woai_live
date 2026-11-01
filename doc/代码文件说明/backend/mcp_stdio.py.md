@@ -1,10 +1,10 @@
-# backend/mcp_stdio.py
+# mcp_stdio.py - 提供MCP stdio桥，转发策划查询写入并回传结果
 
 ## 路径与职责
 
 素材策划 MCP 的 stdio 桥。作为第三方 agent 启动的子进程，只负责 MCP JSON-RPC 协议、工具清单和 HTTP 转发；不监听端口、不读写数据库，业务规则全部在 `backend/mcp_api.py`。
 
-对应需求：[素材策划MCP接口需求](../../版本/v0.5/业务需求/素材策划MCP接口需求.md)（修订 16）。
+对应需求：[素材策划MCP接口需求](../../版本/v0.5/业务需求/素材策划MCP接口需求.md)（修订 20）。
 
 ## 启动方式
 
@@ -16,9 +16,9 @@ python -m backend.mcp_stdio [--config 配置路径]
 
 ## 主要结构
 
-- `QUERY_SCHEMA` / `WRITE_SCHEMA`：两个工具的输入 JSON Schema，`additionalProperties=false`。
-- `TOOLS`：固定两个工具，`query_materials`（`readOnlyHint=true`）与 `write_materials`（`readOnlyHint=false`）。
-- `Bridge`：按配置拼出 `http://127.0.0.1:<port>`，先用 `GET /api/bootstrap` 取本地控制令牌，再带 `x-control-token` 调 `/api/mcp/query` 或 `/api/mcp/write`。
+- `SKILL_SCHEMA` / `QUERY_SCHEMA` / `WRITE_SCHEMA`：三个工具的输入 JSON Schema，`additionalProperties=false`；`skill` 只有可选 `skill_id`。`QUERY_SCHEMA` 的 `action` 包含 `grep`，并声明 `keywords`/`q`、`mode`、`regex`、`case_sensitive`、`context_lines`、`resources`、`limit`/`offset` 及人物/场景/批次/策略精确筛选。`WRITE_SCHEMA` 的 `action` 包含 `add_prompt` 和 `delete_prompt`，并声明最多 10 条的 `prompts` 字符串数组用于追加多提示词；删除提示词复用 `card_id`、`prompt_id`、`expected_version` 等已有字段。
+- `TOOLS`：固定三个工具，`skill`（`readOnlyHint=true`）、`query_materials`（`readOnlyHint=true`）与 `write_materials`（`readOnlyHint=false`）。
+- `Bridge`：按配置拼出 `http://127.0.0.1:<port>`，先用 `GET /api/bootstrap` 取本地控制令牌，再带 `x-control-token` 按工具名分别调 `/api/mcp/skill`、`/api/mcp/query` 或 `/api/mcp/write`。
 - `handle(bridge, message)`：处理 `initialize`、`notifications/initialized`、`ping`、`tools/list`、`tools/call`；未知方法返回 JSON-RPC `-32601`。
 - `main()`：逐行读取 stdin 的 JSON-RPC，结果写回 stdout，每行一个 JSON 对象。
 
@@ -36,7 +36,8 @@ python -m backend.mcp_stdio [--config 配置路径]
 
 ## 验证
 
-- `tests/test_mcp_api.py::test_stdio_protocol_exposes_two_tools` 验证 `initialize`、`tools/list` 只暴露两个工具，以及未知方法返回 `-32601`。
+- `tests/test_mcp_api.py::test_stdio_protocol_exposes_three_tools` 验证 `initialize`、`tools/list` 只暴露三个工具，以及未知方法返回 `-32601`。
+- `tests/test_mcp_api.py::test_skill_tool_catalog_and_detail` 覆盖经控制服务的两级技能读取；stdio 桥本身只透传参数。
 
 ## 尚未验证
 

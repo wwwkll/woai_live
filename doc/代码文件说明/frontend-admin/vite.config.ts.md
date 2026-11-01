@@ -1,4 +1,4 @@
-# vite.config.ts
+# vite.config.ts - 配置Vue插件、构建输出及开发期api到8765的本地代理
 
 代码路径：`frontend-admin/vite.config.ts`。适用业务版本：v0.5（MVP）。涉及媒体时协议版本为1.0。
 

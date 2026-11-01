@@ -5,7 +5,7 @@ import httpx
 import pytest
 
 from backend.action_catalog import build_catalog
-from backend.adapters import DeepSeek, ContextBudgetError, validate_decision, SYSTEM
+from backend.adapters import DeepSeek, ContextBudgetError, validate_decision, decision_messages, SYSTEM
 from backend.choreography import plan
 from backend.config import load, validate
 from backend.database import Entity
@@ -38,26 +38,47 @@ def catalog_assets():
                  description=('完整介绍' * 50) + str(i)) for i in range(35)]
 
 
-def test_full_catalog_keeps_all_groups_members_and_group_description():
+def test_group_catalog_skips_invalid_members_and_keeps_group_description():
     assets = catalog_assets()
-    assets += [edge('another', group_id='g0', name='同组另一条', description='独有的第二段介绍',
-                    object={'url': 'private'}, proxy={'key': 'private'}, enabled=False),
+    assets += [edge('disabled', group_id='g0', name='同组已停用', description='独有的第二段介绍',
+                    object={'url': 'private'}, proxy={'key': 'private'}, enabled=False, duration=5),
+               edge('unavailable', group_id='g0', name='同组未就绪', status='unavailable', duration=6),
+               edge('silent', group_id='g0', name='同组无声', duration=4, allow_speech=False,
+                    has_original_audio=True, original_audio_source='manual',
+                    original_audio_types=['environment']),
+               edge('broken', group_id='broken', name='只有无效素材', enabled=False, duration=7),
                edge('transition', group_id='t', purpose='transition', description='衔接介绍')]
     original = copy.deepcopy(assets)
     groups = build_catalog(assets)
     assert len(groups) == 36
-    videos = {v['id']: v for g in groups for v in g['videos']}
-    assert len(videos) == 37
-    assert 'description' not in videos['34']
+    assert not any('videos' in group for group in groups)
+    assert 'broken' not in {group['id'] for group in groups}
+    g0 = next(g for g in groups if g['id'] == 'g0')
+    assert g0['description'] == assets[0]['description']
+    assert g0['video_count'] == 2
+    assert (g0['duration_min'], g0['duration_max']) == (2, 4)
+    assert (g0['speaking_duration_min'], g0['speaking_duration_max']) == (2, 2)
+    assert (g0['silent_duration_min'], g0['silent_duration_max']) == (2, 4)
+    assert g0['has_original_audio'] is True and g0['original_audio_confirmed'] is True
+    assert g0['original_audio_types'] == ['environment']
     assert next(g for g in groups if g['id'] == 'g34')['description'] == assets[34]['description']
-    assert next(g for g in groups if g['id'] == 'g0')['description'] == assets[0]['description']
-    assert next(g for g in groups if g['id'] == 't')['description'] == '衔接介绍'
-    assert not videos['another']['reply_selectable'] and not videos['transition']['reply_selectable']
-    assert len(next(g for g in groups if g['id'] == 'g0')['videos']) == 2
+    transition = next(g for g in groups if g['id'] == 't')
+    assert transition['description'] == '衔接介绍' and transition['silent_selectable']
+    assert not transition['reply_selectable']
     assert 'private' not in json.dumps(groups) and assets == original
 
 
-def test_accepted_task_freezes_full_current_avatar_catalog(client):
+def test_legacy_saved_prompt_gets_group_catalog_rule_once():
+    snapshot = {'persona': '人设', 'memory_rounds': 0, 'actions': [{'id': 'g', 'video_count': 1}],
+                'llm_input_budget_bytes': 100000, 'llm_system_prompt': '旧保存模板，videos列出成员'}
+    messages = decision_messages('你好', snapshot, [])
+    assert '旧保存模板' in messages[0]['content']
+    assert messages[0]['content'].count('【组级动作目录】') == 1
+    snapshot['llm_system_prompt'] = SYSTEM
+    assert '【组级动作目录】' not in decision_messages('你好', snapshot, [])[0]['content']
+
+
+def test_accepted_task_freezes_current_avatar_group_catalog(client):
     started(client)
     with client.service.db.transaction() as db:
         for i, asset in enumerate(catalog_assets()):
@@ -70,15 +91,16 @@ def test_accepted_task_freezes_full_current_avatar_catalog(client):
     task = ready_task(client)
     snapshot = task['snapshot']
     assert snapshot['action_catalog_version'] == 2
-    videos = {v['id']: v for g in snapshot['actions'] for v in g['videos']}
-    assert len(videos) == 36
-    assert 'foreign-video' not in videos and 'removed-video' not in videos
-    assert 'description' not in videos['full-34']
-    assert next(g for g in snapshot['actions'] if 'full-34' in [v['id'] for v in g['videos']])['description'].endswith('34')
+    assert not any('videos' in g for g in snapshot['actions'])
+    assert len(snapshot['actions']) == 36
+    assert all('foreign' not in g['description'] and '已删除' not in g['description']
+               for g in snapshot['actions'])
+    full34 = next(g for g in snapshot['actions'] if g['description'].endswith('34'))
+    assert full34['video_count'] == 1
     with client.service.db.transaction() as db:
         asset = db.get(Entity, 'full-34')
         client.service.db.change(asset, {**asset.data, 'description': '新介绍'})
-    assert next(g for g in snapshot['actions'] if 'full-34' in [v['id'] for v in g['videos']])['description'] != '新介绍'
+    assert full34['description'] != '新介绍'
 
 
 @pytest.mark.parametrize('action', [{'group_id': 'g34'}, {'category': '挥手'}])
@@ -109,7 +131,7 @@ def test_budget_includes_full_catalog_and_playing_without_http_or_silent_truncat
     monkeypatch.setattr(httpx, 'Client', lambda *a, **k: pytest.fail('预算超限不应调用网络'))
     catalog = build_catalog(catalog_assets())
     snapshot = {'persona': '', 'memory_rounds': 3, 'actions': catalog, 'llm_input_budget_bytes': 8192}
-    with pytest.raises(ContextBudgetError, match='完整视频目录'):
+    with pytest.raises(ContextBudgetError, match='当前人物动作目录.*字节'):
         DeepSeek('http://test', 'model', 'key').decide('你好', snapshot, [])
     assert len(snapshot['actions']) == 35
     with pytest.raises(ContextBudgetError):
@@ -134,7 +156,7 @@ def test_budget_drops_old_complete_memory_but_retains_full_directory(monkeypatch
 
 def test_budget_failure_not_retried_or_followed_by_tts(client, monkeypatch):
     started(client)
-    def fail(*args): raise ContextBudgetError('完整视频目录超过预算')
+    def fail(*args): raise ContextBudgetError('当前人物动作目录超过预算')
     monkeypatch.setattr(client.service.mock, 'decide', fail)
     send(client)
     client.service.tick()
@@ -146,7 +168,7 @@ def test_budget_failure_not_retried_or_followed_by_tts(client, monkeypatch):
             if tasks and tasks[0].status == 'failed':
                 calls = client.service.db.list(db, 'model_call')
                 assert len(calls) == 1 and calls[0].data['error_code'] == 'CONTEXT_BUDGET_EXCEEDED'
-                assert '完整视频目录' in tasks[0].data['error']
+                assert '当前人物动作目录' in tasks[0].data['error']
                 return
         time.sleep(.02)
     pytest.fail('预算失败未明确终止任务')

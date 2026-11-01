@@ -1,4 +1,4 @@
-# 0002_timestamp_precision.py
+# 0002_timestamp_precision.py - 把实体与事件时间戳改为双精度浮点以保留秒级差异
 
 代码路径：`migrations/versions/0002_timestamp_precision.py`。适用业务版本v0.5，数据库修订0002，前置0001。
 

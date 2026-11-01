@@ -1,4 +1,4 @@
-# qwen.py
+# qwen.py - 封装Qwen3-TTS内核，按情绪指令生成单句语音音频
 
 代码路径：`model_workers/qwen.py`。适用业务版本：v0.5（MVP）。涉及媒体时协议版本为1.0。
 

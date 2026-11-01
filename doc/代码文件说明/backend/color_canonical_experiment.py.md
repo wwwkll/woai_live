@@ -1,4 +1,4 @@
-# backend/color_canonical_experiment.py
+# color_canonical_experiment.py - 离线比较多种跨片白平衡映射并输出对照报告
 
 代码路径：`backend/color_canonical_experiment.py`。适用业务版本：v0.5离线实验，不接入生产校色。
 

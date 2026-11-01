@@ -1,4 +1,4 @@
-# endpoint_policy.py
+# endpoint_policy.py - 校验素材首尾姿态与参考来源并生成可信端点标记
 
 代码路径：`backend/endpoint_policy.py`。适用v0.5，依据[首尾帧来源信任与识别优化](../../版本/v0.5/技术方案/首尾帧来源信任与识别优化.md)。已开发，不声称视觉验收。
 

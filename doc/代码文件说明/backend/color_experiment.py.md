@@ -1,4 +1,4 @@
-# backend/color_experiment.py
+# color_experiment.py - 离线对比多种白平衡候选算法并输出残差指标
 
 ## 职责
 

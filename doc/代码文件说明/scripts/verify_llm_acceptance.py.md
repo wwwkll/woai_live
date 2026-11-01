@@ -1,4 +1,4 @@
-# verify_llm_acceptance.py
+# verify_llm_acceptance.py - 用虚构人物与隔离库验收真实大模型的文字编排链路
 
 代码路径：scripts/verify_llm_acceptance.py。适用v0.5直播及策划的真实文字接口验收。
 

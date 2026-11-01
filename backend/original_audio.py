@@ -50,8 +50,8 @@ def permission(asset, overlaps_tts):
         return False, '无原声或未确认'
     if info['original_audio_source'] != 'manual':
         return False, '声音仅为推断，尚未确认'
-    if asset.get('purpose') in ('idle', 'transition'):
-        return False, '待机/衔接默认关闭原声'
+    if asset.get('purpose') in ('idle', 'idle_breath', 'transition'):
+        return False, '待机/待机呼吸/衔接默认关闭原声'
     kinds = set(info['original_audio_types'])
     if not kinds or 'other' in kinds:
         return False, '声音类型未明确'

@@ -77,6 +77,7 @@ class AssetUpdates:
                         'requested_total': len(rows), 'processed': accepted, 'failed': [], 'skipped': skipped,
                         'queued': True}
             db.add(Receipt(scope='asset_updates', key=key, result={'request': copy.deepcopy(request), 'response': response}))
+            service.material_wake.set()
             return response
 
     @staticmethod
@@ -249,6 +250,7 @@ class AssetUpdates:
                         self.stops.add(job.data['asset_id'])
                         service.db.change(job, {**job.data, 'cancel_requested_at': time.time()}, 'cancelling')
             service.db.event(db, 'asset.update_queue_control', {'action': action, 'all': all_jobs, 'job_ids': changed})
+            service.material_wake.set()
             return {'ok': True, 'changed': changed, 'paused': control.data.get('paused', False)}
 
     def fail(self, asset_id, error):

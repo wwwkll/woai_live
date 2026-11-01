@@ -1,4 +1,4 @@
-# backfill_original_audio.py
+# backfill_original_audio.py - 停播后为历史素材补齐原声元数据的命令行工具
 
 代码路径：`scripts/backfill_original_audio.py`。适用版本：v0.5。状态：开发实现。
 

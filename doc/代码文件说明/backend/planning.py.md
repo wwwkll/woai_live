@@ -1,4 +1,8 @@
-# planning.py
+# planning.py - 管理策划批次、模型多轮对话、剧本修订和成品回收
+
+## 待机呼吸用途（2026-10-31）
+
+`PURPOSE`与`Brief.purposes`默认值加入`idle_breath`；模拟候选在该用途下保持首尾同姿态并默认`allow_speech=false`。Script校验、返修、上传归组与多提示词流程沿用原结构，不新增字段。`validate_script`把`idle`视为包含`idle_breath`，旧批次只登记idle时也能写入呼吸卡片；`initialize`用`migrate_purposes`给缺少`purpose_glossary_version`的旧批次补登`idle_breath`并写版本2，已迁移批次不再自动追加，保留显式排除。新建/修改批次写版本2。
 
 ## 上下文提示词去重（2026-10-27）
 
@@ -50,7 +54,7 @@ Script增加reversible及reverse_name/description/category/emotion/allow_speech�
 
 ## 当前直播首尾帧适配（2026-10-25）
 
-运行规范改为doc/公共/提示词规范/直播素材首尾帧策划技能.md及配套模板，旧短剧原文只保留追溯。默认版本planning-06-live-fl2va；不传图片，所有底素材无对白/旁白/演唱，allow_speech仅控制后续直播对口型。首行明确Picture 1=0.00秒首帧、Picture 2=实际总时长尾帧，三个字段为integrated_multimodal_description、overall_soundscape、non_diegetic_music，不再要求分镜表/语速/六字段。校验顺序、时间一致、两个端点、单一Shot 1、锁定与无对白/禁乐标记，保留最多两次返修。旧脚本不自动改写；导出复核新格式，附generation_mode=FL2VA及frame_inputs两个角色槽位，同一姿态也保留首尾两个槽位。该说明覆盖下文旧原文注入/六字段约定。对应专项测试与前端构建验证，真实H3效果待人工验收。
+运行规范改为backend/skills/planning_rules/SKILL.md及同目录template.md，旧短剧原文只保留追溯。默认版本planning-06-live-fl2va；不传图片，所有底素材无对白/旁白/演唱，allow_speech仅控制后续直播对口型。首行明确Picture 1=0.00秒首帧、Picture 2=实际总时长尾帧，三个字段为integrated_multimodal_description、overall_soundscape、non_diegetic_music，不再要求分镜表/语速/六字段。校验顺序、时间一致、两个端点、单一Shot 1、锁定与无对白/禁乐标记，保留最多两次返修。旧脚本不自动改写；导出复核新格式，附generation_mode=FL2VA及frame_inputs两个角色槽位，同一姿态也保留首尾两个槽位。该说明覆盖下文旧原文注入/六字段约定。对应专项测试与前端构建验证，真实H3效果待人工验收。
 
 ## 当前场景与策划增量（2026-10-24）
 
@@ -124,7 +128,7 @@ Script含预期原声字段。record_upload、initialize/backfill_audio通过生
 
 主策划接纳时生成同人物/同场景reference_catalog，冻结跨批次只读目录及version。run绑定PlanningReader，只在planning_tools_enabled默认true时给该模型实例启用工具；模拟不读、不调用模型，false沿用单次structured。工具总轮数/次数、正文累计预算及原校验返修共用任务总期限；读取追踪写job.tool_reads及attempt，实际发送消息存prompt_messages；最终写入仍受原current cards/模式/版本/当前批次约束。未改自定义模板、默认正文或跨批次数据；仅运行时追加只读协议。
 
-依据当前v0.5[日志与轮询方案](../../版本/v0.5/技术方案/运行日志与轮询优化方案.md)及[策划工具方案](../../版本/v0.5/技术方案/策划多轮文稿读取方案.md)。隔离回归及专项验证，真实MySQL写入量、供应商function支持和目标机长时效果待验收。
+依据当前v0.5[日志与轮询方案](../../版本/v0.5/技术方案/运行日志与轮询优化方案.md)及[策划工具方案](../../版本/v0.5/技术方案/策划多轮文稿读取方案.md)。隔离回归及专项验证，MySQL无运行日志写入的现场确认、供应商function支持和目标机长时效果待验收。
 
 ## 逐轮模拟复核（2026-10-28）
 
@@ -136,3 +140,7 @@ H3返修将Reader的已加入后续请求的成功完整正文放入request_cont
 普通策划references/current_refs及全姿态文字上下文拒绝／排除chain_only关键帧，inventory不展示专用组。防止仅前端隐藏后仍被模型或历史参考绕过；现有策划正文和生产流程不重写。
 
 依据：[视频链方案](../../版本/v0.5/技术方案/视频链方案.md)。开发专项与隔离回归见当前版本实施状态；真实模型、真实人物接缝及目标机持续运行仍需验收。
+
+## 删除策略同时移除视频（2026-11-01）
+
+`discard`在取消等待任务后读取该策略的`planning_asset`关联，经`Service.reverse_pair`展开正反成员并调用`remove_assets`；同组其他视频不受影响。任一视频不满足活动会话或兜底回路保护时整次事务回滚，策略保持原状。人工废弃、恢复按钮和模型`deletes`共用该入口；恢复策略只恢复策划文字，不恢复已删除视频。等待任务取消后唤醒生成队列重建快照。

@@ -1,4 +1,4 @@
-# streaming.py
+# streaming.py - 把合成画面与PCM编码并推流到直播平台的输出器
 
 代码路径：`workbench/streaming.py`。适用版本：v0.5当前增量F10。状态：开发实现及本机RTMP验证，真实平台/长时同步待验收。
 

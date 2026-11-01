@@ -1,4 +1,4 @@
-# pose_matching.py
+# pose_matching.py - 对比视频首尾帧与姿态图，给出姿态候选和相似分
 
 代码路径：`backend/pose_matching.py`。适用版本：v0.5（MVP），状态：已实现轻量辅助建议，真实生成素材效果未验收。
 

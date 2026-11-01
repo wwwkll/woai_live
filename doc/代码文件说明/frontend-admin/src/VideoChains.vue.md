@@ -1,4 +1,4 @@
-# 视频链管理组件
+# VideoChains.vue - 按人物场景管理视频链节点顺序、组资格并试编排时间线
 
 代码路径：`frontend-admin/src/VideoChains.vue`。适用v0.5。独立菜单按已认可HTML原型接入正式API，不保留示例数据或模拟成功。
 

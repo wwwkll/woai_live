@@ -274,8 +274,5 @@ def test_reverse_eligibility_tracks_live_counterpart_and_deletion(client, tmp_pa
         'description': '不可从反向产物再次生成', 'category': '回落', 'emotions': ['平静']})
     assert invalid.status_code == 409
     assert client.delete('/api/assets/'+reverse_id).status_code == 200
-    assert listed(forward['id'])['can_reverse'] is True
-    recreated = request('after-delete')
-    assert recreated.status_code == 200, recreated.text
-    assert recreated.json()['id'] != reverse_id
-    assert listed(forward['id'])['can_reverse'] is False
+    remaining = {a['id'] for a in client.get('/api/assets').json()['items']}
+    assert forward['id'] not in remaining and reverse_id not in remaining

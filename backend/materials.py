@@ -449,7 +449,23 @@ class Materials:
                         end_reference=(self.store.path(color['end_reference']['key']) if color.get('end_reference') else None))
                         report = {**report, **{k: v for k, v in checked.items() if k != 'usable'}}
                         if not checked['usable']:
-                            raise ValueError('编码后白平衡复检未通过，未发布新代理')
+                            # 带上全部实测指标，失败时能直接看出卡在哪一条阈值。
+                            metrics = [
+                                '中位偏差 %.2f' % float(checked.get('encoded_delta_e76') or 0),
+                                '95分位 %.2f' % float(checked.get('encoded_p95') or 0),
+                                '编码误差 %.2f' % float(checked.get('encoding_error_p95') or 0),
+                                '无效帧 %.0f%%' % (float(checked.get('encoded_invalid_ratio') or 0) * 100),
+                            ]
+                            if 'encoded_region_p95_max' in checked:
+                                metrics.append('分区95分位 %.2f'
+                                               % float(checked['encoded_region_p95_max']))
+                            for side, item in (checked.get('encoded_endpoint_checks') or {}).items():
+                                label = {'start': '首', 'end': '尾'}.get(side, side)
+                                metrics.append('%s帧色差 %.2f/限 %.2f' % (
+                                    label, float(item.get('after_delta_e76') or 0),
+                                    float(item.get('limit') or 0)))
+                            raise ValueError('编码后白平衡复检未通过（'
+                                             + '、'.join(metrics) + '），未发布新代理')
                         steps['white_balance'] = {'state': 'ready', 'verified': True}
                     progress('store_proxy')
                     with proxy_path.open('rb') as handle:

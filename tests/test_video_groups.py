@@ -10,7 +10,7 @@ from alembic.operations import Operations
 
 from backend.choreography import plan
 from backend.database import Entity, VideoGroup
-from backend.selection import choose_grouped, duration_fit, DEFAULT_WEIGHTS
+from backend.selection import choose_grouped, duration_fit, freshness, DEFAULT_WEIGHTS
 from backend.video_groups import singleton_id
 from test_core import client, edge, seed, started, ready_task, send, ack
 
@@ -62,6 +62,16 @@ def test_custom_weights_change_winner_and_trace_is_reproducible():
     assert selected['id'] == 'fit'
     assert trace['group_scores']['g2']['total'] == 1
     assert (selected, trace) == pick(assets, llm_score=llm_score, target=2, scoring=weights)
+
+
+def test_idle_breath_freshness_decays_slower_and_allows_repeats():
+    # 待机呼吸被连续选中后仍保留明显高于普通待机的避重分，但累计次数仍会缓慢衰减。
+    assert freshness('breath', 1, ['breath'], 'idle_breath') > freshness('idle', 1, ['idle'], 'idle')
+    assert freshness('breath', 3, ['breath'], 'idle_breath') > freshness('idle', 3, ['idle'], 'idle')
+    assert freshness('breath', 1, ['breath'], 'idle_breath') > freshness('breath', 10, ['breath'], 'idle_breath')
+    # 非呼吸用途继续使用原衰减，不受新曲线影响。
+    assert freshness('idle', 1, ['idle'], 'idle') == .5 / 2
+    assert freshness('other', 1, ['other']) == .5 / 2
 
 
 def test_usage_not_double_counted_with_recent():

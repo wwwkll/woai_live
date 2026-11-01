@@ -1,4 +1,4 @@
-# choreography.py
+# choreography.py - 在素材状态图上规划可达且时长受限的表演时间线
 
 ## 实际语音容量错误
 

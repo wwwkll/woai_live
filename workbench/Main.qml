@@ -58,7 +58,7 @@ ApplicationWindow {
                     Label { text:root.positionEditing ? "拖动框选区域，松开后保存" : ""; color:"#587184" }
                 }
                 Rectangle { Layout.fillWidth:true; Layout.fillHeight:true; color:"#152d3c"; radius:8
-                    Image { id:preview; anchors.fill:parent; fillMode:Image.PreserveAspectFit; cache:false; source:"image://frames/"+root.state.frame_id }
+                    Image { id:preview; anchors.fill:parent; fillMode:Image.PreserveAspectFit; cache:false; source:"image://frames/"+bridge.frameId }
                     Item { id:videoArea; objectName:"overlayVideoArea"; width:preview.paintedWidth; height:preview.paintedHeight; anchors.centerIn:parent
                         Rectangle { visible:root.positionEditing; x:root.overlayRect.x*videoArea.width; y:root.overlayRect.y*videoArea.height
                             width:root.overlayRect.width*videoArea.width; height:root.overlayRect.height*videoArea.height
@@ -132,7 +132,6 @@ ApplicationWindow {
                 Label { textFormat:Text.PlainText; text:root.state.error || root.state.runtime_error || (root.state.connected ? "控制服务已连接" : "控制服务断开，禁止提交和重新开始"); wrapMode:Text.Wrap; color:root.state.error ? "#b23d3d":"#587184"; Layout.fillWidth:true }
                 Label { visible:!!root.state.task_error; textFormat:Text.PlainText; text:root.state.task_error ? "最近回复失败："+root.state.task_error : ""; wrapMode:Text.Wrap; color:"#b23d3d"; Layout.fillWidth:true }
                 Label { visible:!!root.state.media_warning; textFormat:Text.PlainText; text:root.state.media_warning || ""; wrapMode:Text.Wrap; color:"#8a641b"; Layout.fillWidth:true }
-                Label { visible:root.session && (root.session.warnings || []).length > 0; textFormat:Text.PlainText; text:root.session ? "配置预警：" + (root.session.warnings || []).join("；") : ""; wrapMode:Text.Wrap; color:"#8a641b"; Layout.fillWidth:true }
                 GroupBox { title:"最近弹幕 · 点击查看详情"; Layout.fillWidth:true; Layout.fillHeight:true
                     ScrollView { anchors.fill:parent
                         ListView { model:root.state.messages || []; clip:true
@@ -151,7 +150,7 @@ ApplicationWindow {
         }
     }
     Window { id:mirror; visible:false; width:960; height:540; title:"Woai Live · 纯画面"; color:"black"
-        Image { anchors.fill:parent; fillMode:Image.PreserveAspectFit; cache:false; source:mirror.visible ? "image://frames/"+root.state.frame_id : "" }
+        Image { anchors.fill:parent; fillMode:Image.PreserveAspectFit; cache:false; source:mirror.visible ? "image://frames/"+bridge.frameId : "" }
     }
     component StyleNumber: RowLayout {
         required property string caption
@@ -177,7 +176,7 @@ ApplicationWindow {
         onOpened:draft=Object.assign({},root.overlayStyle)
         ColumnLayout { anchors.fill:parent
             Label { text:"预览示例只在此处显示；点击保存后用于最终画面。字号以720像素画布高度为基准。"; wrapMode:Text.Wrap; Layout.fillWidth:true }
-            Image { Layout.fillWidth:true; Layout.preferredHeight:160; fillMode:Image.PreserveAspectFit; cache:false; source:styleDialog.opened ? "image://frames/overlay-sample-"+root.state.frame_id : "" }
+            Image { Layout.fillWidth:true; Layout.preferredHeight:160; fillMode:Image.PreserveAspectFit; cache:false; source:styleDialog.opened ? "image://frames/overlay-sample-"+bridge.frameId : "" }
             ScrollView { Layout.fillWidth:true; Layout.fillHeight:true; clip:true
                 ColumnLayout { width:styleDialog.availableWidth-24; spacing:8
                     RowLayout { Label { text:"字体"; Layout.preferredWidth:130 }

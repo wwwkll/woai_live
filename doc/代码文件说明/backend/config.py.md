@@ -1,4 +1,4 @@
-# config.py
+# config.py - 加载并校验基础设施配置、路径隔离与媒体资源预算
 
 ComfyUI增量：validate调用comfy_runtime.settings核对可选comfyui配置。本机HTTP地址、布尔开关、GPU编号、有限正数监控窗口及启动参数结构非法时拒绝；旧配置缺少该段兼容并默认关闭生成。完整默认值及语义见[队列方案](../../版本/v0.5/技术方案/ComfyUI视频生成队列方案.md)。
 
@@ -31,4 +31,4 @@ validate增加models.llm.planning_timeout_seconds，可省略回退120；必须�
 
 validate新增可选logging.event_index_limit_mb（严格整数8～4096，默认128）和models.llm.planning_tools_enabled（严格布尔，默认true）校验。旧配置缺字段可正常加载；独立本地事件索引不属于业务SQLite部署，不放宽正式业务库MySQL约束。planning_timeout_seconds在主策划多轮及校验返修中作为总期限。
 
-依据当前v0.5[日志与轮询方案](../../版本/v0.5/技术方案/运行日志与轮询优化方案.md)及[策划工具方案](../../版本/v0.5/技术方案/策划多轮文稿读取方案.md)。隔离回归及专项验证，真实MySQL写入量、供应商function支持和目标机长时效果待验收。
+依据当前v0.5[日志与轮询方案](../../版本/v0.5/技术方案/运行日志与轮询优化方案.md)及[策划工具方案](../../版本/v0.5/技术方案/策划多轮文稿读取方案.md)。隔离回归及专项验证，MySQL无运行日志写入的现场确认、供应商function支持和目标机长时效果待验收。

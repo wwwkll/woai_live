@@ -1,4 +1,4 @@
-# alembic.ini
+# alembic.ini - 配置Alembic迁移目录，连接由env.py按配置构造
 
 代码路径：`alembic.ini`。适用业务版本：v0.5（MVP）。涉及媒体时协议版本为1.0。
 

@@ -1,4 +1,4 @@
-# planning_tools.py
+# planning_tools.py - 提供策划只读目录和原生工具，限额读取跨批次文稿
 
 代码路径：backend/planning_tools.py。适用版本：v0.5。状态：开发实现。依据[策划读取方案](../../版本/v0.5/技术方案/策划多轮文稿读取方案.md)。
 

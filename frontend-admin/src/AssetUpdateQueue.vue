@@ -36,7 +36,7 @@ function closeQueue(){
   visible.value=false;openGeneration++;sessionJobs.value=new Set();sessionBatches.value=new Set();submittedBatches=new Set()
   selected.value=[];batchId.value='';notice.value=''
 }
-let alive=false, reading=false, timer:ReturnType<typeof setTimeout>|undefined
+let alive=false, reading=false
 function saveIntent(value:typeof intent.value){intent.value=value;if(value)localStorage.setItem(storageKey,JSON.stringify(value));else localStorage.removeItem(storageKey)}
 async function refresh(){
   if(!alive||reading)return
@@ -101,12 +101,12 @@ async function control(action:string,ids?:string[],all=false){
     selected.value=[];await refresh();emit('changed')
   }catch(e){error.value=e instanceof Error?e.message:String(e)}finally{controlling.value=false}
 }
-function poll(){if(!alive)return;void refresh().finally(()=>{if(alive)timer=setTimeout(poll,visible.value||state.value.counts.running||state.value.counts.cancelling||state.value.counts.queued?1500:6000)})}
+function poll(){if(!alive)return;void refresh()}
 onMounted(()=>{
   try{const saved=JSON.parse(localStorage.getItem(storageKey)||'null');if(saved?.key&&saved?.body)intent.value=saved}catch{localStorage.removeItem(storageKey)}
   alive=true;poll()
 })
-onUnmounted(()=>{alive=false;if(timer)clearTimeout(timer)})
+onUnmounted(()=>{alive=false})
 defineExpose({submit})
 </script>
 

@@ -1,4 +1,16 @@
-# planning_prompt.py
+# planning_prompt.py - 组装策划系统提示词，加载技能原文并追加运行协议
+
+## 待机呼吸用途（2026-10-31）
+
+仅在平台输出协议的剧本字段列举中把purpose扩为idle/idle_breath/transition/interaction；技能正文新增“用途取值与待机呼吸”小节，说明idle_breath的定义、建议时长、静音/双唇闭合约束、平台约10秒呼吸节奏及60秒换姿态，并补充模板填写要点。其余提示词、协议顺序和既有原文保持不变。
+
+## 技能库迁移（2026-10-29）
+
+`ACTIVE_ROOT` 改为 `backend/skills/planning_rules`，`ACTIVE_FILES` 改为 `SKILL.md` 与 `template.md`；策划技能正文不再从 `doc/公共/提示词规范` 读取。MCP 的 `planning_rules` 详情也读取同一目录，避免系统提示词与对外技能副本分叉。`SOURCE_ROOT`（`doc/公共/提示词原文`）仍只用于历史核对，不注入 `SYSTEM`。
+
+## 待机小幅呼吸与防放大（2026-10-29）
+
+新增独立IDLE_BREATHING_PROTOCOL，在STABILITY_PROTOCOL之后注入SYSTEM，并纳入prompts.current的幂等追加列表。协议局部覆盖技能、模板和安静素材规则中把自然呼吸写成深呼吸的表述：待机、互动、衔接及对口型底素材允许极小幅、缓慢、均匀的平静呼吸，仅表现为轻微胸肩起伏；明确排除深呼吸、喘息、叹气和明显起伏，短视频不得用呼吸填充时长，头部姿态与尺度保持稳定。英文示例使用slow shallow breathing with only slight chest movement并限定deep breath/panting/gasping等；音景仍保留No audible breathing。原技能、模板、JSON与三字段结构不变；已保存自定义正文仅在缺失该协议时追加原字末尾。此规则为文字生成约束，实际起伏与喘息仍需生成后人工验收。
 
 ## 提示词正文去重协议（2026-10-27）
 
@@ -27,7 +39,7 @@ SYSTEM最后增加REVERSE_PROTOCOL，说明动作可逆判定、反向元数据�
 
 ## 当前直播首尾帧适配（2026-10-25）
 
-运行规范改为doc/公共/提示词规范/直播素材首尾帧策划技能.md及配套模板，旧短剧原文只保留追溯。默认版本planning-06-live-fl2va；不传图片，所有底素材无对白/旁白/演唱，allow_speech仅控制后续直播对口型。首行明确Picture 1=0.00秒首帧、Picture 2=实际总时长尾帧，三个字段为integrated_multimodal_description、overall_soundscape、non_diegetic_music，不再要求分镜表/语速/六字段。校验顺序、时间一致、两个端点、单一Shot 1、锁定与无对白/禁乐标记，保留最多两次返修。旧脚本不自动改写；导出复核新格式，附generation_mode=FL2VA及frame_inputs两个角色槽位，同一姿态也保留首尾两个槽位。该说明覆盖下文旧原文注入/六字段约定。对应专项测试与前端构建验证，真实H3效果待人工验收。
+运行规范改为backend/skills/planning_rules/SKILL.md及同目录template.md，旧短剧原文只保留追溯。默认版本planning-06-live-fl2va；不传图片，所有底素材无对白/旁白/演唱，allow_speech仅控制后续直播对口型。首行明确Picture 1=0.00秒首帧、Picture 2=实际总时长尾帧，三个字段为integrated_multimodal_description、overall_soundscape、non_diegetic_music，不再要求分镜表/语速/六字段。校验顺序、时间一致、两个端点、单一Shot 1、锁定与无对白/禁乐标记，保留最多两次返修。旧脚本不自动改写；导出复核新格式，附generation_mode=FL2VA及frame_inputs两个角色槽位，同一姿态也保留首尾两个槽位。该说明覆盖下文旧原文注入/六字段约定。对应专项测试与前端构建验证，真实H3效果待人工验收。
 
 ## 当前场景与策划增量（2026-10-24）
 

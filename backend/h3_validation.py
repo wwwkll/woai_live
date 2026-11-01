@@ -54,10 +54,10 @@ def mock_prompt(seconds):
     return f'''First-last-frame alignment: Picture 1 is the first frame at 0.00 seconds; Picture 2 is the last frame at {seconds:.2f} seconds.
 
 integrated_multimodal_description:
-[Shot 1] Live-action simulation only, a single continuous static medium shot. Start in Picture 1. OUTFIT LOCKED and POSITION LOCKED in the established scene while allowing the small head movement. Keep identity, hair, clothing, background, lighting and framing unchanged. The person will gently nod with small amplitude, then gradually settle into the target pose and framing in Picture 2 at {seconds:.2f} seconds. No cuts or teleportation. No dialogue. No narration. No singing. No speaking mouth movements. No background music throughout.
+[Shot 1] Live-action simulation only, a single continuous static medium shot. Start in Picture 1. OUTFIT LOCKED and POSITION LOCKED in the established scene while allowing the small head movement. Keep identity, hair, clothing, background, lighting and framing unchanged. The person breathes slowly and shallowly with only slight chest movement; no deep breath, no panting and no exaggerated inhale or exhale. The person will gently nod with small amplitude, then gradually settle into the target pose and framing in Picture 2 at {seconds:.2f} seconds. No cuts or teleportation. No dialogue. No narration. No singing. No speaking mouth movements. No background music throughout.
 
 overall_soundscape:
-NO BACKGROUND MUSIC. NO MUSICAL SCORE. NO INSTRUMENTAL AUDIO. No rhythmic beats or melodies throughout 0.00-{seconds:.2f} seconds. Only natural diegetic room tone, quiet breathing and clothing movement synchronized with actions. No dialogue. No narration. No singing.
+NO BACKGROUND MUSIC. NO MUSICAL SCORE. NO INSTRUMENTAL AUDIO. No rhythmic beats or melodies throughout 0.00-{seconds:.2f} seconds. Only natural diegetic room tone and quiet clothing movement synchronized with actions. No audible breathing. No dialogue. No narration. No singing.
 
 non_diegetic_music:
 N/A'''

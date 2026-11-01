@@ -22,7 +22,8 @@ export function createApiClient() {
     let value: any
     try { value = await result.json() }
     catch { throw new ApiError('后台返回非JSON结果，请核对服务状态；写入结果尚未确认。') }
-    if (!result.ok) throw new ApiError(errorMessage(value.detail ?? value.runtime_error), result.status)
+    if (!result.ok) throw new ApiError(
+      errorMessage(value.detail ?? value.runtime_error ?? value.error?.message), result.status)
     return value
   }
   async function authFetch(path: string, init: RequestInit = {}) {

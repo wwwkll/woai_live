@@ -1,4 +1,4 @@
-# PromptManager.vue
+# PromptManager.vue - 独立提示词管理页，编辑系统与用户模板、预览及请求记录
 
 ## 反向视频与策划上传（2026-10-25）
 

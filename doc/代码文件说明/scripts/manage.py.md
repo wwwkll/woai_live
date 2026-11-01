@@ -1,4 +1,4 @@
-# manage.py
+# manage.py - 提供迁移、样片、备份恢复与文档校验的项目命令
 
 代码路径：`scripts/manage.py`。适用业务版本：v0.5（MVP）。涉及媒体时协议版本为1.0。
 

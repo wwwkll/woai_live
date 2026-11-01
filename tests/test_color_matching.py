@@ -619,6 +619,8 @@ def test_manual_original_cannot_bypass_invalid_source(client, reference, tmp_pat
 
 def test_batch_actions_ignore_color_diagnostics_and_only_cache_broken_media(client):
     seed(client)
+    client.service.pipeline.put(None)
+    client.service.pipeline_thread.join(timeout=5)
     with client.service.db.transaction() as db:
         row=db.get(Entity,'a')
         row.status='unchecked'
@@ -638,7 +640,7 @@ def test_batch_actions_ignore_color_diagnostics_and_only_cache_broken_media(clie
         row=db.get(Entity,'a')
         client.service.db.change(row,{**row.data,'media_state':'failed','media_failure_stage':'transcode'})
     queued=client.post('/api/assets/batch/cache',json={'q':'a'}).json()
-    assert queued['queued']==['a'] and not queued['skipped'] and not queued['failed']
+    assert queued['queued']==['a'] and not queued['skipped'] and not queued['failed'], queued
 
 
 

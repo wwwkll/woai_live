@@ -1,4 +1,4 @@
-# verify_live.py
+# verify_live.py - 在真实模式创建独占会话、提交问候并校验画面与消费
 
 代码路径：`scripts/verify_live.py`。适用业务版本：v0.5（MVP）。状态：显式真实服务验证脚本。
 

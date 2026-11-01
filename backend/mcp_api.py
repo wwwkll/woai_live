@@ -1,11 +1,10 @@
-"""素材策划 MCP 接口的业务实现；只向本机 MCP 桥提供两个工具入口。
+"""素材策划 MCP 接口的业务实现；向本机 MCP 桥提供技能、查询和写入三个工具入口。
 
-范围：查询批次、策略、历史版本、视频组、视频素材、生成任务、检查任务和策划规则；
+范围：技能清单与详情、查询批次、策略、历史版本、视频组、视频素材、生成任务、检查任务和策划规则；
 写入批次、策略、提示词、状态、检查和生成提交。视频素材、视频组和成品关联只读。
 本模块不监听端口，由 main.py 挂到 /api/mcp 下，仅本机控制服务内部使用。
 """
 import copy
-import hashlib
 import logging
 import secrets
 import threading
@@ -16,7 +15,7 @@ from fastapi import APIRouter
 from pydantic import ValidationError
 
 from . import planning_variants as variants
-from .config import project_path
+from . import skill_library
 from .database import Entity, VideoGroup, uid
 from .h3_validation import errors as h3_errors
 from .planning import Brief, CardAction, CardUpdate, Planning, Script
@@ -30,10 +29,8 @@ MAX_PROMPT_TOTAL = 20000
 MCP_MAX_SECONDS = 7
 GEN_MIN_SECONDS = 2
 TZ = timezone(timedelta(hours=8))
-TOOL_NAMES = ('query_materials', 'write_materials')
+TOOL_NAMES = ('skill', 'query_materials', 'write_materials')
 SKILL_ID = 'planning_rules'
-SKILL_FILES = ('doc/公共/提示词规范/直播素材首尾帧策划技能.md',
-               'doc/公共/提示词规范/直播素材首尾帧模板.md')
 CHECKS = (
     {'code': 'FIRST_LINE_ALIGNMENT',
      'rule': '首行为 Picture 1 首帧 0.00 秒、Picture 2 尾帧等于 target_seconds 且两位小数',
@@ -99,52 +96,45 @@ def preview(text, limit):
     return text if len(text) <= limit else text[:limit] + '…'
 
 
-def rules_content():
-    parts = []
-    for name in SKILL_FILES:
-        path = project_path(name)
-        if path.exists():
-            parts.append(path.read_text('utf-8'))
-    return '\n\n'.join(parts)
+def rules_fingerprint(skill_id=SKILL_ID):
+    return skill_library.detail(skill_id)['digest']
 
 
-def rules_fingerprint():
-    body = rules_content()
-    return hashlib.sha256(body.encode('utf-8')).hexdigest()
-
-
-def rules_version(db):
+def rules_version(db, skill_id=SKILL_ID):
     from .prompts import current
     template = current(db, 'planning')
     return template['prompt_version']
 
 
-def issue_rules_token(db):
-    version = rules_version(db)
-    digest = rules_fingerprint()
+def issue_rules_token(db, skill_id=SKILL_ID, digest=None):
+    version = rules_version(db, skill_id)
+    digest = digest or rules_fingerprint(skill_id)
     token = 'rt_' + secrets.token_urlsafe(24)
     expires = time.time() + RULES_TTL_SECONDS
     with _TOKEN_LOCK:
         for key, value in list(_TOKENS.items()):
             if value['expires'] <= time.time():
                 _TOKENS.pop(key, None)
-        _TOKENS[token] = {'expires': expires, 'version': version, 'digest': digest}
-    return {'rules_token': token, 'expires_at': iso(expires), 'rules_version': version, 'rules_digest': digest}
+        _TOKENS[token] = {'expires': expires, 'version': version, 'digest': digest, 'skill_id': skill_id}
+    return {'rules_token': token, 'expires_at': iso(expires), 'rules_version': version,
+            'rules_digest': digest}
 
 
-def require_rules_token(db, token):
+def require_rules_token(db, token, skill_id=SKILL_ID):
     if not token:
-        raise McpError('RULES_NOT_READ', '请先调用 query_materials 的 action=skill 读取策划规则全文并获取 rules_token',
+        raise McpError('RULES_NOT_READ', '请先调用 skill 工具获取技能清单，'
+                                       '再传 skill_id 读取详情并获取 rules_token',
                        issues=[{'path': 'rules_token', 'code': 'RULES_NOT_READ', 'severity': 'error',
                                 'message': '缺少 rules_token'}])
     with _TOKEN_LOCK:
         value = _TOKENS.get(token)
     if value is None or value['expires'] <= time.time():
-        raise McpError('RULES_TOKEN_EXPIRED', '策划规则凭证不存在或已过期，请重新调用 action=skill',
-                       rules_version=rules_version(db), rules_digest=rules_fingerprint())
-    if value['version'] != rules_version(db) or value['digest'] != rules_fingerprint():
-        raise McpError('RULES_OUTDATED', '策划规则已更新，请重新调用 action=skill',
-                       rules_version=rules_version(db), rules_digest=rules_fingerprint())
+        raise McpError('RULES_TOKEN_EXPIRED', '技能规则凭证不存在或已过期，请重新读取 skill 详情',
+                       rules_version=rules_version(db, skill_id), rules_digest=rules_fingerprint(skill_id))
+    if (value.get('skill_id') != skill_id or value['version'] != rules_version(db, skill_id)
+            or value['digest'] != rules_fingerprint(skill_id)):
+        raise McpError('RULES_OUTDATED', '技能规则已更新或凭证不属于该技能，请重新读取 skill 详情',
+                       rules_version=rules_version(db, skill_id), rules_digest=rules_fingerprint(skill_id))
     return value
 
 
@@ -389,17 +379,17 @@ def create_mcp_router(service, planning: Planning, queue):
 
     def query(payload):
         action = payload.get('action')
-        if action == 'skill':
-            return skill(payload)
         if action == 'scopes':
             return scopes(payload)
+        if action == 'grep':
+            return grep(payload)
         with service.db.transaction() as db:
             if action == 'context':
                 return context(payload, db)
             if action in ('list', 'detail', 'job'):
                 avatar_id = payload.get('avatar_id')
                 if not avatar_id:
-                    raise McpError('INVALID_ARGUMENT', '除 scopes、skill 外必须提供 avatar_id')
+                    raise McpError('INVALID_ARGUMENT', '除 scopes 外必须提供 avatar_id')
                 info, avatar, scene_id, scene = scope(db, avatar_id, payload.get('scene_id'),
                                                       bool(payload.get('include_all_scenes')))
                 resource = payload.get('resource')
@@ -420,16 +410,295 @@ def create_mcp_router(service, planning: Planning, queue):
                 raise McpError('INVALID_ARGUMENT', '不支持的 resource')
             raise McpError('INVALID_ARGUMENT', '不支持的 action')
 
-    def skill(payload):
+    def grep(payload):
+        """按行搜索直播侧正文，返回命中行号；供先定位再精确修改。"""
+        from .text_search import TextMatcher, with_context
+        try:
+            matcher = TextMatcher(payload.get('keywords') or payload.get('q') or [],
+                                  payload.get('mode') or 'all',
+                                  bool(payload.get('regex')),
+                                  bool(payload.get('case_sensitive')))
+        except ValueError as exc:
+            raise McpError('INVALID_ARGUMENT', str(exc))
+        filters = payload.get('filters') or {}
+        def value(name):
+            return payload[name] if name in payload else filters.get(name)
+        resources = payload.get('resources') or payload.get('resource') or [
+            'avatar', 'scene', 'batch', 'card', 'prompt', 'asset', 'pose', 'group', 'skill_file']
+        if isinstance(resources, str):
+            resources = [resources]
+        if not isinstance(resources, list):
+            raise McpError('INVALID_ARGUMENT', 'resources 必须是字符串数组')
+        avatar_filter = value('avatar_id') or ''
+        scene_filter = value('scene_id') or ''
+        batch_filter = value('batch_id') or ''
+        card_filter = value('card_id') or ''
+        prompt_filter = value('prompt_id') or ''
+        status = value('status')
+        type_filter = value('type')
+        purpose = value('purpose')
+        emotion = value('emotion')
+        category = value('category')
+        title_contains = (value('title_contains') or '').lower()
+        try:
+            limit = max(1, min(500, int(payload.get('limit') or 100)))
+            offset = max(0, int(payload.get('offset') or 0))
+            context_lines = max(0, min(3, int(payload.get('context_lines') or 0)))
+        except (TypeError, ValueError):
+            raise McpError('INVALID_ARGUMENT', 'limit/offset/context_lines 必须是整数')
+        hits, seen = [], set()
+        scanned = {}
+
+        def title_ok(title):
+            return not title_contains or title_contains in str(title or '').lower()
+
+        def add(resource, row_id, title, field, text, extra=None, key_extra=''):
+            if not title_ok(title):
+                return
+            for item in with_context(text, matcher.lines(text), context_lines):
+                key = (resource, row_id, field, item['line_no'], key_extra)
+                if key in seen:
+                    continue
+                seen.add(key)
+                hits.append({'resource': resource, 'id': row_id, 'title': title,
+                             'field': field, **(extra or {}), **item})
+
+        def add_field(resource, row_id, title, field, text, extra=None):
+            if not title_ok(title):
+                return
+            for item in matcher.field(field, text):
+                key = (resource, row_id, field, 0, '')
+                if key in seen:
+                    continue
+                seen.add(key)
+                hits.append({'resource': resource, 'id': row_id, 'title': title,
+                             'field': field, **(extra or {}), **item})
+
         with service.db.transaction() as db:
-            issued = issue_rules_token(db)
-        content = rules_content()
-        return {'skill_id': SKILL_ID, 'name': '直播素材首尾帧策划规则',
+            avatars = {row.id: row for row in service.avatars(db)}
+            batches = {row.id: row for row in service.db.list(db, 'planning_batch')}
+            if 'avatar' in resources:
+                for avatar in avatars.values():
+                    if avatar_filter and avatar.id != avatar_filter:
+                        continue
+                    scanned['avatar'] = scanned.get('avatar', 0) + 1
+                    extra = {'avatar_id': avatar.id, 'status': avatar.status}
+                    add_field('avatar', avatar.id, avatar.data.get('name'), 'name',
+                              avatar.data.get('name', ''), extra)
+                    add('avatar', avatar.id, avatar.data.get('name'), 'persona',
+                        avatar.data.get('persona', ''), extra)
+
+            if 'scene' in resources:
+                for avatar in avatars.values():
+                    if avatar_filter and avatar.id != avatar_filter:
+                        continue
+                    for scene in service.scenes(db, avatar.id):
+                        if scene_filter and scene.get('id') != scene_filter:
+                            continue
+                        scanned['scene'] = scanned.get('scene', 0) + 1
+                        extra = {'avatar_id': avatar.id, 'scene_id': scene.get('id')}
+                        title = scene.get('name') or '历史待整理'
+                        add_field('scene', scene.get('id'), title, 'name', title, extra)
+                        add('scene', scene.get('id'), title, 'appearance',
+                            scene.get('appearance', ''), extra)
+                        add('scene', scene.get('id'), title, 'background',
+                            scene.get('background', ''), extra)
+
+            if 'batch' in resources:
+                for batch in batches.values():
+                    if avatar_filter and batch.data.get('avatar_id') != avatar_filter:
+                        continue
+                    if scene_filter and batch.data.get('scene_id') != scene_filter:
+                        continue
+                    if batch_filter and batch.id != batch_filter:
+                        continue
+                    if status and batch.status != status:
+                        continue
+                    scanned['batch'] = scanned.get('batch', 0) + 1
+                    brief = batch.data.get('brief') or {}
+                    title = brief.get('title') or '未命名批次'
+                    extra = {'avatar_id': batch.data.get('avatar_id'),
+                             'scene_id': batch.data.get('scene_id'), 'batch_id': batch.id,
+                             'status': batch.status}
+                    add_field('batch', batch.id, title, 'title', title, extra)
+                    for field in ('requirements', 'amplitude'):
+                        add('batch', batch.id, title, field, brief.get(field, ''), extra)
+                    for pose_id, note in (brief.get('pose_notes') or {}).items():
+                        add('batch', batch.id, title, 'pose_note', note,
+                            {**extra, 'pose_id': pose_id}, key_extra=pose_id)
+
+            if 'card' in resources or 'prompt' in resources:
+                for card in service.db.list(db, 'planning_card'):
+                    batch = batches.get(card.parent)
+                    if batch is None:
+                        continue
+                    if avatar_filter and batch.data.get('avatar_id') != avatar_filter:
+                        continue
+                    if scene_filter and batch.data.get('scene_id') != scene_filter:
+                        continue
+                    if batch_filter and batch.id != batch_filter:
+                        continue
+                    if card_filter and card.id != card_filter:
+                        continue
+                    if status and card.status != status:
+                        continue
+                    script = card.data.get('script') or {}
+                    if purpose and script.get('purpose') != purpose:
+                        continue
+                    if emotion and script.get('emotion') != emotion:
+                        continue
+                    if category and script.get('category') != category:
+                        continue
+                    if 'card' in resources:
+                        scanned['card'] = scanned.get('card', 0) + 1
+                        title = script.get('name') or '未命名策略'
+                        extra = {'avatar_id': batch.data.get('avatar_id'),
+                                 'scene_id': batch.data.get('scene_id'), 'batch_id': batch.id,
+                                 'card_id': card.id, 'status': card.status}
+                        for field in ('name', 'reason', 'process', 'constraints',
+                                      'group_description', 'reverse_name', 'reverse_description',
+                                      'purpose', 'category', 'emotion', 'start', 'end'):
+                            add('card', card.id, title, 'script.' + field,
+                                script.get(field, ''), extra)
+                    if 'prompt' in resources:
+                        for prompt in card.data.get('prompts') or []:
+                            if prompt_filter and prompt.get('id') != prompt_filter:
+                                continue
+                            scanned['prompt'] = scanned.get('prompt', 0) + 1
+                            title = '策略「%s」提示词%s' % (
+                                script.get('name') or '', prompt.get('name') or '')
+                            extra = {'avatar_id': batch.data.get('avatar_id'),
+                                     'scene_id': batch.data.get('scene_id'),
+                                     'batch_id': batch.id, 'card_id': card.id,
+                                     'prompt_id': prompt.get('id'),
+                                     'prompt_name': prompt.get('name'),
+                                     'revision': prompt.get('revision')}
+                            add_field('prompt', card.id, title, 'prompt_name',
+                                      prompt.get('name', ''), extra)
+                            add('prompt', card.id, title, 'content',
+                                prompt.get('content', ''), extra,
+                                key_extra=str(prompt.get('id')))
+
+            if 'revision' in resources:
+                for revision in service.db.list(db, 'planning_revision'):
+                    card = db.get(Entity, revision.parent)
+                    if card is None or card.kind != 'planning_card':
+                        continue
+                    batch = batches.get(card.parent)
+                    if batch is None:
+                        continue
+                    if avatar_filter and batch.data.get('avatar_id') != avatar_filter:
+                        continue
+                    if scene_filter and batch.data.get('scene_id') != scene_filter:
+                        continue
+                    if batch_filter and batch.id != batch_filter:
+                        continue
+                    if card_filter and card.id != card_filter:
+                        continue
+                    scanned['revision'] = scanned.get('revision', 0) + 1
+                    for prompt in revision.data.get('prompts') or []:
+                        if prompt_filter and prompt.get('id') != prompt_filter:
+                            continue
+                        extra = {'avatar_id': batch.data.get('avatar_id'),
+                                 'batch_id': batch.id, 'card_id': card.id,
+                                 'revision_id': revision.id,
+                                 'prompt_id': prompt.get('id'),
+                                 'prompt_name': prompt.get('name')}
+                        add('revision', revision.id,
+                            '历史版本「%s」' % (revision.data.get('script', {}).get('name') or ''),
+                            'content', prompt.get('content', ''), extra,
+                            key_extra=str(prompt.get('id')))
+
+            if 'asset' in resources:
+                for asset in service.db.list(db, 'asset'):
+                    if asset.status == 'removed':
+                        continue
+                    if avatar_filter and service.owner_id(db, asset.data) != avatar_filter:
+                        continue
+                    if scene_filter and asset.data.get('scene_id', '') != scene_filter:
+                        continue
+                    if type_filter and asset.data.get('type') != type_filter:
+                        continue
+                    if status and asset.status != status:
+                        continue
+                    scanned['asset'] = scanned.get('asset', 0) + 1
+                    extra = {'asset_id': asset.id, 'avatar_id': service.owner_id(db, asset.data),
+                             'scene_id': asset.data.get('scene_id', ''),
+                             'type': asset.data.get('type'), 'status': asset.status}
+                    for field in ('name', 'description', 'use', 'category', 'group_description'):
+                        add('asset', asset.id, asset.data.get('name'), field,
+                            asset.data.get(field, ''), extra)
+
+            if 'pose' in resources:
+                for pose in service.db.list(db, 'pose'):
+                    if avatar_filter and service.owner_id(db, pose.data) != avatar_filter:
+                        continue
+                    if scene_filter and pose.data.get('scene_id', '') != scene_filter:
+                        continue
+                    if status and pose.status != status:
+                        continue
+                    scanned['pose'] = scanned.get('pose', 0) + 1
+                    extra = {'pose_id': pose.id, 'avatar_id': service.owner_id(db, pose.data),
+                             'scene_id': pose.data.get('scene_id', ''), 'status': pose.status}
+                    add_field('pose', pose.id, pose.data.get('name'), 'name',
+                              pose.data.get('name', ''), extra)
+                    add('pose', pose.id, pose.data.get('name'), 'description',
+                        pose.data.get('description', ''), extra)
+
+            if 'group' in resources:
+                for group in db.query(VideoGroup):
+                    if avatar_filter and group.avatar_id != avatar_filter:
+                        continue
+                    if status and group.data.get('status') != status:
+                        continue
+                    scanned['group'] = scanned.get('group', 0) + 1
+                    extra = {'avatar_id': group.avatar_id, 'group_id': group.id}
+                    add_field('group', group.id, group.name, 'name', group.name, extra)
+                    add('group', group.id, group.name, 'description',
+                        group.data.get('description', ''), extra)
+
+            if 'skill_file' in resources:
+                for item in skill_library.catalog()['skills']:
+                    try:
+                        detail = skill_library.detail(item['skill_id'])
+                    except ValueError:
+                        continue
+                    for file in detail.get('files') or []:
+                        scanned['skill_file'] = scanned.get('skill_file', 0) + 1
+                        extra = {'skill_id': item['skill_id'], 'file': file['name']}
+                        add('skill_file', item['skill_id'] + ':' + file['name'],
+                            detail.get('name') or item['skill_id'], 'content',
+                            file.get('content', ''), extra)
+
+        total = len(hits)
+        return {'action': 'grep', 'keywords': matcher.keywords, 'mode': matcher.mode,
+                'resources': resources, 'total': total, 'offset': offset, 'limit': limit,
+                'has_more': offset + limit < total, 'scanned': scanned,
+                'hits': hits[offset:offset + limit]}
+
+    def skill(payload):
+        skill_id = str(payload.get('skill_id') or '').strip()
+        if not skill_id:
+            library = skill_library.catalog()
+            return {'content': library['content'], 'skills': library['skills'],
+                    'updated_at': library['updated_at']}
+        try:
+            library = skill_library.detail(skill_id)
+        except ValueError as exc:
+            raise McpError('NOT_FOUND', str(exc))
+        with service.db.transaction() as db:
+            issued = issue_rules_token(db, skill_id, library['digest'])
+        planning = skill_id == SKILL_ID
+        return {'skill_id': skill_id, 'name': library['name'],
                 'rules_version': issued['rules_version'], 'rules_digest': issued['rules_digest'],
                 'rules_token': issued['rules_token'], 'expires_at': issued['expires_at'],
-                'content': content,
-                'sections': [{'id': 'skill', 'title': '策划技能', 'bytes': len(content)}],
-                'checks': list(CHECKS), 'limits': dict(_LIMITS), 'updated_at': now_iso()}
+                'main_file': library['main_file'], 'content': library['content'],
+                'files': library['files'],
+                'sections': [{'id': entry['name'], 'title': entry['name'], 'bytes': entry['bytes']}
+                             for entry in library['files']],
+                'checks': list(CHECKS) if planning else [],
+                'limits': dict(_LIMITS) if planning else {},
+                'updated_at': library['updated_at']}
 
     def scopes(payload):
         with service.db.transaction() as db:
@@ -707,7 +976,8 @@ def create_mcp_router(service, planning: Planning, queue):
         dry = bool(payload.get('dry_run'))
         started = time.monotonic()
         handlers = {'create_batch': create_batch, 'update_batch': update_batch,
-                    'save_cards': save_cards, 'edit_prompt': edit_prompt, 'set_state': set_state,
+                    'save_cards': save_cards, 'edit_prompt': edit_prompt, 'add_prompt': add_prompt,
+                    'delete_prompt': delete_prompt, 'set_state': set_state,
                     'check_prompt': check_prompt, 'check_prompts': check_prompts, 'generate': generate}
         handler = handlers.get(action)
         if handler is None:
@@ -838,6 +1108,13 @@ def create_mcp_router(service, planning: Planning, queue):
                 return True
         return False
 
+    def reject_script_prompts(script, path):
+        """script只接受单条prompt；多提示词走extra_prompts/new_prompts/add_prompt。"""
+        if isinstance(script, dict) and 'prompts' in script:
+            raise McpError('VALIDATION_FAILED', '多提示词不能放在 script.prompts', issues=[{
+                'path': path + '.prompts', 'code': 'INVALID_FIELD', 'severity': 'error',
+                'message': '新建策略用 cards[].extra_prompts；已有策略用 add_prompt 或 updates[].new_prompts'}])
+
     def prepare_save(db, batch_id, brief, data):
         """统一校验新增、修改、删除；dry_run 与正式写入使用同一判定。"""
         result = {'cards': [], 'updates': [], 'deletes': []}
@@ -854,6 +1131,7 @@ def create_mcp_router(service, planning: Planning, queue):
                 raise McpError('SCOPE_MISMATCH', '修改目标不属于该批次')
             if card.version != item.get('version'):
                 raise McpError('VERSION_CONFLICT', '策略版本已变化，请重新读取')
+            reject_script_prompts(item.get('script'), f'updates[{index}].script')
             script = Script.model_validate(item.get('script') or {})
             check_mcp_seconds(script.target_seconds, '策略时长', f'updates[{index}].script.target_seconds')
             try:
@@ -884,6 +1162,7 @@ def create_mcp_router(service, planning: Planning, queue):
             result['updates'].append({'card_id': card.id, 'version': item['version'], 'script': script,
                                       'new_prompts': new_prompts, 'prompt_updates': prompt_updates})
         for index, item in enumerate(data.get('cards') or []):
+            reject_script_prompts(item.get('script'), f'cards[{index}].script')
             script = Script.model_validate(item.get('script') or {})
             check_mcp_seconds(script.target_seconds, '策略时长', f'cards[{index}].script.target_seconds')
             try:
@@ -912,6 +1191,101 @@ def create_mcp_router(service, planning: Planning, queue):
             result['cards'].append({'script': script, 'prompts': prompts})
         return result
 
+
+    def add_prompt(payload, dry):
+        """向同一策划追加多条完整提示词，与页面多提示词结构一致。"""
+        card_id = payload.get('card_id')
+        version = payload.get('expected_version')
+        if not card_id or version is None:
+            raise McpError('INVALID_ARGUMENT', 'add_prompt 需要 card_id 和 expected_version')
+        contents = [str(x) for x in payload.get('prompts') or []]
+        if not contents:
+            raise McpError('INVALID_ARGUMENT', 'add_prompt 需要 1～10 条完整提示词')
+        if len(contents) > 10:
+            raise McpError('VALIDATION_FAILED', '单次最多新增10条提示词')
+        if sum(len(x) for x in contents) > MAX_PROMPT_TOTAL:
+            raise McpError('PAYLOAD_TOO_LARGE',
+                           f'单次提交的提示词合计不能超过{MAX_PROMPT_TOTAL}字，请拆分调用')
+        with service.db.transaction() as db:
+            card = must(db, card_id, 'planning_card')
+            if card.version != version:
+                raise McpError('VERSION_CONFLICT', '策略已变化，请重新读取')
+            batch = planning.batch(db, card.parent, True)
+            same_scene(db, batch)
+            if card.status == 'discarded':
+                raise McpError('VALIDATION_FAILED', '已放弃的策略不能新增提示词')
+            require_rules_token(db, payload.get('rules_token'))
+            prompts = variants.ensure(planning, db, card)
+            if len(prompts) + len(contents) > 100:
+                raise McpError('VALIDATION_FAILED', '每份策划最多100条提示词')
+            for index, content in enumerate(contents):
+                issues = h3_errors(content, card.data['script'].get('target_seconds'))
+                if issues:
+                    raise McpError('VALIDATION_FAILED', '提示词校验失败', issues=[
+                        {'path': f'prompts[{index}]', 'code': 'H3_INVALID', 'severity': 'error',
+                         'message': msg} for msg in issues[:8]])
+            from .comfy_queue import assert_card_editable
+            assert_card_editable(db, card.id)
+        if dry:
+            return {'valid': True, 'issues': [], 'card_id': card_id, 'version': version,
+                    'add_count': len(contents), 'prompt_count': len(prompts) + len(contents)}
+        with service.lock, service.db.transaction() as db:
+            card = must(db, card_id, 'planning_card')
+            if card.version != version:
+                raise McpError('VERSION_CONFLICT', '策略已变化，请重新读取')
+            same_scene(db, planning.batch(db, card.parent, True))
+            from .comfy_queue import assert_card_editable
+            assert_card_editable(db, card.id)
+            service.db.add(db, 'planning_revision', copy.deepcopy(card.data), 'saved', card.id)
+            planning.apply_prompt_updates(db, card, CardUpdate(
+                card_id=card.id, version=version, script=Script.model_validate(card.data['script']),
+                new_prompts=contents))
+            added = card.data['prompts'][-len(contents):]
+            return {'card_id': card.id, 'version': card.version,
+                    'prompt_count': len(card.data['prompts']),
+                    'prompts': [{'prompt_id': p['id'], 'name': p.get('name'),
+                                 'revision': p.get('revision')} for p in added]}
+
+    def delete_prompt(payload, dry):
+        """删除提示词；仅允许删除没有关联视频且删除后仍有提示词的条目。"""
+        card_id = payload.get('card_id')
+        prompt_id = payload.get('prompt_id')
+        version = payload.get('expected_version')
+        if not card_id or not prompt_id or version is None:
+            raise McpError('INVALID_ARGUMENT', 'delete_prompt 需要 card_id、prompt_id 和 expected_version')
+        with service.db.transaction() as db:
+            card = must(db, card_id, 'planning_card')
+            if card.version != version:
+                raise McpError('VERSION_CONFLICT', '策略已变化，请重新读取')
+            batch = planning.batch(db, card.parent, True)
+            same_scene(db, batch)
+            if card.status == 'discarded':
+                raise McpError('VALIDATION_FAILED', '已放弃的策略不能删除提示词')
+            require_rules_token(db, payload.get('rules_token'))
+            prompts = variants.ensure(planning, db, card)
+            prompt = next((p for p in prompts if p['id'] == prompt_id), None)
+            if prompt is None:
+                raise McpError('NOT_FOUND', '提示词不存在')
+            if payload.get('expected_prompt_revision') is not None and \
+                    prompt.get('revision') != payload.get('expected_prompt_revision'):
+                raise McpError('VERSION_CONFLICT', '提示词修订已变化，请重新读取')
+            if len(prompts) <= 1:
+                raise McpError('VALIDATION_FAILED', '每份策划至少保留一条提示词；仅有一条时请直接编辑')
+            videos = variants.linked_videos(planning, db, card, prompt_id)
+            if videos:
+                raise McpError('VALIDATION_FAILED', '该提示词仍有关联视频，不能删除；请先删除这些视频', issues=[{
+                    'path': 'prompt_id', 'code': 'PROMPT_HAS_VIDEO', 'severity': 'error',
+                    'message': f'关联视频 {videos} 个'}])
+            from .comfy_queue import assert_card_editable
+            assert_card_editable(db, card.id)
+        if dry:
+            return {'valid': True, 'issues': [], 'card_id': card_id, 'prompt_id': prompt_id,
+                    'prompt_count': len(prompts) - 1, 'deleted': {
+                        'prompt_id': prompt_id, 'name': prompt.get('name'),
+                        'revision': prompt.get('revision')}}
+        result = variants.remove(planning, card_id, version, prompt_id)
+        return {'card_id': result['id'], 'version': result['version'],
+                'deleted_prompt_id': prompt_id, 'prompt_count': len(result['prompts'])}
 
     def edit_prompt(payload, dry):
         card_id = payload.get('card_id')
@@ -1133,10 +1507,15 @@ def create_mcp_router(service, planning: Planning, queue):
             audit(service, str(payload.get('action')), payload, {}, error.code,
                   time.monotonic() - started)
             return error_response(error)
-        envelope = {'tool': 'query_materials' if payload.get('_tool') == 'query' else 'write_materials',
-                    'action': payload.get('action'), 'resource': payload.get('resource'),
+        tool = {'skill': 'skill', 'query': 'query_materials', 'write': 'write_materials'}.get(payload.get('_tool'))
+        envelope = {'tool': tool, 'action': payload.get('action'),
+                    'resource': payload.get('resource'),
                     'generated_at': now_iso(), 'simulation': bool(getattr(service, 'simulation', False))}
         return {**envelope, **result}
+
+    @api.post('/skill')
+    def mcp_skill(values: dict):
+        return guard(skill, {**values, 'action': 'skill', '_tool': 'skill'})
 
     @api.post('/query')
     def mcp_query(values: dict):

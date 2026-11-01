@@ -1,4 +1,4 @@
-# asset_updates.py
+# asset_updates.py - 管理素材更新的批次入队、任务派发与状态对账
 
 代码路径：`backend/asset_updates.py`。适用v0.5。依据[素材统一更新队列方案](../../版本/v0.5/技术方案/素材统一更新队列方案.md)，开发实现，真实模型与目标机待验收。
 
@@ -10,6 +10,10 @@ initialize保留queued，把重启前running标为中断failed；不自动重新
 
 测试：tests/test_asset_update_queue.py验证回执、重复/竞态、FIFO、阶段、失败/重启/占用恢复及媒体线程集成。只验证隔离逻辑，不代表真实GPU或数据库断连验收。
 
+
+## 队列变化唤醒媒体线程（2026-11-01）
+
+`submit` 与 `control` 写入批次、任务或暂停状态后置位 `service.material_wake`，媒体线程不必等 2 秒超时就能执行 `reconcile/dispatch_next`；没有变化时派发只按每分钟兜底检查，空闲期不再定时扫描任务表。
 
 ## 队列控制与故障诊断（2026-10-27）
 

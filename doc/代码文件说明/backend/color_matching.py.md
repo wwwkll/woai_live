@@ -1,4 +1,4 @@
-# color_matching.py
+# color_matching.py - 以四角背景共识估计整片白平衡倍率并复检编码结果
 
 代码路径：`backend/color_matching.py`。适用版本：v0.5，状态：核心算法已有开发实现及离线视频验证，真实目标机待验收。
 

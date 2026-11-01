@@ -8,17 +8,7 @@ import uuid
 from pathlib import Path
 
 
-# 只保留低频管理操作及最终故障审计；播放/模型阶段从不写业务events表。
-AUDIT_KINDS = {
-    'avatar.created', 'avatar.deleted', 'avatar.saved', 'avatar.image_uploaded',
-    'pose.created', 'pose.updated', 'prompt.updated', 'service.saved',
-    'playback_settings.saved', 'video_group.saved', 'video_group.batch_saved',
-    'video_group.member_moved', 'asset.enabled', 'asset.removed', 'asset.edited',
-    'asset.endpoint_confirmed', 'asset.endpoint_uploaded', 'asset.reference_changed',
-    'asset.original_audio_updated', 'asset.update_queue_control', 'asset.force_process',
-    'session.started', 'session.ended', 'session.faulted', 'session.end_timeout',
-    'task.failed', 'task.cancelled', 'comfy.confirmed_oom',
-}
+# 所有运行事件只进本地索引，任何日志都不写业务events表。
 
 
 def redact(value):

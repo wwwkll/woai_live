@@ -1,4 +1,4 @@
-# storage.py
+# storage.py - 提供内容寻址Blob存取，兼容本地目录与S3并校验哈希
 
 代码路径：`backend/storage.py`。适用业务版本：v0.5（MVP）。涉及媒体时协议版本为1.0。
 

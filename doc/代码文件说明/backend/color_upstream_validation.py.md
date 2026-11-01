@@ -1,4 +1,4 @@
-# backend/color_upstream_validation.py
+# color_upstream_validation.py - 离线调用上游color-matcher求解器做跨场景校色对照
 
 代码路径：`backend/color_upstream_validation.py`。适用版本：v0.5离线研究，不接入生产导入/播放。
 

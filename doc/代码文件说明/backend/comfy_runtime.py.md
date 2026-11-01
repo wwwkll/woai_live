@@ -1,8 +1,8 @@
-# comfy_runtime.py
+# comfy_runtime.py - 封装ComfyUI本机HTTP访问、GPU采样与进程重启
 
 代码路径：`backend/comfy_runtime.py`。适用v0.5；依据[队列方案](../../版本/v0.5/技术方案/ComfyUI视频生成队列方案.md)。后端实现，真实取消/重启未测试。
 
-`settings`合并并验证可选comfyui配置；`ComfyClient`只连接本机HTTP根地址，执行有界GET/上传/提交/按ID取消/流式下载，不使用环境代理。下载临时文件有最大字节限制，异常关闭；`safe_file`拒绝目录越界、盘符、反斜杠和非法输出类型。远端原始错误不默认进入公开API。
+`settings`合并并验证可选comfyui配置，默认workflow_path指向项目内锁定副本`work/comfyui/h3_pipe_lock_9c41f2.json`；`ComfyClient`只连接本机HTTP根地址，执行有界GET/上传/提交/按ID取消/流式下载，不使用环境代理。`ComfyClient`接收`client_id`参数，提交任务时登记给ComfyUI，WebSocket订阅必须复用同一标识才能收到该客户端的完成/失败推送；直播队列与短剧队列使用不同标识，避免互相顶掉连接。下载临时文件有最大字节限制，异常关闭；`safe_file`先把Windows反斜杠子目录统一为URL分隔符，再拒绝目录越界、盘符和非法输出类型，下载时以统一后的subfolder请求。远端原始错误不默认进入公开API。
 
 `sample_gpu`以有4秒期限的nvidia-smi读取指定GPU UUID/利用率/功率/显存，解析失败返回None，不推断OOM。`GpuWindow.observe`只为正在执行的任务维护预热后的连续异常样本；正常/缺失/大间隔与任务切换清空，窗口达到条件返回证据。均值仅用于异常证据。
 

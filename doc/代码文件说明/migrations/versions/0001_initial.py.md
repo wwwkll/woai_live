@@ -1,4 +1,4 @@
-# 0001_initial.py
+# 0001_initial.py - 创建实体、事件与回执表的初始数据库迁移
 
 代码路径：`migrations/versions/0001_initial.py`。适用业务版本：v0.5（MVP）。涉及媒体时协议版本为1.0。
 

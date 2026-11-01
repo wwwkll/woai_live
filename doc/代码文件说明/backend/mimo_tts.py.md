@@ -1,4 +1,4 @@
-# mimo_tts.py
+# mimo_tts.py - 适配MiMo云端语音合成并输出48kHz WAV音频
 
 代码路径：`backend/mimo_tts.py`。适用业务版本：v0.5，已实现云端TTS适配。依据[MiMo语音接口](../../公共/技术规范/MiMo语音接口.md)。
 

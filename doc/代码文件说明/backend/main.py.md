@@ -1,4 +1,24 @@
-# main.py
+# main.py - 注册后端路由、本机校验与WebSocket事件补同步
+
+## 空闲主循环不再空转查库（2026-10-31）
+
+控制循环空闲时改用 `polling_interval(..., idle=30)` 并无限等待 `Service.wake`；只有新会话、弹幕或播放确认才唤醒，不再定时访问 MySQL。有活动会话时仍按 0.1/0.5 秒推进。`Service.wake_all()` 通过 `wake_hooks` 通知订阅的后台队列；直播与短剧队列注册的是 `notify_change`，会置位 `session_dirty` 要求下一轮完整刷新，而不是只做远端对账。工作台状态计时仍使用默认 1 秒，不受影响。
+
+## 短剧生成、参考库与导出（2026-10-31）
+
+在短剧基础路由之后注册 `DramaQueue`（`/api/drama/queue*` 和 `/api/drama/segments/{id}/generate`）、`ReferenceWorker`（`/api/drama/reference/*`）和导出路由（`/api/drama/episodes/{id}/export`、`/api/drama/exports/{name}`）。`drama_queue` 和 `drama_reference` 实例挂在 `app.state` 供测试；生命周期与 ComfyQueue 一致，初始化在 Service 之后，停止时先等待两个后台线程退出再关闭数据库。短剧 MCP 路由改为接收队列和参考库实例，支持查询队列、提交生成、取消、导出和抓取参考。直播 ComfyQueue 通过 `drama_active` 让路。
+
+依据 [v1.1 短剧技术方案](../../版本/v1.1/技术方案/技术方案.md)。专项测试 `tests/test_drama_runtime.py`。
+
+## 短剧路由（2026-10-31）
+
+在 ComfyUI 路由之后注册 `backend.drama.api.create_router(service)`（前缀 `/api/drama`）和 `backend.drama.mcp_api.create_router(service)`（前缀 `/api/drama-mcp`），不新增端口、不改直播路由。新增 `DramaError` 异常处理器，统一返回 `{ok:false,error:{code,message}}` 和对应状态码；仍由本文件的安全中间件校验本机 Host/Origin 和写请求控制令牌。
+
+依据 [v1.1 短剧技术方案](../../版本/v1.1/技术方案/技术方案.md)。专项测试 `tests/test_drama.py`。
+
+## 待机呼吸用途（2026-10-31）
+
+导入批次创建接受`purpose=idle_breath`；批次更新或导入时未人工覆盖`allow_speech`的素材按`SILENT_PURPOSES`自动关闭允许说话。其他路由、校验与鉴权不变。
 
 ## 素材策划 MCP 接口（2026-10-29）
 
@@ -104,7 +124,7 @@ live-media代理将timeouts.model_first_chunk_seconds传入stream_bytes，保持
 
 新增`POST /api/playback/idle`（模型IdleSelection）：仅接受当前会话epoch，校验素材仍为已启用、可用的待机片段，记录`playback.idle_selected`及起止/时长，供重放实际待机选择。`/api/playback/metrics`由只接受current任务改为接受current或next任务，使工作台在当前句播放时预取/预解码下一句仍能回报阶段耗时；服务端仍按键去重并拒绝旧代次。
 
-`/api/objects/{checksum}`的MIME识别新增`proxy`为`video/mp4`；素材数据中出现代理校验值时正确返回视频类型。编排测试的`sources`优先返回代理对象地址，使预览与实际运行时使用同一25fps文件。
+`/api/objects/{checksum}`的MIME识别新增`proxy`为`video/mp4`；素材数据中出现代理校验值时正确返回视频类型。编排测试的`sources`优先返回代理对象地址，使预览与实际运行时使用同一25fps文件。对象引用校验改为在数据库中按允许的记录类型/状态和JSON文本一次筛选，只加载命中的记录，不再为每次缩略图或视频分片请求加载并序列化整张实体表。
 
 新增`POST /api/assets/{id}/cache`重新排队转码/口型缓存，供失败或中断后重试。`/api/pool-options`只返回`media_ready`的素材，`/api/assets/{id}/enabled`在媒体或口型缓存未完成时拒绝启用。
 
@@ -165,7 +185,7 @@ has_color_warning改为调用Service.needs_color_review。顶部counts.color_war
 
 ## 原声独立保存与补齐接口
 
-PUT /api/assets/{id}/original-audio按OriginalAudioEdit版本、停播及源文件存在检查保存视频级资料，写审计/旧元数据，不触发媒体或口型重建。POST /api/assets/original-audio/backfill限当前人物/场景、停播后补齐。沿用控制鉴权、Origin/Host约束与原事务处理；旧版本或已移除视频明确失败。
+PUT /api/assets/{id}/original-audio按OriginalAudioEdit版本、停播及源文件存在检查保存视频级资料，写本地运行事件/旧元数据，不触发媒体或口型重建。POST /api/assets/original-audio/backfill限当前人物/场景、停播后补齐。沿用控制鉴权、Origin/Host约束与原事务处理；旧版本或已移除视频明确失败。
 
 依据：[原声控制方案](../../版本/v0.5/技术方案/原声标记与播放控制方案.md)。验证以相关隔离回归和前端类型/构建为准；真实设备、模型声音和目标机听感待验收。
 
@@ -187,9 +207,9 @@ GET /api/assets/update-queue新增request_key查询持久回执；POST /api/asse
 
 ## 日志、轮询与策划读取增量（2026-10-28）
 
-后台JSONL转发只读取RuntimeEvents，不再轮询业务events表；本地错误进入原持久化故障路径，恢复先探测本地待重试提交，spool重放按event_id只进本地。事件API/WebSocket、详情及诊断导出调用Database.events；详情合并本地playback_metrics/最新player_state，指标接口不再将耗时写进任务JSON，仅首次decode_startup保存业务buffer_ready_at。后台sleep通过polling.interval按active/current/准备队列返回1秒/500ms/100ms，维护与媒体时钟不变。旧记录兼容查询，无历史删除。
+后台JSONL转发只读取RuntimeEvents，不再轮询业务events表；本地错误进入原持久化故障路径，恢复先探测本地待重试提交，spool重放按event_id只进本地。事件API/WebSocket、详情及诊断导出调用Database.events；详情合并本地playback_metrics/最新player_state，指标接口不再将耗时写进任务JSON，仅首次decode_startup保存业务buffer_ready_at。后台sleep通过polling.interval按active/current/准备队列返回1秒/500ms/100ms，维护与媒体时钟不变。旧MySQL events仅只读兼容查询，新事件不再写入。
 
-依据当前v0.5[日志与轮询方案](../../版本/v0.5/技术方案/运行日志与轮询优化方案.md)及[策划工具方案](../../版本/v0.5/技术方案/策划多轮文稿读取方案.md)。隔离回归及专项验证，真实MySQL写入量、供应商function支持和目标机长时效果待验收。
+依据当前v0.5[日志与轮询方案](../../版本/v0.5/技术方案/运行日志与轮询优化方案.md)及[策划工具方案](../../版本/v0.5/技术方案/策划多轮文稿读取方案.md)。隔离回归及专项验证，MySQL无运行日志写入的现场确认、供应商function支持和目标机长时效果待验收。
 
 
 ## 视频链接入
@@ -197,3 +217,7 @@ GET /api/assets/update-queue新增request_key查询持久回执；POST /api/asse
 增加视频链列表、创建、版本更新、草稿检查、目标时长试编排及软删除API，复用控制鉴权和会话写锁。pose-states支持include_chain=false，创建／更新严格布尔专用类型并检查普通组引用；pool-options不展示专用素材。试编排不调用TTS，返回帧时间线和底片对象供浏览器静音预览。
 
 依据：[视频链方案](../../版本/v0.5/技术方案/视频链方案.md)。开发专项与隔离回归见当前版本实施状态；真实模型、真实人物接缝及目标机持续运行仍需验收。
+
+## 删除视频联动正反成员（2026-11-01）
+
+`DELETE /api/assets/{id}`改为调用`Service.reverse_pair`和`remove_assets`，同一事务内移除该视频及其正向/反向成员，返回`removed_ids`；同组其他视频保留。活动会话未结束或移除后兜底回路不成立时整次拒绝，不写删除事件。

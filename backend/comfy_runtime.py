@@ -18,7 +18,7 @@ class ComfyResponseError(ValueError):
 
 DEFAULTS = {
     'enabled': False, 'endpoint': 'http://127.0.0.1:8190',
-    'workflow_path': 'D:/ComfyUI-aki-v1.5/user/default/workflows/minimax 二采工作流 补充武打和去油lora.json',
+    'workflow_path': 'work/comfyui/h3_pipe_lock_9c41f2.json',
     'comfy_root': 'D:/ComfyUI-aki-v1.5', 'gpu_index': 0,
     'poll_seconds': 2, 'gpu_window_seconds': 60, 'gpu_warmup_seconds': 30,
     'gpu_utilization_threshold': 90, 'gpu_power_threshold_w': 120,
@@ -56,8 +56,10 @@ def settings(config):
 
 
 class ComfyClient:
-    def __init__(self, config):
+    def __init__(self, config, client_id='woai-offline-generation'):
         self.endpoint = config['endpoint'].rstrip('/')
+        # ComfyUI 的完成/失败推送只发给提交时登记的 client_id，WebSocket 必须使用同一标识。
+        self.client_id = client_id
 
     def request(self, method, route, **kwargs):
         with httpx.Client(timeout=httpx.Timeout(10, connect=3), trust_env=False) as client:
@@ -107,7 +109,7 @@ class ComfyClient:
 
     def submit(self, prompt, id):
         return self.request('POST', '/prompt', json={'prompt': prompt, 'prompt_id': id,
-                             'client_id': 'woai-offline-generation'})
+                             'client_id': self.client_id})
 
     def cancel(self, id):
         # 本机0.41.2支持原子按ID取消；不调用全局interrupt/clear。
@@ -119,7 +121,9 @@ class ComfyClient:
         try:
             with httpx.Client(timeout=httpx.Timeout(60, connect=3), trust_env=False) as client:
                 with client.stream('GET', self.endpoint + '/view', params={
-                        k: file[k] for k in ('filename', 'subfolder', 'type') if k in file}) as res:
+                        'filename': file.get('filename', file.get('name', '')),
+                        'subfolder': str(file.get('subfolder', '')).replace('\\', '/'),
+                        'type': file.get('type', 'output')}) as res:
                     res.raise_for_status()
                     size = 0
                     for chunk in res.iter_bytes(1024 * 1024):
@@ -138,10 +142,13 @@ def safe_file(file):
     if not isinstance(file, dict):
         raise ValueError('ComfyUI返回的文件标识非法')
     name, sub = file.get('filename', file.get('name', '')), file.get('subfolder', '')
+    # Windows版ComfyUI/VHS的子目录常返回反斜杠，先统一为URL分隔符再校验。
+    if isinstance(sub, str):
+        sub = sub.replace('\\', '/')
     if (not isinstance(name, str) or not isinstance(sub, str)
             or not name or '/' in name or '\\' in name or ':' in name or name in ('.', '..')
             or any(ord(c) < 32 for c in name + sub)
-            or '\\' in sub or ':' in sub or sub.startswith('/') or '..' in PurePosixPath(sub).parts
+            or ':' in sub or sub.startswith('/') or '..' in PurePosixPath(sub).parts
             or file.get('type', 'input') not in ('input', 'output', 'temp')):
         raise ValueError('ComfyUI返回的文件标识非法')
     return (sub.rstrip('/') + '/' if sub else '') + name

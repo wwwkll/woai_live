@@ -1,4 +1,4 @@
-# tts_low_memory.py
+# tts_low_memory.py - 每条请求用独立子进程加载TTS的低内存HTTP测试服务
 
 代码路径：`scripts/tts_low_memory.py`。适用业务版本：v0.5（MVP）。状态：低内存真实链路测试服务。
 

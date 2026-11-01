@@ -1,4 +1,4 @@
-# LivePlatforms.vue
+# LivePlatforms.vue - 配置直播平台接收、连接状态、事件记录与推流地址密钥
 
 代码路径：`frontend-admin/src/LivePlatforms.vue`。适用版本：v0.5当前增量F01/F10。由App.vue“直播平台”页挂载，通过api属性复用控制认证。
 
