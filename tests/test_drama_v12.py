@@ -1,0 +1,461 @@
+"""v1.2：原文多文档、四阶段审核资料包、语言模型档案与整集声音方案。"""
+from test_core import client  # noqa: F401  pytest 复用隔离客户端
+
+from backend.database import Entity
+
+
+def call(client, method, path, payload=None, params=None):
+    return client.request(method, '/api/drama' + path, json=payload, params=params)
+
+
+def ok(client, method, path, payload=None, params=None):
+    response = call(client, method, path, payload, params)
+    assert response.status_code == 200, (path, response.text)
+    data = response.json()
+    assert data['ok'], data
+    return data['data']
+
+
+def failed(client, method, path, payload=None, params=None):
+    response = call(client, method, path, payload, params)
+    assert response.status_code >= 400, response.text
+    return response.json()
+
+
+def project_episode(client):
+    project = ok(client, 'POST', '/projects', {'name': 'v1.2项目'})
+    episode = ok(client, 'POST', '/projects/%s/episodes' % project['id'],
+                 {'title': '第01集', 'no': 1})
+    return project, episode
+
+
+BODY = '\n'.join('第%03d行' % number for number in range(1, 301))
+
+
+def test_source_documents_range_progress_and_invalidation(client):
+    project, episode = project_episode(client)
+    document = ok(client, 'POST', '/projects/%s/source-documents' % project['id'],
+                  {'title': '第一部', 'body': BODY})
+    assert document['line_count'] == 300
+    read = ok(client, 'GET', '/source-documents/%s/range' % document['id'],
+              params={'start': 101, 'end': 110})
+    assert read['lines'] == 10 and read['content'].startswith('第101行')
+    invalid = failed(client, 'GET', '/source-documents/%s/range' % document['id'],
+                     params={'start': 400, 'end': 410})
+    assert invalid['error']['code'] == 'SOURCE_RANGE_INVALID'
+
+    ok(client, 'POST', '/episodes/%s/source-refs' % episode['id'], {
+        'document_id': document['id'], 'purpose': 'main',
+        'ranges': [{'start': 1, 'end': 100}, {'start': 201, 'end': 300}],
+        'decision': '保留主线，删去支线'})
+    ok(client, 'POST', '/episodes/%s/source-refs' % episode['id'], {
+        'document_id': document['id'], 'purpose': 'context',
+        'ranges': [{'start': 38, 'end': 55}], 'decision': '回查承诺'})
+    progress = ok(client, 'GET', '/projects/%s/source-progress' % project['id'])
+    assert progress['episodes'][0]['covered_lines'] == 200
+    assert progress['episodes'][0]['sources'][0]['gaps'] == [
+        {'start': 101, 'end': 200, 'lines': 100}]
+
+    appended = ok(client, 'POST', '/source-documents/%s/text' % document['id'], {
+        'mode': 'append', 'body': '\n第301行', 'version': document['version'],
+        'revision': document['revision']})
+    assert appended['invalidated_refs'] == []
+    refs = ok(client, 'GET', '/episodes/%s/source-refs' % episode['id'])
+    assert not refs[0]['stale']
+    inserted = ok(client, 'POST', '/source-documents/%s/text' % document['id'], {
+        'mode': 'insert', 'at_line': 1, 'body': '新增前言行',
+        'version': appended['version'], 'revision': appended['revision']})
+    assert inserted['invalidated_refs']
+    refs = ok(client, 'GET', '/episodes/%s/source-refs' % episode['id'])
+    assert any(item['stale'] for item in refs)
+    # 旧版本仍可按原行号回读，不静默移动旧行号。
+    old = ok(client, 'GET', '/source-documents/%s/range' % document['id'],
+             params={'start': 1, 'end': 2, 'revision': 1})
+    assert old['content'].startswith('第001行')
+
+
+def _review_model(client):
+    project, episode = project_episode(client)
+    service = client.post('/api/llm/services', json={
+        'name': '审核服务', 'provider': 'deepseek',
+        'endpoint': 'https://api.deepseek.com', 'api_key': 'test-key'}).json()['data']
+    model = client.post('/api/llm/services/%s/models' % service['id'], json={
+        'provider_model_id': 'test-review-model', 'name': '测试审核模型',
+        'context_tokens': 100000, 'max_output_tokens': 8000}).json()['data']
+    with client.service.db.transaction() as db:
+        row = db.get(Entity, model['id'])
+        client.service.db.change(row, {**row.data, 'verified': True,
+                                       'verification': {'ok': True, 'summary': '测试替身'}},
+                                 'active')
+    response = client.put('/api/llm/bindings/review', json={
+        'service_id': service['id'], 'model_id': model['id'],
+        'params': {'timeout_seconds': 60, 'max_output_tokens': 8000,
+                   'context_tokens': 100000}})
+    assert response.status_code == 200, response.text
+    return project, episode
+
+
+def _rule(client, payload):
+    return ok(client, 'POST', '/knowledge', payload)
+
+
+class Reviewer:
+    def __init__(self, issues=None):
+        self.issues = issues or []
+
+    def review(self, package):
+        return {'issues': self.issues, 'reasons': []}
+
+
+def test_stage_review_package_quota_and_reuse(client):
+    project, episode = _review_model(client)
+    _rule(client, {'kind': 'rule', 'title': '写剧本检查', 'type': '其他规则',
+                   'timing': '交付前检查', 'tasks': ['最后检查'],
+                   'review_stages': ['写剧本'], 'scope': ['通用'],
+                   'body': '核对来源范围与人物因果。'})
+    _rule(client, {'kind': 'rule', 'title': '项目必读世界观', 'type': '其他规则',
+                   'timing': '创作前必读', 'tasks': ['写剧本'], 'scope': ['通用'],
+                   'body': '世界规则不得改变。'})
+    world = ok(client, 'POST', '/documents', {
+        'project_id': project['id'], 'type': 'world', 'title': '世界观',
+        'draft': '世界只有一座城。', 'required_reading': True})
+    script = ok(client, 'POST', '/documents', {
+        'project_id': project['id'], 'episode_id': episode['id'], 'type': 'script',
+        'title': '第01集剧本', 'draft': '第一场。人物在城门口停下。'})
+    ok(client, 'POST', '/episodes/%s/source-refs' % episode['id'], {
+        'document_id': ok(client, 'POST', '/projects/%s/source-documents' % project['id'],
+                          {'title': '原文', 'body': BODY})['id'],
+        'purpose': 'main', 'ranges': [{'start': 1, 'end': 20}], 'decision': '取开端'})
+
+    package = ok(client, 'POST', '/stage-reviews/prepare', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'stage': '写剧本', 'document_id': script['id']})
+    assert package['candidate']['content'].startswith('第一场')
+    assert any(item['id'] == world['id'] for item in package['required'])
+    assert any(item['kind'] == 'rule' for item in package['required'])
+    assert any(item['purpose'] == 'main' for item in package['upstream'])
+
+    app = client.app
+    app.state.stage_reviews.reviewer = Reviewer()
+    submitted = ok(client, 'POST', '/stage-reviews/submit', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'stage': '写剧本', 'document_id': script['id']})
+    assert submitted['status'] == 'queued'
+    app.state.stage_reviews.run(submitted['id'])
+    detail = ok(client, 'GET', '/stage-reviews/%s' % submitted['id'])
+    assert detail['status'] == 'passed' and detail['counted'] is True
+
+    again = ok(client, 'POST', '/stage-reviews/submit', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'stage': '写剧本', 'document_id': script['id']})
+    assert again['status'] == 'passed' and again['reused'] is True
+
+    edited = ok(client, 'PUT', '/documents/%s' % script['id'], {
+        'revision': 1, 'content': '第一场改写。人物没有停下。'})
+    app.state.stage_reviews.reviewer = Reviewer([
+        {'segment': '第一场', 'location': '动作', 'severity': 'P1',
+         'problem': '人物行为与因果不符', 'fix': '补足停下原因'}])
+    second = ok(client, 'POST', '/stage-reviews/submit', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'stage': '写剧本', 'document_id': script['id']})
+    app.state.stage_reviews.run(second['id'])
+    assert ok(client, 'GET', '/stage-reviews/%s' % second['id'])['status'] == 'failed'
+
+    ok(client, 'PUT', '/documents/%s' % script['id'], {
+        'revision': edited['revision'], 'content': '第一场再次修改。人物转身离开。'})
+    third = ok(client, 'POST', '/stage-reviews/submit', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'stage': '写剧本', 'document_id': script['id']})
+    assert third['status'] == 'bypass' and third['bypass'] == 'attempts_limit'
+    assert '不是审核通过' in third['reason']
+
+
+def test_stage_review_only_includes_stage_rules(client):
+    project, episode = _review_model(client)
+    _rule(client, {'kind': 'rule', 'title': '导演规则', 'type': '其他规则',
+                   'timing': '创作前必读', 'tasks': ['导演设计'], 'scope': ['通用'],
+                   'body': '导演层规则。'})
+    _rule(client, {'kind': 'rule', 'title': '导演检查', 'type': '其他规则',
+                   'timing': '创作前必读', 'tasks': ['最后检查'],
+                   'review_stages': ['导演设计'], 'scope': ['通用'],
+                   'body': '导演层检查。'})
+    _rule(client, {'kind': 'rule', 'title': '提示词规则', 'type': '其他规则',
+                   'timing': '创作前必读', 'tasks': ['写提示词', '最后检查'],
+                   'scope': ['通用'], 'body': '提示词规则。' * 500})
+    _rule(client, {'kind': 'rule', 'title': '审核必读', 'type': '其他规则',
+                   'timing': '创作前必读', 'tasks': ['最后检查'], 'scope': ['通用'],
+                   'body': '通用审核说明。'})
+    script = ok(client, 'POST', '/documents', {
+        'project_id': project['id'], 'episode_id': episode['id'], 'type': 'script',
+        'title': '第01集剧本', 'draft': '第一场。人物在门口停下。'})
+    director = ok(client, 'POST', '/documents', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'type': 'director_design', 'title': '导演设计', 'draft': '观众先看到门。'})
+    package = ok(client, 'POST', '/stage-reviews/prepare', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'stage': '导演设计', 'document_id': director['id']})
+    titles = {item.get('title') for item in package['required']}
+    assert {'导演规则', '导演检查'} <= titles
+    assert '提示词规则' not in titles and '审核必读' not in titles
+
+
+def test_stage_review_package_includes_source_for_every_stage(client):
+    project, episode = _review_model(client)
+    source = ok(client, 'POST', '/projects/%s/source-documents' % project['id'],
+                {'title': '原文', 'body': BODY})
+    ok(client, 'POST', '/episodes/%s/source-refs' % episode['id'], {
+        'document_id': source['id'], 'purpose': 'main',
+        'ranges': [{'start': 1, 'end': 5}], 'decision': '取开端'})
+    script = ok(client, 'POST', '/documents', {
+        'project_id': project['id'], 'episode_id': episode['id'], 'type': 'script',
+        'title': '第01集剧本', 'draft': '第一场。人物在门口停下。'})
+    director = ok(client, 'POST', '/documents', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'type': 'director_design', 'title': '导演设计', 'draft': '观众先看到门。'})
+    storyboard = ok(client, 'POST', '/documents', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'type': 'storyboard', 'title': '分镜稿', 'draft': '第一段。'})
+    segment = ok(client, 'POST', '/episodes/%s/segments' % episode['id'], {
+        'duration': 5, 'intro': '开场', 'storyboard': '中景'})
+    prompt = ok(client, 'POST', '/segments/%s/prompts' % segment['id'], {
+        'pid': 'A', 'intro': '开场', 'prompt': '人物站在门口'})
+    cases = [('导演设计', {'document_id': director['id']}),
+             ('转分镜', {'document_id': storyboard['id']}),
+             ('写提示词', {'prompt_id': prompt['id']})]
+    for stage, extra in cases:
+        package = ok(client, 'POST', '/stage-reviews/prepare', {
+            'project_id': project['id'], 'episode_id': episode['id'],
+            'stage': stage, **extra})
+        sources = [item for item in package['upstream'] if item['kind'] == 'source']
+        assert sources, stage
+        assert sources[0]['purpose'] == 'main'
+        assert '第001行' in sources[0]['content']
+
+
+def test_stage_review_three_p2_fails(client):
+    project, episode = _review_model(client)
+    _rule(client, {'kind': 'rule', 'title': '写剧本检查', 'type': '其他规则',
+                   'timing': '交付前检查', 'tasks': ['最后检查'],
+                   'review_stages': ['写剧本'], 'scope': ['通用'],
+                   'body': '核对剧本。'})
+    script = ok(client, 'POST', '/documents', {
+        'project_id': project['id'], 'episode_id': episode['id'], 'type': 'script',
+        'title': '第01集剧本', 'draft': '第一场。人物在门口停下。'})
+    client.app.state.stage_reviews.reviewer = Reviewer([
+        {'segment': '第一场', 'location': '动作', 'severity': 'P2',
+         'problem': '轻微问题一', 'fix': '微调一'},
+        {'segment': '第一场', 'location': '台词', 'severity': 'P2',
+         'problem': '轻微问题二', 'fix': '微调二'},
+        {'segment': '第一场', 'location': '空间', 'severity': 'P2',
+         'problem': '轻微问题三', 'fix': '微调三'},
+    ])
+    submitted = ok(client, 'POST', '/stage-reviews/submit', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'stage': '写剧本', 'document_id': script['id']})
+    client.app.state.stage_reviews.run(submitted['id'])
+    detail = ok(client, 'GET', '/stage-reviews/%s' % submitted['id'])
+    assert detail['status'] == 'failed'
+    assert len(detail['issues']) == 3
+
+
+def test_stage_review_capacity_and_missing_upstream(client):
+    project, episode = _review_model(client)
+    # 把审核容量压到很小，资料包必须本地阻断且不创建记录。
+    bindings = client.get('/api/llm/bindings').json()['data']
+    review = next(item for item in bindings if item['scene'] == 'review')
+    client.put('/api/llm/bindings/review', json={
+        'service_id': review['service_id'], 'model_id': review['model_id'],
+        'params': {'timeout_seconds': 60, 'max_output_tokens': 900,
+                   'context_tokens': 1000}})
+    script = ok(client, 'POST', '/documents', {
+        'project_id': project['id'], 'episode_id': episode['id'], 'type': 'script',
+        'title': '长剧本', 'draft': '正文' * 3000})
+    response = failed(client, 'POST', '/stage-reviews/prepare', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'stage': '写剧本', 'document_id': script['id']})
+    assert response['error']['code'] == 'CONTEXT_OVER_BUDGET'
+    assert client.get('/api/drama/stage-reviews', params={
+        'episode_id': episode['id']}).json()['data'] == []
+
+    director = ok(client, 'POST', '/documents', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'type': 'director_design', 'title': '导演设计', 'draft': '观众先看到门。'})
+    response = failed(client, 'POST', '/stage-reviews/prepare', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'stage': '导演设计', 'document_id': director['id']})
+    # 容量检查发生在组包后；先把容量恢复正常，才能看到缺失上游。
+    client.put('/api/llm/bindings/review', json={
+        'service_id': review['service_id'], 'model_id': review['model_id'],
+        'params': {'timeout_seconds': 60, 'max_output_tokens': 8000,
+                   'context_tokens': 100000}})
+    with client.service.db.transaction() as db:
+        row = db.get(Entity, script['id'])
+        client.service.db.change(row, {**row.data}, 'archived')
+    response = failed(client, 'POST', '/stage-reviews/prepare', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'stage': '导演设计', 'document_id': director['id']})
+    assert response['error']['code'] == 'MISSING_REQUIRED_MATERIAL'
+
+
+def test_llm_services_migration_archive_and_binding_protection(client):
+    data = client.get('/api/llm/services').json()['data']
+    assert data['services'], '旧语言模型配置应迁移为一个服务'
+    assert any(item.get('migrated_from') for item in data['services'])
+    service = client.post('/api/llm/services', json={
+        'name': '直播服务', 'provider': 'deepseek',
+        'endpoint': 'https://api.deepseek.com', 'api_key': 'test-key'}).json()['data']
+    assert service['has_key'] is True
+    model = client.post('/api/llm/services/%s/models' % service['id'], json={
+        'provider_model_id': 'manual-model', 'name': '手动模型'}).json()['data']
+    assert model['source'] == 'manual'
+    listed = client.get('/api/llm/services/%s/models' % service['id']).json()['data']
+    assert any(item['provider_model_id'] == 'manual-model' for item in listed)
+
+    with client.service.db.transaction() as db:
+        row = db.get(Entity, model['id'])
+        client.service.db.change(row, {**row.data, 'verified': True}, 'active')
+    binding = client.put('/api/llm/bindings/live_decision', json={
+        'service_id': service['id'], 'model_id': model['id'],
+        'params': {'timeout_seconds': 30, 'max_output_tokens': 2048,
+                   'context_tokens': 32000}}).json()['data']
+    assert binding['ready'] is True
+    protected = client.put('/api/llm/services/%s' % service['id'],
+                           json={'enabled': False})
+    assert protected.status_code == 409
+    assert '场景' in protected.json()['detail']
+
+
+def mcp(client, method, payload):
+    response = client.post('/api/drama-mcp/' + method, json=payload)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_workflow_status_required_credentials_and_prerequisites(client):
+    project, episode = project_episode(client)
+    status = mcp(client, 'query', {
+        'action': 'list', 'resource': 'workflow_status',
+        'project_id': project['id']})['data']
+    assert '原文' in status['missing']
+    assert any('剧本' in item for item in status['missing'])
+    assert status['episodes'][0]['script']['present'] is False
+
+    _rule(client, {'kind': 'rule', 'title': '写剧本规则', 'type': '其他规则',
+                   'timing': '创作前必读', 'tasks': ['写剧本'], 'scope': ['通用'],
+                   'body': '写剧本前先核对来源。'})
+    credentials = mcp(client, 'query', {
+        'action': 'list', 'resource': 'required_credentials',
+        'project_id': project['id'], 'stage': '写剧本'})['data']
+    assert credentials['skill_token']['field'] == 'rules_token'
+    assert any(item['title'] == '写剧本规则' for item in credentials['rule_tokens'])
+    assert '顶层' in credentials['placement']['rule_tokens']
+
+    blocked = mcp(client, 'write', {
+        'action': 'begin_creation_task', 'project_id': project['id'],
+        'episode_id': episode['id'], 'stage': '导演设计'})
+    assert blocked.get('isError') and blocked['error']['code'] == 'PREREQUISITE_MISSING'
+
+    ok(client, 'POST', '/documents', {
+        'project_id': project['id'], 'episode_id': episode['id'], 'type': 'script',
+        'title': '第01集剧本', 'draft': '第一场。'})
+    started = mcp(client, 'write', {
+        'action': 'begin_creation_task', 'project_id': project['id'],
+        'episode_id': episode['id'], 'stage': '导演设计'})
+    assert started.get('ok')
+    prompt_blocked = mcp(client, 'write', {
+        'action': 'begin_creation_task', 'project_id': project['id'],
+        'episode_id': episode['id'], 'stage': '写提示词'})
+    assert prompt_blocked.get('isError')
+    assert prompt_blocked['error']['code'] == 'PREREQUISITE_MISSING'
+
+
+def test_mcp_source_task_recording_and_sound_plan(client):
+    project, episode = project_episode(client)
+    created = mcp(client, 'write', {
+        'action': 'create_source_document', 'project_id': project['id'],
+        'title': 'MCP原文', 'body': BODY})
+    assert created['ok'], created
+    document = created['data']
+    task = mcp(client, 'write', {
+        'action': 'begin_creation_task', 'project_id': project['id'],
+        'episode_id': episode['id'], 'stage': '写剧本'})['data']
+    read = mcp(client, 'query', {
+        'action': 'list', 'resource': 'source_range', 'document_id': document['id'],
+        'start': 1, 'end': 10, 'creation_task_id': task['id']})
+    assert read['ok'] and read['data']['lines'] == 10
+    detail = mcp(client, 'query', {
+        'action': 'detail', 'resource': 'creation_task',
+        'creation_task_id': task['id']})['data']
+    assert detail['reads'][0]['ranges'][0]['start'] == 1
+
+    saved = mcp(client, 'write', {
+        'action': 'save_source_ref', 'episode_id': episode['id'],
+        'document_id': document['id'], 'purpose': 'main',
+        'ranges': [{'start': 1, 'end': 10}]})
+    assert saved['ok'], saved
+    progress = mcp(client, 'query', {
+        'action': 'list', 'resource': 'adaptation_progress',
+        'project_id': project['id']})['data']
+    assert progress['episodes'][0]['covered_lines'] == 10
+
+    clip = mcp(client, 'write', {
+        'action': 'create_sound_clip', 'episode_id': episode['id'],
+        'category': '环境底声', 'name': '夜风', 'start_ms': 0, 'end_ms': 3000,
+        'prompt': '轻微夜风，稳定连续'})['data']
+    assert len(clip['clips']) == 1
+    plan = mcp(client, 'query', {
+        'action': 'list', 'resource': 'sound_plan', 'episode_id': episode['id']})['data']
+    assert plan['clips'][0]['category'] == '环境底声'
+    preview = mcp(client, 'write', {
+        'action': 'preview_sound_generation', 'episode_id': episode['id'],
+        'clip_ids': [plan['clips'][0]['id']]})['data']
+    assert preview['task_created'] is False
+
+
+def test_sound_plan_overlap_validation_and_generation_preview(client):
+    project, episode = project_episode(client)
+    plan = ok(client, 'GET', '/episodes/%s/sound-plan' % episode['id'])
+    assert plan['status'] == 'not_started' and plan['generation']['connected'] is False
+
+    ok(client, 'POST', '/episodes/%s/sound-plan/clips' % episode['id'], {
+        'category': '配乐', 'name': '主题音乐', 'start_ms': 1000, 'end_ms': 6000,
+        'prompt': '低弦乐缓慢推进，无人声', 'volume': 0.7})
+    ok(client, 'POST', '/episodes/%s/sound-plan/clips' % episode['id'], {
+        'category': '后配对白', 'name': '主角对白', 'start_ms': 2000, 'end_ms': 4000,
+        'dialogue': '我们走吧。', 'speaker': '主角', 'fade_in_ms': 200,
+        'fade_out_ms': 200})
+    plan = ok(client, 'GET', '/episodes/%s/sound-plan' % episode['id'])
+    assert plan['status'] == 'needs_timing'
+    assert len(plan['clips']) == 2 and len(plan['tracks']) >= 2
+    codes = {item['code'] for item in plan['issues']['warnings']}
+    assert 'MUSIC_OVER_DIALOGUE' in codes
+
+    segment = ok(client, 'POST', '/episodes/%s/segments' % episode['id'],
+                 {'duration': 5, 'intro': '门口'})
+    ok(client, 'POST', '/episodes/%s/sound-plan/clips' % episode['id'], {
+        'category': '画内同步事件声', 'name': '开门声', 'start_ms': 500, 'end_ms': 1200,
+        'segment_id': segment['id']})
+    plan = ok(client, 'GET', '/episodes/%s/sound-plan' % episode['id'])
+    sync = next(item for item in plan['clips'] if item['category'] == '画内同步事件声')
+    assert sync['source'] == 'video_original'
+    preview = ok(client, 'POST', '/episodes/%s/sound-plan/generation-preview' % episode['id'],
+                 {'clip_ids': [item['id'] for item in plan['clips']] + [sync['id']]})
+    assert preview['task_created'] is False
+    blocked = [item for item in preview['items'] if not item['eligible']]
+    assert any(item['clip_id'] == sync['id'] and '同步' in item['reason'] for item in blocked)
+
+    # 采用剪辑时间后提交方案版本；估计时间与采用时间共用同一份方案。
+    plan = ok(client, 'PUT', '/episodes/%s/sound-plan' % episode['id'],
+              {'time_basis': 'timeline', 'version': plan['version']})
+    committed = ok(client, 'POST', '/episodes/%s/sound-plan/commit' % episode['id'], {})
+    assert committed['version_no'] == 1
+    versions = ok(client, 'GET', '/episodes/%s/sound-plan/versions' % episode['id'])
+    assert versions[0]['v'] == 1
+
+    # 剪辑依据变化时只标待核对并保留旧秒数。
+    with client.service.db.transaction() as db:
+        row = db.get(Entity, 'sound-' + episode['id'])
+        client.service.db.change(row, {**row.data, 'timeline_fingerprint': 'old'}, 'active')
+    stale = ok(client, 'GET', '/episodes/%s/sound-plan' % episode['id'])
+    assert stale['timeline_stale'] is True
+    assert stale['issues']['blocking'] is True

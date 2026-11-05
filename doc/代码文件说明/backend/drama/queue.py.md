@@ -1,4 +1,4 @@
-﻿﻿﻿# queue.py - 短剧生成队列、直播互斥、OOM 降级与成品回收
+﻿﻿﻿﻿﻿# queue.py - 短剧生成队列、直播互斥、OOM 降级与成品回收
 
 代码路径：`backend/drama/queue.py`。适用业务版本：v1.1。状态：已实现；真实 ComfyUI 生成待目标机验收。
 
@@ -12,8 +12,8 @@
 
 - `DramaQueue.initialize/ shutdown`：启动和停止后台串行线程；重启时把 `submitting/running` 标为 `unknown`，`preparing` 回到 `queued`；初始化时按队列顺序设置 `active_hint`，并标记需要一次完整刷新。
 - `notify_change()` 由控制服务会话变化触发，置位 `session_dirty` 要求下一轮完整查库调度；其余时间若有活动任务，`loop` 每 `poll_seconds` 只经 `watch` 核对 ComfyUI，状态不变时不读写数据库。队列空闲时只等待 `wake`：入队、取消、暂停、会话变化或 ComfyUI WebSocket 推送。ComfyUI 推送由 `comfy_queue.push_hooks` 转发，但完成事件只发给提交客户端标识，因此不能只依赖推送。
-- `enqueue(segment_id, payload)`：校验直播空闲、提示词可用、没有重复活动任务，写入 `drama_job` 和队列顺序；默认 `stage=pass1`，二采必须显式传 `stage=pass2`。一采固定 0.4 百万像素；二采要求该提示词已有一采视频和保存的 latent，否则直接拒绝。提交时冻结项目文档、绑定知识条目和规则集版本快照，之后改规则不影响已入队任务；`type=skill` 的条目只登记在知识快照里，不进入规则集注入。
-- `candidates(episode_id)`：列出本集可勾选生成的提示词和可批量二采的选中段；跳过已删除的分镜段和提示词。
+- `enqueue(segment_id, payload)`：校验直播空闲、提示词可用、没有重复活动任务，写入 `drama_job` 和队列顺序；任务同时记录分镜段 `order` 和展示段号，重排后任务仍按分镜段编号关联。默认 `stage=pass1`，二采必须显式传 `stage=pass2`。一采固定 0.4 百万像素；二采要求该提示词已有一采视频和保存的 latent，否则直接拒绝。提交时冻结项目文档、项目绑定参考资料、按当前项目“风格与题材”匹配到的规则及其版本快照，之后改规则不影响已入队任务；`type=skill` 的条目只登记在知识快照里，不进入规则集注入。项目设置里旧的规则集勾选不再作为规则来源。
+- `candidates(episode_id)`：按分镜段 `order` 列出本集可勾选生成的提示词和可批量二采的选中段，返回 `segment_order` 和 `segment_no`；跳过已删除的分镜段和提示词。
 - `batch(episode_id, payload)`：只提交用户勾选且还没有视频的提示词，已有视频的跳过并说明原因。
 - `second_pass(episode_id, payload)`：只对当前选中且已完成一采的镜头提交二采；二采执行图从一采保存的 latent 还原，不重新跑一采采样。
 - `detail(job_id)`：按编号读取单个生成任务，能查到已离开最近历史窗口的旧任务，并返回提交时的 `context_snapshot`。
@@ -25,7 +25,7 @@
 
 ## 处理流程与依赖
 
-1. `prepare` 读取分镜、提示词、集和项目，从对象存储或导入源目录读取 v4 工作流，调用 `workflow.compile_template` 编译，整理 `ref_image_N/ref_audio_N`，做静态校验；一采用固定 0.4 百万像素，二采从提示词记录的一采 latent 取文件，缺失时明确拒绝。
+1. `prepare` 读取分镜、提示词、集和项目；分镜段未逐段登记画布时读取工作流档案里的模板，从对象存储或导入源目录读取 v4 工作流，调用 `workflow.compile_template` 编译，整理 `ref_image_N/ref_audio_N`，做静态校验；提示词引用的素材文件通过 ComfyUI 上传接口写入其 input 目录，图中使用实际上传文件名，不依赖用户手工拷贝；一采用固定 0.4 百万像素，二采从提示词记录的一采 latent 取文件，缺失时明确拒绝。
 2. 先落库预分配 `remote_prompt_id`，再提交 ComfyUI，避免响应丢失时重发。
 3. `watch` 轮询 `/queue` 和 `/history`；成功进入 `collecting`，明确 OOM 进入 `retry_oom`，其他错误标记失败。
 4. `retry_oom` 先加 `n_tiles`，再降 `mode.scale`，最多 3 次；仍失败标记 `oom`。同一工作流连续两次 OOM 暂停队列。分块开关随块数一起打开，`refine_seams` 始终为 True；只改块数不打开开关等于整幅申请显存。ComfyUI 进程由用户管理，平台不自动重启或杀进程，只取消当前任务并按降级参数重试。
@@ -43,4 +43,4 @@
 
 ## 验证与限制
 
-`tests/test_drama_runtime.py` 覆盖入队、快照、取消、MCP 生成动作、提交上下文冻结、二采自动切换和导出；`tests/test_drama_api_full.py` 覆盖候选列表、按提示词批量生成、二采批次、重复任务和暂停/继续。已用本机 ComfyUI `/object_info` 实际编译第一集 v4 工作流并渲染 API 图，未提交真实生成。二采单独阶段的真实 latent 加载、OOM 真实降级、目标机显存和长时任务仍需验收。
+`tests/test_drama_runtime.py` 覆盖入队、快照、取消、MCP 生成动作、提交上下文冻结、二采自动切换和导出；快照用例同时验证同题材分类规则进入生成快照、其他分类规则不进入；`tests/test_drama_api_full.py` 覆盖候选列表、按提示词批量生成、二采批次、重复任务和暂停/继续。已用本机 ComfyUI `/object_info` 实际编译第一集 v4 工作流并渲染 API 图，未提交真实生成。二采单独阶段的真实 latent 加载、OOM 真实降级、目标机显存和长时任务仍需验收。

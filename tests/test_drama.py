@@ -1,6 +1,8 @@
 """短剧后端：项目、文档版本、分镜提示词、素材需求和知识库。"""
 from test_core import client  # noqa: F401  pytest 复用隔离客户端
 
+from backend.database import Entity
+
 
 def call(client, method, path, payload=None):
     response = client.request(method, '/api/drama' + path, json=payload)
@@ -103,7 +105,8 @@ def test_asset_request_shared_by_segments(client):
 
     request = ok(client, 'POST', '/segments/%s/asset-requests' % first['id'], {
         'segment_ids': [first['id'], second['id']], 'prompt_ids': ['A', 'C'],
-        'slot': 'Picture 5', 'type': '人物参考',
+        'slot': 'Picture 4', 'type': '人物参考', 'cat1': '角色定妆', 'owner': '米小满',
+        'gen_prompt': '米小满正面半身定妆，仓鼠耳，算盘围裙',
         'need': '缺一张米小满定妆图', 'desc': '正面半身，仓鼠耳，算盘围裙',
         'priority': 'must'})
     assert request['status'] == 'pending'
@@ -121,7 +124,7 @@ def test_asset_request_shared_by_segments(client):
     prompts_second = ok(client, 'GET', '/segments/%s/prompts' % second['id'])
     assert asset['id'] in prompts_first[0]['refs']
     assert asset['id'] in prompts_second[0]['refs']
-    assert prompts_first[0]['slots']['ref_image_5'] == asset['id']
+    assert prompts_first[0]['slots']['ref_image_4'] == asset['id']
 
     audio = ok(client, 'POST', '/projects/%s/assets' % p['id'], {
         'type': '声音', 'name': '终端音色', 'cat1': '其他声音', 'desc': '机械提示音'})
@@ -183,3 +186,84 @@ def test_knowledge_role_asset_update_and_asset_file(client):
     response = client.get('/api/drama/assets/%s/file' % row.id)
     assert response.status_code == 200
     assert response.content == b'demo-file'
+
+
+def test_segment_order_reorder_move_and_position(client):
+    p = project(client)
+    episode = ok(client, 'POST', '/projects/%s/episodes' % p['id'], {'no': 1})
+    segments = [ok(client, 'POST', '/episodes/%s/segments' % episode['id'],
+                   {'no': i, 'duration': 5, 'intro': 'S%02d' % i})
+                for i in range(1, 7)]
+    listed = ok(client, 'GET', '/episodes/%s/segments' % episode['id'])
+    assert [item['order'] for item in listed] == [1, 2, 3, 4, 5, 6]
+
+    removed = None
+    for segment in segments[:3]:
+        removed = ok(client, 'DELETE', '/segments/%s' % segment['id'], {'force': True})
+    assert removed['renumbered']
+    remaining = ok(client, 'GET', '/episodes/%s/segments' % episode['id'])
+    assert [(item['order'], item['no']) for item in remaining] == [(1, 4), (2, 5), (3, 6)]
+
+    appended = ok(client, 'POST', '/episodes/%s/segments' % episode['id'],
+                  {'no': 7, 'intro': 'S07'})
+    assert appended['order'] == 4
+    inserted = ok(client, 'POST', '/episodes/%s/segments' % episode['id'],
+                  {'no': 8, 'intro': 'S08', 'position': {'before': segments[4]['id']}})
+    assert inserted['order'] == 2
+    listed = ok(client, 'GET', '/episodes/%s/segments' % episode['id'])
+    assert [item['no'] for item in listed] == [4, 8, 5, 6, 7]
+    assert [item['order'] for item in listed] == [1, 2, 3, 4, 5]
+
+    moved = ok(client, 'POST', '/segments/%s/move' % appended['id'], {'to_index': 1})
+    assert moved['order_changed']
+    listed = ok(client, 'GET', '/episodes/%s/segments' % episode['id'])
+    assert [item['no'] for item in listed] == [7, 4, 8, 5, 6]
+
+    target = inserted['id']
+    prompt = ok(client, 'POST', '/segments/%s/prompts' % target,
+                {'pid': 'A', 'prompt': '保持引用'})
+    ok(client, 'POST', '/segments/%s/select-prompt' % target, {'pid': 'A'})
+    with client.service.lock, client.service.db.transaction() as db:
+        row = db.get(Entity, prompt['id'])
+        client.service.db.change(row, {**row.data, 'videos': [
+            {'asset_id': 'video-keep', 'stage': 'pass1', 'media_key': 'sha256/keep'}]})
+        job = client.service.db.add(db, 'drama_job', {
+            'segment_id': target, 'prompt_id': prompt['id']}, 'queued', parent=target)
+
+    reversed_ids = [item['id'] for item in listed][::-1]
+    reordered = ok(client, 'POST', '/episodes/%s/segments/reorder' % episode['id'], {
+        'ordered_ids': reversed_ids, 'expected_version': moved['version']})
+    assert [item['new_order'] for item in reordered['order_changed']] == [1, 2, 4, 5]
+    listed = ok(client, 'GET', '/episodes/%s/segments' % episode['id'])
+    assert [item['id'] for item in listed] == reversed_ids
+    assert [item['order'] for item in listed] == [1, 2, 3, 4, 5]
+    assert next(item for item in listed if item['id'] == target)['selected_prompt_id'] == prompt['id']
+    detail = ok(client, 'GET', '/prompts/%s' % prompt['id'])
+    assert detail['videos'] == [{'asset_id': 'video-keep', 'stage': 'pass1',
+                                 'media_key': 'sha256/keep'}]
+    with client.service.db.transaction() as db:
+        assert db.get(Entity, job.id).data['segment_id'] == target
+
+    missing = call(client, 'POST', '/episodes/%s/segments/reorder' % episode['id'],
+                   {'ordered_ids': reversed_ids[1:]})
+    assert missing.status_code == 400
+    error = missing.json()['error']
+    assert error['code'] == 'VALIDATION_FAILED' and error['missing'] == [reversed_ids[0]]
+
+    duplicated = call(client, 'POST', '/episodes/%s/segments/reorder' % episode['id'],
+                      {'ordered_ids': [*reversed_ids, reversed_ids[0]]})
+    assert duplicated.json()['error']['duplicated'] == [reversed_ids[0]]
+
+    other_episode = ok(client, 'POST', '/projects/%s/episodes' % p['id'], {'no': 2})
+    foreign = ok(client, 'POST', '/episodes/%s/segments' % other_episode['id'], {'no': 1})
+    mixed = call(client, 'POST', '/episodes/%s/segments/reorder' % episode['id'],
+                 {'ordered_ids': [*reversed_ids[:-1], foreign['id']]})
+    foreign_error = mixed.json()['error']
+    assert foreign_error['foreign'] == [foreign['id']]
+    assert foreign_error['missing'] == [reversed_ids[-1]]
+
+    bad_move = call(client, 'POST', '/segments/%s/move' % target, {'to_index': 99})
+    assert bad_move.json()['error']['field'] == 'to_index'
+    bad_position = call(client, 'POST', '/episodes/%s/segments' % episode['id'],
+                        {'no': 9, 'position': {'index': 99}})
+    assert bad_position.json()['error']['field'] == 'position.index'

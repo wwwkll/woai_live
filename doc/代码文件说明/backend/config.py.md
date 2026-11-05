@@ -32,3 +32,7 @@ validate增加models.llm.planning_timeout_seconds，可省略回退120；必须�
 validate新增可选logging.event_index_limit_mb（严格整数8～4096，默认128）和models.llm.planning_tools_enabled（严格布尔，默认true）校验。旧配置缺字段可正常加载；独立本地事件索引不属于业务SQLite部署，不放宽正式业务库MySQL约束。planning_timeout_seconds在主策划多轮及校验返修中作为总期限。
 
 依据当前v0.5[日志与轮询方案](../../版本/v0.5/技术方案/运行日志与轮询优化方案.md)及[策划工具方案](../../版本/v0.5/技术方案/策划多轮文稿读取方案.md)。隔离回归及专项验证，MySQL无运行日志写入的现场确认、供应商function支持和目标机长时效果待验收。
+
+## v1.2 原文与审核包容量（2026-11-04）
+
+validate新增 `drama.source_max_chars`（默认2000000，100000～50000000）和 `drama.review_package_bytes`（默认1200000，100000～20000000）严格整数校验；旧配置缺字段时补齐默认值。两值分别控制原文导入和一次性审核资料包上限，超限在写入或组包前失败。

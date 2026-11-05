@@ -8,7 +8,7 @@
 
 短剧 MCP 的业务实现，向本机 MCP 桥提供三个工具：
 
-- `skill`：从规则库读取 `type=skill` 的知识条目，返回技能主体和子文件，签发 20 分钟 `rules_token`；
+- `skill`：从规则库读取当前项目题材分类适用的 `type=skill` 知识条目，返回技能主体和子文件，签发 40 分钟 `rules_token`，有效期内可重复使用；分类技能必须携带 `project_id`；
 - `query_drama`：查询项目、集、文档、分镜、提示词、素材需求、角色、素材、知识条目和工作流档案；
 - `write_drama`：新建、修改、行级编辑、选中提示词、素材需求回填、知识绑定、工作流档案、运行模式和整篇 `.md` 上传。
 
@@ -24,46 +24,66 @@
 - `POST /api/drama-mcp/query`
 - `POST /api/drama-mcp/write`
 
-成功返回 `{ok:true,data:...}`；业务错误返回 `{isError:true,error:{code,message}}`，HTTP 仍为 200，便于 stdio 桥统一处理。
+成功返回 `{ok:true,data:...}`；业务错误返回 `{isError:true,error:{code,message,retryable,...}}`，HTTP 仍为 200，便于 stdio 桥统一处理。错误按情况附带 `field`、`reason` 和 `allowed_values`，让调用方直接知道要改哪个入参和允许值。
 
-`query` 支持 `scopes`、`context`、`list`、`detail`、`search`、`grep`、`tree`；当前实现的资源：`project`、`episode`、`document`、`document_revision`、`segment`、`prompt`、`prompt_revision`、`asset_request`、`role`、`asset`、`knowledge_item`、`knowledge_revision`、`workflow_profile`、`generation_queue`、`reference_task`、`reference_episode`、`reference_source`、`reference_doc`、`queue_job`、`edit_clip`。带 `project_id` 查询参考文档时只返回已绑定该项目的文档，详情访问未绑定文档返回 `NOT_BOUND`；分镜段和提示词的列表与详情过滤已删除记录。
+`query` 支持 `scopes`、`context`、`list`、`detail`、`search`、`grep`、`tree`；当前实现的资源：`project`、`episode`、`document`、`document_revision`、`segment`、`prompt`、`prompt_revision`、`prompt_review`、`asset_request`、`role`、`asset`、`knowledge_item`、`knowledge_revision`、`workflow_profile`、`generation_queue`、`reference_task`、`reference_episode`、`reference_source`、`reference_doc`、`queue_job`、`edit_clip`、`workflow_status`、`required_credentials`。`workflow_status` 按项目返回原文、剧本、导演设计、分镜、提示词、素材与审核状态及下一步建议；`required_credentials` 按项目和阶段列出需要读取的规则、获取方式和凭证放置位置，不签发凭证。带 `project_id` 查询参考文档时只返回已绑定该项目的文档，详情访问未绑定文档返回 `NOT_BOUND`；分镜段和提示词的列表与详情过滤已删除记录。分镜列表按 `episode_id` 读一集，或只给 `project_id` 跨该项目全部集读取；提示词列表按 `segment_id`、`episode_id` 或 `project_id` 过滤。分镜摘要返回项目、集和顺序，提示词摘要返回项目、集、分镜段和顺序，避免跨项目结果无法判断归属。`context` 和 `tree` 必须带 `project_id`，缺失返回指向该字段的 `INVALID_ARGUMENT`。
 
-素材列表默认过滤生成视频和没有一级分类的素材，可按 `filters.type`、`filters.cat1`、`filters.owner` 分类读取。知识条目的 `scope` 对外返回项目名称，另带 `scope_ids` 保留原始项目编号；空范围显示为“通用”。知识条目详情按条目的读取方式返回正文：强制全文返回整篇；摘要只返回前 300 字并标记 `body_truncated`/`body_length`；按章节读取先返回章节目录，调用方再用 `chapter` 读取指定章节。`knowledge_revision` 可列出版本摘要或读取指定历史版本；写入动作 `restore_knowledge_revision` 需要规则凭证。
+素材列表默认过滤生成视频和没有一级分类的素材，可按 `filters.type`、`filters.cat1`、`filters.owner` 分类读取；素材详情额外返回 `file_url`、`preview_url` 和 `media`（大小、图片宽高或音频时长/采样率/声道），角色详情返回 `ref_assets`。知识条目的适用范围按题材分类返回分类名和适用标签（通用/分类/待迁移确认），不再把项目名称当作规则范围；带 `project_id` 查询规则时只返回该项目分类可用的规则，分类规则详情缺少项目返回 `PROJECT_REQUIRED`，不适用返回 `RULE_NOT_APPLICABLE`。知识条目详情按条目的读取方式返回正文：强制全文返回整篇；摘要只返回前 300 字并标记 `body_truncated`/`body_length`；按章节读取先返回章节目录，调用方再用 `chapter` 读取指定章节。`knowledge_revision` 可列出版本摘要或读取指定历史版本，同样校验项目分类；写入动作 `restore_knowledge_revision` 需要规则凭证。
 
-读取普通规则详情时额外返回 `rule_token`，只对当前条目和当前修订号有效，有效期 20 分钟；读取技能、参考资料或只做行级搜索不发写前凭证。
+读取普通规则详情时额外返回 `rule_token`，只对当前条目和当前修订号有效，有效期 40 分钟，有效期内可重复使用；读取技能、参考资料或只做行级搜索不发写前凭证。
 
 `grep` 按行搜索正文，返回命中行号和原文；支持 `keywords`/`q`、`mode=all|any`、`regex`、`case_sensitive`、`context_lines`、`limit`/`offset`，并可用 `resources`、`project_id`、`episode_id`、`segment_id`、`prompt_id`、`status`、`type`、`kind`、`archived`、`owner`、`cat1`、`cat2`、`tasks`、`title_contains` 混用筛选。默认资源包括项目、集、文档、分镜、提示词、角色、素材和知识条目；可显式加入 `document_revision` 和 `reference_episode`，后者返回字幕时间轴命中行。未显式指定 `status=deleted` 时跳过已删除的分镜段、提示词和知识条目。
 
-`write` 当前实现：项目、集、文档、分镜、提示词、角色、素材、知识条目、素材需求、参考总结、工作流档案和运行模式，包含 `set_prompt_slots`、`save_prompt_version`、`restore_prompt_revision`、`delete_prompt`、`delete_segment`、`delete_knowledge_item`、`edit_knowledge_item`、`restore_knowledge_revision`、`edit_role`、`edit_asset`、`create_workflow_profile`、`update_workflow_profile`、`delete_workflow_profile`、`unbind_knowledge_item`、`set_run_mode`、`upload_document`。需要在独立事务执行的动作走 `managed`：`submit_generation`、`generate_prompt`、`batch_generation`、`second_pass`、`cancel_generation`、`pause_generation`、`export_episode`、`fetch_reference`、`compile_workflow`、`validate_workflow`。批量生成和批量二采虽然服务端可执行，但按确认不写进 MCP 工具描述。
+`write` 当前实现：项目、集、文档、分镜、提示词、角色、素材、知识条目、素材需求、参考总结、工作流档案和运行模式，包含 `set_prompt_slots`、`save_prompt_version`、`restore_prompt_revision`、`delete_prompt`、`delete_prompt_videos`（只删除提示词已生成的视频并保留提示词）、`delete_segment`、`delete_knowledge_item`、`edit_knowledge_item`、`restore_knowledge_revision`、`edit_role`、`edit_asset`、`create_workflow_profile`、`update_workflow_profile`、`delete_workflow_profile`、`unbind_knowledge_item`、`set_run_mode`、`upload_document`、`sync_storyboard`、`link_asset_request`。需要在独立事务执行的动作走 `managed`：`submit_generation`、`generate_prompt`、`second_pass`、`cancel_generation`、`pause_generation`、`export_episode`、`fetch_reference`、`compile_workflow`、`validate_workflow`。MCP 不提供批量生成；单条生成先交给审核服务。批量二采仍不写进工具描述。
+
+编辑、保存、归档或恢复文档时，`id` 可直接代替 `document_id`，方便调用方直接使用查询结果里的编号；两者都没有时返回 `INVALID_ARGUMENT`，错误字段指向 `document_id`，不再报对象不存在。`sync_storyboard` 同样支持 `id`，只接受分镜稿，要求 `content`、`version` 和 `revision`，整篇替换正文并把文档快照对齐当前分镜段；传入 `segment_snapshot` 时先核对，不一致返回 `STORYBOARD_SYNC_CONFLICT`，返回摘要附带对齐段数和快照是否变化。
+
+分镜顺序动作：`reorder_segments` 按 `ordered_ids` 全量重排，缺少、重复、跨集或已删除编号返回 `VALIDATION_FAILED`，并带 `missing`、`duplicated`、`foreign`；`move_segment` 按 `to_index` 单段移动；`create_segment` 支持 `position={after|before|index}`，缺省末尾。查询分镜列表返回 `order`，默认按 `order`，可用 `sort=no` 校对旧段号；删除分镜段会把剩余顺序压缩成连续值并返回 `renumbered`。
+
+批量新建的凭证放请求顶层：`create_segments` 不要求 `rules_token`，`create_prompts` 要求；`rule_tokens` 按项目对应任务的全部创作前必读规则决定是否必填。`create_segments` 的每项可带 `duration`、`intro`、`storyboard`、`dialogue`、`refs`、`position`；`create_prompts` 的每项可带 `pid`、`intro`、`prompt`、`refs`、`slots`，槽位素材自动补进引用。`delete_segment` 带 `force` 时软删除该段全部提示词、解除素材需求和时间线关联，再软删除分镜段；生成的视频素材和对象存储文件不删。不带 `force` 且仍有提示词或视频时返回 `REFERENCED`。
+
+`submit_generation` 和 `generate_prompt` 只接受单条提示词，MCP 不提供批量生成；调用先交给 `PromptReviewService` 做“最后检查”。需要审核时立即返回审核中编号，审核通过后自动入队，不通过返回原因；同一内容复用结果，同一提示词累计审核两次，第三次不同内容跳过审核。`query_drama` 的 `prompt_review` 资源按 `prompt_id` 列出审核历史，或按 `review_id` 读取单条；提示词摘要和详情带 `review` 状态、次数和原因。
 
 `upload_document` 按 `file_path` 只读本机 `.md`，整篇替换 `document_id`、`prompt_id` 或 `knowledge_id` 指向的正文，替换前内容写入历史版本。文件限制 200KB、解码后正文 50000 字；只接受 `.md`，拒绝空文件和二进制控制字符；按 BOM、UTF-8、GB18030 顺序自动解码，换行统一为 LF。必须带 `expected_version` 和 `expected_revision`；`dry_run` 只校验文件、版本和分镜稿一致性。知识条目按是否规则、是否带 `segments` 区分规则、参考总结和原始字幕；字幕正文变化时同步时间轴。返回只给摘要（编号、资源类型、修订号、版本、历史版本号、字数、行数、内容哈希、编码、字节数），不回传正文或历史正文。
 
-写剧本、转分镜、写提示词三类动作在原有技能凭证之外，还要求提交该任务全部“创作前必读”规则的 `rule_tokens`。任务规则按项目绑定或适用范围、`tasks` 和 `timing` 匹配；技能类型、“按需参考”和其他任务规则不参与。缺规则凭证返回 `RULES_NOT_READ` 并列出缺少的规则标题；规则修订号变化后旧凭证失效。
+`create_asset_request` 可传 `segment_id` 挂到分镜段，也可只传 `project_id` 建项目级需求；必填 `slot`、`type`、`cat1`、`need`、`desc`，`name` 不传时用 `need`，`owner` 按素材类型填角色名；非声音素材必须填 `gen_prompt`，声音可选。写剧本、导演设计、转分镜可先登记需求，`slot` 可暂不填；写提示词时可传 `segment_id`、`prompt_ids` 和 `slot` 新建需求并直接挂到目标提示词，也可用 `link_asset_request` 把未响应需求链接到 `prompt_id` 并指定 `slot`。创建时会同时生成一条无文件的占位素材，响应后转为正式素材或合并到已有素材。`slot` 用 `Picture 1`～`4` / `Audio 1`～`9` 或 `ref_image_N` / `ref_audio_N`，非法值返回 `INVALID_ARGUMENT` 并提示允许范围；`update_asset_request` 可改说明、生成提示词、分类、所属和槽位并同步占位素材。`query_drama` 的 `asset_request` 支持按项目、分镜段、`status`、`slot`、`type`、`owner` 过滤，`summary=true` 返回汇总；`delete_asset_request` 硬删除需求和未响应的占位素材，已响应素材保留。`edit_role` 支持 `ref_images` 等角色字段，`edit_prompt` 支持 `refs` 和 `slots` 槽位回写。`create_segments` / `create_prompts` 支持 `segments` / `prompts` 数组批量新建，`replace_asset_file` 按本机文件路径替换素材文件且保留素材编号和引用。链接未响应需求会把占位素材写入槽位并返回 `ASSET_WITHOUT_FILE` 提示；已响应、已取消或已删除的需求不能再次链接。
+
+新建或修改提示词、设置槽位后，会检查引用和槽位里的素材是否已有文件；素材仍是占位状态或没有文件时，结果附带 `warnings`（`ASSET_WITHOUT_FILE`，含 `asset_id`、`field`、`reason`），写入不中断。分镜段时长和台词校验由服务层完成，失败时错误直接带 `field=duration` 或 `field=dialogue`。
+
+写剧本、转分镜、写提示词三类新增和修改动作在原有技能凭证之外，还要求提交该任务全部“创作前必读”规则的 `rule_tokens`。任务规则按项目题材分类、`tasks` 和 `timing` 匹配；技能类型、“按需参考”和其他任务规则不参与。缺规则凭证返回 `RULES_NOT_READ` 并列出缺少的规则标题；规则修订号或适用分类变化后旧凭证失效。删除分镜段和提示词不需要规则凭证。技能凭证绑定读取时的项目，写入其他项目时返回 `RULES_SCOPE_MISMATCH`，不能靠猜测技能编号或旧绑定绕过分类。
 
 文档写操作只返回成功摘要：编号、类型、标题、修订号、版本、内容哈希、字数、行数、变更行号，不回传整篇正文。保存版本后按“文档编号 + 正文哈希”计算内容密钥，命中“交付前检查”规则时附带检查文档：新内容第一次返回检查全文，同一内容再次保存只提示按之前文档检查，同一文档 30 分钟内提醒满 3 次后不再提醒。
 
 ## 处理流程与依赖
 
 - `DramaMcp` 包装 `DramaService`；普通读写走 `service.db.transaction()`，生成、导出、参考抓取和工作流编译走 `managed` 独立事务。
-- `skill` 从规则库筛选 `type=skill` 的未删除知识条目，按 `skill_id` 返回主体和子文件；主体取条目正文，子文件取条目里的 `files`，拼接内容摘要写入规则凭证。技能读取不再依赖后端文件目录。
-- 写文档、分镜稿、提示词、提示词槽位和版本、知识正文前必须携带有效 `rules_token`；缺失返回 `RULES_NOT_READ`，过期返回 `RULES_TOKEN_EXPIRED`。删除提示词同样需要规则凭证。
-- 读取普通规则详情时签发该规则当前修订号的 `rule_token`；写剧本、转分镜或写提示词时，先按动作解析所属项目和任务，再校验该任务全部“创作前必读”规则的凭证，缺一条即拒绝并返回标题。规则修订号变化后旧凭证自动失效。
+- `skill` 从规则库筛选 `type=skill` 的未删除知识条目，按项目题材分类过滤后按 `skill_id` 返回主体和子文件；主体取条目正文，子文件取条目里的 `files`，拼接内容摘要写入规则凭证。分类技能不带项目返回 `PROJECT_REQUIRED`，不适用返回 `RULE_NOT_APPLICABLE`；技能凭证记录项目编号和分类，不能跨项目复用。新建和修改技能条目时可通过 `files` 一并维护附属文件，保存前由服务层校验；技能读取不依赖后端文件目录。
+- 写文档、分镜稿、提示词、提示词槽位和版本、知识正文前必须携带有效 `rules_token`；缺失返回 `RULES_NOT_READ`，过期返回 `RULES_TOKEN_EXPIRED`。删除提示词、删除分镜段不受凭证门控。
+- 读取普通规则详情时签发该规则当前修订号的 `rule_token`；写剧本、转分镜或写提示词时，先按动作解析所属项目和任务，再校验该任务全部“创作前必读”规则的凭证，缺一条即拒绝并返回标题，同时附带缺失规则清单、获取方式和顶层放置提示。规则修订号变化后旧凭证自动失效。
+- 删除分镜段、提示词和生成视频支持批量：`delete_segments` 读 `segment_ids`，`delete_prompts` 读 `prompt_ids`，`delete_prompt_videos` 同时支持单条 `prompt_id` 和数组 `prompt_ids`。一次最多 100 个编号，重复编号去重，`force` 整批生效；逐条执行，单条失败不影响其他项，返回成功、跳过（如提示词没有生成视频）和失败清单。批量删除不校验规则凭证；本轮批量能力只新增在删除上，已有批量新建保留，单条修改仍逐条处理。
+- 提交生成和校验工作流时，传 `prompt_id` 即可由提示词归属反推 `segment_id`；两者同时传但不属于同一分镜段时返回 `INVALID_ARGUMENT`，只传分镜段时使用该段当前选中提示词。
 - 保存文档版本后读取“交付前检查”规则，用 `drama_delivery_check` 实体按文档记录内容密钥、提醒次数和 30 分钟窗口；新内容首次返回检查全文，同内容只提示，满 3 次后抑制。
-- 查询列表只返回摘要；详情返回正文、历史版本和引用。已删除的分镜段和提示词不返回。
+- 查询列表只返回摘要；详情返回当前正文、版本数量、引用和规则凭证。知识条目的历史版本正文不随普通详情返回，统一走 `knowledge_revision` 资源读取，避免长规则的历史内容撑大上下文。已删除的分镜段和提示词不返回。
 - `upload_document` 先读文件和校验版本，再替换正文并生成历史版本；文件、格式或版本校验失败时不写库。历史版本保存正文快照，不保存文件路径，原文件后续改动或删除不影响已保存内容。
 - `edit_reference_summary` 和 `edit_reference_episode` 复用参考库的编辑函数，统一追加历史版本并同步字幕时间轴。
 - 参考来源按参考文档的来源字段聚合；总结文档按是否有来源引用或总结类型区分；剪辑映射返回平台时间线的采用状态，不包含外部软件状态。
-- 写入失败统一转成 `DramaError` 错误码，不返回堆栈或路径。
+- 写入失败统一转成 `DramaError` 错误码，不返回堆栈或路径；错误对象按情况带上字段、原因和允许值。
 
 ## 约束、异常与日志
 
-- 技能凭证和规则凭证只存在进程内，重启后失效；有效期均为 20 分钟。规则凭证按条目和修订号校验，规则更新后必须重新读取。
+- 技能凭证和规则凭证只存在进程内，重启后失效；有效期均为 40 分钟，有效期内可重复使用。规则凭证按条目和修订号校验，规则更新后必须重新读取。
 - 不缓存查询结果。
 - 除 `upload_document` 只读本机 `.md` 外，不接收文件上传；图片、音频和视频仍由页面或本机导入。上传不写文件、不复制、不遍历目录，路径只支持单个 `.md`。
 - 审计和幂等键尚未接入，留待后续阶段。
 
 ## 验证与限制
 
-`tests/test_drama_mcp.py` 覆盖规则库技能清单与详情、MCP 新建和编辑 skill 条目、重复技能编号拒绝、规则凭证、任务必读规则逐条凭证与缺项拒绝、规则修订后旧凭证失效、交付前检查首次全文/同内容提示/三次上限、写操作只回成功摘要、项目/集/文档创建、无凭证拒绝、行级编辑、保存历史版本、提示词槽位与版本、提示词和分镜段删除、知识条目版本与删除、知识读取方式分流、素材目录过滤、参考来源/总结/队列/剪辑查询、工具描述与处理分支一致性、素材需求绑定与应用、列表查询和搜索，以及整篇 `.md` 上传：文档/提示词/规则/参考总结/字幕替换与历史版本、CRLF 归一、GB18030 自动转码、非 `.md`、空文件、超限和版本冲突拒绝、`dry_run` 不落库；`tests/test_drama_runtime.py` 覆盖队列查询、提交生成和取消；`tests/test_drama_api_full.py` 覆盖全部 MCP 路由、工作流档案写读、运行模式、批量生成动作和参考文档项目隔离；`tests/test_mcp_grep.py` 覆盖短剧文档和提示词按行搜索、类型/项目/资源筛选和 all/any 多关键词。
+`tests/test_drama_mcp.py` 覆盖规则库技能清单与详情、MCP 新建和编辑 skill 条目、重复技能编号拒绝、规则凭证、任务必读规则逐条凭证与缺项拒绝、规则修订后旧凭证失效、交付前检查首次全文/同内容提示/三次上限、写操作只回成功摘要、项目/集/文档创建、无凭证拒绝、行级编辑、保存历史版本、提示词槽位与版本、提示词和分镜段删除、删除免规则凭证、批量删除分镜段/提示词/生成视频及部分失败与跳过、知识条目版本与删除、知识读取方式分流、素材目录过滤、参考来源/总结/队列/剪辑查询、工具描述与处理分支一致性、素材需求绑定与应用、列表查询和搜索，以及整篇 `.md` 上传：文档/提示词/规则/参考总结/字幕替换与历史版本、CRLF 归一、GB18030 自动转码、非 `.md`、空文件、超限和版本冲突拒绝、`dry_run` 不落库；`tests/test_drama_runtime.py` 覆盖队列查询、提交生成和取消；`tests/test_drama_api_full.py` 覆盖全部 MCP 路由、工作流档案写读、运行模式、批量生成动作和参考文档项目隔离；`tests/test_mcp_grep.py` 覆盖短剧文档和提示词按行搜索、类型/项目/资源筛选和 all/any 多关键词。
 
 尚未实现：真实二采、片段替换和外部剪辑工程写入；幂等与审计尚未接入。
+
+## v1.2 增量（2026-11-04）
+
+查询新增原文列表/详情/版本、按版本范围读取、改编进度、来源引用、创作任务与读取记录、审核资料包预览、阶段审核、声音方案与版本；读取成功时若携带 `creation_task_id`，自动记录实际返回区间与版本，grep 只记录命中行。写入新增原文导入/追加、来源登记、任务开始/恢复/结束、附加材料、审核准备/提交和声音方案片段操作；`submit_stage_review` 走独立事务并在提交后入队。`skill` 详情也支持携带创作任务记录读取。相关说明见 `source.py`、`stage_review.py`、`sound.py`，专项测试覆盖读取记账和声音写入。
+
+规则按题材分类适用后，`skill`、`query_drama` 的规则列表/详情/历史/grep 和 `write_drama` 的凭证校验统一改用 `rules.py` 的适用范围判断，不再依赖 `drama_binding` 绕过。`skill` 增加 `project_id`；`query_drama` 增加 `category` 筛选条件和 `category_catalog` 资源；`write_drama` 的知识条目写入支持 `scope_mode` 和 `categories`。分类规则缺少项目返回 `PROJECT_REQUIRED`，不适用返回 `RULE_NOT_APPLICABLE`，技能凭证跨项目使用返回 `RULES_SCOPE_MISMATCH`。

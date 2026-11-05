@@ -10,7 +10,8 @@
 
 ## 入口与输入输出
 
-- `load_workflow(segment, store, source_root)`：优先从对象存储读取，其次从导入源目录读取，返回工作流和 SHA256。
+- `load_workflow(segment, store, source_root, profile=None)`：优先读取分镜段登记的画布，其次读取工作流档案里的模板，返回工作流和 SHA256。
+- `profile_for(segment, profiles)`：分镜段绑定了档案就用该档案；未绑定且只有一个启用档案时用该档案；绑定了但不存在则报错。
 - `compile_template(workflow, client)`：调用 `compile_workflow(..., require_combat=False)`，短剧画布不要求武打 LoRA 组。
 - `reference_inputs(prompt, assets)`：把提示词槽位整理成 `ref_image_N/ref_audio_N` 和 ComfyUI 输入文件名；`Picture N`/`Audio N` 旧别名会转成机器名，同名槽位优先使用机器名那份。
 - `render(template, prompt_text, duration, refs, output_prefix, megapixels, n_tiles, scale, stage, latents)`：生成可提交的 API 图；`stage=pass1` 时只保留一采成片并追加两个保存 latent 的节点，`stage=pass2` 时移除一采成片、用两份 latent 还原后放大精修；`full` 保留整图。

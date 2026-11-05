@@ -18,9 +18,10 @@ from sqlalchemy import select
 
 from ..comfy_runtime import ComfyClient, ComfyResponseError, settings, safe_file
 from ..database import Entity
-from .service import DramaError, alive, now_iso
+from . import rules as rule_scope
+from .service import DramaError, alive, now_iso, ordered_segment_rows
 from .workflow import (FIRST_PASS_MEGAPIXELS, WorkflowError, chunk_count, compile_template,
-                       load_workflow, reference_inputs, render, validate)
+                       load_workflow, profile_for, reference_inputs, render, validate)
 
 ACTIVE = ('queued', 'preparing', 'submitting', 'running', 'unknown', 'collecting')
 TERMINAL = ('completed', 'partial', 'failed', 'oom', 'cancelled')
@@ -79,10 +80,14 @@ def _context_snapshot(service, db, project, episode):
         bound = {row.data.get('knowledge_id')
                  for row in service.db.list(db, 'drama_binding', project.id)
                  if row.status != 'deleted'}
+        by_id, by_name = rule_scope.project_maps(service.db, db)
         for row in service.db.list(db, 'drama_knowledge_item'):
             if row.status == 'deleted':
                 continue
-            if row.id not in bound and project.id not in (row.data.get('bound_projects') or []):
+            if row.data.get('kind') == 'rule':
+                if not rule_scope.applies(row, project, by_id, by_name):
+                    continue
+            elif row.id not in bound and project.id not in (row.data.get('bound_projects') or []):
                 continue
             knowledge.append({'id': row.id, 'kind': row.data.get('kind') or '',
                               'type': row.data.get('type') or '',
@@ -290,7 +295,8 @@ class DramaQueue:
             if episode is None or episode.kind != 'drama_episode':
                 raise DramaError('NOT_FOUND', '集不存在', 404)
             prompts, second_pass = [], []
-            for segment in alive(self.service.db.list(db, 'drama_segment', episode_id)):
+            segments, _ = ordered_segment_rows(self.service.db, db, episode_id)
+            for segment in segments:
                 selected = segment.data.get('selected_prompt_id') or ''
                 for prompt in alive(self.service.db.list(db, 'drama_prompt', segment.id)):
                     videos = prompt.data.get('videos') or []
@@ -300,7 +306,8 @@ class DramaQueue:
                     prompts.append({
                         'prompt_id': prompt.id, 'pid': prompt.data.get('pid'),
                         'intro': prompt.data.get('intro'), 'prompt': prompt.data.get('prompt'),
-                        'segment_id': segment.id, 'segment_no': segment.data.get('no'),
+                        'segment_id': segment.id, 'segment_order': segment.data.get('order'),
+                        'segment_no': segment.data.get('no'),
                         'duration': segment.data.get('duration'),
                         'status': prompt.status, 'video_status': prompt.data.get('video_status'),
                         'has_video': has_video, 'selected': selected_prompt,
@@ -308,6 +315,7 @@ class DramaQueue:
                     })
                     if selected_prompt and 'pass1' in stages and 'pass2' not in stages:
                         second_pass.append({'segment_id': segment.id,
+                                            'segment_order': segment.data.get('order'),
                                             'segment_no': segment.data.get('no'),
                                             'prompt_id': prompt.id, 'pid': prompt.data.get('pid'),
                                             'duration': segment.data.get('duration')})
@@ -397,6 +405,7 @@ class DramaQueue:
                 'episode_id': episode.id,
                 'episode_no': episode.data.get('no'),
                 'segment_id': segment.id,
+                'segment_order': segment.data.get('order'),
                 'segment_no': segment.data.get('no'),
                 'prompt_id': prompt.id,
                 'pid': prompt.data.get('pid'),
@@ -519,7 +528,8 @@ class DramaQueue:
                     raise WorkflowError('分镜、提示词或集已不存在')
                 source_root = ((project.data.get('settings') or {}).get('import_source', '')
                                if project else '')
-                workflow, digest = load_workflow(segment, self.service.store, source_root)
+                profile = profile_for(segment, self.service.db.list(db, 'drama_workflow_profile'))
+                workflow, digest = load_workflow(segment, self.service.store, source_root, profile)
                 assets = {asset.id: asset for asset in self.service.db.list(db, 'drama_asset')}
                 refs = reference_inputs(prompt, assets)
                 params = dict(job.get('params') or default_params(job['duration']))
@@ -533,6 +543,7 @@ class DramaQueue:
                 self.service.db.change(segment, {**segment.data, 'video_status': 'generating'})
                 self.service.db.change(prompt, {**prompt.data, 'video_status': 'generating'})
             template = compile_template(workflow, self.remote)
+            refs = self.upload_refs(refs, assets)
             validate(template, job['prompt_text'], job['duration'], refs)
             with self.service.lock, self.service.db.transaction() as db:
                 row = db.get(Entity, job['id'])
@@ -551,6 +562,26 @@ class DramaQueue:
             self.fail(job['id'], 'ComfyUI连接失败，未提交生成')
         except Exception:
             self.fail(job['id'], '准备失败，请检查工作流、参考素材和ComfyUI连接')
+
+    def upload_refs(self, refs, assets):
+        """把提示词引用的参考文件送进ComfyUI输入目录，图中改用实际上传文件名。
+
+        ComfyUI按文件名读取参考图/音频；平台素材只存在受管存储里，不能假定
+        用户已手工把文件放到ComfyUI的input目录。
+        """
+        for ref in refs:
+            asset = assets.get(ref['asset_id'])
+            data = (asset.data if asset is not None else {}) or {}
+            key = data.get('media_key') or ''
+            if not key:
+                raise WorkflowError('参考素材没有可上传的文件：'
+                                    + (ref.get('name') or ref['asset_id']))
+            suffix = Path(ref.get('input_name') or '').suffix or '.png'
+            name = (data.get('checksum') or hashlib.sha256(key.encode()).hexdigest())[:16] + suffix
+            with self.service.store.get(key) as source:
+                uploaded = self.remote.upload(source, name)
+            ref['input_name'] = uploaded.split('/')[-1]
+        return refs
 
     def submit(self, job_id):
         with self.service.lock, self.service.db.transaction() as db:

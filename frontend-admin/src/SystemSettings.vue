@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import type { Api, Row } from './api'
 import PromptManager from './PromptManager.vue'
+import LanguageModels from './LanguageModels.vue'
 
 const props = defineProps<{ api: Api, tab: string, avatars: Row[], avatarId: string }>()
 const emit = defineEmits<{ (e: 'tab', value: string): void }>()
@@ -10,11 +11,12 @@ const mode = ref<Row>({ mode: 'IDLE', reason: '' })
 const error = ref('')
 const notice = ref('')
 
-const tabs = [['services', '模型服务'], ['prompts', '提示词管理'], ['runtime', '运行模式'], ['mcp', '外部工具 MCP'], ['storage', '存储与日志']] as const
+const tabs = [['services', '模型服务'], ['language', '语言模型'], ['prompts', '提示词管理'], ['runtime', '运行模式'], ['mcp', '外部工具 MCP'], ['storage', '存储与日志']] as const
 
 async function load() {
   try {
-    services.value = await props.api('/model-services')
+    const rows = await props.api('/model-services')
+    services.value = (Array.isArray(rows) ? rows : []).filter((row: Row) => row.id !== 'llm')
     const result = await props.api('/drama/mode')
     mode.value = result?.data ?? result
   } catch (e) {
@@ -29,7 +31,8 @@ async function saveService(row: Row) {
       api_key: row.newKey ?? null, clear_key: !!row.clearKey,
       ...(row.id === 'lip_sync' ? { gfpgan: !!row.gfpgan, render_fps: Number(row.render_fps || 25) } : {}),
     })
-    services.value = await props.api('/model-services')
+    const rows = await props.api('/model-services')
+    services.value = (Array.isArray(rows) ? rows : []).filter((row: Row) => row.id !== 'llm')
     notice.value = '模型服务已保存，请重新检查'
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
@@ -86,6 +89,10 @@ onMounted(load)
         <p class="muted">{{ row.checked ? '可用' : '未检查 / 不可用' }} · {{ row.summary }}</p>
         <div class="toolbar"><button @click="saveService(row)">保存</button><button @click="checkService(row)">处理</button></div>
       </article>
+    </section>
+
+    <section v-if="props.tab === 'language'" class="panel">
+      <LanguageModels :api="props.api" />
     </section>
 
     <section v-if="props.tab === 'prompts'" class="panel">

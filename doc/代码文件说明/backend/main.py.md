@@ -6,9 +6,9 @@
 
 ## 短剧生成、参考库与导出（2026-10-31）
 
-在短剧基础路由之后注册 `DramaQueue`（`/api/drama/queue*` 和 `/api/drama/segments/{id}/generate`）、`ReferenceWorker`（`/api/drama/reference/*`）和导出路由（`/api/drama/episodes/{id}/export`、`/api/drama/exports/{name}`）。`drama_queue` 和 `drama_reference` 实例挂在 `app.state` 供测试；生命周期与 ComfyQueue 一致，初始化在 Service 之后，停止时先等待两个后台线程退出再关闭数据库。短剧 MCP 路由改为接收队列和参考库实例，支持查询队列、提交生成、取消、导出和抓取参考。直播 ComfyQueue 通过 `drama_active` 让路。
+在短剧基础路由之后注册 `DramaQueue`（`/api/drama/queue*` 和 `/api/drama/segments/{id}/generate`）、`PromptReviewService`、`ReferenceWorker`（`/api/drama/reference/*`）和导出路由（`/api/drama/episodes/{id}/export`、`/api/drama/exports/{name}`）。`drama_queue`、`prompt_review` 和 `drama_reference` 实例挂在 `app.state` 供测试；生命周期与 ComfyQueue 一致，初始化在 Service 之后，停止时等待后台线程退出再关闭数据库。`PromptReviewService` 在启动时把中断的审核标记为异常，审核通过后调用短剧生成队列；短剧 MCP 路由接收队列、参考库和审核服务，支持查询审核记录、提交单条生成、取消、导出和抓取参考。直播 ComfyQueue 通过 `drama_active` 让路。
 
-依据 [v1.1 短剧技术方案](../../版本/v1.1/技术方案/技术方案.md)。专项测试 `tests/test_drama_runtime.py`。
+依据 [v1.1 短剧技术方案](../../版本/v1.1/技术方案/技术方案.md)。专项测试 `tests/test_drama_runtime.py` 和 `tests/test_drama_review.py`。
 
 ## 短剧路由（2026-10-31）
 
@@ -221,3 +221,9 @@ GET /api/assets/update-queue新增request_key查询持久回执；POST /api/asse
 ## 删除视频联动正反成员（2026-11-01）
 
 `DELETE /api/assets/{id}`改为调用`Service.reverse_pair`和`remove_assets`，同一事务内移除该视频及其正向/反向成员，返回`removed_ids`；同组其他视频保留。活动会话未结束或移除后兜底回路不成立时整次拒绝，不写删除事件。
+
+## v1.2 语言模型与创作审核路由（2026-11-04）
+
+启动时在 `Service.initialize()` 后执行一次语言模型配置迁移，注册 `/api/llm`、四阶段审核、声音方案路由，并把同一个 `StageReviewService` 实例同时交给 REST 与短剧 MCP，保证审核队列一致。关闭时停止审核线程。新增路由不影响直播原有路由和启动顺序。
+
+同一启动阶段在语言模型迁移后执行一次规则题材分类迁移：旧项目范围按迁移时点项目分类去重转换，异常关联整条标为待迁移确认，已保存新分类的规则跳过。该迁移幂等，只在启动时读取一次，不新增定时查库。

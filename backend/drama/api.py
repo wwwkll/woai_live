@@ -1,13 +1,48 @@
 """短剧 REST API；只挂 /api/drama，不改变直播路由。"""
-from fastapi import APIRouter
-from fastapi.responses import FileResponse
+from io import BytesIO
+from pathlib import Path
 
-from .service import DramaError, DramaService
+from fastapi import APIRouter, File, UploadFile
+from fastapi.responses import FileResponse, Response
+
+from .service import ASSET_UPLOAD_LIMIT, DramaError, DramaService
+from .source import SourceService
+from . import rules
 from .timeline import adopt as adopt_timeline, build as build_timeline, replace as replace_timeline
+
+MEDIA_TYPES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+               '.wav': 'audio/wav', '.mp3': 'audio/mpeg'}
+
+
+def _asset_upload(file):
+    """校验需求响应文件：只收 png/jpg/wav/mp3，限制 50MB，并核对文件头。"""
+    name = (file.filename or '素材').replace('\\', '/').rsplit('/', 1)[-1][:255] or '素材'
+    mime = MEDIA_TYPES.get(Path(name).suffix.lower())
+    if mime is None:
+        raise DramaError('INVALID_ARGUMENT', '只支持 png、jpg、wav、mp3 文件')
+    stream = file.file
+    stream.seek(0, 2)
+    size = stream.tell()
+    stream.seek(0)
+    if not 0 < size <= ASSET_UPLOAD_LIMIT:
+        raise DramaError('INVALID_ARGUMENT', '文件不能为空且不能超过 50MB')
+    head = stream.read(16)
+    stream.seek(0)
+    if mime == 'image/png' and not head.startswith(b'\x89PNG\r\n\x1a\n'):
+        raise DramaError('INVALID_ARGUMENT', 'PNG 文件无法识别')
+    if mime == 'image/jpeg' and not head.startswith(b'\xff\xd8\xff'):
+        raise DramaError('INVALID_ARGUMENT', 'JPEG 文件无法识别')
+    if mime == 'audio/wav' and not (head[:4] == b'RIFF' and head[8:12] == b'WAVE'):
+        raise DramaError('INVALID_ARGUMENT', 'WAV 文件无法识别')
+    if mime == 'audio/mpeg' and not (head.startswith(b'ID3')
+                                     or (head[:1] == b'\xff' and (head[1] & 0xE0) == 0xE0)):
+        raise DramaError('INVALID_ARGUMENT', 'MP3 文件无法识别')
+    return name, mime
 
 
 def create_router(service):
     drama = DramaService(service)
+    sources = SourceService(service)
     api = APIRouter(prefix='/api/drama')
 
     def body(payload):
@@ -33,6 +68,99 @@ def create_router(service):
     def update_project(project_id: str, payload: dict):
         with service.db.transaction() as db:
             return {'ok': True, 'data': drama.update_project(db, project_id, payload)}
+
+    # ---------------------------------------------------------------- 项目原文
+    @api.get('/projects/{project_id}/source-documents')
+    def list_source_documents(project_id: str):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': sources.list_documents(db, project_id)}
+
+    @api.post('/projects/{project_id}/source-documents')
+    def create_source_document(project_id: str, payload: dict):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': sources.create_document(db, project_id, payload)}
+
+    @api.post('/projects/{project_id}/source-documents/upload')
+    def upload_source_document(project_id: str, file: UploadFile = File(...),
+                               title: str = ''):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': sources.create_from_upload(
+                db, project_id, title, file.file, file.filename)}
+
+    @api.get('/source-documents/{document_id}')
+    def source_document_detail(document_id: str, body: bool = False,
+                               revision: int | None = None):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': sources.document_detail(
+                db, document_id, include_body=body, revision=revision)}
+
+    @api.put('/source-documents/{document_id}')
+    def update_source_document(document_id: str, payload: dict):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': sources.update_document(db, document_id, payload)}
+
+    @api.post('/source-documents/{document_id}/text')
+    def apply_source_text(document_id: str, payload: dict):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': sources.apply_text(db, document_id, payload)}
+
+    @api.get('/source-documents/{document_id}/range')
+    def read_source_range(document_id: str, start: int, end: int | None = None,
+                          revision: int | None = None):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': sources.read_range(db, document_id, start, end,
+                                                           revision)}
+
+    @api.get('/source-documents/{document_id}/revisions')
+    def source_revisions(document_id: str):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': sources.revisions(db, document_id)}
+
+    @api.delete('/source-documents/{document_id}')
+    def delete_source_document(document_id: str):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': sources.delete_document(db, document_id)}
+
+    @api.get('/projects/{project_id}/source-progress')
+    def source_progress(project_id: str):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': sources.progress(db, project_id)}
+
+    @api.get('/episodes/{episode_id}/source-refs')
+    def list_source_refs(episode_id: str):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': sources.list_refs(db, episode_id)}
+
+    @api.post('/episodes/{episode_id}/source-refs')
+    def save_source_ref(episode_id: str, payload: dict):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': sources.save_ref(db, episode_id, payload)}
+
+    @api.delete('/source-refs/{ref_id}')
+    def delete_source_ref(ref_id: str):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': sources.delete_ref(db, ref_id)}
+
+    # ---------------------------------------------------------------- 创作任务
+    @api.get('/episodes/{episode_id}/creation-tasks')
+    def list_creation_tasks(episode_id: str):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': sources.list_tasks(db, episode_id)}
+
+    @api.post('/creation-tasks')
+    def begin_creation_task(payload: dict):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': sources.begin_task(db, payload)}
+
+    @api.get('/creation-tasks/{task_id}')
+    def creation_task_detail(task_id: str):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': sources.task_detail(db, task_id)}
+
+    @api.post('/creation-tasks/{task_id}/materials')
+    def attach_creation_material(task_id: str, payload: dict):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': sources.attach_material(db, task_id, payload)}
 
     # ---------------------------------------------------------------- 集
     @api.get('/projects/{project_id}/episodes')
@@ -81,6 +209,11 @@ def create_router(service):
         with service.db.transaction() as db:
             return {'ok': True, 'data': drama.save_document(db, document_id, body(payload))}
 
+    @api.post('/documents/{document_id}/sync-storyboard')
+    def sync_storyboard(document_id: str, payload: dict | None = None):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.sync_storyboard(db, document_id, body(payload))}
+
     @api.get('/documents/{document_id}/revisions')
     def document_revisions(document_id: str):
         with service.db.transaction() as db:
@@ -114,9 +247,19 @@ def create_router(service):
 
     # ---------------------------------------------------------------- 分镜与提示词
     @api.get('/episodes/{episode_id}/segments')
-    def list_segments(episode_id: str):
+    def list_segments(episode_id: str, sort: str = 'order'):
         with service.db.transaction() as db:
-            return {'ok': True, 'data': drama.list_segments(db, episode_id)}
+            return {'ok': True, 'data': drama.list_segments(db, episode_id, sort)}
+
+    @api.post('/episodes/{episode_id}/segments/reorder')
+    def reorder_segments(episode_id: str, payload: dict):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.reorder_segments(db, episode_id, payload)}
+
+    @api.post('/segments/{segment_id}/move')
+    def move_segment(segment_id: str, payload: dict):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.move_segment(db, segment_id, payload)}
 
     @api.post('/episodes/{episode_id}/segments')
     def create_segment(episode_id: str, payload: dict | None = None):
@@ -183,6 +326,11 @@ def create_router(service):
         with service.db.transaction() as db:
             return {'ok': True, 'data': drama.delete_prompt(db, prompt_id, body(payload))}
 
+    @api.delete('/prompts/{prompt_id}/videos')
+    def delete_prompt_videos(prompt_id: str, payload: dict | None = None):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.delete_prompt_videos(db, prompt_id, body(payload))}
+
     @api.post('/segments/{segment_id}/select-prompt')
     def select_prompt(segment_id: str, payload: dict):
         with service.db.transaction() as db:
@@ -199,10 +347,35 @@ def create_router(service):
         with service.db.transaction() as db:
             return {'ok': True, 'data': drama.list_asset_requests(db, project_id=project_id)}
 
+    @api.post('/projects/{project_id}/asset-requests')
+    def create_project_asset_request(project_id: str, payload: dict):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.create_asset_request(
+                db, '', {**payload, 'project_id': project_id})}
+
     @api.post('/segments/{segment_id}/asset-requests')
     def create_asset_request(segment_id: str, payload: dict):
         with service.db.transaction() as db:
             return {'ok': True, 'data': drama.create_asset_request(db, segment_id, payload)}
+
+    @api.post('/asset-requests/{request_id}/upload')
+    def upload_asset_request(request_id: str, file: UploadFile = File(...)):
+        name, mime = _asset_upload(file)
+        obj = service.store.put(file.file, ASSET_UPLOAD_LIMIT)
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.respond_asset_request_file(
+                db, request_id, obj, mime, name)}
+
+    @api.post('/asset-requests/{request_id}/link')
+    def link_asset_request(request_id: str, payload: dict):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.respond_asset_request_link(
+                db, request_id, payload)}
+
+    @api.post('/asset-requests/{request_id}/link-prompt')
+    def link_asset_request_to_prompt(request_id: str, payload: dict):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.link_asset_request(db, request_id, payload)}
 
     @api.put('/asset-requests/{request_id}')
     def update_asset_request(request_id: str, payload: dict):
@@ -265,6 +438,14 @@ def create_router(service):
         with service.db.transaction() as db:
             return {'ok': True, 'data': drama.update_asset(db, asset_id, payload)}
 
+    @api.post('/assets/{asset_id}/file')
+    def replace_asset_file(asset_id: str, file: UploadFile = File(...)):
+        name, mime = _asset_upload(file)
+        obj = service.store.put(file.file, ASSET_UPLOAD_LIMIT)
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.replace_asset_file(
+                db, asset_id, obj, mime, name)}
+
     @api.delete('/assets/{asset_id}')
     def delete_asset(asset_id: str, payload: dict | None = None):
         with service.db.transaction() as db:
@@ -282,6 +463,30 @@ def create_router(service):
             except Exception:
                 raise DramaError('NOT_FOUND', '素材文件不可读', 404) from None
             return FileResponse(path, media_type=row.data.get('mime') or None)
+
+    @api.get('/assets/{asset_id}/preview')
+    def asset_preview(asset_id: str):
+        with service.db.transaction() as db:
+            row = drama._row(db, asset_id, 'drama_asset')
+            key = row.data.get('media_key')
+            mime = row.data.get('mime') or ''
+            if not key:
+                raise DramaError('NOT_FOUND', '素材没有可读取的文件', 404)
+        try:
+            path = service.store.path(key)
+        except Exception:
+            raise DramaError('NOT_FOUND', '素材文件不可读', 404) from None
+        if mime.startswith('audio/'):
+            return FileResponse(path, media_type=mime)
+        try:
+            from PIL import Image
+            with Image.open(path) as image:
+                image.thumbnail((512, 512))
+                buffer = BytesIO()
+                image.save(buffer, 'PNG')
+            return Response(buffer.getvalue(), media_type='image/png')
+        except Exception:
+            raise DramaError('NOT_FOUND', '素材预览生成失败', 404) from None
 
     # ---------------------------------------------------------------- 场景大类
     @api.get('/projects/{project_id}/scene-categories')
@@ -304,10 +509,27 @@ def create_router(service):
         with service.db.transaction() as db:
             return {'ok': True, 'data': drama.delete_scene_category(db, category_id)}
 
-    @api.get('/knowledge')
-    def list_knowledge(kind: str | None = None, project_id: str | None = None):
+    @api.get('/categories')
+    def list_categories():
         with service.db.transaction() as db:
-            return {'ok': True, 'data': drama.list_knowledge(db, kind=kind, project_id=project_id)}
+            return {'ok': True, 'data': rules.category_catalog(service.db, db)}
+
+    @api.get('/knowledge')
+    def list_knowledge(kind: str | None = None, project_id: str | None = None,
+                       category: str | None = None):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.list_knowledge(
+                db, kind=kind, project_id=project_id, category=category)}
+
+    @api.get('/knowledge/scope-migration/preview')
+    def scope_migration_preview():
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': rules.migration_preview(service.db, db)}
+
+    @api.post('/knowledge/scope-migration/apply')
+    def scope_migration_apply(payload: dict | None = None):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': rules.migrate(service.db, db)}
 
     @api.get('/knowledge/{knowledge_id}/bindings')
     def knowledge_bindings(knowledge_id: str):

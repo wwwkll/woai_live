@@ -8,6 +8,11 @@ const project = {
   status: 'producing', episode_count: 3, segment_count: 30, version: 1,
 }
 const episode = { id: 'e1', no: 1, title: '第01集', status: 'final', duration: '136秒' }
+const emptyProject = {
+  id: 'p2', name: '空项目', desc: '', intro: '', format: '横屏',
+  target_duration: '', style: '', status: 'planning',
+  episode_count: 0, segment_count: 0, version: 1,
+}
 const documentRow = {
   id: 'd1', type: 'script', title: '第01集剧本', draft: '### 小节\n**重点**正文',
   version: 3, revision: 2, episode_id: 'e1',
@@ -37,6 +42,7 @@ const segment = {
 const prompt = {
   id: 'pr1', pid: 'A', intro: '提示词介绍', prompt: '第一行\n第二行',
   selected: false, revision: 1, version: 2, refs: ['a1'], video_status: '一采完成',
+  videos: [{ stage: 'pass2', asset_id: 'v1' }],
 }
 
 function baseQueue() {
@@ -71,7 +77,7 @@ function makeApi() {
   }
   const api = vi.fn(async (path: string, method = 'GET', body?: any) => {
     calls.push({ path, method, body })
-    if (path === '/drama/projects' && method === 'GET') return { data: [project] }
+    if (path === '/drama/projects' && method === 'GET') return { data: [project, emptyProject] }
     if (path === '/drama/queue' && method === 'GET') return { data: { ...state.queue } }
     if (path === '/drama/reference/tasks' && method === 'GET') return { data: state.tasks }
     if (path === '/drama/reference/cookie' && method === 'GET') return { data: { configured: false } }
@@ -116,6 +122,9 @@ function makeApi() {
     }
     if (path === '/drama/projects/p1' && method === 'GET') {
       return { data: { ...project, episodes: [episode], documents: [documentRow, projectDoc] } }
+    }
+    if (path === '/drama/projects/p2' && method === 'GET') {
+      return { data: { ...emptyProject, episodes: [], documents: [] } }
     }
     if (path === '/drama/projects/p1' && method === 'PUT') {
       return { data: { ...project, ...body } }
@@ -211,6 +220,11 @@ function makeApi() {
       state.assets = state.assets.filter(row => row.id !== 'a1')
       return { data: { id: 'a1', status: 'deleted' } }
     }
+    if (path === '/drama/assets/a1/file' && method === 'POST') {
+      const replaced = { ...state.assets[0], input_name: '新图.png', checksum: 'sha256/new' }
+      state.assets = state.assets.map(row => row.id === 'a1' ? replaced : row)
+      return { data: replaced }
+    }
     if (path === '/drama/knowledge/k1' && method === 'PUT') {
       state.knowledge = state.knowledge.map(row => row.id === 'k1'
         ? { ...row, body: body.body, revision: row.revision + 1, versions: [{ v: 1 }] }
@@ -263,6 +277,12 @@ function makeApi() {
     }
     if (path === '/drama/knowledge/k1/restore' && method === 'POST') {
       return { data: { ...knowledgeRow, title: '旧规则', body: '旧规则正文', versions: [] } }
+    }
+    if (path === '/drama/prompts/pr1/videos' && method === 'DELETE') {
+      return { data: { ...prompt, videos: [], video_status: '' } }
+    }
+    if (path === '/drama/prompts/pr1' && method === 'DELETE') {
+      return { data: { id: 'pr1', status: 'deleted', segment_id: 's1', selected_prompt_id: '' } }
     }
     if (path === '/drama/segments/s1/select-prompt' && method === 'POST') {
       return { data: { segment: { ...segment, selected_prompt_id: 'pr1' }, prompt } }
@@ -338,6 +358,24 @@ describe('DramaWorkspace 页面功能', () => {
       '/drama/episodes/e1/segments',
       '/drama/segments/s1/prompts',
     ]))
+  })
+
+  it('打开没有集的项目时清空上一个项目的分镜', async () => {
+    const { wrapper } = await mountPage()
+    await openProject(wrapper)
+    await enterStoryboard(wrapper)
+    expect(wrapper.text()).toContain('第一段分镜介绍')
+
+    await click(wrapper, '全部项目')
+    await flushPromises()
+    const cards = wrapper.findAll('.drama-card')
+    expect(cards.length).toBe(2)
+    await cards[1].trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('空项目')
+    expect(wrapper.text()).not.toContain('第一段分镜介绍')
+    expect(wrapper.text()).not.toContain('提示词 A')
   })
 
   it('新建文档、分镜段和提示词', async () => {
@@ -562,6 +600,20 @@ describe('DramaWorkspace 页面功能', () => {
     expect(select?.body).toEqual({ pid: 'A' })
   })
 
+  it('提示词卡片可删除已生成视频和提示词', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const { wrapper, calls } = await mountPage()
+    await openProject(wrapper)
+    await enterStoryboard(wrapper)
+    await click(wrapper, '删除视频')
+    expect(calls.some(call => call.path === '/drama/prompts/pr1/videos'
+      && call.method === 'DELETE')).toBe(true)
+    await click(wrapper, '删除提示词')
+    const deleted = calls.find(call => call.path === '/drama/prompts/pr1' && call.method === 'DELETE')
+    expect(deleted?.body).toEqual({ force: true })
+    expect(confirm).toHaveBeenCalledTimes(2)
+  })
+
   it('项目设置和场可保存', async () => {
     const { wrapper, calls } = await mountPage()
     await openProject(wrapper)
@@ -651,6 +703,30 @@ describe('DramaWorkspace 页面功能', () => {
     await click(wrapper, '删除素材')
     const deleted = calls.find(call => call.path === '/drama/assets/a1' && call.method === 'DELETE')
     expect(deleted?.body).toEqual({ version: 1 })
+  })
+
+  it('素材弹窗可以重新上传图片或音频并保留素材编号', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const { wrapper, calls, state } = await mountPage()
+    await openProject(wrapper)
+    await switchView(wrapper, 'assets')
+    await wrapper.findAll('.drama-card').find(card => card.text().includes('陆不懂参考图'))!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('当前文件')
+    expect(button(wrapper, '重新上传图片')).toBeTruthy()
+    const input = wrapper.find('.drama-modal input[type="file"]')
+    expect(input.exists()).toBe(true)
+    Object.defineProperty(input.element, 'files', {
+      value: [new File(['x'], '新图.png', { type: 'image/png' })], configurable: true,
+    })
+    await input.trigger('change')
+    await flushPromises()
+
+    const replaced = calls.find(call => call.path === '/drama/assets/a1/file' && call.method === 'POST')
+    expect(replaced?.body).toBeInstanceOf(FormData)
+    expect(wrapper.text()).toContain('素材文件已替换')
+    expect(state.assets[0].input_name).toBe('新图.png')
   })
 
   it('批量二采、UP 主投稿勾选和字幕搜索可用', async () => {

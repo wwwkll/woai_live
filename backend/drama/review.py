@@ -1,0 +1,879 @@
+"""短剧提示词的“最后检查”审核队列。
+
+平台在提示词提交生成前调用审核模型；审核异步执行，MCP 只拿审核编号和状态。
+审核模型开启思考，连续 60 秒没有新输出或调用报错时按通过处理，直接进入生成。
+输出不是合法 JSON 时先内部重试一次，仍失败才放行；失败原文写入 logs/review.jsonl。
+包含 P0/P1 的审核会把问题、模型输出和提示词快照写入 logs/review_issues/，保留 15 天，不入库。
+"""
+import hashlib
+import json
+import queue
+import threading
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import httpx
+
+from ..config import project_path
+from ..database import Entity, dump
+from .service import DramaError, alive, normalize_tasks, now_iso
+
+REVIEW_TASK = '最后检查'
+REVIEW_LIMIT = 2
+IDLE_SECONDS = 60
+SEVERITIES = ('P0', 'P1', 'P2')
+REVIEW_LOG_LIMIT = 20000
+REVIEW_LOG_BYTES = 20 * 1024 ** 2
+REVIEW_ISSUE_RETENTION_DAYS = 15
+REVIEW_WAIT_SECONDS = 300
+REVIEW_WAIT_MAX = 600
+
+
+class ReviewLog:
+    """审核解析失败日志：只追加 JSONL，不阻塞审核；写失败不影响放行。"""
+
+    def __init__(self, path):
+        self.path = Path(path)
+        self.lock = threading.Lock()
+
+    def write(self, value):
+        try:
+            with self.lock:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                if self.path.exists() and self.path.stat().st_size > REVIEW_LOG_BYTES:
+                    self.path.replace(self.path.with_name(self.path.name + '.1'))
+                with self.path.open('a', encoding='utf-8') as target:
+                    target.write(json.dumps(value, ensure_ascii=False) + '\n')
+        except OSError:
+            pass
+
+
+class ReviewIssueLog:
+    """P0/P1 问题快照：本地按天追加，超过 15 天自动清理，不入库。"""
+
+    def __init__(self, root, retention_days=REVIEW_ISSUE_RETENTION_DAYS):
+        self.root = Path(root)
+        self.retention_days = retention_days
+        self.lock = threading.Lock()
+        self.cleanup()
+
+    def cleanup(self):
+        cutoff = datetime.now().date() - timedelta(days=self.retention_days)
+        try:
+            self.root.mkdir(parents=True, exist_ok=True)
+            for path in self.root.glob('*.jsonl'):
+                try:
+                    day = datetime.strptime(path.stem, '%Y-%m-%d').date()
+                except ValueError:
+                    continue
+                if day < cutoff:
+                    path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    def write(self, value):
+        try:
+            self.cleanup()
+            with self.lock:
+                self.root.mkdir(parents=True, exist_ok=True)
+                path = self.root / (datetime.now().strftime('%Y-%m-%d') + '.jsonl')
+                with path.open('a', encoding='utf-8') as target:
+                    target.write(json.dumps(value, ensure_ascii=False) + '\n')
+        except OSError:
+            pass
+
+
+def review_rules(db, database, project_id):
+    """读取项目当前题材分类适用的“最后检查”规则正文。"""
+    from . import rules as rule_scope
+    project = db.get(Entity, project_id)
+    by_id, by_name = rule_scope.project_maps(database, db)
+    rows = []
+    for row in alive(database.list(db, 'drama_knowledge_item')):
+        if row.data.get('kind') != 'rule' or row.data.get('type') == 'skill':
+            continue
+        if REVIEW_TASK not in normalize_tasks(row.data.get('tasks')):
+            continue
+        if not rule_scope.applies(row, project, by_id, by_name):
+            continue
+        if not str(row.data.get('body') or '').strip():
+            continue
+        rows.append(row)
+    rows.sort(key=lambda row: (row.data.get('priority') or 2, row.created, row.id))
+    return rows
+
+
+def review_skills(db, database, project_id):
+    """读取项目当前题材分类适用的技能全文，供最后检查对照。"""
+    from . import rules as rule_scope
+    project = db.get(Entity, project_id)
+    by_id, by_name = rule_scope.project_maps(database, db)
+    rows = []
+    for row in alive(database.list(db, 'drama_knowledge_item')):
+        if row.data.get('kind') != 'rule' or row.data.get('type') != 'skill':
+            continue
+        if not rule_scope.applies(row, project, by_id, by_name):
+            continue
+        rows.append(row)
+    rows.sort(key=lambda row: (row.data.get('priority') or 2, row.created, row.id))
+    return rows
+
+
+def skill_entries(row):
+    """技能主文件和全部子文件；主文件固定为 SKILL.md。"""
+    entries = [{'name': 'SKILL.md', 'content': str(row.data.get('body') or '')}]
+    for item in row.data.get('files') or []:
+        name = str(item.get('name') or '').strip()
+        if not name or name == 'SKILL.md':
+            continue
+        entries.append({'name': name, 'content': str(item.get('content') or '')})
+    return entries
+
+
+def review_snapshot(db, prompt, segment, episode, project, rules, skills=None):
+    """冻结本次审核输入，避免审核过程中内容变化后误用结果。"""
+    refs = list(prompt.data.get('refs') or [])
+    slots = dict(prompt.data.get('slots') or {})
+    asset_ids = list(dict.fromkeys([*refs, *slots.values()]))
+    assets = []
+    for asset_id in asset_ids:
+        row = db.get(Entity, asset_id) if asset_id else None
+        if row is None or row.kind != 'drama_asset' or row.status == 'deleted':
+            continue
+        assets.append({'id': row.id, 'name': row.data.get('name'),
+                       'type': row.data.get('type'), 'cat1': row.data.get('cat1'),
+                       'desc': row.data.get('desc'), 'gen_prompt': row.data.get('gen_prompt')})
+    return {
+        'project': {'id': project.id, 'name': project.data.get('name')},
+        'episode': {'id': episode.id, 'no': episode.data.get('no'),
+                    'title': episode.data.get('title')},
+        'segment': {'id': segment.id, 'order': segment.data.get('order'),
+                    'no': segment.data.get('no'), 'duration': segment.data.get('duration'),
+                    'intro': segment.data.get('intro'),
+                    'storyboard': segment.data.get('storyboard'),
+                    'dialogue': segment.data.get('dialogue')},
+        'prompt': {'id': prompt.id, 'pid': prompt.data.get('pid'),
+                   'intro': prompt.data.get('intro'), 'prompt': prompt.data.get('prompt'),
+                   'refs': refs, 'slots': slots},
+        'assets': assets,
+        'skills': [{'skill_id': row.data.get('skill_id') or row.id,
+                    'name': row.data.get('title') or row.id,
+                    'files': skill_entries(row)} for row in (skills or [])],
+        'rules': [{'id': row.id, 'title': row.data.get('title'),
+                   'body': row.data.get('body')} for row in rules],
+    }
+
+
+def issue_snapshot(snapshot):
+    """保存有问题的提示词快照；规则和技能只留标题、字数，避免重复存全文。"""
+    data = snapshot or {}
+    prompt = data.get('prompt') or {}
+    segment = data.get('segment') or {}
+    assets = [{'id': item.get('id'), 'name': item.get('name'), 'type': item.get('type'),
+               'cat1': item.get('cat1'), 'desc': item.get('desc'),
+               'gen_prompt': item.get('gen_prompt')}
+              for item in (data.get('assets') or [])]
+    rules = [{'id': item.get('id'), 'title': item.get('title'),
+              'chars': len(str(item.get('body') or ''))}
+             for item in (data.get('rules') or [])]
+    skills = [{'skill_id': item.get('skill_id'), 'name': item.get('name'),
+               'files': [{'name': entry.get('name'),
+                          'chars': len(str(entry.get('content') or ''))}
+                         for entry in (item.get('files') or [])]}
+              for item in (data.get('skills') or [])]
+    return {'project': data.get('project'), 'episode': data.get('episode'),
+            'segment': segment, 'prompt': prompt, 'assets': assets,
+            'rules': rules, 'skills': skills}
+
+
+def snapshot_hash(snapshot):
+    text = json.dumps(snapshot, ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(text.encode('utf-8')).hexdigest()
+
+
+def prompt_review(data):
+    """提示词摘要里返回的审核状态。"""
+    return {
+        'status': data.get('review_status') or 'none',
+        'count': int(data.get('review_count') or 0),
+        'reason': data.get('review_reason') or '',
+        'issues': list(data.get('review_issues') or []),
+        'bypassed': data.get('review_bypassed') or '',
+        'updated_at': data.get('review_updated_at') or '',
+        'review_id': data.get('review_job_id') or '',
+        'generation_job_id': data.get('review_generation_job_id') or '',
+        'generation_error': data.get('review_generation_error') or '',
+    }
+
+
+def review_summary(row):
+    data = row.data
+    return {
+        'id': row.id, 'prompt_id': data.get('prompt_id'),
+        'segment_id': data.get('segment_id'), 'episode_id': data.get('episode_id'),
+        'project_id': data.get('project_id'), 'status': data.get('status') or row.status,
+        'attempt': data.get('attempt'), 'reason': data.get('reason') or '',
+        'issues': list(data.get('issues') or []), 'bypass': data.get('bypass') or '',
+        'error': data.get('error') or '',
+        'generation_job_id': data.get('generation_job_id') or '',
+        'started_at': data.get('started_at') or '', 'finished_at': data.get('finished_at') or '',
+        'created_at': data.get('created_at') or '',
+    }
+
+
+class ReviewBypass(Exception):
+    """审核模型无输出、调用失败或输出不可解析；按通过处理。"""
+
+    def __init__(self, code, reason):
+        super().__init__(reason)
+        self.code = code
+        self.reason = reason
+
+
+def build_review_messages(snapshot):
+    rules = snapshot.get('rules') or []
+    system = (
+        '你是短剧提示词的“最后检查”审核员。严格按下面给出的审核规则逐条检查，'
+        '不补充规则之外的要求。只输出 JSON，不要输出思考过程、不要加代码块围栏、不要输出前后说明。'
+        '不要判断通过与否，PASS/FAIL 由程序按问题等级判定。\n'
+        '输出格式：{"issues": []}。有问题时每个独立问题列一项：'
+        '{"issues": [{"segment": "第3段", "location": "detailed_description / Shot 2", '
+        '"severity": "P1", "problem": "具体矛盾或所违反的规则，必要时用「」引用少量原文", '
+        '"fix": "最小必要修改"}]}。\n'
+        '没有问题时返回 {"issues": []}；有问题时只列问题项，不列通过项、不打分、不输出检查过程。\n'
+        'segment 写片段编号或片段名，全局问题写“本次提交”。'
+        'location 写字段名、Shot 或具体句子，用于段内定位。\n'
+        'severity 只能是 P0、P1、P2：'
+        'P0 是单条即可阻断，明确违反硬性要求并会直接影响成片正确性、可用性，或导致无法生成；'
+        'P1 是部分不符合要求，明确影响片段质量或需要返工，但可局部修改；'
+        'P2 是轻微不符合、表述不严谨或一致性问题，不影响生成正确性和验收结论；同一轮达到 3 条 P2 时整体不通过。'
+        '定级看影响不看出现次数；不确定 P1/P2 时按 P2，不确定 P0/P1 时只有能说明具体成片后果才定 P0。\n'
+        '同一根因只列一项；跨多个片段且修法相同时，segment 写“本次提交”，在 problem 中列出涉及段落。'
+        'problem 引用冲突原文时用「」原样摘录，能对应规则编号的写上编号；fix 只写最小修改点，不重写整段。\n\n'
+        '审核规则：\n'
+    )
+    system += '\n\n'.join('### %s\n%s' % (item.get('title') or '', item.get('body') or '')
+                          for item in rules)
+    skills = snapshot.get('skills') or []
+    if skills:
+        system += ('\n\n技能资料（项目适用技能的主文件与全部子文件，'
+                   '只作为写法、字段和结构的核对依据，不是额外审核规则；'
+                   '审核要求仍以上面的审核规则为准）：')
+        for skill in skills:
+            system += '\n\n## %s\n' % (skill.get('name') or skill.get('skill_id') or '')
+            for entry in skill.get('files') or []:
+                system += '\n### %s\n%s\n' % (entry.get('name') or '',
+                                              entry.get('content') or '')
+    user = json.dumps({key: value for key, value in snapshot.items()
+                       if key not in ('rules', 'skills')}, ensure_ascii=False)
+    return system, user
+
+
+def review_issue_text(issue):
+    """把一条问题压成界面和摘要可读的一句话。"""
+    if not isinstance(issue, dict):
+        return str(issue or '').strip()
+    prefix = ' '.join(str(issue.get(key) or '').strip()
+                      for key in ('segment', 'location')).strip()
+    problem = str(issue.get('problem') or '').strip()
+    if prefix and problem:
+        return prefix + '：' + problem
+    return problem or prefix
+
+
+def review_passed(issues):
+    """任一条 P0 或 P1 都不通过；P2 达到 3 条也不通过；少于 3 条 P2 或没有问题时通过。"""
+    severities = [issue.get('severity') if isinstance(issue, dict) else None
+                  for issue in issues]
+    return ('P0' not in severities and 'P1' not in severities
+            and severities.count('P2') < 3)
+
+
+def parse_review_output(text):
+    value = (text or '').strip()
+    if value.startswith('```'):
+        value = value.strip('`')
+        if value.startswith('json'):
+            value = value[4:]
+    start, end = value.find('{'), value.rfind('}')
+    if start < 0 or end <= start:
+        raise ReviewBypass('invalid_output', '审核输出无法解析，按通过处理')
+    try:
+        result = json.loads(value[start:end + 1])
+    except ValueError:
+        raise ReviewBypass('invalid_output', '审核输出无法解析，按通过处理') from None
+    if not isinstance(result, dict) or not isinstance(result.get('issues'), list):
+        raise ReviewBypass('invalid_output', '审核输出缺少问题项，按通过处理')
+    issues = []
+    for item in result['issues']:
+        if not isinstance(item, dict):
+            raise ReviewBypass('invalid_output', '审核问题项格式错误，按通过处理')
+        severity = str(item.get('severity') or '').strip().upper()
+        if severity not in SEVERITIES:
+            raise ReviewBypass('invalid_output', '审核问题项缺少有效等级，按通过处理')
+        problem = str(item.get('problem') or '').strip()
+        if not problem:
+            raise ReviewBypass('invalid_output', '审核问题项缺少问题说明，按通过处理')
+        issues.append({
+            'segment': str(item.get('segment') or '').strip(),
+            'location': str(item.get('location') or '').strip(),
+            'severity': severity,
+            'problem': problem,
+            'fix': str(item.get('fix') or '').strip(),
+        })
+    return {'issues': issues, 'reasons': [review_issue_text(item) for item in issues]}
+
+
+class PlatformReviewer:
+    """调用平台大模型做审核；思考只在审核请求里开启。"""
+
+    def __init__(self, service):
+        self.service = service
+        self.last_raw = None
+        self.session_id = None
+
+    def _model_info(self):
+        """优先使用“审核”场景绑定；未绑定时沿用旧单一语言服务配置。"""
+        from ..llm_services import LLMServices
+        with self.service.db.transaction() as db:
+            resolved = LLMServices(self.service).resolve(db, 'review')
+            if resolved:
+                return {'provider': resolved['provider'], 'endpoint': resolved['endpoint'],
+                        'model': resolved['model'], 'key': resolved['key'],
+                        'params': resolved['params'], 'binding_id': resolved['binding_id']}
+            row = db.get(Entity, 'llm')
+            return dump(row) if row is not None else {}
+
+    def review(self, snapshot, thinking=True):
+        self.last_raw = None
+        if self.service.simulation:
+            return {'passed': True, 'reasons': [], 'issues': [], 'bypass': 'simulation'}
+        info = self._model_info()
+        endpoint = info.get('endpoint') or ''
+        model = info.get('model') or ''
+        provider = info.get('provider') or 'deepseek'
+        key = info.get('key') or ''
+        if not key:
+            key_ref = info.get('key_ref') or ''
+            key = self.service.vault.get(key_ref) if key_ref else ''
+        if not endpoint or not model or not key:
+            raise ReviewBypass('unconfigured', '审核模型未配置，按通过处理')
+        system, user = build_review_messages(snapshot)
+        params = info.get('params') or {}
+        max_tokens = int(params.get('max_output_tokens')
+                         or (self.service.config.get('models', {}).get('llm', {})
+                             .get('review_max_tokens', 100000)))
+        payload = {
+            'model': model, 'stream': True,
+            'max_tokens': max_tokens, 'temperature': 0.2,
+            'messages': [{'role': 'system', 'content': system},
+                         {'role': 'user', 'content': user}],
+        }
+        if provider == 'deepseek':
+            # 思考模式在供应商侧默认开启，重试必须显式 disabled，不能省略。
+            payload['thinking'] = {'type': 'enabled' if thinking else 'disabled'}
+            # 流式响应默认不带用量；显式要求末尾返回 usage，才能记录缓存命中。
+            payload['stream_options'] = {'include_usage': True}
+        from ..llm_services import new_session_id, usage_dict
+        if not self.session_id:
+            self.session_id = new_session_id()
+        headers = {'Authorization': 'Bearer ' + key, 'Accept': 'text/event-stream'}
+        if provider == 'opencode_go':
+            headers.update({'User-Agent': 'woai-live/1.2',
+                            'x-opencode-session': self.session_id})
+        request_timeout = int(params.get('timeout_seconds') or IDLE_SECONDS)
+        from ..llm_services import paths
+        _, _, call_url = paths(provider, endpoint)
+        chunks = []
+        reasoning = []
+        finish_reason = ''
+        usage = {}
+        try:
+            timeout = httpx.Timeout(min(IDLE_SECONDS, request_timeout), connect=5, write=10, pool=5)
+            with httpx.Client(timeout=timeout) as client:
+                with client.stream('POST', call_url, json=payload,
+                                   headers=headers) as response:
+                    if response.status_code != 200:
+                        raise ReviewBypass('model_error',
+                                           '审核模型返回 %d，按通过处理' % response.status_code)
+                    for line in response.iter_lines():
+                        if not line or not line.startswith('data:'):
+                            continue
+                        data = line[5:].strip()
+                        if data == '[DONE]':
+                            break
+                        try:
+                            event = json.loads(data)
+                        except ValueError:
+                            continue
+                        if isinstance(event.get('usage'), dict):
+                            usage = event['usage']
+                        choices = event.get('choices') or [{}]
+                        choice = choices[0] or {}
+                        delta = choice.get('delta') or {}
+                        # 思考内容不进入最终审核文本，但保留尾部用于排查空内容或截断。
+                        if delta.get('reasoning_content'):
+                            reasoning.append(delta['reasoning_content'])
+                        piece = delta.get('content') or ''
+                        if piece:
+                            chunks.append(piece)
+                        if choice.get('finish_reason'):
+                            finish_reason = choice['finish_reason']
+        except ReviewBypass:
+            raise
+        except httpx.TimeoutException:
+            raise ReviewBypass('timeout', '审核模型连续 60 秒没有新输出，按通过处理') from None
+        except httpx.HTTPError:
+            raise ReviewBypass('model_error', '审核模型请求失败，按通过处理') from None
+        text = ''.join(chunks)
+        reasoning_text = ''.join(reasoning)
+        self.last_raw = {'content': text, 'reasoning': reasoning_text,
+                         'finish_reason': finish_reason, 'thinking': thinking}
+        result = parse_review_output(text)
+        result['raw'] = text
+        result['finish_reason'] = finish_reason
+        result['usage'] = usage_dict(usage)
+        result['thinking'] = thinking
+        result['reasoning_chars'] = len(reasoning_text)
+        result['reasoning_tail'] = reasoning_text[-2000:]
+        return result
+
+    def retry(self, snapshot):
+        """输出被思考耗尽时改用非思考模式重试，确保至少能产出 JSON。"""
+        return self.review(snapshot, thinking=False)
+
+
+class PromptReviewService:
+    """审核任务队列；只在入队时唤醒线程，不轮询数据库。"""
+
+    def __init__(self, service, queue_service=None, reviewer=None):
+        self.service = service
+        self.generation = queue_service
+        self.reviewer = reviewer or PlatformReviewer(service)
+        root = service.config.get('logging', {}).get('root') or './logs'
+        self.log = ReviewLog(project_path(root) / 'review.jsonl')
+        self.issue_log = ReviewIssueLog(project_path(root) / 'review_issues')
+        self.jobs = queue.Queue()
+        self.waiters = {}
+        self.waiters_lock = threading.Lock()
+        self.closed = False
+        self.thread = None
+
+    def initialize(self, background=True):
+        with self.service.db.transaction() as db:
+            for row in self.service.db.list(db, 'drama_prompt_review'):
+                if row.status != 'reviewing':
+                    continue
+                self.service.db.change(row, {
+                    **row.data, 'status': 'error', 'error': '服务重启，审核中断',
+                    'finished_at': now_iso()}, 'error')
+                prompt = db.get(Entity, row.data.get('prompt_id'))
+                if prompt is not None and prompt.data.get('review_job_id') == row.id:
+                    self.service.db.change(prompt, {
+                        **prompt.data, 'review_status': 'none', 'review_job_id': '',
+                        'review_reason': '服务重启，审核中断，请重新提交',
+                        'review_updated_at': now_iso()})
+        if background:
+            self.thread = threading.Thread(target=self._loop, daemon=True)
+            self.thread.start()
+
+    def shutdown(self):
+        self.closed = True
+        self.jobs.put(None)
+        with self.waiters_lock:
+            waiters = list(self.waiters.values())
+            self.waiters.clear()
+        for event in waiters:
+            event.set()
+        if self.thread is not None:
+            self.thread.join(timeout=5)
+
+    def _wait_event(self, review_id):
+        """为一次等待登记内存事件；不查询数据库。"""
+        with self.waiters_lock:
+            event = self.waiters.get(review_id)
+            if event is None:
+                event = threading.Event()
+                self.waiters[review_id] = event
+            return event
+
+    def _signal_review(self, review_id):
+        """审核结束后唤醒等待方；同一个审核重复结束也只唤醒一次。"""
+        with self.waiters_lock:
+            event = self.waiters.pop(review_id, None)
+        if event is not None:
+            event.set()
+
+    def _loop(self):
+        while not self.closed:
+            try:
+                self.process_one(wait=True)
+            except Exception:
+                continue
+
+    def process_one(self, wait=False):
+        try:
+            review_id = self.jobs.get(timeout=None if wait else 0)
+        except queue.Empty:
+            return False
+        if review_id is None:
+            self.jobs.task_done()
+            return False
+        try:
+            self._run(review_id)
+        finally:
+            self.jobs.task_done()
+        return True
+
+    def _context(self, db, value):
+        segment_id = value.get('segment_id')
+        segment = db.get(Entity, segment_id) if segment_id else None
+        if segment is None or segment.kind != 'drama_segment' or segment.status == 'deleted':
+            raise DramaError('NOT_FOUND', '分镜段不存在', 404)
+        prompt_id = value.get('prompt_id') or segment.data.get('selected_prompt_id')
+        prompt = db.get(Entity, prompt_id) if prompt_id else None
+        if prompt is None or prompt.kind != 'drama_prompt' or prompt.parent != segment.id \
+                or prompt.status == 'deleted':
+            raise DramaError('NOT_FOUND', '分镜段没有可生成的提示词', 404)
+        episode = db.get(Entity, segment.parent)
+        if episode is None or episode.kind != 'drama_episode':
+            raise DramaError('NOT_FOUND', '分镜段所属集不存在', 404)
+        project = db.get(Entity, episode.parent)
+        if project is None or project.kind != 'drama_project':
+            raise DramaError('NOT_FOUND', '集所属项目不存在', 404)
+        return segment, prompt, episode, project
+
+    def _wait_seconds(self, value):
+        configured = (self.service.config.get('models', {}).get('llm', {})
+                      .get('review_wait_seconds', REVIEW_WAIT_SECONDS))
+        try:
+            seconds = int(value.get('wait_seconds') or configured)
+        except (TypeError, ValueError):
+            seconds = REVIEW_WAIT_SECONDS
+        return max(1, min(REVIEW_WAIT_MAX, seconds))
+
+    @staticmethod
+    def _review_result(row, base, wait_seconds, timed_out):
+        if row is None:
+            return {**base, 'wait_timed_out': timed_out,
+                    'reason': '审核记录不存在'}
+        status = row.status if row.status in ('passed', 'failed', 'error', 'stale') \
+            else 'reviewing'
+        return {**base, 'status': status, 'review_status': row.status,
+                'review_id': row.id,
+                'reason': row.data.get('reason') or '',
+                'issues': list(row.data.get('issues') or []),
+                'bypass': row.data.get('bypass') or '',
+                'generation_job_id': row.data.get('generation_job_id') or '',
+                'wait_timed_out': timed_out, 'wait_seconds': wait_seconds}
+
+    def _wait_result(self, review_id, base, event, wait_seconds):
+        """等待内存事件；超时后再读一次状态，避免刚好完成时误报超时。"""
+        with self.service.db.transaction() as db:
+            row = db.get(Entity, review_id)
+            if row is not None and row.status != 'reviewing':
+                self._signal_review(review_id)
+                return self._review_result(row, base, wait_seconds, False)
+        if event.wait(wait_seconds):
+            with self.service.db.transaction() as db:
+                row = db.get(Entity, review_id)
+            return self._review_result(row, base, wait_seconds, False)
+        self._signal_review(review_id)
+        with self.service.db.transaction() as db:
+            row = db.get(Entity, review_id)
+        if row is not None and row.status != 'reviewing':
+            return self._review_result(row, base, wait_seconds, False)
+        return {**base, 'wait_timed_out': True,
+                'reason': '审核仍在进行，请用 review_id 查询结果'}
+
+    def submit(self, value):
+        stage = value.get('stage') or 'pass1'
+        if stage == 'pass2':
+            return self._enqueue(value)
+        wait = value.get('wait')
+        if wait is None:
+            wait = True
+        wait = bool(wait)
+        wait_seconds = self._wait_seconds(value)
+        decision = None
+        with self.service.db.transaction() as db:
+            segment, prompt, episode, project = self._context(db, value)
+            if (prompt.data.get('videos') or prompt.data.get('video_asset_id')) \
+                    and not value.get('rerun'):
+                raise DramaError('ALREADY_GENERATED',
+                                 '该提示词已有视频；需要更多选择请新增提示词', 409)
+            rules = review_rules(db, self.service.db, project.id)
+            skills = review_skills(db, self.service.db, project.id)
+            snapshot = review_snapshot(db, prompt, segment, episode, project, rules, skills)
+            digest = snapshot_hash(snapshot)
+            data = prompt.data
+            status = data.get('review_status') or 'none'
+            count = int(data.get('review_count') or 0)
+            if status == 'passed' and data.get('review_approved_hash') == digest:
+                decision = {'kind': 'queued', 'review_status': 'passed',
+                            'review_count': count, 'reason': '已审核通过'}
+            elif status == 'reviewing' and data.get('review_snapshot_hash') == digest:
+                decision = {'kind': 'reviewing', 'review_id': data.get('review_job_id'),
+                            'attempt': count + 1, 'review_count': count,
+                            'remaining': max(0, REVIEW_LIMIT - count), 'enqueue': False}
+            elif status == 'failed' and data.get('review_snapshot_hash') == digest:
+                decision = {'kind': 'failed', 'review_id': data.get('review_job_id'),
+                            'review_count': count, 'reason': data.get('review_reason') or '',
+                            'issues': list(data.get('review_issues') or []),
+                            'remaining': max(0, REVIEW_LIMIT - count)}
+            elif count >= REVIEW_LIMIT:
+                self.service.db.change(prompt, {
+                    **data, 'review_status': 'skipped', 'review_approved_hash': digest,
+                    'review_bypassed': 'limit', 'review_reason': '达到审核上限，直接生成',
+                    'review_updated_at': now_iso(), 'review_issues': []})
+                decision = {'kind': 'queued', 'review_status': 'skipped',
+                            'review_count': count, 'reason': '达到审核上限，直接生成'}
+            elif not rules:
+                self.service.db.change(prompt, {
+                    **data, 'review_status': 'passed', 'review_approved_hash': digest,
+                    'review_bypassed': 'unconfigured', 'review_reason': '未配置审核规则，直接生成',
+                    'review_updated_at': now_iso(), 'review_issues': []})
+                decision = {'kind': 'queued', 'review_status': 'passed',
+                            'review_count': count, 'reason': '未配置审核规则，直接生成',
+                            'bypassed': 'unconfigured'}
+            else:
+                review = self.service.db.add(db, 'drama_prompt_review', {
+                    'prompt_id': prompt.id, 'segment_id': segment.id,
+                    'episode_id': episode.id, 'project_id': project.id,
+                    'status': 'reviewing', 'attempt': count + 1,
+                    'snapshot_hash': digest, 'snapshot': snapshot,
+                    'stage': stage, 'rerun': bool(value.get('rerun')),
+                    'created_at': now_iso(), 'started_at': None, 'finished_at': None,
+                    'reason': '', 'issues': [], 'bypass': '', 'error': '',
+                    'generation_job_id': '',
+                }, 'reviewing', parent=prompt.id)
+                self.service.db.change(prompt, {
+                    **data, 'review_status': 'reviewing', 'review_job_id': review.id,
+                    'review_snapshot_hash': digest, 'review_count': count,
+                    'review_reason': '', 'review_issues': [], 'review_bypassed': '',
+                    'review_updated_at': now_iso()})
+                decision = {'kind': 'reviewing', 'review_id': review.id,
+                            'attempt': count + 1, 'review_count': count,
+                            'remaining': max(0, REVIEW_LIMIT - count), 'enqueue': True}
+        if decision['kind'] == 'reviewing':
+            review_id = decision.get('review_id')
+            event = self._wait_event(review_id) if wait and review_id else None
+            if decision.get('enqueue'):
+                self.jobs.put(review_id)
+            base = {**decision, 'prompt_id': prompt.id, 'prompt_version': prompt.version,
+                    'status': 'reviewing'}
+            if not wait or event is None:
+                return base
+            return self._wait_result(review_id, base, event, wait_seconds)
+        if decision['kind'] == 'failed':
+            return {**decision, 'prompt_id': prompt.id, 'prompt_version': prompt.version,
+                    'status': 'failed'}
+        job = self._enqueue({**value, 'prompt_id': prompt.id})
+        return {**job, 'status': 'queued', 'prompt_version': prompt.version,
+                'review': decision,
+                'review_skipped': decision.get('review_status') in ('skipped', 'passed')}
+
+    def _enqueue(self, value):
+        if self.generation is None:
+            raise DramaError('NOT_IMPLEMENTED', '生成队列未启用')
+        return self.generation.enqueue(value.get('segment_id'), {
+            'prompt_id': value.get('prompt_id'),
+            'stage': value.get('stage') or 'pass1',
+            'rerun': bool(value.get('rerun')),
+        })
+
+    def _log_bypass(self, review, attempt, error, raw):
+        """记录解析失败或放行原因；原文只保留头部和尾部，避免日志无限增长。"""
+        raw = raw or {}
+        content = str(raw.get('content') or '')
+        reasoning = str(raw.get('reasoning') or '')
+        self.log.write({
+            'time': now_iso(),
+            'event': 'review.parse_failed' if error.code == 'invalid_output' else 'review.bypass',
+            'review_id': review.id,
+            'prompt_id': review.data.get('prompt_id'),
+            'attempt': attempt,
+            'code': error.code,
+            'reason': error.reason,
+            'content_chars': len(content),
+            'reasoning_chars': len(reasoning),
+            'finish_reason': raw.get('finish_reason') or '',
+            'thinking': raw.get('thinking'),
+            'content': content[:REVIEW_LOG_LIMIT],
+            'content_tail': content[-2000:],
+            'reasoning_tail': reasoning[-2000:],
+        })
+
+    def _run(self, review_id):
+        try:
+            self._run_inner(review_id)
+        finally:
+            self._signal_review(review_id)
+
+    def _run_inner(self, review_id):
+        with self.service.db.transaction() as db:
+            review = db.get(Entity, review_id)
+            if review is None or review.kind != 'drama_prompt_review' \
+                    or review.status != 'reviewing':
+                return
+            prompt = db.get(Entity, review.data.get('prompt_id'))
+            if prompt is None or prompt.data.get('review_snapshot_hash') != \
+                    review.data.get('snapshot_hash'):
+                self.service.db.change(review, {
+                    **review.data, 'status': 'stale', 'error': '审核期间内容已变化，本次结果作废',
+                    'finished_at': now_iso()}, 'stale')
+                if prompt is not None:
+                    self.service.db.change(prompt, {
+                        **prompt.data, 'review_status': 'none', 'review_job_id': '',
+                        'review_reason': '审核期间内容已变化，请重新提交',
+                        'review_updated_at': now_iso()})
+                return
+            snapshot = review.data.get('snapshot') or {}
+            self.service.db.change(review, {
+                **review.data, 'started_at': now_iso()})
+        attempt = 0
+        if hasattr(self.reviewer, 'session_id'):
+            from ..llm_services import new_session_id
+            self.reviewer.session_id = new_session_id()
+        while True:
+            attempt += 1
+            try:
+                if attempt > 1 and hasattr(self.reviewer, 'retry'):
+                    result = self.reviewer.retry(snapshot)
+                else:
+                    result = self.reviewer.review(snapshot)
+                if attempt > 1:
+                    self.log.write({'time': now_iso(), 'event': 'review.retry_passed',
+                                    'review_id': review_id, 'attempt': attempt,
+                                    'thinking': False})
+                break
+            except ReviewBypass as exc:
+                self._log_bypass(review, attempt, exc,
+                                 getattr(self.reviewer, 'last_raw', None))
+                # 只有输出格式问题在内部重试一次；超时和调用错误仍按原策略放行。
+                if exc.code == 'invalid_output' and attempt == 1:
+                    continue
+                result = {'passed': True, 'reasons': [exc.reason], 'issues': [],
+                          'bypass': exc.code}
+                break
+            except Exception:
+                self.log.write({'time': now_iso(), 'event': 'review.error',
+                                'review_id': review_id, 'attempt': attempt})
+                result = {'passed': True, 'reasons': ['审核模型调用失败，按通过处理'],
+                          'issues': [], 'bypass': 'model_error'}
+                break
+        self._complete(review_id, result)
+
+    def _complete(self, review_id, result):
+        enqueue = False
+        issue_entry = None
+        with self.service.db.transaction() as db:
+            review = db.get(Entity, review_id)
+            if review is None or review.status != 'reviewing':
+                return
+            prompt = db.get(Entity, review.data.get('prompt_id'))
+            if prompt is None or prompt.data.get('review_snapshot_hash') != \
+                    review.data.get('snapshot_hash'):
+                self.service.db.change(review, {
+                    **review.data, 'status': 'stale', 'error': '审核期间内容已变化，本次结果作废',
+                    'finished_at': now_iso()}, 'stale')
+                if prompt is not None:
+                    self.service.db.change(prompt, {
+                        **prompt.data, 'review_status': 'none', 'review_job_id': '',
+                        'review_reason': '审核期间内容已变化，请重新提交',
+                        'review_updated_at': now_iso()})
+                return
+            bypass = result.get('bypass') or ''
+            issues = list(result.get('issues') or result.get('items') or [])
+            reasons = list(result.get('reasons') or [])
+            if not reasons:
+                reasons = [review_issue_text(item) for item in issues]
+            # 审核模型只给问题项；PASS/FAIL 由程序按等级和数量判定。
+            passed = bool(result.get('passed')) if bypass else review_passed(issues)
+            if passed and not bypass:
+                reason_text = '审核通过'
+            elif reasons:
+                reason_text = '；'.join(reasons)
+            else:
+                reason_text = '审核通过' if passed else '审核不通过'
+            count = int(prompt.data.get('review_count') or 0)
+            if not bypass:
+                count = min(REVIEW_LIMIT, count + 1)
+            usage = result.get('usage') or {}
+            review_data = {
+                **review.data, 'status': 'passed' if passed else 'failed',
+                'reason': reason_text, 'issues': issues, 'bypass': bypass,
+                'usage': usage, 'finished_at': now_iso(),
+            }
+            self.service.db.change(review, review_data, review_data['status'])
+            if usage:
+                model = review.data.get('model') or {}
+                self.log.write({
+                    'time': now_iso(), 'event': 'review.usage',
+                    'review_id': review.id, 'prompt_id': review.data.get('prompt_id'),
+                    'attempt': review.data.get('attempt'),
+                    'model': model.get('model'), 'provider': model.get('provider'),
+                    **usage,
+                })
+            prompt_data = {
+                **prompt.data, 'review_status': 'passed' if passed else 'failed',
+                'review_count': count, 'review_reason': reason_text,
+                'review_issues': issues, 'review_bypassed': bypass,
+                'review_updated_at': now_iso(),
+                'review_approved_hash': review.data.get('snapshot_hash') if passed else '',
+                'review_generation_error': '',
+            }
+            self.service.db.change(prompt, prompt_data)
+            enqueue = passed
+            # P0/P1 单独留档：问题项、模型输出和有问题的提示词快照，只写本地文件。
+            blocking = [item for item in issues
+                        if isinstance(item, dict) and item.get('severity') in ('P0', 'P1')]
+            if blocking and not bypass:
+                raw = str(result.get('raw') or '')
+                issue_entry = {
+                    'time': now_iso(),
+                    'review_id': review.id,
+                    'prompt_id': review.data.get('prompt_id'),
+                    'segment_id': review.data.get('segment_id'),
+                    'episode_id': review.data.get('episode_id'),
+                    'project_id': review.data.get('project_id'),
+                    'attempt': review.data.get('attempt'),
+                    'issues': blocking, 'usage': usage,
+                    'prompt_snapshot': issue_snapshot(review.data.get('snapshot') or {}),
+                    'model_output': {
+                        'raw': raw[:REVIEW_LOG_LIMIT],
+                        'raw_chars': len(raw),
+                        'finish_reason': result.get('finish_reason') or '',
+                        'thinking': result.get('thinking'),
+                        'reasoning_chars': result.get('reasoning_chars') or 0,
+                        'reasoning_tail': result.get('reasoning_tail') or '',
+                    },
+                }
+        if issue_entry:
+            self.issue_log.write(issue_entry)
+        if enqueue:
+            try:
+                job = self.generation.enqueue(review.data.get('segment_id'), {
+                    'prompt_id': review.data.get('prompt_id'),
+                    'stage': review.data.get('stage') or 'pass1',
+                    'rerun': bool(review.data.get('rerun')),
+                })
+            except Exception as exc:
+                with self.service.db.transaction() as db:
+                    row = db.get(Entity, review_id)
+                    if row is not None:
+                        self.service.db.change(row, {**row.data, 'generation_error': str(exc)})
+                    prompt = db.get(Entity, review.data.get('prompt_id'))
+                    if prompt is not None:
+                        self.service.db.change(prompt, {
+                            **prompt.data, 'review_generation_error': str(exc)})
+            else:
+                with self.service.db.transaction() as db:
+                    row = db.get(Entity, review_id)
+                    if row is not None:
+                        self.service.db.change(row, {
+                            **row.data, 'generation_job_id': job.get('id') or ''})
+                    prompt = db.get(Entity, review.data.get('prompt_id'))
+                    if prompt is not None:
+                        self.service.db.change(prompt, {
+                            **prompt.data, 'review_generation_job_id': job.get('id') or ''})

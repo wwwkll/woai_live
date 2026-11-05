@@ -29,7 +29,7 @@ def edge(id='a', start='A', end='A', purpose='idle', **extra):
 @pytest.fixture
 def client(tmp_path,request):
     config = load(development=True)
-    file = ROOT / 'data' / ('test-' + uuid.uuid4().hex + '.sqlite3')
+    file = tmp_path / ('test-' + uuid.uuid4().hex + '.sqlite3')
     config['database']['path'] = str(file)
     config['storage']['local_root'] = str(tmp_path / 'objects')
     config['logging']['root'] = str(tmp_path / 'logs')

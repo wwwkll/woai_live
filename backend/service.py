@@ -1974,6 +1974,24 @@ class Service(Materials):
             return replace(request, recent=recent, usage=usage,
                            previous_asset_id=recent[-1] if recent else None)
 
+    def live_decision_model(self, task_id, legacy):
+        """优先使用“直播决策”场景绑定；未绑定时沿用旧单一语言服务配置。"""
+        from .llm_services import LLMServices, LiveDecisionModel
+        with self.db.transaction() as db:
+            task = db.get(Entity, task_id)
+            resolved = LLMServices(self).resolve(db, 'live_decision')
+        if resolved:
+            session_id = ('woai-live-' + hashlib.sha256(
+                str(task.parent if task is not None else task_id).encode()).hexdigest()[:24])
+            client = LLMServices(self).client_for(resolved, session_id=session_id)
+            return (LiveDecisionModel(client, resolved['provider'], resolved['model']),
+                    resolved['provider'], resolved['model'])
+        if legacy.get('provider') == 'deepseek' and legacy.get('endpoint') and legacy.get('model'):
+            return (DeepSeek(legacy['endpoint'], legacy['model'],
+                             self.vault.get(legacy.get('key_ref'))),
+                    'deepseek', legacy['model'])
+        raise ValueError('直播决策模型未配置，请在系统设置的语言模型页绑定服务与模型')
+
     def prepare(self, task_id):
         try:
             with self.db.transaction() as db:
@@ -1986,11 +2004,10 @@ class Service(Materials):
             if self.simulation:
                 model, provider, model_name = self.mock, 'mock', 'simulation-1'
             else:
-                if (info['llm']['provider'] != 'deepseek' or info['tts']['provider'] not in ('qwen3_tts', 'mimo_tts')
+                if (info['tts']['provider'] not in ('qwen3_tts', 'mimo_tts')
                         or info['lip_sync']['provider'] != 'musetalk'):
-                    raise ValueError('真实模式需要配置DeepSeek、TTS和MuseTalk服务')
-                model = DeepSeek(info['llm']['endpoint'], info['llm']['model'], self.vault.get(info['llm']['key_ref']))
-                provider, model_name = 'deepseek', info['llm']['model']
+                    raise ValueError('真实模式需要配置TTS和MuseTalk服务')
+                model, provider, model_name = self.live_decision_model(task_id, info['llm'])
             decision = None
             decision_snapshot = copy.deepcopy(values['snapshot'])
             for attempt in range(2):

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import type { Api, Row } from './api'
+import SoundDesign from './SoundDesign.vue'
 import DramaTimeline from './DramaTimeline.vue'
 
 const props = withDefaults(defineProps<{ api: Api, view?: string }>(), { view: 'projects' })
@@ -30,12 +31,23 @@ const docCreateOpen = ref(false)
 const promptCreateOpen = ref(false)
 const roleCreateOpen = ref(false)
 const assetCreateOpen = ref(false)
-const assetRequestsOpen = ref(false)
 const sceneCatsOpen = ref(false)
 const ruleCreateOpen = ref(false)
 const avatars = ref<Row[]>([])
 const projectRequests = ref<Row[]>([])
-const requestAssetIds = ref<Record<string, string>>({})
+const requestListOpen = ref(false)
+const respondOpen = ref(false)
+const respondingRequest = ref<Row | null>(null)
+const respondFile = ref<File | null>(null)
+const respondPreviewUrl = ref('')
+const pickerOpen = ref(false)
+const pickerProjectId = ref('')
+const pickerAssets = ref<Row[]>([])
+const pickerType = ref('')
+const pickerCat = ref('')
+const pickerOwner = ref('')
+const pickerSearch = ref('')
+const pickerSelectedId = ref('')
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
@@ -49,10 +61,6 @@ const segmentIntro = ref('')
 const promptPid = ref('A')
 const promptIntro = ref('')
 const promptText = ref('')
-const requestNeed = ref('')
-const requestDesc = ref('')
-const requestSlot = ref('Picture 1')
-const requestType = ref('人物参考')
 const roleName = ref('')
 const roleDesc = ref('')
 const assetType = ref('人物参考')
@@ -68,7 +76,6 @@ const editingPrompt = ref<Row | null>(null)
 const promptDraft = ref('')
 const promptVersions = ref<Row[]>([])
 const knowledgeVersions = ref<Row[]>([])
-const selectedAsset = ref<Row | null>(null)
 const queue = ref<Row | null>(null)
 const refCookie = ref('')
 const refMode = ref('single')
@@ -97,6 +104,8 @@ const roleRefOpen = ref(false)
 const roleRefSearch = ref('')
 const editingAsset = ref<Row | null>(null)
 const assetDraft = ref('')
+const assetFileInput = ref<HTMLInputElement | null>(null)
+const assetFileVersion = ref(0)
 const projectDraft = ref<Row>({})
 const scenes = ref<Row[]>([])
 const sceneId = ref('')
@@ -119,11 +128,21 @@ const knowledgeKind = ref('rule')
 const knowledgeType = ref('其他规则')
 const knowledgeSkillId = ref('')
 const knowledgeTaskSelection = ref<string[]>(['写剧本'])
+const knowledgeReviewStages = ref<string[]>(['写提示词'])
 const knowledgeTiming = ref('创作前必读')
 const knowledgeRead = ref('full')
-const knowledgeScopeSelection = ref<string[]>(['通用'])
+const knowledgeScopeMode = ref<'general' | 'categories'>('general')
+const knowledgeCategories = ref<string[]>([])
+const ruleCategoryFilter = ref('')
 const knowledgePriority = ref(2)
 const knowledgeEdit = ref<Row>({})
+const knowledgeFiles = ref<Row[]>([])
+const knowledgeFileOpen = ref(-1)
+const knowledgeFileReadonly = ref(true)
+const knowledgeFileAdding = ref(false)
+const knowledgeFileName = ref('')
+const knowledgeFileContent = ref('')
+const knowledgeFileError = ref('')
 const boundKnowledgeIds = ref<string[]>([])
 const profiles = ref<Row[]>([])
 const batchOpen = ref(false)
@@ -141,13 +160,48 @@ const refSummaryRefs = ref<Row[]>([])
 const refProjectOnly = ref(false)
 const refCookieConfigured = ref(false)
 const refSelectedIndex = ref(-1)
+const sources = ref<Row[]>([])
+const sourceProgress = ref<Row | null>(null)
+const sourceRefs = ref<Row[]>([])
+const sourceCreateOpen = ref(false)
+const sourceDraft = ref<Row>({ title: '', body: '' })
+const sourceFile = ref<File | null>(null)
+const sourceReader = ref<Row | null>(null)
+const sourceRead = ref<Row | null>(null)
+const sourceStart = ref(1)
+const sourceEnd = ref(200)
+const sourceRevision = ref<number | null>(null)
+const sourceAppend = ref('')
+const sourceRefOpen = ref(false)
+const sourceRefDraft = ref<Row>({ document_id: '', revision: null, range: '', purpose: 'main', decision: '' })
+const reviewOpen = ref(false)
+const reviewStage = ref('写剧本')
+const reviewTarget = ref<Row | null>(null)
+const reviewPackage = ref<Row | null>(null)
+const reviewError = ref('')
+const stageReviews = ref<Row[]>([])
+const soundView = ref(false)
+const soundPlan = ref<Row | null>(null)
+const nextSourceGap = computed(() => {
+  for (const episode of sourceProgress.value?.episodes || []) {
+    for (const source of episode.sources || []) {
+      if (source.gaps?.length) {
+        return { episode, source, gap: source.gaps[0] }
+      }
+    }
+  }
+  return null
+})
 
 const TYPE_LABELS: Record<string, string> = {
-  script: '剧本', storyboard: '分镜稿', setting: '人设', world: '世界观',
+  script: '改编剧本', director_design: '导演设计', storyboard: '分镜稿',
+  handover: '前集交接', setting: '人设', character: '角色人设',
+  world: '世界观',
   character_visual: '角色视觉', plot_plan: '剧情规划', operations: '运营',
   decision: '决策', research: '调研',
 }
-const TASK_OPTIONS = ['写剧本', '转分镜', '写提示词', '剪辑', '字幕拆解']
+const FLOW_TYPES = ['script', 'director_design', 'storyboard']
+const TASK_OPTIONS = ['写剧本', '导演设计', '转分镜', '写提示词', '最后检查', '剪辑', '字幕拆解']
 const READ_OPTIONS = [['full', '强制全文'], ['summary', '摘要'], ['chapters', '按章节读取']]
 const TIMING_HELP = [
   ['创作前必读', '开始构思、写剧本、写分镜或写提示词之前读；对应任务的必读规则没读齐，写操作会被拒绝。'],
@@ -174,7 +228,8 @@ const MODULE_TITLES: Record<string, string> = {
 const currentEpisode = computed(() => episodes.value.find(e => e.id === episodeId.value) || null)
 const currentDocs = computed(() => episodeDocs.value)
 const projectDocRows = computed(() => projectDocs.value.filter(row => !field(row, 'episode_id')))
-const PRIMARY_DOC_TYPES = ['script', 'storyboard', 'setting', 'world', 'plot_plan']
+const PRIMARY_DOC_TYPES = ['script', 'director_design', 'storyboard', 'handover',
+  'setting', 'world', 'plot_plan']
 const projectDocFiltered = computed(() => {
   const keyword = projectDocSearch.value.trim().toLowerCase()
   return projectDocRows.value.filter(row => {
@@ -219,26 +274,52 @@ function closeRoleRefMenu() {
   roleRefOpen.value = false
   roleRefSearch.value = ''
 }
-const primaryDocs = computed(() => {
-  const script = episodeDocs.value.find(row => field(row, 'type') === 'script' && row.status === 'final')
-    || episodeDocs.value.find(row => field(row, 'type') === 'script')
-  const storyboard = episodeDocs.value.find(row => field(row, 'type') === 'storyboard'
-    && row.status === 'active' && String(row.title || '').includes('分镜稿'))
-    || episodeDocs.value.find(row => field(row, 'type') === 'storyboard' && row.status === 'active')
-  return [script, storyboard].filter(Boolean) as Row[]
-})
+const flowCards = computed(() => FLOW_TYPES.map(type => ({
+  type, label: TYPE_LABELS[type],
+  doc: episodeDocs.value.find(row => field(row, 'type') === type
+    && row.status !== 'archived') || null,
+})))
+const primaryDocs = computed(() => flowCards.value.map(item => item.doc).filter(Boolean) as Row[])
 const otherEpisodeDocs = computed(() =>
   episodeDocs.value.filter(row => !primaryDocs.value.some(item => item.id === row.id)))
 const docRows = computed(() => docScope.value === 'project' ? projectDocRows.value : episodeDocs.value)
 const refSources = computed(() => refEpisodes.value.filter(row => !row.is_summary))
 const refSummaries = computed(() => refEpisodes.value.filter(row => row.is_summary))
-const pendingRequests = computed(() => requests.value.filter(r => (r.status || r.data?.status) !== 'applied'))
+const REQUEST_DONE = ['applied', 'resolved', 'merged', 'ignored', 'deleted']
+const requestPending = (row: Row) => !REQUEST_DONE.includes(row.status || row.data?.status)
+const pendingRequests = computed(() => requests.value.filter(requestPending))
 const moduleTitle = computed(() => MODULE_TITLES[module.value] || '项目')
 const ruleKnowledge = computed(() => knowledge.value.filter(row => field(row, 'kind') === 'rule'))
-const ruleSetOptions = computed(() => ruleKnowledge.value.filter(row => field(row, 'type') !== 'skill'))
-const pendingProjectRequests = computed(() => projectRequests.value.filter(row => (row.status || row.data?.status) !== 'applied'))
+const pendingProjectRequests = computed(() => projectRequests.value.filter(requestPending))
+const pickerCats = computed(() => {
+  const rows = pickerAssets.value.filter(row => !pickerType.value || field(row, 'type') === pickerType.value)
+  return [...new Set(rows.map(row => field(row, 'cat1')).filter(Boolean))] as string[]
+})
+const pickerOwners = computed(() => [...new Set(pickerAssets.value
+  .map(row => field(row, 'owner')).filter(Boolean))] as string[])
+const pickerFiltered = computed(() => pickerAssets.value.filter(row =>
+  (!pickerType.value || field(row, 'type') === pickerType.value)
+  && (!pickerCat.value || field(row, 'cat1') === pickerCat.value)
+  && (!pickerOwner.value || field(row, 'owner') === pickerOwner.value)
+  && (!pickerSearch.value.trim() || [field(row, 'name'), field(row, 'desc'), field(row, 'owner'), field(row, 'cat1')]
+    .join(' ').includes(pickerSearch.value.trim()))))
+const respondAssetImageUrl = computed(() => {
+  const asset = respondingRequest.value?.asset
+  return asset && ['人物参考', '场景', '道具'].includes(asset.type)
+    && (asset.media_key || asset.media_id) ? assetFileUrl(asset.id) : ''
+})
+const respondAssetAudioUrl = computed(() => {
+  const asset = respondingRequest.value?.asset
+  return asset && asset.type === '声音' && (asset.media_key || asset.media_id)
+    ? assetFileUrl(asset.id) : ''
+})
 const assetCategoryOptions = computed(() => assetType.value === '场景'
   ? sceneCategories.value.map(item => item.name) : (ASSET_CATEGORIES[assetType.value] || []))
+const editingAssetIsAudio = computed(() => field(editingAsset.value, 'type') === '声音')
+const editingAssetFileUrl = computed(() => {
+  const row = editingAsset.value
+  return row && field(row, 'has_file') ? assetFileUrl(row.id) : ''
+})
 const assetRequiresRole = computed(() => ['人物参考', '道具'].includes(assetType.value)
   || (assetType.value === '声音' && assetCat1.value === '角色声音'))
 const assetOwnerFreeText = computed(() => assetType.value === '声音' && assetCat1.value === '其他声音')
@@ -285,7 +366,7 @@ function projectProgress(row: Row) {
 }
 function projectSelected(row: Row) { return Number(row.selected_count ?? row.selected ?? 0) }
 
-function field(row: Row, key: string) { return row?.data?.[key] ?? row?.[key] }
+function field(row: Row | null, key: string) { return row?.data?.[key] ?? row?.[key] }
 function names(rows: Row[] | undefined, key = 'title') {
   return (rows || []).map(row => row?.[key] || '').filter(Boolean).join('、') || '无'
 }
@@ -402,17 +483,49 @@ function assetById(id: string) { return assets.value.find(item => item.id === id
 function promptRefs(row: Row) {
   return (field(row, 'refs') || []).map((id: string) => assetById(id)).filter(Boolean) as Row[]
 }
-function assetFileUrl(id: string) { return '/api/drama/assets/' + id + '/file' }
+function reviewLabel(row: Row) {
+  return ({
+    reviewing: '最后检查中', passed: '最后检查通过', failed: '最后检查不通过',
+    skipped: '已跳过最后检查', error: '最后检查异常',
+  } as Record<string, string>)[field(row, 'review_status')] || ''
+}
+function assetFileUrl(id: string) {
+  return '/api/drama/assets/' + id + '/file' + (assetFileVersion.value ? '?v=' + assetFileVersion.value : '')
+}
 function statusLabel(status: string) { return REF_STATUS[status] || status || '' }
 function readLabel(value: string) {
   return value === 'summary' ? '摘要' : value === 'chapters' ? '按章节读取' : '强制全文'
 }
-function scopeLabel(values: string[] | undefined) {
-  const list = values || []
-  if (!list.length) return '通用'
-  return list.map(item => item === '通用' ? '通用'
-    : (projects.value.find(project => project.id === item)?.name || item)).join('、')
+function ruleScopeLabel(row: Row) {
+  if (field(row, 'migration_pending')) return '待迁移确认'
+  if (field(row, 'scope_mode') === 'categories') return (field(row, 'categories') || []).join('、')
+  return field(row, 'scope_label') || '通用'
 }
+
+const categoryOptions = computed(() => {
+  const groups = new Map<string, { value: string; names: string[] }>()
+  for (const project of projects.value) {
+    const value = String(project.style || '').trim()
+    if (!value) continue
+    const item = groups.get(value) || { value, names: [] }
+    item.names.push(project.name)
+    groups.set(value, item)
+  }
+  return [...groups.values()].sort((a, b) => b.names.length - a.names.length
+    || a.value.localeCompare(b.value))
+})
+
+const filteredRuleKnowledge = computed(() => {
+  const filter = ruleCategoryFilter.value
+  if (!filter) return ruleKnowledge.value
+  return ruleKnowledge.value.filter(row => {
+    const pending = field(row, 'migration_pending')
+    if (filter === '__pending__') return pending
+    if (pending) return false
+    if (field(row, 'scope_mode') !== 'categories') return true
+    return (field(row, 'categories') || []).includes(filter)
+  })
+})
 function srtTime(seconds: number) {
   const value = Math.max(0, Number(seconds) || 0)
   const hour = Math.floor(value / 3600)
@@ -562,8 +675,8 @@ async function onModuleEpisodeChange(event: Event) {
   if (id) await selectEpisode(id)
 }
 function openStoryboard() { projectView.value = 'storyboard' }
-function backToProject() { projectView.value = 'detail' }
-function backToProjects() { project.value = null; episodes.value = []; projectView.value = 'list' }
+function backToProject() { projectView.value = 'detail'; soundView.value = false }
+function backToProjects() { project.value = null; episodes.value = []; projectView.value = 'list'; soundView.value = false }
 function onAssetTypeChange() {
   assetCat1.value = assetType.value === '人物参考' ? '角色定妆' : ''
   assetOwner.value = ''
@@ -599,13 +712,21 @@ async function loadProjects() {
 
 async function openProject(row: Row) {
   project.value = row
+  soundView.value = false
+  episodeId.value = ''
+  episodes.value = []
+  episodeDocs.value = []
+  scenes.value = []
+  segments.value = []
+  segment.value = null
+  prompts.value = []
+  requests.value = []
   const detail = await call('/projects/' + row.id)
   const current = detail || row
   project.value = current
   projectDraft.value = {
     ...current,
     default_roles: [...(field(current, 'default_roles') || [])],
-    rule_set: [...(field(current, 'rule_set') || [])],
   }
   episodes.value = detail?.episodes || []
   projectDocs.value = detail?.documents || []
@@ -616,6 +737,7 @@ async function openProject(row: Row) {
   await loadReference()
   await loadQueue()
   await loadProjectRequests()
+  await loadSources()
 }
 
 async function loadProjectExtras() {
@@ -656,6 +778,9 @@ async function selectEpisode(id: string) {
     sceneId.value = scenes.value[0]?.id || ''
   }
   segment.value = null; prompts.value = []; requests.value = []
+  sourceRefs.value = await call('/episodes/' + id + '/source-refs') || []
+  stageReviews.value = await call('/stage-reviews?episode_id=' + id) || []
+  soundPlan.value = await call('/episodes/' + id + '/sound-plan') || null
   if (segments.value[0]) await selectSegment(segments.value[0])
 }
 
@@ -672,6 +797,7 @@ async function refreshAll() {
   await loadProjectRequests()
   await loadQueue()
   await loadReference()
+  await loadSources()
 }
 
 async function createProject() {
@@ -702,6 +828,216 @@ async function createDocument() {
     await reloadDocs()
     notice.value = docScope.value === 'episode' ? '本集文档已创建' : '项目文档已创建'
   }
+}
+
+async function loadSources() {
+  if (!project.value) return
+  sources.value = await call('/projects/' + project.value.id + '/source-documents') || []
+  sourceProgress.value = await call('/projects/' + project.value.id + '/source-progress') || null
+}
+
+function openSourceCreate() {
+  sourceDraft.value = { title: '', body: '' }
+  sourceFile.value = null
+  sourceCreateOpen.value = true
+}
+
+function pickSourceFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  sourceFile.value = input.files?.[0] || null
+  if (sourceFile.value && !sourceDraft.value.title) {
+    sourceDraft.value.title = sourceFile.value.name.replace(/\.(txt|md)$/i, '')
+  }
+}
+
+async function createSourceDoc() {
+  if (!project.value || !sourceDraft.value.title.trim()) return
+  let row: Row | null = null
+  if (sourceFile.value) {
+    const form = new FormData()
+    form.append('file', sourceFile.value)
+    const result = await props.api('/drama/projects/' + project.value.id
+      + '/source-documents/upload?title=' + encodeURIComponent(sourceDraft.value.title.trim()),
+      'POST', form)
+    row = result?.data ?? result
+  } else {
+    row = await call('/projects/' + project.value.id + '/source-documents', 'POST', {
+      title: sourceDraft.value.title.trim(), body: sourceDraft.value.body || '',
+    })
+  }
+  if (row) {
+    sourceCreateOpen.value = false
+    sourceFile.value = null
+    await loadSources()
+    notice.value = '原文文档已创建'
+  }
+}
+
+async function openSource(row: Row) {
+  const detail = await call('/source-documents/' + row.id) || row
+  sourceReader.value = detail
+  sourceStart.value = 1
+  sourceEnd.value = Math.min(detail.line_count || 200, 200)
+  sourceRevision.value = detail.revision || 1
+  sourceRead.value = null
+  sourceAppend.value = ''
+  readSource()
+}
+
+async function saveSourceMeta() {
+  if (!sourceReader.value) return
+  const row = await call('/source-documents/' + sourceReader.value.id, 'PUT', {
+    title: sourceReader.value.title, order: sourceReader.value.order || 0,
+  })
+  if (row) {
+    await loadSources()
+    notice.value = '原文文档名称与排序已保存'
+  }
+}
+
+async function readSource() {
+  if (!sourceReader.value) return
+  const query = `?start=${sourceStart.value}&end=${sourceEnd.value}`
+    + (sourceRevision.value ? `&revision=${sourceRevision.value}` : '')
+  sourceRead.value = await call('/source-documents/' + sourceReader.value.id + '/range' + query)
+}
+
+async function appendSource() {
+  if (!sourceReader.value || !sourceAppend.value.trim()) return
+  const row = await call('/source-documents/' + sourceReader.value.id + '/text', 'POST', {
+    mode: 'append', body: sourceAppend.value, version: sourceReader.value.version,
+    revision: sourceReader.value.revision,
+  })
+  if (row) {
+    sourceAppend.value = ''
+    sourceReader.value = null
+    await loadSources()
+    await selectEpisode(episodeId.value)
+    notice.value = row.invalidated_refs?.length
+      ? `原文已追加；${row.invalidated_refs.length} 个引用区间需重新核对`
+      : '原文已追加，旧引用内容未变化'
+  }
+}
+
+function openSourceRef(row?: Row) {
+  sourceRefDraft.value = {
+    document_id: row?.document_id || sources.value[0]?.id || '',
+    revision: row?.revision || null,
+    range: row?.ranges?.map((item: Row) => `${item.start}-${item.end}`).join(', ') || '',
+    purpose: row?.purpose || 'main',
+    decision: row?.decision || '',
+    id: row?.id || '',
+  }
+  sourceRefOpen.value = true
+}
+
+async function saveSourceRef() {
+  if (!episodeId.value) return
+  const ranges = String(sourceRefDraft.value.range || '').split(/[,，\n]+/)
+    .map((item: string) => item.trim()).filter(Boolean)
+    .map((item: string) => {
+      const [start, end] = item.split('-').map(value => Number(value.trim()))
+      return { start, end: end || start }
+    })
+  if (!ranges.length || ranges.some(item => !item.start || !item.end)) {
+    error.value = '范围格式应为“起始行-结束行”，可写多个并用逗号分隔'
+    return
+  }
+  const row = await call('/episodes/' + episodeId.value + '/source-refs', 'POST', {
+    id: sourceRefDraft.value.id || undefined,
+    document_id: sourceRefDraft.value.document_id,
+    revision: sourceRefDraft.value.revision || undefined,
+    ranges, purpose: sourceRefDraft.value.purpose,
+    decision: sourceRefDraft.value.decision,
+  })
+  if (row) {
+    sourceRefOpen.value = false
+    sourceRefs.value = await call('/episodes/' + episodeId.value + '/source-refs') || []
+    sourceProgress.value = await call('/projects/' + project.value!.id + '/source-progress') || null
+    notice.value = '本集来源已保存'
+  }
+}
+
+async function removeSourceRef(row: Row) {
+  if (!window.confirm('删除这条来源引用？改编进度会随之重算。')) return
+  await call('/source-refs/' + row.id, 'DELETE')
+  sourceRefs.value = await call('/episodes/' + episodeId.value + '/source-refs') || []
+  sourceProgress.value = await call('/projects/' + project.value!.id + '/source-progress') || null
+}
+
+async function loadStageReviews() {
+  if (!episodeId.value) return
+  stageReviews.value = await call('/stage-reviews?episode_id=' + episodeId.value) || []
+}
+
+function reviewTargetPayload() {
+  if (!reviewTarget.value) return null
+  const stage = reviewStage.value
+  if (stage === '写提示词') return { prompt_id: reviewTarget.value.id }
+  return { document_id: reviewTarget.value.id }
+}
+
+async function openReview(stage: string, row: Row | null) {
+  reviewStage.value = stage
+  reviewTarget.value = row
+  reviewPackage.value = null
+  reviewError.value = ''
+  reviewOpen.value = true
+  await previewReview()
+}
+
+async function previewReview() {
+  if (!project.value || !episodeId.value || !reviewTarget.value) return
+  reviewError.value = ''
+  const base = { project_id: project.value.id, episode_id: episodeId.value,
+    stage: reviewStage.value, ...(reviewTargetPayload() || {}) }
+  try {
+    const data = await props.api('/drama/stage-reviews/prepare', 'POST', base)
+    reviewPackage.value = data?.data ?? data
+  } catch (e) {
+    reviewError.value = e instanceof Error ? e.message : String(e)
+  }
+}
+
+async function submitReview() {
+  if (!reviewPackage.value || !reviewTarget.value) return
+  reviewError.value = ''
+  const base = { project_id: project.value!.id, episode_id: episodeId.value,
+    stage: reviewStage.value, ...(reviewTargetPayload() || {}) }
+  try {
+    const data = await props.api('/drama/stage-reviews/submit', 'POST', base)
+    const result = data?.data ?? data
+    reviewPackage.value = result
+    await loadStageReviews()
+    await reloadDocs()
+    notice.value = result.status === 'queued' ? '审核已提交，等待模型返回'
+      : result.status === 'bypass' ? ('审核未执行：' + (result.reason || '按策略放行'))
+      : result.status === 'passed' ? '审核通过' : '审核不通过，请查看问题'
+  } catch (e) {
+    reviewError.value = e instanceof Error ? e.message : String(e)
+  }
+}
+
+function docReview(stage: string) {
+  const map: Record<string, string> = { 写剧本: 'script', 导演设计: 'director_design', 转分镜: 'storyboard' }
+  return stageReviews.value.find(row => row.stage === stage
+    && row.document_id === flowCards.value.find(item => item.type === map[stage])?.doc?.id)
+}
+
+function reviewTag(row: Row | null) {
+  if (!row) return ''
+  return ({ passed: '通过', failed: '不通过', reviewing: '审核中', queued: '排队中',
+    bypass: '放行', stale: '需重查', error: '异常' } as Record<string, string>)[row.status] || row.status
+}
+
+function openSound() {
+  if (!episodeId.value) { error.value = '请先选择一集'; return }
+  soundView.value = true
+}
+
+async function loadSoundPlan() {
+  if (!episodeId.value) return
+  soundPlan.value = await call('/episodes/' + episodeId.value + '/sound-plan') || null
 }
 
 async function editDoc(row: Row) {
@@ -737,6 +1073,18 @@ async function saveDocDraft() {
     editingDoc.value = null
     await reloadDocs()
     notice.value = '草稿已保存'
+  }
+}
+
+async function saveDocMeta(payload: Row) {
+  const row = editingDoc.value
+  if (!row) return
+  const result = await call('/documents/' + row.id, 'PUT', {
+    version: row.version, revision: field(row, 'revision'), ...payload,
+  })
+  if (result) {
+    await reloadDocs()
+    notice.value = '文档交接设置已保存'
   }
 }
 
@@ -778,6 +1126,25 @@ async function selectPrompt(row: Row) {
   if (result) { prompts.value = await call('/segments/' + segment.value.id + '/prompts') || []; notice.value = '已选中提示词' }
 }
 
+async function reloadSegment() {
+  if (!segment.value) return
+  if (episodeId.value) segments.value = await call('/episodes/' + episodeId.value + '/segments') || []
+  const row = segments.value.find(x => x.id === segment.value?.id)
+  if (row) await selectSegment(row)
+}
+
+async function deletePromptVideos(row: Row) {
+  if (!window.confirm(`删除提示词 ${field(row, 'pid')} 已生成的视频？提示词会保留，可以重新生成。`)) return
+  const result = await call('/prompts/' + row.id + '/videos', 'DELETE', {})
+  if (result) { await reloadSegment(); notice.value = '已删除该提示词生成的视频' }
+}
+
+async function deletePrompt(row: Row) {
+  if (!window.confirm(`删除提示词 ${field(row, 'pid')}？删除后该段的生成结果与选中状态会相应更新。`)) return
+  const result = await call('/prompts/' + row.id, 'DELETE', { force: true })
+  if (result) { await reloadSegment(); notice.value = '提示词已删除' }
+}
+
 async function editPrompt(row: Row) {
   editingPrompt.value = row
   promptDraft.value = field(row, 'prompt') || ''
@@ -813,30 +1180,78 @@ async function restorePrompt(version: Row) {
   }
 }
 
-async function createRequest() {
-  if (!segment.value) return
-  const row = await call('/segments/' + segment.value.id + '/asset-requests', 'POST', {
-    slot: requestSlot.value, type: requestType.value,
-    need: requestNeed.value.trim(), desc: requestDesc.value.trim(),
-    prompt_ids: prompts.value.map(p => field(p, 'pid')),
-    segment_ids: [segment.value.id],
-  })
-  if (row) {
-    requestNeed.value = ''; requestDesc.value = ''
-    requests.value = await call('/segments/' + segment.value.id + '/asset-requests') || []
-    notice.value = '素材需求已创建'
+function openRequestList() {
+  requestListOpen.value = true
+  loadProjectRequests()
+}
+
+function clearRespondPreview() {
+  if (respondPreviewUrl.value) URL.revokeObjectURL(respondPreviewUrl.value)
+  respondPreviewUrl.value = ''
+}
+
+function openRespond(row: Row) {
+  clearRespondPreview()
+  respondingRequest.value = row
+  respondFile.value = null
+  respondOpen.value = true
+}
+
+function chooseRespondFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  clearRespondPreview()
+  respondFile.value = input.files?.[0] || null
+  if (respondFile.value && /^(image|audio)\//.test(respondFile.value.type)) {
+    respondPreviewUrl.value = URL.createObjectURL(respondFile.value)
   }
 }
 
-async function bindRequest(row: Row) {
-  if (!selectedAsset.value) return
-  const result = await call('/asset-requests/' + row.id + '/bind', 'POST', { asset_id: selectedAsset.value.id })
-  if (result) { requests.value = await call('/segments/' + segment.value?.id + '/asset-requests') || []; notice.value = '素材已绑定' }
+async function afterRequestResponded(requestId: string) {
+  pickerOpen.value = false
+  clearRespondPreview()
+  respondFile.value = null
+  await loadProjectRequests()
+  if (project.value) assets.value = await call('/projects/' + project.value.id + '/assets') || []
+  if (segment.value) {
+    prompts.value = await call('/segments/' + segment.value.id + '/prompts') || []
+    requests.value = await call('/segments/' + segment.value.id + '/asset-requests') || []
+  }
+  const updated = projectRequests.value.find(item => item.id === requestId)
+  if (updated) respondingRequest.value = updated
+  notice.value = '需求已响应'
 }
 
-async function applyRequest(row: Row) {
-  const result = await call('/asset-requests/' + row.id + '/apply', 'POST', {})
-  if (result) { requests.value = await call('/segments/' + segment.value?.id + '/asset-requests') || []; notice.value = '已应用到提示词' }
+async function uploadRespondFile() {
+  const row = respondingRequest.value
+  if (!row || !respondFile.value) { error.value = '请先选择要上传的文件'; return }
+  const form = new FormData()
+  form.append('file', respondFile.value)
+  const result = await call('/asset-requests/' + row.id + '/upload', 'POST', form)
+  if (result) await afterRequestResponded(row.id)
+}
+
+async function loadPickerAssets() {
+  pickerAssets.value = pickerProjectId.value
+    ? (await call('/projects/' + pickerProjectId.value + '/assets') || []) : []
+}
+
+function openPicker() {
+  pickerOpen.value = true
+  pickerSelectedId.value = ''
+  pickerProjectId.value = project.value?.id || ''
+  pickerType.value = field(respondingRequest.value, 'type') || ''
+  pickerCat.value = ''
+  pickerOwner.value = ''
+  pickerSearch.value = ''
+  loadPickerAssets()
+}
+
+async function confirmPicker() {
+  const row = respondingRequest.value
+  if (!row || !pickerSelectedId.value) { error.value = '请先选择一个素材'; return }
+  const result = await call('/asset-requests/' + row.id + '/link', 'POST',
+    { asset_id: pickerSelectedId.value })
+  if (result) await afterRequestResponded(row.id)
 }
 
 async function openKnowledge(row: Row) {
@@ -849,12 +1264,16 @@ async function openKnowledge(row: Row) {
     skill_id: field(row, 'skill_id') || '',
     tasks: [...(field(row, 'tasks') || [])],
     timing: field(row, 'timing') || '创作前必读',
+    review_stages: [...(field(row, 'review_stages') || [])],
     read: field(row, 'read') || 'full',
-    scope: (field(row, 'scope') || []).map((value: string) => value === '通用' ? value
-      : (projects.value.find(project => project.name === value)?.id || value)),
+    scope_mode: field(row, 'migration_pending') ? 'categories'
+      : (field(row, 'scope_mode') === 'categories' ? 'categories' : 'general'),
+    categories: [...(field(row, 'categories') || [])],
+    migration_pending: !!field(row, 'migration_pending'),
     priority: field(row, 'priority') || 2,
   }
   knowledgeVersions.value = []
+  resetKnowledgeFiles(field(row, 'files') || [])
   const revisions = await call('/knowledge/' + row.id + '/revisions')
   if (Array.isArray(revisions?.revisions)) knowledgeVersions.value = revisions.revisions
 }
@@ -862,7 +1281,7 @@ async function openKnowledge(row: Row) {
 async function restoreKnowledge(version: Row) {
   const row = editingKnowledge.value
   if (!row) return
-  if (!window.confirm(`恢复 v${version.v}？标题、正文、适用范围会一起回退。`)) return
+  if (!window.confirm(`恢复 v${version.v}？标题、正文、适用范围和附属文件会一起回退；旧版本没有附件快照时保留当前附件。`)) return
   const result = await call('/knowledge/' + row.id + '/restore', 'POST',
     { version: row.version, v: version.v })
   if (result) {
@@ -888,24 +1307,132 @@ async function deleteKnowledge() {
 async function saveKnowledge() {
   const row = editingKnowledge.value
   if (!row) return
-  const result = await call('/knowledge/' + row.id, 'PUT', {
+  const payload: Row = {
     version: row.version, revision: field(row, 'revision') || 1,
     title: knowledgeEdit.value.title,
     body: knowledgeDraft.value,
     tasks: [...(knowledgeEdit.value.tasks || [])],
     timing: knowledgeEdit.value.timing,
+    review_stages: [...(knowledgeEdit.value.review_stages || [])],
     read: knowledgeEdit.value.read,
-    scope: [...(knowledgeEdit.value.scope || [])],
+    scope_mode: knowledgeEdit.value.scope_mode === 'categories' ? 'categories' : 'general',
+    categories: knowledgeEdit.value.scope_mode === 'categories'
+      ? [...(knowledgeEdit.value.categories || [])] : [],
     priority: Number(knowledgeEdit.value.priority || 2),
     type: knowledgeEdit.value.type || '其他规则',
     skill_id: knowledgeEdit.value.type === 'skill' ? (knowledgeEdit.value.skill_id || '') : '',
     save: true,
-  })
+  }
+  if (knowledgeEdit.value.type === 'skill') payload.files = knowledgeFiles.value
+  const result = await call('/knowledge/' + row.id, 'PUT', payload)
   if (result) {
     knowledge.value = await call('/knowledge') || []
     editingKnowledge.value = null
     notice.value = '知识条目已保存并生成历史版本'
   }
+}
+
+function resetKnowledgeFiles(files: Row[] = []) {
+  knowledgeFiles.value = (files || []).map((item: Row) => ({
+    name: String(item.name || ''),
+    content: String(item.content || ''),
+  }))
+  knowledgeFileOpen.value = -1
+  knowledgeFileReadonly.value = true
+  knowledgeFileAdding.value = false
+  knowledgeFileName.value = ''
+  knowledgeFileContent.value = ''
+  knowledgeFileError.value = ''
+}
+
+function openKnowledgeFile(index: number, readonly: boolean) {
+  knowledgeFileOpen.value = index
+  knowledgeFileReadonly.value = readonly
+  knowledgeFileAdding.value = false
+  knowledgeFileError.value = ''
+}
+
+function removeKnowledgeFile(index: number) {
+  const file = knowledgeFiles.value[index]
+  if (!file) return
+  if (!window.confirm(`删除附属文件“${file.name}”？保存后生效。`)) return
+  knowledgeFiles.value.splice(index, 1)
+  if (knowledgeFileOpen.value === index) knowledgeFileOpen.value = -1
+  else if (knowledgeFileOpen.value > index) knowledgeFileOpen.value -= 1
+}
+
+function startAddKnowledgeFile() {
+  knowledgeFileAdding.value = true
+  knowledgeFileOpen.value = -1
+  knowledgeFileName.value = 'references/'
+  knowledgeFileContent.value = ''
+  knowledgeFileError.value = ''
+}
+
+function cancelAddKnowledgeFile() {
+  knowledgeFileAdding.value = false
+  knowledgeFileName.value = ''
+  knowledgeFileContent.value = ''
+  knowledgeFileError.value = ''
+}
+
+async function pickKnowledgeFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files && input.files[0]
+  input.value = ''
+  if (!file) return
+  if (!/\.(md|txt)$/i.test(file.name)) {
+    knowledgeFileError.value = '只支持 .md 或 .txt 文件'
+    return
+  }
+  const text = await file.text()
+  const name = knowledgeFileName.value.trim()
+  if (!name || name === 'references/') knowledgeFileName.value = 'references/' + file.name
+  knowledgeFileContent.value = text
+  knowledgeFileError.value = ''
+}
+
+function addKnowledgeFile() {
+  const name = knowledgeFileName.value.trim().replace(/\\/g, '/')
+  const content = knowledgeFileContent.value
+  if (!name) { knowledgeFileError.value = '请填写附件路径'; return }
+  if (name === 'SKILL.md') { knowledgeFileError.value = '主文档放在正文，不能作为附件'; return }
+  if (!/\.(md|txt)$/i.test(name)) { knowledgeFileError.value = '附件只支持 .md 或 .txt'; return }
+  if (name.includes(':') || name.startsWith('/')
+      || name.split('/').some(part => !part || part === '.' || part === '..')) {
+    knowledgeFileError.value = '附件路径必须是相对路径，例如 references/xxx.md'
+    return
+  }
+  if (knowledgeFiles.value.some(item => item.name === name)) {
+    knowledgeFileError.value = '附件路径已存在'
+    return
+  }
+  if (!content.trim()) { knowledgeFileError.value = '附件内容不能为空'; return }
+  if (content.length > 50000) { knowledgeFileError.value = '附件不能超过5万字'; return }
+  if (new TextEncoder().encode(content).length > 200 * 1024) {
+    knowledgeFileError.value = '附件不能超过200KB'
+    return
+  }
+  knowledgeFiles.value.push({ name, content })
+  knowledgeFileOpen.value = knowledgeFiles.value.length - 1
+  knowledgeFileReadonly.value = true
+  knowledgeFileAdding.value = false
+  knowledgeFileName.value = ''
+  knowledgeFileContent.value = ''
+  knowledgeFileError.value = ''
+}
+
+function openRuleCreate() {
+  resetKnowledgeFiles()
+  knowledgeReviewStages.value = ['写提示词']
+  knowledgeScopeMode.value = 'general'
+  knowledgeCategories.value = []
+  ruleCreateOpen.value = true
+}
+
+function closeRuleCreate() {
+  ruleCreateOpen.value = false
+  resetKnowledgeFiles()
 }
 
 function openRole(row: Row) {
@@ -975,6 +1502,23 @@ async function saveAsset() {
   }
 }
 
+async function replaceAssetFile(event: Event) {
+  const row = editingAsset.value
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0] || null
+  input.value = ''
+  if (!row || !file) return
+  if (!window.confirm(`用“${file.name}”替换素材“${row.name}”的文件？素材编号和引用关系保持不变。`)) return
+  const form = new FormData()
+  form.append('file', file)
+  const result = await call('/assets/' + row.id + '/file', 'POST', form)
+  if (!result) return
+  editingAsset.value = { ...row, ...result, has_file: true }
+  assetFileVersion.value += 1
+  assets.value = await call('/projects/' + project.value?.id + '/assets') || []
+  notice.value = '素材文件已替换'
+}
+
 async function deleteAsset() {
   const row = editingAsset.value
   if (!row) return
@@ -1001,7 +1545,6 @@ async function saveProjectFields() {
     target_duration: projectDraft.value.target_duration,
     style: projectDraft.value.style,
     default_roles: [...(projectDraft.value.default_roles || [])],
-    rule_set: [...(projectDraft.value.rule_set || [])],
   })
   if (result) { project.value = { ...project.value, ...result }; projectSettingsOpen.value = false; notice.value = '项目资料已保存' }
 }
@@ -1104,37 +1647,39 @@ async function createAssetFull() {
     notice.value = '素材已创建'
   }
 }
-async function bindProjectRequest(row: Row) {
-  const assetId = requestAssetIds.value[row.id]
-  if (!assetId) { error.value = '请先选择要绑定的素材'; return }
-  const result = await call('/asset-requests/' + row.id + '/bind', 'POST', { asset_id: assetId })
-  if (result) { await loadProjectRequests(); notice.value = '素材已绑定到需求' }
-}
-async function applyProjectRequest(row: Row) {
-  const result = await call('/asset-requests/' + row.id + '/apply', 'POST', {})
-  if (result) { await loadProjectRequests(); notice.value = '素材已应用到提示词' }
-}
 
 async function createKnowledgeFull() {
   if (!knowledgeTitle.value.trim()) return
+  if (knowledgeTaskSelection.value.includes('最后检查') && !knowledgeReviewStages.value.length) {
+    error.value = '最后检查规则至少选择一个检查阶段'
+    return
+  }
+  if (knowledgeScopeMode.value === 'categories' && !knowledgeCategories.value.length) {
+    error.value = '指定题材分类时至少选择一个分类'
+    return
+  }
   const payload: Row = {
     kind: knowledgeKind.value, title: knowledgeTitle.value.trim(), body: knowledgeBody.value,
     tasks: [...knowledgeTaskSelection.value],
     timing: knowledgeTiming.value,
     read: knowledgeRead.value,
-    scope: [...knowledgeScopeSelection.value],
+    scope_mode: knowledgeScopeMode.value,
+    categories: knowledgeScopeMode.value === 'categories' ? [...knowledgeCategories.value] : [],
     priority: knowledgePriority.value,
+    review_stages: [...knowledgeReviewStages.value],
   }
   if (knowledgeKind.value === 'rule') {
     payload.type = knowledgeType.value
-    if (knowledgeType.value === 'skill' && knowledgeSkillId.value.trim()) {
-      payload.skill_id = knowledgeSkillId.value.trim()
+    if (knowledgeType.value === 'skill') {
+      if (knowledgeSkillId.value.trim()) payload.skill_id = knowledgeSkillId.value.trim()
+      payload.files = knowledgeFiles.value
     }
   }
   const row = await call('/knowledge', 'POST', payload)
   if (row) {
     knowledgeTitle.value = ''; knowledgeBody.value = ''; ruleCreateOpen.value = false
     knowledgeType.value = '其他规则'; knowledgeSkillId.value = ''
+    resetKnowledgeFiles()
     knowledge.value = await call('/knowledge') || []
     notice.value = '知识条目已创建'
   }
@@ -1333,6 +1878,7 @@ onMounted(async () => {
   if (props.view !== 'projects') await applyView(props.view)
 })
 watch(() => props.view, (next) => { void applyView(next) })
+watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
 </script>
 
 <template>
@@ -1355,7 +1901,12 @@ watch(() => props.view, (next) => { void applyView(next) })
     <p v-if="error" class="drama-error">{{ error }}</p>
     <p v-if="notice" class="drama-notice">{{ notice }}</p>
 
-    <template v-if="module==='projects' && projectView==='list'">
+    <template v-if="module==='projects' && soundView">
+      <SoundDesign :api="props.api" :episode-id="episodeId" :episode="currentEpisode"
+                   @back="soundView=false" @notice="notice=$event" />
+    </template>
+
+    <template v-else-if="module==='projects' && projectView==='list'">
       <section class="drama-panel pad">
         <div class="drama-heading">
           <div><h1>短剧项目</h1><p class="muted">一个项目一部剧，一集一条时间线。</p></div>
@@ -1389,8 +1940,45 @@ watch(() => props.view, (next) => { void applyView(next) })
       <button class="quiet" @click="backToProjects">← 全部项目</button>
       <div class="drama-heading">
         <div><h1>{{ project.name }}</h1><p class="muted">{{ project.format }} · 目标单集 2～3 分钟 · {{ project.style || project.desc }}</p></div>
-        <div class="drama-actions"><button @click="docCreateOpen=true">新建文档</button><button @click="projectSettingsOpen=true">项目设置</button><button class="primary" @click="openStoryboard">进入分镜</button></div>
+        <div class="drama-actions"><button v-if="pendingProjectRequests.length" @click="openRequestList">响应需求 {{ pendingProjectRequests.length }}</button><button @click="docCreateOpen=true">新建文档</button><button @click="projectSettingsOpen=true">项目设置</button><button class="primary" @click="openStoryboard">进入分镜</button></div>
       </div>
+      <section class="drama-panel sourcebar">
+        <div class="drama-cardhead">
+          <div>
+            <h2>小说原文</h2>
+            <span class="muted">
+              {{ sources.length }} 份文档 · 已改编 {{ sourceProgress?.covered_lines || 0 }} / {{ sourceProgress?.total_lines || 0 }} 行
+              · {{ sourceProgress?.percent || 0 }}%
+              <template v-if="nextSourceGap"> · 继续位置：第{{ nextSourceGap.episode.no }}集 第{{ nextSourceGap.gap.start }}行</template>
+            </span>
+          </div>
+          <div class="drama-actions">
+            <button @click="openSourceCreate">导入原文</button>
+            <button v-if="currentEpisode" class="quiet" @click="openSourceRef()">登记本集来源</button>
+          </div>
+        </div>
+        <div class="source-chiprow">
+          <button v-for="doc in sources" :key="doc.id" class="source-chip" @click="openSource(doc)">
+            <strong>{{ doc.title }}</strong>
+            <small>{{ doc.line_count }} 行 · v{{ doc.revision }}</small>
+          </button>
+          <span v-if="!sources.length" class="muted">还没有原文；也可以直接写原创剧本。</span>
+        </div>
+        <div v-if="sourceRefs.length" class="source-refs">
+          <div v-for="ref in sourceRefs" :key="ref.id" class="source-ref" :class="{ stale: ref.stale }">
+            <span>
+              <b>{{ ref.document_title }}</b>
+              <small>v{{ ref.revision }} · {{ ref.purpose === 'main' ? '主要改编' : '上下文回查' }} ·
+                {{ (ref.ranges || []).map((item: Row) => item.start + '-' + item.end).join('、') }}</small>
+              <em v-if="ref.stale">{{ ref.stale_reason }}</em>
+            </span>
+            <span class="drama-actions">
+              <button class="quiet" @click="openSourceRef(ref)">编辑</button>
+              <button class="quiet" @click="removeSourceRef(ref)">删除</button>
+            </span>
+          </div>
+        </div>
+      </section>
       <div class="drama-stats">
         <span class="stat"><b>{{ episodes.length }}</b><small>集</small></span>
         <span class="stat"><b>{{ segments.length }}</b><small>分镜段</small></span>
@@ -1421,15 +2009,40 @@ watch(() => props.view, (next) => { void applyView(next) })
             <div class="readbox"><b>制作顺序</b><br>剧本定稿 → 分镜 → 提示词 → 一采 → 选集 → 二采 → 时间线 → 外部剪辑。</div>
             <div class="readbox"><b>本项目角色</b><br>{{ roles.length ? roles.map(item => item.name).join(' · ') : '还没有角色' }}</div>
           </div>
-          <div class="drama-grid" style="margin-top:14px">
-            <div v-for="d in primaryDocs" :key="d.id" class="readbox">
-              <div class="drama-cardhead" style="margin-bottom:6px">
-                <b>{{ typeLabel(field(d, 'type')) }}</b>
-                <div class="drama-actions"><button class="quiet" @click="editDoc(d)">编辑</button><button class="quiet" @click="editDoc(d)">历史</button></div>
-              </div>
-              <div class="md-preview compact flush" v-html="renderMarkdown(short(field(d, 'draft'), 200) || '还没有正文')"></div>
+          <section class="sound-entry" style="margin-top:14px">
+            <div>
+              <b>本集声音设计</b>
+              <span class="muted">
+                {{ (soundPlan?.clips || []).length }} 条声音需求 ·
+                {{ ({ not_started: '未开始', intent_draft: '意图草稿', needs_timing: '待时间编排',
+                  arranged: '已编排', needs_check: '待核对' } as Row)[soundPlan?.status] || '未开始' }}
+                · 未接声音接口
+              </span>
             </div>
-            <div v-if="!primaryDocs.length" class="drama-empty">本集还没有剧本或分镜稿。</div>
+            <button class="primary" :disabled="!currentEpisode" @click="openSound">进入声音设计</button>
+          </section>
+          <div class="drama-grid flowdocs" style="margin-top:14px">
+            <div v-for="card in flowCards" :key="card.type" class="readbox flowdoc">
+              <div class="drama-cardhead" style="margin-bottom:6px">
+                <b>{{ card.label }}</b>
+                <span v-if="card.doc" class="drama-tag"
+                      :class="{ good: (card.doc.stage_review?.status || '') === 'passed' }">
+                  {{ reviewTag(docReview(card.type === 'script' ? '写剧本' : card.type === 'director_design' ? '导演设计' : '转分镜') || null) || '未检查' }}
+                </span>
+              </div>
+              <template v-if="card.doc">
+                <div class="md-preview compact flush" v-html="renderMarkdown(short(field(card.doc, 'draft'), 200) || '还没有正文')"></div>
+                <div class="drama-actions" style="margin-top:8px">
+                  <button class="quiet" @click="editDoc(card.doc)">编辑</button>
+                  <button class="quiet" @click="editDoc(card.doc)">历史</button>
+                  <button class="quiet" @click="openReview(card.type === 'script' ? '写剧本' : card.type === 'director_design' ? '导演设计' : '转分镜', card.doc)">审核资料</button>
+                </div>
+              </template>
+              <template v-else>
+                <p class="muted">还没有{{ card.label }}。</p>
+                <button class="quiet" @click="docScope='episode'; docType=card.type; docTitle=card.label; docCreateOpen=true">新建{{ card.label }}</button>
+              </template>
+            </div>
           </div>
         </section>
       </div>
@@ -1476,7 +2089,7 @@ watch(() => props.view, (next) => { void applyView(next) })
         <section class="drama-panel seglist">
           <h3>分镜段</h3>
           <div v-for="s in segments" :key="s.id" class="seg" :class="{ active: segment?.id === s.id }" @click="selectSegment(s)">
-            <span style="min-width:0"><b>第{{ String(s.no).padStart(2, '0') }}段</b><small>{{ s.duration }} 秒</small><small class="drama-segment-intro">{{ field(s, 'intro') }}</small></span>
+            <span style="min-width:0"><b>第{{ String(s.order ?? s.no).padStart(2, '0') }}段</b><small>{{ s.duration }} 秒</small><small class="drama-segment-intro">{{ field(s, 'intro') }}</small></span>
             <span class="drama-tag">{{ s.status }}</span>
           </div>
           <div class="drama-inline" style="margin-top:10px">
@@ -1487,7 +2100,7 @@ watch(() => props.view, (next) => { void applyView(next) })
         </section>
         <section v-if="segment" class="drama-panel segdetail">
           <div class="drama-cardhead">
-            <div><h2>第{{ String(segment.no).padStart(2, '0') }}段 · {{ segment.duration }} 秒</h2><span class="muted">{{ selectedPrompt ? '当前选中：提示词 ' + field(selectedPrompt, 'pid') + '（' + (field(selectedPrompt, 'video_status') || '未生成') + '）' : '还没有选中提示词' }}</span></div>
+            <div><h2>第{{ String(segment.order ?? segment.no).padStart(2, '0') }}段 · {{ segment.duration }} 秒</h2><span class="muted">{{ selectedPrompt ? '当前选中：提示词 ' + field(selectedPrompt, 'pid') + '（' + (field(selectedPrompt, 'video_status') || '未生成') + '）' : '还没有选中提示词' }}</span></div>
             <div class="drama-actions"><button @click="prompts[0] && editPrompt(prompts[0])">查看引用素材</button><button class="primary" @click="promptCreateOpen=true">＋ 加一段提示词</button></div>
           </div>
           <div class="readbox" style="margin:10px 0"><b>分镜稿介绍</b><br>{{ field(segment, 'intro') || '还没有介绍' }}</div>
@@ -1510,12 +2123,16 @@ watch(() => props.view, (next) => { void applyView(next) })
                 </div>
                 <div class="drama-actions">
                   <span class="drama-tag">{{ field(p, 'video_status') || '未生成' }}</span>
+                  <span v-if="reviewLabel(p)" class="drama-tag" :class="{ good: field(p, 'review_status') === 'passed' }">{{ reviewLabel(p) }}</span>
                   <span v-if="field(p, 'rerun_suggested')" class="drama-tag">建议重跑：{{ field(p, 'rerun_reason') || '素材已更新' }}</span>
                   <button class="quiet" @click="editPrompt(p)">查看</button>
                   <button v-if="!field(p, 'selected')" @click="selectPrompt(p)">选这条</button>
                   <span v-else class="drama-tag good">已选</span>
+                  <button class="quiet" @click="openReview('写提示词', p)">阶段审核</button>
                   <button @click="generatePrompt(p)">生成</button>
                   <button v-if="videoAssetId(p)" class="quiet" @click="openAssetFile(videoAssetId(p))">看视频</button>
+                  <button v-if="videoCount(p)" class="quiet" @click="deletePromptVideos(p)">删除视频</button>
+                  <button class="quiet" @click="deletePrompt(p)">删除提示词</button>
                 </div>
               </div>
               <div v-if="promptRefs(p).length" class="drama-inline" style="margin-top:6px">
@@ -1524,19 +2141,21 @@ watch(() => props.view, (next) => { void applyView(next) })
                   <span v-else class="drama-tag">♪ {{ ref.name }}</span>
                 </template>
               </div>
+              <div v-if="field(p, 'review_status') === 'failed' && field(p, 'review_reason')" class="drama-error" style="margin-top:8px">
+                最后检查不通过：{{ field(p, 'review_reason') }}
+              </div>
+              <div v-else-if="field(p, 'review_bypassed') === 'unconfigured'" class="muted" style="margin-top:8px">
+                未配置最后检查规则，已直接放行。
+              </div>
             </article>
             <div v-if="!prompts.length" class="drama-empty">这一段还没有提示词。</div>
           </div>
           <div class="drama-sub">
             <h4>素材需求 {{ pendingRequests.length ? '· ' + pendingRequests.length + ' 条待处理' : '' }}</h4>
-            <p class="muted">素材需求由 MCP Agent 在读到缺失素材时提出；这里只查看、绑定素材并应用到提示词。</p>
-            <div v-for="r in requests" :key="r.id" class="drama-row">
-              <span><strong>{{ field(r, 'slot') }} · {{ field(r, 'type') }}</strong><small>{{ field(r, 'status') }} · {{ field(r, 'need') }}</small></span>
-              <span class="drama-actions">
-                <select v-model="selectedAsset" style="max-width:150px"><option :value="null">选素材</option><option v-for="a in assets" :key="a.id" :value="a">{{ a.name }}</option></select>
-                <button @click="bindRequest(r)">绑定</button>
-                <button @click="applyRequest(r)">应用</button>
-              </span>
+            <p class="muted">素材需求由 MCP Agent 在读到缺失素材时提出；点“响应”可以上传文件，或从已有素材里选一个。</p>
+            <div v-for="r in pendingRequests" :key="r.id" class="drama-row">
+              <span><strong>{{ field(r, 'name') || field(r, 'need') }} · {{ field(r, 'slot') || '槽位待定' }} · {{ field(r, 'type') }}</strong><small>{{ field(r, 'desc') }}{{ field(r, 'gen_prompt') ? ' · 提示词：' + field(r, 'gen_prompt') : '' }}</small></span>
+              <span class="drama-actions"><button @click="openRespond(r)">响应</button></span>
             </div>
           </div>
           <div class="drama-inline" style="margin-top:12px">
@@ -1593,20 +2212,27 @@ watch(() => props.view, (next) => { void applyView(next) })
         <div class="drama-heading">
           <div><h1>短剧素材库</h1><p class="muted">人物参考按项目角色同步；场景只用可编辑的大类；道具和声音按角色归属。</p></div>
           <div class="drama-actions">
-            <button @click="assetRequestsOpen=!assetRequestsOpen">素材需求 {{ pendingProjectRequests.length }}</button>
+            <button @click="assetFilterType = '需求'">素材需求 {{ pendingProjectRequests.length }}</button>
             <button class="primary" @click="assetCreateOpen=true">＋ 新建素材</button>
           </div>
         </div>
         <div class="readbox" style="margin-bottom:12px">人物参考的“所属”就是本项目演员/角色列表；场景不设所属，只用可编辑的大类；道具和声音的所属来自角色，自定义声音可以自己改所属。</div>
-        <div class="drama-inline">
+        <div v-if="assetFilterType !== '需求'" class="drama-inline">
           <input v-model="assetSearch" placeholder="搜索名称、说明或归属" style="width:280px">
           <div class="drama-chips">
-            <button v-for="t in ['全部', '人物参考', '场景', '道具', '声音']" :key="t"
+            <button v-for="t in ['全部', '人物参考', '场景', '道具', '声音', '需求']" :key="t"
                     class="chip" :class="{ active: (assetFilterType || '全部') === t }"
                     @click="assetFilterType = t === '全部' ? '' : t; assetFilterCat = ''; assetFilterOwner = ''">{{ t }}</button>
           </div>
         </div>
-        <div class="drama-inline">
+        <div v-else class="drama-inline">
+          <div class="drama-chips">
+            <button v-for="t in ['全部', '人物参考', '场景', '道具', '声音', '需求']" :key="t"
+                    class="chip" :class="{ active: (assetFilterType || '全部') === t }"
+                    @click="assetFilterType = t === '全部' ? '' : t; assetFilterCat = ''; assetFilterOwner = ''">{{ t }}</button>
+          </div>
+        </div>
+        <div v-if="assetFilterType !== '需求'" class="drama-inline">
           <span class="muted">分类</span>
           <div class="drama-chips">
             <button v-for="c in ['全部', ...assetFilterCats]" :key="c" class="chip"
@@ -1614,14 +2240,26 @@ watch(() => props.view, (next) => { void applyView(next) })
           </div>
           <button v-if="assetFilterType === '场景' || !assetFilterType" @click="sceneCatsOpen=true">管理场景大类</button>
         </div>
-        <div v-if="assetFilterType !== '场景'" class="drama-inline">
+        <div v-if="assetFilterType !== '场景' && assetFilterType !== '需求'" class="drama-inline">
           <span class="muted">所属</span>
           <div class="drama-chips">
             <button v-for="o in ['全部', ...assetOwners]" :key="o" class="chip"
                     :class="{ active: (assetFilterOwner || '全部') === o }" @click="assetFilterOwner = o === '全部' ? '' : o">{{ o }}</button>
           </div>
         </div>
-        <div class="drama-cards">
+        <div v-if="assetFilterType === '需求'" class="drama-cards">
+          <article v-for="r in pendingProjectRequests" :key="r.id" class="drama-card" @click="openRespond(r)">
+            <div class="drama-cardhead">
+              <div><h3>{{ field(r, 'name') || field(r, 'need') }}</h3><span class="muted">{{ field(r, 'desc') }}</span></div>
+              <span class="drama-tag">{{ field(r, 'type') }}</span>
+            </div>
+            <div class="drama-meta"><span>{{ field(r, 'slot') || '槽位待定' }} · {{ field(r, 'cat1') || '未分类' }}</span><span>{{ field(r, 'owner') || '无归属' }}</span></div>
+            <div class="readbox" v-if="field(r, 'gen_prompt')">生成提示词：{{ field(r, 'gen_prompt') }}</div>
+            <div class="drama-actions" style="margin-top:10px"><button class="primary">响应需求</button></div>
+          </article>
+          <div v-if="!pendingProjectRequests.length" class="drama-empty">当前项目没有待响应需求。</div>
+        </div>
+        <div v-else class="drama-cards">
           <article v-for="a in filteredAssets" :key="a.id" class="drama-card" @click="openAsset(a)">
             <div class="drama-asset-thumb">
               <img v-if="a.has_file && ['人物参考', '场景', '道具'].includes(a.type)" :src="assetFileUrl(a.id)" alt="素材">
@@ -1636,21 +2274,6 @@ watch(() => props.view, (next) => { void applyView(next) })
             <div class="drama-meta"><span>{{ a.use || '未使用' }}</span></div>
           </article>
           <div v-if="!filteredAssets.length" class="drama-empty">没有匹配的素材。</div>
-        </div>
-        <div v-if="assetRequestsOpen" class="drama-sub">
-          <h4>素材需求 {{ pendingProjectRequests.length ? '· ' + pendingProjectRequests.length + ' 条待处理' : '' }}</h4>
-          <div v-for="r in projectRequests" :key="r.id" class="drama-row">
-            <span><strong>{{ field(r, 'slot') }} · {{ field(r, 'type') }}</strong><small>{{ field(r, 'status') }} · {{ field(r, 'need') }}{{ field(r, 'desc') ? ' · ' + field(r, 'desc') : '' }}</small></span>
-            <span class="drama-actions">
-              <select v-model="requestAssetIds[r.id]">
-                <option value="">选素材</option>
-                <option v-for="a in assets" :key="a.id" :value="a.id">{{ a.name }}</option>
-              </select>
-              <button @click="bindProjectRequest(r)">绑定</button>
-              <button @click="applyProjectRequest(r)">应用到提示词</button>
-            </span>
-          </div>
-          <div v-if="!projectRequests.length" class="muted">当前项目没有素材需求。</div>
         </div>
       </section>
 
@@ -1674,17 +2297,26 @@ watch(() => props.view, (next) => { void applyView(next) })
       <section v-if="module==='knowledge' && knowledgeTab==='rules'" class="drama-panel">
         <button class="quiet" @click="knowledgeTab='landing'">← 知识库</button>
         <div class="drama-heading">
-          <div><h1>规则库</h1><p class="muted">规则按适用任务、读取时机、读取方式和适用剧目标注；适用哪个项目，哪个项目的 Agent 就能读取。</p></div>
-          <button class="primary" @click="ruleCreateOpen=true">＋ 新建规则</button>
+          <div><h1>规则库</h1><p class="muted">规则按适用任务、读取时机、读取方式和适用题材分类标注；相同分类的项目共用规则，通用规则继续适用全部项目。</p></div>
+          <button class="primary" @click="openRuleCreate">＋ 新建规则</button>
+        </div>
+        <div class="drama-chips" style="margin-bottom:10px">
+          <button class="chip" :class="{ active: !ruleCategoryFilter }" @click="ruleCategoryFilter=''">全部</button>
+          <button v-for="item in categoryOptions" :key="item.value" class="chip"
+                  :class="{ active: ruleCategoryFilter === item.value }"
+                  :title="item.names.join('、')"
+                  @click="ruleCategoryFilter=item.value">{{ item.value }}（{{ item.names.length }}）</button>
+          <button class="chip" :class="{ active: ruleCategoryFilter === '__pending__' }"
+                  @click="ruleCategoryFilter='__pending__'">待迁移确认</button>
         </div>
         <div class="drama-tablewrap">
             <table>
-              <thead><tr><th>规则</th><th>类型</th><th>适用剧目</th><th>适用任务</th><th>读取时机</th><th>读取方式</th><th>版本</th><th></th></tr></thead>
+              <thead><tr><th>规则</th><th>类型</th><th>适用题材分类</th><th>适用任务</th><th>读取时机</th><th>读取方式</th><th>版本</th><th></th></tr></thead>
               <tbody>
-                <tr v-for="k in ruleKnowledge" :key="k.id" class="row" @click="openKnowledge(k)">
+                <tr v-for="k in filteredRuleKnowledge" :key="k.id" class="row" @click="openKnowledge(k)">
                   <td><strong>{{ k.title }}</strong><br><span class="muted">{{ short(field(k, 'body'), 60) }}</span></td>
                   <td>{{ field(k, 'type') || '其他规则' }}</td>
-                  <td>{{ scopeLabel(field(k, 'scope')) }}</td>
+                  <td :class="{ 'error-text': field(k, 'migration_pending') }">{{ ruleScopeLabel(k) }}</td>
                   <td>{{ (field(k, 'tasks') || []).join('、') || '未指定' }}</td>
                   <td>{{ field(k, 'timing') || '未设置' }}</td>
                   <td>{{ readLabel(field(k, 'read')) }}</td>
@@ -1693,7 +2325,7 @@ watch(() => props.view, (next) => { void applyView(next) })
                 </tr>
               </tbody>
             </table>
-            <div v-if="!ruleKnowledge.length" class="drama-empty">还没有规则。</div>
+            <div v-if="!filteredRuleKnowledge.length" class="drama-empty">没有匹配的规则。</div>
           </div>
         <details class="drama-sub">
           <summary>＋ 新建规则</summary>
@@ -1717,9 +2349,15 @@ watch(() => props.view, (next) => { void applyView(next) })
             <label v-for="task in TASK_OPTIONS" :key="task" class="check muted"><input type="checkbox" :value="task" v-model="knowledgeTaskSelection"> {{ task }}</label>
           </div>
           <div class="drama-inline">
-            <strong>适用剧目</strong>
-            <label class="check muted"><input type="checkbox" value="通用" v-model="knowledgeScopeSelection"> 通用</label>
-            <label v-for="item in projects" :key="item.id" class="check muted"><input type="checkbox" :value="item.id" v-model="knowledgeScopeSelection"> {{ item.name }}</label>
+            <strong>适用题材分类</strong>
+            <label class="check muted"><input type="radio" value="general" v-model="knowledgeScopeMode"> 通用</label>
+            <label class="check muted"><input type="radio" value="categories" v-model="knowledgeScopeMode"> 指定分类</label>
+            <template v-if="knowledgeScopeMode==='categories'">
+              <label v-for="item in categoryOptions" :key="item.value" class="check muted" :title="item.names.join('、')">
+                <input type="checkbox" :value="item.value" v-model="knowledgeCategories"> {{ item.value }}（{{ item.names.length }}）
+              </label>
+              <span v-if="!categoryOptions.length" class="muted">先在项目设置填写风格与题材。</span>
+            </template>
           </div>
           <div class="drama-inline">
             <input v-model="knowledgeBody" placeholder="正文" style="flex:1">
@@ -1907,6 +2545,24 @@ watch(() => props.view, (next) => { void applyView(next) })
       <div class="drama-modal-card drama-modal-doc">
         <header><div><small>{{ editingDoc.type }}</small><h2>{{ editingDoc.title }}</h2></div><button @click="editingDoc=null">✕</button></header>
         <div class="modal-scroll">
+        <div class="readbox" style="margin-bottom:10px">
+          <div class="drama-inline" style="flex-wrap:wrap">
+            <label class="check"><input type="checkbox" v-model="editingDoc.required_reading">项目必读资料</label>
+            <span class="muted">适用阶段</span>
+            <label v-for="item in ['写剧本', '导演设计', '转分镜', '写提示词']" :key="item" class="check muted">
+              <input type="checkbox" :value="item" v-model="editingDoc.applies_to"> {{ item }}
+            </label>
+            <label>从第<input v-model.number="editingDoc.episode_from" type="number" min="1" style="width:64px">集</label>
+            <label>到第<input v-model.number="editingDoc.episode_to" type="number" min="1" style="width:64px">集</label>
+            <button class="quiet" :disabled="busy" @click="saveDocMeta({
+              required_reading: !!editingDoc.required_reading,
+              applies_to: editingDoc.applies_to || [],
+              episode_from: editingDoc.episode_from || null,
+              episode_to: editingDoc.episode_to || null,
+            })">保存交接设置</button>
+          </div>
+          <p class="muted" style="margin:6px 0 0">项目必读资料会由审核服务自动装入资料包，不依赖创作 Agent 是否再次读取；未填写阶段表示所有阶段适用。</p>
+        </div>
         <div class="drama-split">
           <div class="doc-pane">
             <div class="drama-tabs doc-tabs">
@@ -1976,12 +2632,25 @@ watch(() => props.view, (next) => { void applyView(next) })
             <input type="checkbox" :value="task" v-model="knowledgeEdit.tasks"> {{ task }}
           </label>
         </div>
-        <div class="drama-inline">
-          <strong>适用剧目</strong>
-          <label class="check muted"><input type="checkbox" value="通用" v-model="knowledgeEdit.scope"> 通用</label>
-          <label v-for="item in projects" :key="item.id" class="check muted">
-            <input type="checkbox" :value="item.id" v-model="knowledgeEdit.scope"> {{ item.name }}
+        <div v-if="(knowledgeEdit.tasks || []).includes('最后检查')" class="drama-inline">
+          <strong>检查阶段（可多选）</strong>
+          <label v-for="stage in ['写剧本', '导演设计', '转分镜', '写提示词']" :key="stage" class="check muted">
+            <input type="checkbox" :value="stage" v-model="knowledgeEdit.review_stages"> {{ stage }}
           </label>
+        </div>
+        <div v-if="knowledgeEdit.migration_pending" class="drama-error" style="margin:6px 0">
+          旧的项目范围存在缺失分类或异常关联，已标为“待迁移确认”。请明确选择题材分类后保存；不会自动转通用。
+        </div>
+        <div class="drama-inline">
+          <strong>适用题材分类</strong>
+          <label class="check muted"><input type="radio" value="general" v-model="knowledgeEdit.scope_mode"> 通用</label>
+          <label class="check muted"><input type="radio" value="categories" v-model="knowledgeEdit.scope_mode"> 指定分类</label>
+          <template v-if="knowledgeEdit.scope_mode==='categories'">
+            <label v-for="item in categoryOptions" :key="item.value" class="check muted" :title="item.names.join('、')">
+              <input type="checkbox" :value="item.value" v-model="knowledgeEdit.categories"> {{ item.value }}（{{ item.names.length }}）
+            </label>
+            <span v-if="!categoryOptions.length" class="muted">先在项目设置填写风格与题材。</span>
+          </template>
         </div>
         <div class="drama-split">
           <div class="doc-pane">
@@ -1990,7 +2659,7 @@ watch(() => props.view, (next) => { void applyView(next) })
               <button :class="{active:knowledgeView==='edit'}" @click="knowledgeView='edit'">编辑</button>
             </div>
             <div v-if="knowledgeView==='preview'" class="md-preview" v-html="renderMarkdown(knowledgeDraft)"></div>
-            <label v-else>正文<textarea v-model="knowledgeDraft" rows="14"></textarea></label>
+            <label v-else>{{ knowledgeEdit.type==='skill' ? '主文档（SKILL.md）' : '正文' }}<textarea v-model="knowledgeDraft" rows="14"></textarea></label>
           </div>
           <div class="version-pane">
             <h4>历史版本</h4>
@@ -1999,6 +2668,46 @@ watch(() => props.view, (next) => { void applyView(next) })
               <button class="quiet" :disabled="busy" @click="restoreKnowledge(v)">恢复</button>
             </div>
             <div v-if="!knowledgeVersions.length" class="muted">还没有历史版本</div>
+          </div>
+        </div>
+        <div v-if="knowledgeEdit.type==='skill'" class="skill-files">
+          <div class="skill-files-head">
+            <strong>附属文件（{{ knowledgeFiles.length }}）</strong>
+            <button class="quiet" :disabled="busy" @click="startAddKnowledgeFile">＋ 新增附件</button>
+          </div>
+          <div class="muted">主文档是上面的正文；这里维护 references 等附属文本，保存时和正文一起写入同一个历史版本。</div>
+          <div v-for="(file, index) in knowledgeFiles" :key="file.name" class="drama-row">
+            <span><strong>{{ file.name }}</strong><small>{{ (file.content || '').length }} 字</small></span>
+            <span class="drama-actions">
+              <button @click="openKnowledgeFile(index, true)">查看</button>
+              <button @click="openKnowledgeFile(index, false)">编辑</button>
+              <button class="danger" :disabled="busy" @click="removeKnowledgeFile(index)">删除</button>
+            </span>
+          </div>
+          <div v-if="!knowledgeFiles.length && !knowledgeFileAdding" class="muted">还没有附属文件，技能只能读取主文档。</div>
+          <div v-if="knowledgeFileOpen>=0" class="skill-file-editor">
+            <div class="skill-files-head">
+              <strong>{{ knowledgeFiles[knowledgeFileOpen]?.name }}</strong>
+              <span class="drama-actions">
+                <button v-if="knowledgeFileReadonly" @click="knowledgeFileReadonly=false">修改</button>
+                <button v-else @click="knowledgeFileReadonly=true">预览</button>
+                <button @click="knowledgeFileOpen=-1">收起</button>
+              </span>
+            </div>
+            <div v-if="knowledgeFileReadonly" class="md-preview compact flush" v-html="renderMarkdown(knowledgeFiles[knowledgeFileOpen]?.content || '')"></div>
+            <textarea v-else v-model="knowledgeFiles[knowledgeFileOpen].content" rows="10"></textarea>
+          </div>
+          <div v-if="knowledgeFileAdding" class="skill-file-editor">
+            <div class="drama-grid">
+              <label>文件路径<input v-model="knowledgeFileName" placeholder="references/xxx.md"></label>
+              <label>从本地填充<input type="file" accept=".md,.txt" @change="pickKnowledgeFile"></label>
+            </div>
+            <label>文件内容<textarea v-model="knowledgeFileContent" rows="8"></textarea></label>
+            <p v-if="knowledgeFileError" class="drama-error">{{ knowledgeFileError }}</p>
+            <div class="drama-actions">
+              <button @click="cancelAddKnowledgeFile">取消</button>
+              <button class="primary" :disabled="busy" @click="addKnowledgeFile">加入附件</button>
+            </div>
           </div>
         </div>
         <div class="muted">保存后生成新的历史版本，历史记录只追加不覆盖。</div>
@@ -2039,6 +2748,18 @@ watch(() => props.view, (next) => { void applyView(next) })
     <div v-if="editingAsset" class="drama-modal">
       <div class="drama-modal-card">
         <header><div><small>素材 · {{ editingAsset.type }}</small><h2>{{ editingAsset.name }}</h2></div><button @click="editingAsset=null">✕</button></header>
+        <div class="readbox" style="margin-bottom:12px">
+          <div class="muted">当前文件：{{ editingAsset.input_name || (editingAsset.has_file ? '已上传' : '还没有文件') }}</div>
+          <img v-if="editingAsset.has_file && !editingAssetIsAudio" :src="editingAssetFileUrl"
+               alt="素材预览" style="max-width:320px;max-height:240px;border-radius:8px">
+          <audio v-else-if="editingAsset.has_file" :src="editingAssetFileUrl" controls></audio>
+          <div class="drama-inline" style="margin-top:8px">
+            <button type="button" :disabled="busy" @click="assetFileInput?.click()">{{ editingAssetIsAudio ? '重新上传音频' : '重新上传图片' }}</button>
+            <span class="muted">替换后素材编号和引用关系不变，引用它的提示词和角色会使用新文件。</span>
+          </div>
+          <input ref="assetFileInput" type="file" :accept="editingAssetIsAudio ? '.wav,.mp3' : '.png,.jpg,.jpeg'"
+                 hidden @change="replaceAssetFile">
+        </div>
         <label>文字说明<textarea v-model="assetDraft" rows="10"></textarea></label>
         <footer>
           <button class="danger" :disabled="busy" @click="deleteAsset">删除素材</button>
@@ -2053,7 +2774,7 @@ watch(() => props.view, (next) => { void applyView(next) })
         <header><div><small>文档</small><h2>新建文档</h2></div><button @click="docCreateOpen=false">✕</button></header>
         <div class="drama-grid">
           <label>归到<select v-model="docScope"><option value="episode">本集文档</option><option value="project">项目文档</option></select></label>
-          <label>类型<select v-model="docType"><option value="script">剧本</option><option value="storyboard">分镜稿</option><option value="setting">人设</option><option value="world">世界观</option><option value="plot_plan">剧情规划</option><option value="operations">运营</option><option value="decision">决策记录</option><option value="research">调研</option></select></label>
+          <label>类型<select v-model="docType"><option value="script">改编剧本</option><option value="director_design">导演设计</option><option value="storyboard">分镜稿</option><option value="handover">前集交接</option><option value="setting">人设</option><option value="character">角色人设</option><option value="world">世界观</option><option value="plot_plan">剧情规划</option><option value="operations">运营</option><option value="decision">决策记录</option><option value="research">调研</option></select></label>
         </div>
         <label>文档标题<input v-model="docTitle" placeholder="文档标题"></label>
         <footer><button @click="docCreateOpen=false">取消</button><button class="primary" :disabled="busy || !docTitle.trim()" @click="createDocument">创建</button></footer>
@@ -2077,14 +2798,12 @@ watch(() => props.view, (next) => { void applyView(next) })
           <label>目标时长<input v-model="projectDraft.target_duration" placeholder="单集 2～3 分钟"></label>
           <label>风格与题材<input v-model="projectDraft.style" placeholder="轻喜剧 / 都市奇幻"></label>
         </div>
+        <p class="muted">使用相同风格与题材的项目会共享对应题材分类的规则；留空时只匹配通用规则，不会自动变成通用。</p>
         <div class="drama-inline">
           <strong>默认角色</strong>
           <label v-for="item in roles" :key="item.id" class="check muted"><input type="checkbox" :value="item.id" v-model="projectDraft.default_roles"> {{ item.name }}</label>
         </div>
-        <div class="drama-inline">
-          <strong>规则集</strong>
-          <label v-for="item in ruleSetOptions" :key="item.id" class="check muted"><input type="checkbox" :value="item.id" v-model="projectDraft.rule_set"> {{ item.title }}</label>
-        </div>
+        <p class="muted">规则由上方“风格与题材”自动匹配，不再逐项目勾选；需要调整时到规则库修改适用题材分类。</p>
         <label>项目简介<textarea v-model="projectDraft.intro" rows="4" maxlength="2000"></textarea></label>
         <footer><button @click="projectSettingsOpen=false">取消</button><button class="primary" :disabled="busy" @click="saveProjectFields">保存项目资料</button></footer>
       </div>
@@ -2168,7 +2887,7 @@ watch(() => props.view, (next) => { void applyView(next) })
 
     <div v-if="ruleCreateOpen" class="drama-modal">
       <div class="drama-modal-card">
-        <header><div><small>规则库</small><h2>新建规则</h2></div><button @click="ruleCreateOpen=false">✕</button></header>
+        <header><div><small>规则库</small><h2>新建规则</h2></div><button @click="closeRuleCreate">✕</button></header>
         <div class="drama-grid">
           <label>规则名称<input v-model="knowledgeTitle" placeholder="规则标题"></label>
           <label>类型<select v-model="knowledgeType"><option value="其他规则">其他规则</option><option value="skill">skill</option></select></label>
@@ -2181,13 +2900,66 @@ watch(() => props.view, (next) => { void applyView(next) })
           <strong>适用任务</strong>
           <label v-for="task in TASK_OPTIONS" :key="task" class="check muted"><input type="checkbox" :value="task" v-model="knowledgeTaskSelection"> {{ task }}</label>
         </div>
-        <div class="drama-inline">
-          <strong>适用剧目</strong>
-          <label class="check muted"><input type="checkbox" value="通用" v-model="knowledgeScopeSelection"> 通用</label>
-          <label v-for="item in projects" :key="item.id" class="check muted"><input type="checkbox" :value="item.id" v-model="knowledgeScopeSelection"> {{ item.name }}</label>
+        <div v-if="knowledgeTaskSelection.includes('最后检查')" class="drama-inline">
+          <strong>检查阶段（可多选）</strong>
+          <label v-for="stage in ['写剧本', '导演设计', '转分镜', '写提示词']" :key="stage" class="check muted">
+            <input type="checkbox" :value="stage" v-model="knowledgeReviewStages"> {{ stage }}
+          </label>
+          <span v-if="!knowledgeReviewStages.length" class="drama-error">最后检查规则至少选择一个阶段</span>
         </div>
-        <label>正文<textarea v-model="knowledgeBody" rows="10"></textarea></label>
-        <footer><button @click="ruleCreateOpen=false">取消</button><button class="primary" :disabled="busy || !knowledgeTitle.trim()" @click="createKnowledgeFull">保存规则</button></footer>
+        <div class="drama-inline">
+          <strong>适用题材分类</strong>
+          <label class="check muted"><input type="radio" value="general" v-model="knowledgeScopeMode"> 通用</label>
+          <label class="check muted"><input type="radio" value="categories" v-model="knowledgeScopeMode"> 指定分类</label>
+          <template v-if="knowledgeScopeMode==='categories'">
+            <label v-for="item in categoryOptions" :key="item.value" class="check muted" :title="item.names.join('、')">
+              <input type="checkbox" :value="item.value" v-model="knowledgeCategories"> {{ item.value }}（{{ item.names.length }}）
+            </label>
+            <span v-if="!categoryOptions.length" class="muted">先在项目设置填写风格与题材。</span>
+          </template>
+        </div>
+        <label>{{ knowledgeType==='skill' ? '主文档（SKILL.md）' : '正文' }}<textarea v-model="knowledgeBody" rows="10"></textarea></label>
+        <div v-if="knowledgeType==='skill'" class="skill-files">
+          <div class="skill-files-head">
+            <strong>附属文件（{{ knowledgeFiles.length }}）</strong>
+            <button class="quiet" :disabled="busy" @click="startAddKnowledgeFile">＋ 新增附件</button>
+          </div>
+          <div class="muted">主文档读取正文；这里维护 references 等附属文本，保存时一起写入。</div>
+          <div v-for="(file, index) in knowledgeFiles" :key="file.name" class="drama-row">
+            <span><strong>{{ file.name }}</strong><small>{{ (file.content || '').length }} 字</small></span>
+            <span class="drama-actions">
+              <button @click="knowledgeFileOpen=index; knowledgeFileReadonly=true; knowledgeFileAdding=false">查看</button>
+              <button @click="knowledgeFileOpen=index; knowledgeFileReadonly=false; knowledgeFileAdding=false">编辑</button>
+              <button class="danger" @click="removeKnowledgeFile(index)">删除</button>
+            </span>
+          </div>
+          <div v-if="!knowledgeFiles.length && !knowledgeFileAdding" class="muted">还没有附属文件，技能只能读取主文档。</div>
+          <div v-if="knowledgeFileOpen>=0" class="skill-file-editor">
+            <div class="skill-files-head">
+              <strong>{{ knowledgeFiles[knowledgeFileOpen]?.name }}</strong>
+              <span class="drama-actions">
+                <button v-if="knowledgeFileReadonly" @click="knowledgeFileReadonly=false">修改</button>
+                <button v-else @click="knowledgeFileReadonly=true">预览</button>
+                <button @click="knowledgeFileOpen=-1">收起</button>
+              </span>
+            </div>
+            <div v-if="knowledgeFileReadonly" class="md-preview compact flush" v-html="renderMarkdown(knowledgeFiles[knowledgeFileOpen]?.content || '')"></div>
+            <textarea v-else v-model="knowledgeFiles[knowledgeFileOpen].content" rows="10"></textarea>
+          </div>
+          <div v-if="knowledgeFileAdding" class="skill-file-editor">
+            <div class="drama-grid">
+              <label>文件路径<input v-model="knowledgeFileName" placeholder="references/xxx.md"></label>
+              <label>从本地填充<input type="file" accept=".md,.txt" @change="pickKnowledgeFile"></label>
+            </div>
+            <label>文件内容<textarea v-model="knowledgeFileContent" rows="8"></textarea></label>
+            <p v-if="knowledgeFileError" class="drama-error">{{ knowledgeFileError }}</p>
+            <div class="drama-actions">
+              <button @click="cancelAddKnowledgeFile">取消</button>
+              <button class="primary" :disabled="busy" @click="addKnowledgeFile">加入附件</button>
+            </div>
+          </div>
+        </div>
+        <footer><button @click="closeRuleCreate">取消</button><button class="primary" :disabled="busy || !knowledgeTitle.trim()" @click="createKnowledgeFull">保存规则</button></footer>
       </div>
     </div>
 
@@ -2221,6 +2993,237 @@ watch(() => props.view, (next) => { void applyView(next) })
           <button @click="batchOpen=false">关闭</button>
           <button v-if="batchMode === 'generate'" :disabled="busy || !batchChecked.length" @click="submitBatch">提交生成 {{ batchChecked.length }} 条</button>
           <button v-else :disabled="busy || !batchSecondChecked.length" @click="submitSecondPass">提交二采</button>
+        </footer>
+      </div>
+    </div>
+    <div v-if="requestListOpen" class="drama-modal">
+      <div class="drama-modal-card">
+        <header><div><small>素材需求</small><h2>响应需求</h2></div><button @click="requestListOpen=false">✕</button></header>
+        <div v-for="r in pendingProjectRequests" :key="r.id" class="drama-row">
+          <span><strong>{{ field(r, 'name') || field(r, 'need') }} · {{ field(r, 'slot') || '槽位待定' }} · {{ field(r, 'type') }}</strong><small>{{ field(r, 'desc') }}{{ field(r, 'gen_prompt') ? ' · 提示词：' + field(r, 'gen_prompt') : '' }}</small></span>
+          <span class="drama-actions"><button @click="openRespond(r)">响应</button></span>
+        </div>
+        <div v-if="!pendingProjectRequests.length" class="muted">当前项目没有待响应需求。</div>
+        <footer><button class="primary" @click="requestListOpen=false">关闭</button></footer>
+      </div>
+    </div>
+
+    <div v-if="respondOpen && respondingRequest" class="drama-modal">
+      <div class="drama-modal-card">
+        <header><div><small>素材需求</small><h2>响应素材需求</h2></div><button @click="respondOpen=false">✕</button></header>
+        <div class="readbox">
+          <div><strong>{{ field(respondingRequest, 'name') || field(respondingRequest, 'need') }}</strong></div>
+          <div class="muted">项目：{{ project?.name }} · 类型：{{ field(respondingRequest, 'type') }} · 分类：{{ field(respondingRequest, 'cat1') }}</div>
+          <div class="muted">槽位：{{ field(respondingRequest, 'slot') }} · 所属：{{ field(respondingRequest, 'owner') || '无' }} · 状态：{{ field(respondingRequest, 'status') }}</div>
+          <div>素材说明：{{ field(respondingRequest, 'desc') }}</div>
+          <div v-if="field(respondingRequest, 'gen_prompt')">生成提示词：{{ field(respondingRequest, 'gen_prompt') }}</div>
+        </div>
+        <div v-if="respondPreviewUrl || respondAssetImageUrl || respondAssetAudioUrl" class="readbox" style="margin-top:12px">
+          <div class="muted">素材预览</div>
+          <img v-if="(respondPreviewUrl && respondFile?.type?.startsWith('image/')) || respondAssetImageUrl"
+               :src="respondPreviewUrl && respondFile?.type?.startsWith('image/') ? respondPreviewUrl : respondAssetImageUrl"
+               style="max-width:320px;max-height:240px;border-radius:8px">
+          <audio v-else :src="respondPreviewUrl && respondFile?.type?.startsWith('audio/') ? respondPreviewUrl : respondAssetAudioUrl" controls></audio>
+        </div>
+        <div v-if="requestPending(respondingRequest)" class="drama-inline" style="margin-top:12px">
+          <input type="file" accept=".png,.jpg,.jpeg,.wav,.mp3" @change="chooseRespondFile">
+          <button :disabled="busy || !respondFile" @click="uploadRespondFile">上传并响应</button>
+          <button @click="openPicker">从已有素材选择</button>
+        </div>
+        <p v-if="requestPending(respondingRequest)" class="muted">上传会生成正式素材并直接写入提示词槽位；选同项目已有素材只关联、不改原素材，跨项目会复制文件到当前项目。</p>
+        <p v-else class="muted">该需求已响应完成，可以继续查看预览；关闭弹窗不会影响已保存的结果。</p>
+        <footer><button @click="respondOpen=false">{{ requestPending(respondingRequest) ? '取消' : '关闭' }}</button></footer>
+      </div>
+    </div>
+
+    <div v-if="pickerOpen" class="drama-modal">
+      <div class="drama-modal-card">
+        <header><div><small>选择已有素材</small><h2>跨项目选择</h2></div><button @click="pickerOpen=false">✕</button></header>
+        <div class="drama-inline">
+          <select v-model="pickerProjectId" @change="loadPickerAssets"><option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option></select>
+          <input v-model="pickerSearch" placeholder="搜索名称、说明或归属" style="width:240px">
+        </div>
+        <div class="drama-chips">
+          <button v-for="t in ['全部', '人物参考', '场景', '道具', '声音']" :key="t" class="chip"
+                  :class="{ active: (pickerType || '全部') === t }"
+                  @click="pickerType = t === '全部' ? '' : t; pickerCat = ''; pickerOwner = ''">{{ t }}</button>
+        </div>
+        <div class="drama-inline" v-if="pickerCats.length">
+          <span class="muted">分类</span>
+          <div class="drama-chips">
+            <button v-for="c in ['全部', ...pickerCats]" :key="c" class="chip"
+                    :class="{ active: (pickerCat || '全部') === c }" @click="pickerCat = c === '全部' ? '' : c">{{ c }}</button>
+          </div>
+        </div>
+        <div class="drama-inline" v-if="pickerOwners.length && pickerType !== '场景'">
+          <span class="muted">所属</span>
+          <div class="drama-chips">
+            <button v-for="o in ['全部', ...pickerOwners]" :key="o" class="chip"
+                    :class="{ active: (pickerOwner || '全部') === o }" @click="pickerOwner = o === '全部' ? '' : o">{{ o }}</button>
+          </div>
+        </div>
+        <div class="drama-cards">
+          <article v-for="a in pickerFiltered" :key="a.id" class="drama-card"
+                   :style="{ outline: pickerSelectedId === a.id ? '2px solid #2f7d75' : 'none' }"
+                   @click="pickerSelectedId = a.id">
+            <div class="drama-asset-thumb">
+              <img v-if="a.has_file && ['人物参考', '场景', '道具'].includes(a.type)" :src="assetFileUrl(a.id)" alt="素材">
+              <audio v-else-if="a.type === '声音' && a.has_file" :src="assetFileUrl(a.id)" controls></audio>
+              <span v-else>{{ a.type }}</span>
+            </div>
+            <div class="drama-cardhead"><div><h3>{{ a.name }}</h3><span class="muted">{{ a.desc }}</span></div><span class="drama-tag">{{ a.type }}</span></div>
+            <div class="drama-meta"><span>{{ a.cat1 }}</span><span>{{ a.owner || '无归属' }}</span></div>
+          </article>
+          <div v-if="!pickerFiltered.length" class="drama-empty">该项目没有匹配素材。</div>
+        </div>
+        <footer><button @click="pickerOpen=false">取消</button><button class="primary" :disabled="busy || !pickerSelectedId" @click="confirmPicker">使用这个素材</button></footer>
+      </div>
+    </div>
+
+    <div v-if="sourceCreateOpen" class="drama-modal">
+      <div class="drama-modal-card wide">
+        <header><div><small>项目原文</small><h2>导入原文文档</h2></div><button @click="sourceCreateOpen=false">✕</button></header>
+        <div class="drama-grid">
+          <label>文档名称<input v-model="sourceDraft.title" placeholder="例如 第一部 · 第1-300章"></label>
+          <label>从本地文件导入（UTF-8 .txt/.md）<input type="file" accept=".txt,.md,text/plain" @change="pickSourceFile"></label>
+        </div>
+        <label>正文<textarea v-model="sourceDraft.body" rows="16" placeholder="粘贴或输入 UTF-8 正文；行号按真实换行从 1 开始"></textarea></label>
+        <p v-if="sourceFile" class="muted">已选择 {{ sourceFile.name }}；提交时按文件分块导入，正文文本域内容不会重复写入。</p>
+        <p class="muted">原文使用独立入口，不受短文档 200KB / 50000 字限制；具体上限由部署配置决定，超限会原子失败。</p>
+        <footer><button @click="sourceCreateOpen=false">取消</button><button class="primary" :disabled="busy || !sourceDraft.title.trim()" @click="createSourceDoc">导入</button></footer>
+      </div>
+    </div>
+
+    <div v-if="sourceReader" class="drama-modal">
+      <div class="drama-modal-card wide">
+        <header>
+          <div><small>原文阅读 · 第 {{ sourceReader.line_count }} 行</small><h2>{{ sourceReader.title }}</h2></div>
+          <button @click="sourceReader=null">✕</button>
+        </header>
+        <div class="drama-inline">
+          <label>名称<input v-model="sourceReader.title" style="width:220px"></label>
+          <label>排序<input v-model.number="sourceReader.order" type="number" min="0" style="width:70px"></label>
+          <button @click="saveSourceMeta">保存名称与排序</button>
+        </div>
+        <div class="drama-inline">
+          <label>版本<select v-model.number="sourceRevision">
+            <option v-for="v in (sourceReader.versions || [])" :key="v.v" :value="v.v">v{{ v.v }} · {{ v.line_count }} 行</option>
+          </select></label>
+          <label>起<input v-model.number="sourceStart" type="number" min="1" style="width:80px"></label>
+          <label>止<input v-model.number="sourceEnd" type="number" min="1" style="width:90px"></label>
+          <button @click="readSource">读取范围</button>
+          <span v-if="sourceRead" class="muted">实际 {{ sourceRead.start }}–{{ sourceRead.end }} 行 · {{ sourceRead.lines }} 行
+            {{ sourceRead.truncated ? '（已到文末）' : '' }}</span>
+        </div>
+        <div v-if="sourceRead" class="source-text">
+          <div v-for="(line, index) in sourceRead.content.split('\n')" :key="index" class="source-line">
+            <span class="source-ln">{{ sourceRead.start + index }}</span>
+            <span class="source-code">{{ line }}</span>
+          </div>
+        </div>
+        <p v-else class="muted">选择范围后读取；读取不推进改编进度。</p>
+        <details>
+          <summary>追加正文</summary>
+          <textarea v-model="sourceAppend" rows="6" placeholder="尾部追加不会改变旧行号；若影响已引用区间，会提示重新核对"></textarea>
+          <div class="drama-actions"><button :disabled="busy || !sourceAppend.trim()" @click="appendSource">追加并保存新版本</button></div>
+        </details>
+        <footer><button class="primary" @click="sourceReader=null">关闭</button></footer>
+      </div>
+    </div>
+
+    <div v-if="sourceRefOpen" class="drama-modal">
+      <div class="drama-modal-card">
+        <header><div><small>本集来源</small><h2>登记原文引用</h2></div><button @click="sourceRefOpen=false">✕</button></header>
+        <div class="drama-grid">
+          <label>原文文档<select v-model="sourceRefDraft.document_id">
+            <option v-for="doc in sources" :key="doc.id" :value="doc.id">{{ doc.title }}（{{ doc.line_count }} 行）</option>
+          </select></label>
+          <label>用途<select v-model="sourceRefDraft.purpose">
+            <option value="main">主要改编</option><option value="context">上下文回查</option>
+          </select></label>
+          <label>版本（留空用当前版本）<input v-model.number="sourceRefDraft.revision" type="number" min="1"></label>
+          <label>范围<input v-model="sourceRefDraft.range" placeholder="1001-1100, 38-55"></label>
+        </div>
+        <label>改编决定 / 处理说明<textarea v-model="sourceRefDraft.decision" rows="4" placeholder="保留、合并、删减、倒叙或换载体的理由与去向"></textarea></label>
+        <p class="muted">只有主要改编范围计入进度；上下文回查不推进覆盖。引用区间内容变化后会标为待核对，不静默移动旧行号。</p>
+        <footer><button @click="sourceRefOpen=false">取消</button><button class="primary" :disabled="busy" @click="saveSourceRef">保存来源</button></footer>
+      </div>
+    </div>
+
+    <div v-if="reviewOpen" class="drama-modal">
+      <div class="drama-modal-card wide">
+        <header>
+          <div><small>阶段审核 · 一次性资料包</small><h2>{{ reviewStage }} · {{ reviewTarget?.title || field(reviewTarget, 'pid') || '' }}</h2></div>
+          <button @click="reviewOpen=false">✕</button>
+        </header>
+        <div class="drama-inline">
+          <label>检查阶段<select v-model="reviewStage" @change="previewReview">
+            <option v-for="item in ['写剧本', '导演设计', '转分镜', '写提示词']" :key="item" :value="item">{{ item }}</option>
+          </select></label>
+          <button @click="previewReview">重新组装</button>
+          <span class="drama-tag">审核员不检索，资料一次发送</span>
+        </div>
+        <p v-if="reviewError" class="drama-error">{{ reviewError }}</p>
+        <template v-if="reviewPackage?.measure">
+          <div class="review-measure">
+            <span>资料包 {{ Math.round((reviewPackage.measure.bytes || 0) / 1024) }} KiB</span>
+            <span>约 {{ reviewPackage.measure.estimated_tokens }} tokens</span>
+            <span>模型容量 {{ reviewPackage.measure.context_tokens || '未配置' }}</span>
+            <span>输出预留 {{ reviewPackage.measure.output_tokens || '未配置' }}</span>
+          </div>
+        </template>
+        <div v-if="reviewPackage?.candidate" class="review-grid">
+          <section>
+            <h3>当前候选</h3>
+            <div class="review-item">
+              <b>{{ reviewPackage.candidate.title || reviewPackage.candidate.pid }}</b>
+              <small>v{{ reviewPackage.candidate.revision }} · {{ reviewPackage.candidate.chars || 0 }} 字</small>
+              <p>{{ short(reviewPackage.candidate.content || '', 500) }}</p>
+            </div>
+          </section>
+          <section>
+            <h3>直接上游</h3>
+            <div v-for="item in reviewPackage.upstream" :key="item.kind + (item.id || item.title)" class="review-item">
+              <b>{{ item.title || item.kind }}</b>
+              <small>{{ item.ranges?.map((x: Row) => x.start + '-' + x.end).join('、') || ('v' + (item.revision || 0)) }}</small>
+              <p>{{ short(item.content || '', 240) }}</p>
+            </div>
+            <p v-if="!reviewPackage.upstream?.length" class="muted">未提供上游材料。</p>
+          </section>
+          <section>
+            <h3>必需资料</h3>
+            <div v-for="item in reviewPackage.required" :key="item.kind + item.id" class="review-item">
+              <b>{{ item.title }}</b>
+              <small>{{ item.kind === 'skill' ? '技能全文与子文件' : item.kind === 'rule' ? '规则' : '项目必读' }}
+                · v{{ item.revision }}</small>
+            </div>
+            <p v-if="!reviewPackage.required?.length" class="muted">没有适用规则或项目必读资料。</p>
+          </section>
+          <section>
+            <h3>本次实际读取</h3>
+            <div v-for="item in reviewPackage.reads" :key="item.resource_id + item.revision" class="review-item">
+              <b>{{ item.title }}</b>
+              <small>{{ item.resource_type }} · v{{ item.revision }} ·
+                {{ item.ranges?.map((x: Row) => x.start + '-' + x.end).join('、') }}</small>
+            </div>
+            <p v-if="!reviewPackage.reads?.length" class="muted">本任务暂无平台可观测读取记录。</p>
+          </section>
+        </div>
+        <div v-if="reviewPackage?.issues?.length" class="review-issues">
+          <h3>检查问题</h3>
+          <article v-for="(item, index) in reviewPackage.issues" :key="index">
+            <b>{{ item.severity }} · {{ item.segment || '本次提交' }}</b>
+            <span>{{ item.problem }}</span>
+            <small v-if="item.fix">建议：{{ item.fix }}</small>
+          </article>
+        </div>
+        <p v-if="reviewPackage?.status && !reviewPackage?.candidate" class="muted">
+          审核状态：{{ reviewTag(reviewPackage) }} · 第 {{ reviewPackage.attempt || 1 }} 次
+          <span v-if="reviewPackage.reason"> · {{ reviewPackage.reason }}</span>
+        </p>
+        <footer>
+          <button @click="reviewOpen=false">关闭</button>
+          <button class="primary" :disabled="busy || !reviewTarget" @click="submitReview">提交审核</button>
         </footer>
       </div>
     </div>
@@ -2352,6 +3355,10 @@ watch(() => props.view, (next) => { void applyView(next) })
 .drama-modal-doc .drama-split>div:first-child{display:flex;flex-direction:column;min-height:0}
 .drama-modal-doc .version-pane{max-height:none;height:100%;overflow:auto}
 .drama-modal-doc textarea{flex:1;min-height:240px;height:100%;resize:none}
+.skill-files{display:grid;gap:8px;border:1px solid #e6edec;border-radius:9px;padding:10px;background:#fbfcfc;margin-top:10px}
+.skill-files-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.skill-file-editor{display:grid;gap:8px;border-top:1px dashed #e0e8e8;padding-top:10px}
+.skill-file-editor textarea{flex:none;min-height:160px;height:auto;resize:vertical}
 .doc-pane{display:flex;flex-direction:column;min-height:0;flex:1}
 .doc-pane>label{display:flex;flex-direction:column;min-height:0;flex:1}
 .doc-pane .md-preview{flex:1;min-height:320px}
@@ -2389,5 +3396,36 @@ watch(() => props.view, (next) => { void applyView(next) })
 .multiselect-option:hover{background:#f2f8f6}
 .multiselect-option small{color:#849699;font-size:11px;margin-left:auto;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .multiselect-foot{display:flex;justify-content:flex-end;border-top:1px solid #edf1f1;margin-top:6px;padding-top:6px}
+.sourcebar{margin-bottom:16px}
+.source-chiprow{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.source-chip{display:flex;flex-direction:column;gap:2px;text-align:left;border:1px solid #dbe5e3;background:#f8fbfa;border-radius:8px;padding:8px 12px;cursor:pointer}
+.source-chip small{color:#7a8b89;font-size:11px}
+.source-refs{display:flex;flex-direction:column;gap:6px;margin-top:12px}
+.source-ref{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;border:1px solid #e6eceb;border-radius:8px;padding:8px 10px}
+.source-ref small{display:block;color:#728381;font-size:12px}
+.source-ref em{display:block;color:#9a5b00;font-size:12px;font-style:normal}
+.source-ref.stale{border-color:#f0c987;background:#fffaf0}
+.sound-entry{display:flex;justify-content:space-between;align-items:center;gap:12px;border:1px solid #d8e8e4;background:#f4fbf8;border-radius:10px;padding:12px 14px}
+.sound-entry b{display:block;margin-bottom:3px}
+.flowdocs{grid-template-columns:repeat(3,minmax(0,1fr))}
+.flowdoc{min-height:150px;display:flex;flex-direction:column}
+.source-text{background:#0f1c24;color:#d9e8ea;border-radius:8px;padding:12px;max-height:46vh;overflow:auto;font-size:12px;line-height:1.7;font-family:Consolas,'Courier New',monospace}
+.source-line{display:grid;grid-template-columns:56px minmax(0,1fr);gap:10px}
+.source-ln{color:#6f8b92;text-align:right;user-select:none}
+.source-code{white-space:pre-wrap;word-break:break-word}
+.drama-modal-card.wide{width:min(1180px,96vw);max-height:88vh;overflow:auto}
+.review-measure{display:flex;gap:14px;flex-wrap:wrap;background:#f5f8f7;border-radius:8px;padding:9px 12px;font-size:12px;color:#4d605e;margin:10px 0}
+.review-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.review-grid section{border:1px solid #e5eceb;border-radius:9px;padding:10px;min-width:0}
+.review-grid h3{font-size:14px;margin:0 0 6px}
+.review-item{border-top:1px dashed #edf1f1;padding:6px 0;min-width:0}
+.review-item:first-of-type{border-top:0}
+.review-item b{font-size:13px;display:block}
+.review-item small{color:#7b8b89;font-size:11px;display:block}
+.review-item p{margin:4px 0 0;color:#556563;font-size:12px;white-space:pre-wrap;word-break:break-word}
+.review-issues{margin-top:10px;border-top:1px solid #edf1f1;padding-top:8px}
+.review-issues article{display:flex;flex-direction:column;gap:2px;border:1px solid #f0d9d6;background:#fffafa;border-radius:7px;padding:8px;margin-bottom:6px}
+.review-issues small{color:#8a5a00}
+@media(max-width:1200px){.flowdocs{grid-template-columns:1fr}.review-grid{grid-template-columns:1fr}}
 @media(max-width:900px){.drama-grid,.drama-split{grid-template-columns:1fr}.drama-row small{max-width:220px}.drama-modal-card.drama-modal-doc{width:calc(100vw - 32px);height:80vh}}
 </style>

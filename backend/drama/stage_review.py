@@ -1,0 +1,959 @@
+"""四阶段文字创作审核：一次性资料包、本地阻断、两次额度和事件通知。
+
+审核资料由服务端一次性组装，包括项目必需资料、当前上游、候选全文、本次创作
+实际读取并集和外部补充；不向审核员提供检索工具。资料缺失、版本冲突或容量超限
+在调用模型前阻断，不消耗额度。审核结果绑定稳定作品与阶段，不按创作任务累计。
+"""
+import hashlib
+import json
+import math
+import queue
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+
+from ..config import project_path
+from ..database import Database, Entity, dump, uid
+from ..llm_services import LLMError, LLMServices, new_session_id, usage_dict
+from .review import (parse_review_output, review_issue_text, review_passed,
+                     ReviewBypass, ReviewLog)
+from .service import DramaError, alive, normalize_tasks, now_iso
+from .source import SourceService, STAGES as SOURCE_STAGES
+
+TZ = timezone(timedelta(hours=8))
+REVIEW_KIND = 'drama_stage_review'
+STAGES = ('写剧本', '导演设计', '转分镜', '写提示词')
+STAGE_TYPES = {'写剧本': 'script', '导演设计': 'director_design', '转分镜': 'storyboard'}
+STAGE_LABELS = {'写剧本': '改编剧本', '导演设计': '导演设计', '转分镜': '转分镜',
+                '写提示词': '视频提示词'}
+ATTEMPT_LIMIT = 2
+COUNTED_BYPASS = ('model_error', 'timeout', 'invalid_output')
+MAX_PREVIEW_CHARS = 1200
+
+
+def work_key(project_id, episode_id, stage, identity):
+    return '%s:%s:%s:%s' % (project_id, episode_id, stage, identity)
+
+
+def rule_stages(row):
+    """规则适用的检查阶段；旧“最后检查”规则只迁移到写提示词。"""
+    values = row.data.get('review_stages')
+    if values:
+        return [item for item in values if item in STAGES]
+    if '最后检查' in normalize_tasks(row.data.get('tasks')):
+        return ['写提示词']
+    return []
+
+
+def _sha(value):
+    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True,
+                                     default=str).encode('utf-8')).hexdigest()
+
+
+def _doc_summary(doc):
+    return {'id': doc.id, 'type': doc.data.get('type'), 'title': doc.data.get('title'),
+            'revision': doc.data.get('revision') or 0,
+            'content_sha256': hashlib.sha256(
+                str(doc.data.get('draft') or '').encode('utf-8')).hexdigest()}
+
+
+def _tokens_for(text):
+    return max(1, math.ceil(len(str(text or '').encode('utf-8')) / 2))
+
+
+class StageReviewService:
+    def __init__(self, service, reviewer=None):
+        self.service = service
+        self.db = service.db
+        self.sources = SourceService(service)
+        self.reviewer = reviewer
+        root = service.config.get('logging', {}).get('root') or './logs'
+        self.usage_log = ReviewLog(project_path(root) / 'stage_review_usage.jsonl')
+        self.jobs = queue.Queue()
+        self.closed = False
+        self.thread = None
+        self.lock = threading.Lock()
+
+    # ------------------------------------------------------------ 生命周期
+    def initialize(self, background=True):
+        with self.db.transaction() as db:
+            for row in self.db.list(db, REVIEW_KIND):
+                if row.data.get('status') not in ('queued', 'reviewing'):
+                    continue
+                self.db.change(row, {
+                    **row.data, 'status': 'error', 'error': '服务重启，审核中断',
+                    'finished_at': now_iso()}, 'error')
+        if background:
+            self.thread = threading.Thread(target=self._loop, name='drama-stage-review',
+                                           daemon=True)
+            self.thread.start()
+
+    def shutdown(self):
+        self.closed = True
+        self.jobs.put(None)
+        if self.thread is not None:
+            self.thread.join(timeout=2)
+
+    def _loop(self):
+        while not self.closed:
+            job = self.jobs.get()
+            if job is None:
+                return
+            try:
+                self.run(job)
+            except Exception:
+                pass
+
+    def notify(self):
+        self.jobs.put(None)
+
+    # ------------------------------------------------------------ 资料定位
+    def _document(self, db, document_id, expected=None):
+        row = db.get(Entity, document_id)
+        if row is None or row.kind != 'drama_document' or row.status == 'deleted':
+            raise DramaError('NOT_FOUND', '创作文档不存在', 404)
+        if expected and row.data.get('type') != expected:
+            raise DramaError('STAGE_MISMATCH', '文档类型与检查阶段不一致')
+        return row
+
+    def _episode(self, db, episode_id):
+        row = db.get(Entity, episode_id)
+        if row is None or row.kind != 'drama_episode' or row.status == 'deleted':
+            raise DramaError('NOT_FOUND', '集不存在', 404)
+        return row
+
+    def _project(self, db, project_id):
+        row = db.get(Entity, project_id)
+        if row is None or row.kind != 'drama_project' or row.status == 'deleted':
+            raise DramaError('NOT_FOUND', '项目不存在', 404)
+        return row
+
+    def _candidate(self, db, payload, stage):
+        if stage == '写提示词':
+            prompt = db.get(Entity, payload.get('prompt_id'))
+            if prompt is None or prompt.kind != 'drama_prompt' or prompt.status == 'deleted':
+                raise DramaError('NOT_FOUND', '提示词不存在', 404)
+            segment = db.get(Entity, prompt.parent)
+            episode = self._episode(db, segment.parent)
+            return {'kind': 'prompt', 'row': prompt, 'segment': segment,
+                    'episode': episode, 'project': self._project(db, episode.parent)}
+        document_id = payload.get('document_id')
+        if not document_id:
+            raise DramaError('INVALID_ARGUMENT', '提交' + stage + '检查需要 document_id',
+                             field='document_id')
+        doc = self._document(db, document_id, STAGE_TYPES[stage])
+        if not doc.data.get('episode_id'):
+            raise DramaError('INVALID_ARGUMENT', '项目级文档不能作为本集创作作品')
+        episode = self._episode(db, doc.data.get('episode_id'))
+        return {'kind': 'document', 'row': doc, 'episode': episode,
+                'project': self._project(db, episode.parent)}
+
+    def _pick_document(self, db, episode, dtype, chosen=None, label=None):
+        if chosen:
+            return self._document(db, chosen, dtype)
+        rows = [row for row in self.db.list(db, 'drama_document', episode.id)
+                if row.status not in ('deleted', 'archived') and row.data.get('type') == dtype
+                and not row.data.get('archived')]
+        if not rows:
+            return None
+        rows.sort(key=lambda row: row.updated, reverse=True)
+        if len(rows) > 1:
+            raise DramaError('CONFLICTING_REVISION',
+                             '本集存在多份%s，请明确指定采用版本' % (label or dtype),
+                             field='document_id',
+                             extra={'candidates': [{'id': row.id, 'title': row.data.get('title'),
+                                                    'revision': row.data.get('revision')}
+                                                   for row in rows]})
+        return rows[0]
+
+    def _rules(self, db, project, stage):
+        from . import rules as rule_scope
+        rules, skills = [], []
+        by_id, by_name = rule_scope.project_maps(self.db, db)
+        for row in alive(self.db.list(db, 'drama_knowledge_item')):
+            if row.data.get('kind') != 'rule':
+                continue
+            if not rule_scope.applies(row, project, by_id, by_name):
+                continue
+            if row.data.get('type') == 'skill':
+                tasks = normalize_tasks(row.data.get('tasks'))
+                if tasks and stage not in tasks and not (
+                        stage == '写提示词' and '转分镜' in tasks):
+                    continue
+                skills.append(row)
+                continue
+            timing = row.data.get('timing')
+            tasks = normalize_tasks(row.data.get('tasks'))
+            if timing == '交付前检查':
+                if stage in rule_stages(row):
+                    rules.append(row)
+            elif timing in ('创作前必读', '执行前必读'):
+                if stage in tasks or ('最后检查' in tasks and stage in rule_stages(row)):
+                    rules.append(row)
+        rules.sort(key=lambda row: (row.data.get('priority') or 2, row.created, row.id))
+        skills.sort(key=lambda row: (row.data.get('priority') or 2, row.created, row.id))
+        return rules, skills
+
+    @staticmethod
+    def _skill_files(row):
+        files = [{'name': 'SKILL.md', 'content': str(row.data.get('body') or '')}]
+        for item in row.data.get('files') or []:
+            name = str(item.get('name') or '').strip()
+            if name and name != 'SKILL.md':
+                files.append({'name': name, 'content': str(item.get('content') or '')})
+        return files
+
+    def _required_project_docs(self, db, project, episode, stage, exclude_id):
+        rows = []
+        for row in self.db.list(db, 'drama_document', project.id):
+            if row.status == 'deleted' or row.id == exclude_id:
+                continue
+            if not row.data.get('required_reading'):
+                continue
+            applies = row.data.get('applies_to') or []
+            if applies and stage not in applies:
+                continue
+            number = int(episode.data.get('no') or 0)
+            start, end = row.data.get('episode_from'), row.data.get('episode_to')
+            if start and number < int(start):
+                continue
+            if end and number > int(end):
+                continue
+            rows.append(row)
+        return rows
+
+    def _handovers(self, db, project, episode):
+        current = int(episode.data.get('no') or 0)
+        result = []
+        episodes = [row for row in self.db.list(db, 'drama_episode', project.id)
+                    if row.status != 'deleted'
+                    and int(row.data.get('no') or 0) < current]
+        episodes.sort(key=lambda row: int(row.data.get('no') or 0))
+        for item in episodes:
+            docs = [row for row in self.db.list(db, 'drama_document', item.id)
+                    if row.status != 'deleted' and row.data.get('type') == 'handover']
+            for doc in docs:
+                result.append({'episode_id': item.id, 'episode_no': item.data.get('no'),
+                               'id': doc.id, 'title': doc.data.get('title'),
+                               'revision': doc.data.get('revision') or 0,
+                               'content': doc.data.get('draft') or ''})
+        return result
+
+    def _source_upstream(self, db, episode):
+        refs = self.sources.list_refs(db, episode.id)
+        items = []
+        stale = []
+        for row in refs:
+            if row.get('stale'):
+                stale.append({'id': row['id'], 'document_id': row.get('document_id'),
+                              'reason': row.get('stale_reason')})
+            text = self.sources.source_text(db, row.get('document_id'), row.get('revision'),
+                                            row.get('ranges'))
+            items.append({
+                'id': row['id'], 'document_id': row.get('document_id'),
+                'title': row.get('document_title'), 'revision': row.get('revision'),
+                'purpose': row.get('purpose'), 'ranges': row.get('ranges'),
+                'decision': row.get('decision') or '', 'content': text,
+            })
+        return items, stale
+
+    def _read_items(self, db, creation_task_id, project):
+        if not creation_task_id:
+            return []
+        from . import rules as rule_scope
+        task = db.get(Entity, creation_task_id)
+        if task is None or task.kind != 'drama_creation_task':
+            raise DramaError('NOT_FOUND', '创作任务不存在', 404)
+        rows = self.sources.read_records(db, task.id)
+        by_id, by_name = rule_scope.project_maps(self.db, db)
+        items = []
+        for row in self.sources.merge_reads(rows):
+            text = row.get('text') or ''
+            applicable = None
+            resource_type = row.get('resource_type')
+            if resource_type in ('knowledge_item', 'skill'):
+                rule_row = None
+                if resource_type == 'knowledge_item':
+                    rule_row = db.get(Entity, row.get('resource_id'))
+                else:
+                    rule_row = next((item for item in alive(
+                        self.db.list(db, 'drama_knowledge_item'))
+                        if (item.data.get('skill_id') or item.id) == row.get('resource_id')),
+                        None)
+                if rule_row is not None and rule_row.data.get('kind') == 'rule':
+                    applicable = rule_scope.applies(rule_row, project, by_id, by_name)
+            items.append({'resource_type': resource_type,
+                          'resource_id': row.get('resource_id'),
+                          'title': row.get('title'), 'revision': row.get('revision'),
+                          'ranges': row.get('ranges'), 'purpose': row.get('purpose'),
+                          'chars': len(text), 'content': text,
+                          'current_applicable': applicable})
+        return items
+
+    # ------------------------------------------------------------ 组包
+    def build(self, db, payload):
+        stage = payload.get('stage')
+        if stage not in STAGES:
+            raise DramaError('INVALID_ARGUMENT', '检查阶段只能是写剧本、导演设计、转分镜或写提示词',
+                             field='stage', allowed_values=list(STAGES))
+        candidate = self._candidate(db, payload, stage)
+        project, episode = candidate['project'], candidate['episode']
+        creation_task_id = payload.get('creation_task_id')
+        if creation_task_id:
+            task = db.get(Entity, creation_task_id)
+            if task is None or task.kind != 'drama_creation_task':
+                raise DramaError('NOT_FOUND', '创作任务不存在', 404)
+            if (task.data.get('project_id') != project.id
+                    or task.data.get('episode_id') != episode.id
+                    or task.data.get('stage') != stage):
+                raise DramaError('SCOPE_MISMATCH', '创作任务与提交的项目、集或阶段不一致')
+
+        rules, skills = self._rules(db, project, stage)
+        from . import rules as rule_scope
+        by_id, by_name = rule_scope.project_maps(self.db, db)
+        required = []
+        for row in rules:
+            required.append({'role': 'required', 'kind': 'rule', 'id': row.id,
+                             'title': row.data.get('title'),
+                             'revision': row.data.get('revision') or 1,
+                             'timing': row.data.get('timing'),
+                             **rule_scope.scope_public(row, by_id, by_name),
+                             'content': row.data.get('body') or ''})
+        for row in skills:
+            required.append({'role': 'required', 'kind': 'skill',
+                             'id': row.id, 'title': row.data.get('title'),
+                             'skill_id': row.data.get('skill_id'),
+                             'revision': row.data.get('revision') or 1,
+                             **rule_scope.scope_public(row, by_id, by_name),
+                             'files': self._skill_files(row)})
+
+        upstream = []
+        source_refs, stale = self._source_upstream(db, episode)
+        # 原文来源是四阶段的共同依据：导演、分镜和提示词审核也要能核对原文。
+        upstream.extend({'role': 'upstream', 'kind': 'source',
+                         **item} for item in source_refs)
+        if stage == '导演设计':
+            script = self._pick_document(db, episode, 'script',
+                                         payload.get('script_document_id'), '剧本')
+            if script is None:
+                raise DramaError('MISSING_REQUIRED_MATERIAL', '缺少当前采用的剧本，无法审核导演设计',
+                                 extra={'missing': ['script']})
+            upstream.append({'role': 'upstream', 'kind': 'document', 'id': script.id,
+                             'title': script.data.get('title'),
+                             'revision': script.data.get('revision') or 0,
+                             'content': script.data.get('draft') or ''})
+        elif stage == '转分镜':
+            script = self._pick_document(db, episode, 'script',
+                                         payload.get('script_document_id'), '剧本')
+            director = self._pick_document(db, episode, 'director_design',
+                                           payload.get('director_document_id'), '导演设计')
+            if script is None:
+                raise DramaError('MISSING_REQUIRED_MATERIAL', '缺少当前采用的剧本',
+                                 extra={'missing': ['script']})
+            if director is None and not payload.get('allow_legacy_upstream'):
+                raise DramaError('MISSING_REQUIRED_MATERIAL',
+                                 '缺少导演设计；旧项目可显式标记沿用既有制作稿',
+                                 extra={'missing': ['director_design']})
+            upstream.append({'role': 'upstream', 'kind': 'document', 'id': script.id,
+                             'title': script.data.get('title'),
+                             'revision': script.data.get('revision') or 0,
+                             'content': script.data.get('draft') or ''})
+            if director is not None:
+                upstream.append({'role': 'upstream', 'kind': 'document', 'id': director.id,
+                                 'title': director.data.get('title'),
+                                 'revision': director.data.get('revision') or 0,
+                                 'content': director.data.get('draft') or ''})
+            else:
+                upstream.append({'role': 'upstream', 'kind': 'exception',
+                                 'title': '沿用既有制作稿，未补导演设计',
+                                 'content': '用户明确标记旧项目沿用既有制作稿，本包未提供导演设计。'})
+        else:
+            storyboard = self._pick_document(db, episode, 'storyboard',
+                                             payload.get('storyboard_document_id'), '分镜稿')
+            if storyboard is not None:
+                upstream.append({'role': 'upstream', 'kind': 'document', 'id': storyboard.id,
+                                 'title': storyboard.data.get('title'),
+                                 'revision': storyboard.data.get('revision') or 0,
+                                 'content': storyboard.data.get('draft') or ''})
+            script = self._pick_document(db, episode, 'script', None, '剧本')
+            director = self._pick_document(db, episode, 'director_design', None, '导演设计')
+            for row in (script, director):
+                if row is not None:
+                    upstream.append({'role': 'upstream', 'kind': 'document', 'id': row.id,
+                                     'title': row.data.get('title'),
+                                     'revision': row.data.get('revision') or 0,
+                                     'content': row.data.get('draft') or ''})
+
+        required_docs = self._required_project_docs(
+            db, project, episode, stage,
+            candidate['row'].id if candidate['kind'] == 'document' else '')
+        for row in required_docs:
+            required.append({'role': 'required', 'kind': 'document', 'id': row.id,
+                             'title': row.data.get('title'), 'doc_type': row.data.get('type'),
+                             'revision': row.data.get('revision') or 0,
+                             'content': row.data.get('draft') or '',
+                             'applies_to': row.data.get('applies_to') or [],
+                             'required_reading': True})
+
+        handovers = self._handovers(db, project, episode)
+        for item in handovers:
+            upstream.append({'role': 'upstream', 'kind': 'handover',
+                             'episode_id': item['episode_id'],
+                             'episode_no': item['episode_no'],
+                             'id': item['id'], 'title': item['title'],
+                             'revision': item['revision'], 'content': item['content']})
+
+        reads = self._read_items(db, creation_task_id, project)
+        attachments = []
+        if creation_task_id:
+            task = db.get(Entity, creation_task_id)
+            attachments = [{'role': 'attachment', 'kind': 'material', **item}
+                           for item in (task.data.get('materials') or [])]
+
+        if candidate['kind'] == 'document':
+            doc = candidate['row']
+            candidate_item = {
+                'role': 'candidate', 'kind': 'document', 'id': doc.id,
+                'type': doc.data.get('type'), 'title': doc.data.get('title'),
+                'revision': doc.data.get('revision') or 0,
+                'content': doc.data.get('draft') or '',
+            }
+            if doc.data.get('type') == 'storyboard':
+                snapshot = [{'no': row.data.get('no'), 'duration': row.data.get('duration')}
+                            for row in self.service_drama().segment_rows(db, episode.id)]
+                stored = doc.data.get('segment_snapshot')
+                if stored is not None and not self.service_drama()._same_snapshot(stored, snapshot):
+                    raise DramaError('STORYBOARD_SYNC_CONFLICT',
+                                     '分镜稿与结构化分镜段不一致，不能提交审核', 409,
+                                     extra={'document_snapshot': stored,
+                                            'segment_snapshot': snapshot})
+                candidate_item['segment_snapshot'] = snapshot
+        else:
+            prompt = candidate['row']
+            segment = candidate['segment']
+            candidate_item = {
+                'role': 'candidate', 'kind': 'prompt', 'id': prompt.id,
+                'pid': prompt.data.get('pid'), 'intro': prompt.data.get('intro'),
+                'revision': prompt.data.get('revision') or 0,
+                'content': prompt.data.get('prompt') or '',
+                'segment': {'id': segment.id, 'order': segment.data.get('order'),
+                            'no': segment.data.get('no'),
+                            'duration': segment.data.get('duration'),
+                            'storyboard': segment.data.get('storyboard'),
+                            'dialogue': segment.data.get('dialogue')},
+                'refs': prompt.data.get('refs') or [],
+                'slots': prompt.data.get('slots') or {},
+            }
+            assets = []
+            for asset_id in dict.fromkeys([*(prompt.data.get('refs') or []),
+                                           *(prompt.data.get('slots') or {}).values()]):
+                asset = db.get(Entity, asset_id) if asset_id else None
+                if asset is not None and asset.kind == 'drama_asset' and asset.status != 'deleted':
+                    assets.append({'id': asset.id, 'name': asset.data.get('name'),
+                                   'type': asset.data.get('type'),
+                                   'desc': asset.data.get('desc'),
+                                   'status': asset.status,
+                                   'has_file': bool(asset.data.get('media_key')
+                                                    or asset.data.get('media_id'))})
+            candidate_item['assets'] = assets
+
+        package = {
+            'stage': stage, 'stage_label': STAGE_LABELS[stage],
+            'project': {'id': project.id, 'name': project.data.get('name'),
+                        'intro': project.data.get('intro') or project.data.get('desc'),
+                        'format': project.data.get('format'),
+                        'category': rule_scope.project_category(project)},
+            'episode': {'id': episode.id, 'no': episode.data.get('no'),
+                        'title': episode.data.get('title')},
+            'candidate': candidate_item,
+            'upstream': upstream,
+            'required': required,
+            'reads': reads,
+            'attachments': attachments,
+            'source_decisions': [{'document_id': item.get('document_id'),
+                                  'title': item.get('title'), 'purpose': item.get('purpose'),
+                                  'ranges': item.get('ranges'), 'decision': item.get('decision')}
+                                 for item in source_refs],
+            'stale_sources': stale,
+            'missing_note': ('未登记原文来源，按用户原创输入处理'
+                             if stage == '写剧本' and not source_refs else None),
+        }
+        return {'package': package, 'candidate': candidate,
+                'rules': rules, 'skills': skills,
+                'project': project, 'episode': episode}
+
+    def service_drama(self):
+        from .service import DramaService
+        return DramaService(self.service)
+
+    # ------------------------------------------------------------ 容量
+    def measure(self, db, package, resolved):
+        text = json.dumps(package, ensure_ascii=False)
+        size = len(text.encode('utf-8'))
+        limit = int((self.service.config.get('drama') or {}).get(
+            'review_package_bytes', 1200000))
+        estimated = _tokens_for(text)
+        params = (resolved or {}).get('params') or {}
+        context = int(params.get('context_tokens') or 0)
+        output = int(params.get('max_output_tokens') or 0)
+        breakdown = []
+        for key in ('candidate', 'upstream', 'required', 'reads', 'attachments'):
+            value = package.get(key)
+            chars = len(json.dumps(value, ensure_ascii=False).encode('utf-8'))
+            breakdown.append({'section': key, 'bytes': chars,
+                              'tokens': _tokens_for(json.dumps(value, ensure_ascii=False))})
+        result = {'bytes': size, 'estimated_tokens': estimated,
+                  'context_tokens': context or None,
+                  'output_tokens': output or None,
+                  'package_limit_bytes': limit, 'breakdown': breakdown}
+        if size > limit:
+            raise DramaError('CONTEXT_OVER_BUDGET',
+                             '审核资料超过单包上限，未调用模型、未扣除次数',
+                             409, extra={'measure': result})
+        if not context:
+            raise DramaError('REVIEW_MODEL_CAPACITY_MISSING',
+                             '审核模型未声明上下文容量，无法计量资料包；未调用模型',
+                             409, extra={'measure': result})
+        if estimated + output >= context:
+            raise DramaError('CONTEXT_OVER_BUDGET',
+                             '审核资料约 %d tokens，加输出预留 %d 超过模型容量 %d；'
+                             '未截断、未调用模型、未扣除次数' % (estimated, output, context),
+                             409, extra={'measure': result})
+        return result
+
+    @staticmethod
+    def preview_item(item):
+        clone = dict(item)
+        for key in ('content',):
+            if key in clone and isinstance(clone[key], str):
+                clone['chars'] = len(clone[key])
+                clone[key] = clone[key][:MAX_PREVIEW_CHARS]
+                clone['content_truncated'] = clone['chars'] > MAX_PREVIEW_CHARS
+        if 'files' in clone:
+            clone['files'] = [{'name': entry.get('name'),
+                               'chars': len(str(entry.get('content') or ''))}
+                              for entry in clone['files']]
+        return clone
+
+    def preview(self, db, package, measure, status=None, review=None):
+        return {
+            'stage': package.get('stage'),
+            'project': package.get('project'), 'episode': package.get('episode'),
+            'candidate': self.preview_item(package.get('candidate') or {}),
+            'upstream': [self.preview_item(item) for item in package.get('upstream') or []],
+            'required': [self.preview_item(item) for item in package.get('required') or []],
+            'reads': [self.preview_item(item) for item in package.get('reads') or []],
+            'attachments': [self.preview_item(item)
+                            for item in package.get('attachments') or []],
+            'source_decisions': package.get('source_decisions') or [],
+            'stale_sources': package.get('stale_sources') or [],
+            'missing_note': package.get('missing_note'),
+            'measure': measure,
+            'status': status or 'ready',
+            'review': review,
+            'note': '一次性资料包由服务端组装；审核员不再检索。资料缺失、版本冲突或超限会在调用前阻断。',
+        }
+
+    # ------------------------------------------------------------ 额度与提交
+    def _reviews(self, db, key):
+        rows = [row for row in self.db.list(db, REVIEW_KIND)
+                if row.status != 'deleted' and row.data.get('work_key') == key]
+        rows.sort(key=lambda row: (row.data.get('attempt') or 0, row.created))
+        return rows
+
+    def _reuse(self, db, key, fingerprint):
+        for row in reversed(self._reviews(db, key)):
+            if (row.data.get('fingerprint') == fingerprint
+                    and row.data.get('status') in ('passed', 'failed')):
+                return row
+        return None
+
+    def prepare(self, db, payload):
+        built = self.build(db, payload)
+        resolved = LLMServices(self.service).resolve(db, 'review')
+        if resolved is None:
+            raise DramaError('REVIEW_MODEL_UNCONFIGURED',
+                             '审核模型未配置或不可用，不能组包提交；请先在系统设置的语言模型页绑定审核模型',
+                             409)
+        measure = self.measure(db, built['package'], resolved)
+        return self.preview(db, built['package'], measure)
+
+    def submit(self, db, payload):
+        built = self.build(db, payload)
+        package = built['package']
+        stage = package['stage']
+        candidate = built['candidate']
+        episode, project = built['episode'], built['project']
+        identity = candidate['row'].id
+        key = work_key(project.id, episode.id, stage, identity)
+
+        if package.get('stale_sources'):
+            raise DramaError('SOURCE_REF_STALE',
+                             '来源引用区间内容已变化，请先核对版本与行号', 409,
+                             extra={'refs': package['stale_sources']})
+
+        resolved = LLMServices(self.service).resolve(db, 'review')
+        if resolved is None:
+            raise DramaError('REVIEW_MODEL_UNCONFIGURED',
+                             '审核模型未配置或不可用；未提交、未扣除次数', 409)
+        measure = self.measure(db, package, resolved)
+        fingerprint = _sha({
+            'package': package,
+            'rules': [{'id': row.id, 'revision': row.data.get('revision') or 1}
+                      for row in built['rules']],
+            'model': {'binding': resolved['binding_id'],
+                      'revision': resolved['binding_revision'],
+                      'service': resolved['service_id'], 'model': resolved['model_id']},
+        })
+        reused = self._reuse(db, key, fingerprint)
+        if reused is not None:
+            review = self.review_summary(reused)
+            review['reused'] = True
+            return review
+
+        active = [row for row in self._reviews(db, key)
+                  if row.data.get('status') in ('queued', 'reviewing')]
+        if active:
+            raise DramaError('REVIEW_IN_PROGRESS', '同一作品与阶段已有审核进行中', 409,
+                             extra={'review_id': active[-1].id})
+
+        attempts = len([row for row in self._reviews(db, key) if row.data.get('counted')])
+        common = {
+            'work_key': key, 'stage': stage, 'project_id': project.id,
+            'episode_id': episode.id, 'identity': identity,
+            'candidate_kind': candidate['kind'],
+            'document_id': identity if candidate['kind'] == 'document' else '',
+            'prompt_id': identity if candidate['kind'] == 'prompt' else '',
+            'candidate_revision': package['candidate'].get('revision'),
+            'fingerprint': fingerprint, 'measure': measure,
+            'created_at': now_iso(), 'attempt': attempts + 1,
+        }
+        if not built['rules'] and not built['skills']:
+            return self._finish_bypass(db, common, 'unconfigured_rules',
+                                       '未配置该阶段检查规则，独立放行，不是审核通过',
+                                       counted=False, package=package)
+        if attempts >= ATTEMPT_LIMIT:
+            return self._finish_bypass(db, common, 'attempts_limit',
+                                       '达到同一作品与阶段的两次审核上限，已放行；不是审核通过',
+                                       counted=False, package=package)
+        row = self.db.add(db, REVIEW_KIND, {
+            **common, 'status': 'queued', 'counted': True,
+            'model': {'service_id': resolved['service_id'],
+                      'service_name': resolved['service_name'],
+                      'endpoint': resolved['endpoint'],
+                      'key_ref': resolved.get('key_ref'),
+                      'model_id': resolved['model_id'], 'model': resolved['model'],
+                      'provider': resolved['provider'],
+                      'binding_id': resolved['binding_id'],
+                      'binding_revision': resolved['binding_revision'],
+                      'params': resolved['params']},
+            'package': package, 'issues': [], 'bypass': '', 'reason': '',
+            'session_id': new_session_id(),
+        }, 'queued', parent=identity)
+        self._publish_stage(db, candidate, stage, row)
+        if self.reviewer is None and self.service.simulation:
+            return self._finish_bypass(db, {**common, 'id': row.id}, 'simulation',
+                                       '模拟模式未调用审核模型，仅完成本地组包与额度演练',
+                                       counted=False, package=package, existing=row)
+        # 入队由调用方在事务提交后触发，避免工作线程读到未提交记录。
+        return self.review_summary(row)
+
+    def enqueue(self, review_id):
+        self.jobs.put(review_id)
+
+    def _finish_bypass(self, db, common, code, reason, counted, package, existing=None):
+        row = existing
+        data = {**common, 'status': 'bypass', 'counted': bool(counted),
+                'bypass': code, 'reason': reason, 'issues': [], 'package': package,
+                'finished_at': now_iso()}
+        if row is not None:
+            self.db.change(row, {**row.data, **data}, 'bypass')
+        else:
+            row = self.db.add(db, REVIEW_KIND, data, 'bypass',
+                              parent=common.get('identity'))
+        if common.get('document_id'):
+            doc = db.get(Entity, common['document_id'])
+            if doc is not None:
+                self._publish_text(db, doc, 'bypass', row.id, common['stage'], reason)
+        elif common.get('prompt_id'):
+            prompt = db.get(Entity, common['prompt_id'])
+            if prompt is not None:
+                self._publish_prompt(db, prompt, 'bypass', row.id, common['stage'], reason)
+        return {**self.review_summary(row), 'bypass': code, 'reason': reason}
+
+    def _publish_stage(self, db, candidate, stage, row):
+        data = {**candidate['row'].data, 'stage_review': {
+            'review_id': row.id, 'stage': stage, 'status': 'reviewing',
+            'fingerprint': row.data.get('fingerprint'),
+            'attempt': row.data.get('attempt'), 'updated_at': now_iso()}}
+        self.db.change(candidate['row'], data, candidate['row'].status)
+        if candidate['kind'] == 'prompt':
+            self._publish_prompt(db, candidate['row'], 'reviewing', row.id, stage, '')
+
+    @staticmethod
+    def _publish_text(db, doc, status, review_id, stage, reason=''):
+        data = {**doc.data, 'stage_review': {
+            'review_id': review_id, 'stage': stage, 'status': status,
+            'reason': reason, 'updated_at': now_iso()}}
+        if status in ('passed', 'bypass'):
+            data['submitted_stage'] = stage
+            data['submitted_at'] = now_iso()
+        Database.change(doc, data, doc.status)
+
+    @staticmethod
+    def _publish_prompt(db, prompt, status, review_id, stage, reason=''):
+        data = {**prompt.data, 'stage_review': {
+            'review_id': review_id, 'stage': stage, 'status': status,
+            'reason': reason, 'updated_at': now_iso()}}
+        Database.change(prompt, data, prompt.status)
+
+    def review_summary(self, row):
+        data = row.data
+        return {'id': row.id, 'work_key': data.get('work_key'),
+                'stage': data.get('stage'), 'stage_label': STAGE_LABELS.get(data.get('stage')),
+                'project_id': data.get('project_id'), 'episode_id': data.get('episode_id'),
+                'document_id': data.get('document_id'),
+                'prompt_id': data.get('prompt_id'),
+                'status': data.get('status') or row.status,
+                'attempt': data.get('attempt'), 'counted': bool(data.get('counted')),
+                'issues': list(data.get('issues') or []),
+                'bypass': data.get('bypass') or '', 'reason': data.get('reason') or '',
+                'error': data.get('error') or '',
+                'measure': data.get('measure'), 'usage': data.get('usage'),
+                'model': data.get('model'),
+                'fingerprint': data.get('fingerprint'),
+                'created_at': data.get('created_at') or '',
+                'finished_at': data.get('finished_at') or '',
+                'stale': data.get('status') == 'stale'}
+
+    def list_reviews(self, db, payload):
+        rows = [row for row in self.db.list(db, REVIEW_KIND) if row.status != 'deleted']
+        for key in ('project_id', 'episode_id', 'stage', 'document_id', 'prompt_id'):
+            if payload.get(key):
+                rows = [row for row in rows if row.data.get(key) == payload[key]]
+        rows.sort(key=lambda row: row.created, reverse=True)
+        return [self.review_summary(row) for row in rows]
+
+    def detail(self, db, review_id):
+        row = db.get(Entity, review_id)
+        if row is None or row.kind != REVIEW_KIND:
+            raise DramaError('NOT_FOUND', '审核记录不存在', 404)
+        result = self.review_summary(row)
+        package = row.data.get('package') or {}
+        result['package_preview'] = {
+            'candidate': self.preview_item(package.get('candidate') or {}),
+            'upstream': [self.preview_item(item) for item in package.get('upstream') or []],
+            'required': [self.preview_item(item) for item in package.get('required') or []],
+            'reads': [self.preview_item(item) for item in package.get('reads') or []],
+            'attachments': [self.preview_item(item)
+                            for item in package.get('attachments') or []],
+        }
+        return result
+
+    # ------------------------------------------------------------ 审核执行
+    def run(self, review_id):
+        with self.db.transaction() as db:
+            row = db.get(Entity, review_id)
+            if row is None or row.data.get('status') != 'queued':
+                return None
+            self.db.change(row, {**row.data, 'status': 'reviewing',
+                                 'started_at': now_iso()}, 'reviewing')
+            data = dict(row.data)
+        package = data.get('package') or {}
+        rules = [item for item in package.get('required') or []
+                 if item.get('kind') == 'rule']
+        frozen = data.get('model') or {}
+        # 提交时已冻结服务、模型、地址和参数；配置变化不改写进行中的审核。
+        with self.db.transaction() as db:
+            row = db.get(Entity, review_id)
+            key_ref = frozen.get('key_ref')
+            try:
+                key = self.service.vault.get(key_ref) if key_ref else ''
+            except Exception:
+                key = ''
+            if not (frozen.get('provider') and frozen.get('endpoint')
+                    and frozen.get('model') and key):
+                return self._finish_bypass(db, dict(row.data), 'model_error',
+                                           '审核模型配置在提交后不可用，按既有政策放行',
+                                           counted=True, package=package, existing=row)
+            resolved = {
+                'provider': frozen.get('provider'),
+                'endpoint': frozen.get('endpoint'),
+                'model': frozen.get('model'),
+                'key': key,
+            }
+            params = dict(frozen.get('params') or {})
+        if self.reviewer is not None:
+            try:
+                result = self.reviewer.review(package)
+            except Exception as exc:
+                result = {'bypass': 'model_error', 'reasons': [str(exc) or '审核调用失败']}
+        else:
+            llm = LLMServices(self.service)
+            client = llm.client_for({**resolved, 'params': params},
+                                    session_id=data.get('session_id'))
+            system, user = self._messages(package, rules)
+            try:
+                answer = client.chat(system, user, temperature=0.2)
+                result = parse_review_output(answer['content'])
+                result['raw'] = answer['content']
+                result['finish_reason'] = answer.get('finish_reason')
+                result['usage'] = answer.get('usage') or {}
+            except LLMError as exc:
+                code = 'timeout' if exc.code == 'LLM_TIMEOUT' else 'model_error'
+                result = {'bypass': code, 'reasons': [exc.message]}
+            except ReviewBypass as exc:
+                result = {'bypass': exc.code, 'reasons': [exc.reason]}
+        with self.db.transaction() as db:
+            row = db.get(Entity, review_id)
+            if row is None or row.data.get('status') != 'reviewing':
+                return None
+            data = {**row.data}
+            usage = result.get('usage') or {}
+            if usage:
+                data['usage'] = usage
+            if result.get('bypass'):
+                data.update({'status': 'bypass', 'bypass': result['bypass'],
+                             'reason': '；'.join(result.get('reasons') or []) or '审核异常，按既有政策放行',
+                             'issues': [], 'finished_at': now_iso()})
+                status = 'bypass'
+            else:
+                issues = result.get('issues') or []
+                passed = review_passed(issues)
+                data.update({'status': 'passed' if passed else 'failed',
+                             'issues': issues, 'bypass': '',
+                             'reason': '' if passed else '；'.join(
+                                 [review_issue_text(item) for item in issues]),
+                             'finished_at': now_iso()})
+                status = data['status']
+            stale = self._stale_reason(db, data)
+            if stale and status in ('passed', 'failed'):
+                data.update({'status': 'stale', 'reason': stale})
+                status = 'stale'
+            if data.get('document_id'):
+                doc = db.get(Entity, data['document_id'])
+                if doc is not None:
+                    self._publish_text(db, doc, status, row.id, data.get('stage'),
+                                       data.get('reason') or '')
+            if data.get('prompt_id'):
+                prompt = db.get(Entity, data['prompt_id'])
+                if prompt is not None:
+                    self._publish_prompt(db, prompt, status, row.id, data.get('stage'),
+                                         data.get('reason') or '')
+            self.db.change(row, data, status)
+            if usage:
+                model = data.get('model') or {}
+                self.usage_log.write({
+                    'time': now_iso(), 'event': 'stage_review.usage',
+                    'review_id': row.id, 'stage': data.get('stage'),
+                    'project_id': data.get('project_id'),
+                    'episode_id': data.get('episode_id'),
+                    'document_id': data.get('document_id'),
+                    'model': model.get('model'), 'provider': model.get('provider'),
+                    **usage,
+                })
+            return self.review_summary(row)
+
+    def _stale_reason(self, db, data):
+        package = data.get('package') or {}
+        candidate = package.get('candidate') or {}
+        if data.get('document_id'):
+            doc = db.get(Entity, data['document_id'])
+            if doc is None or doc.status == 'deleted':
+                return '待审文档已删除，审核结果作废'
+            if int(doc.data.get('revision') or 0) != int(candidate.get('revision') or 0):
+                return '审核期间候选正文已变化，本次结果作废，请重新提交'
+        if data.get('prompt_id'):
+            prompt = db.get(Entity, data['prompt_id'])
+            if prompt is None or prompt.status == 'deleted':
+                return '待审提示词已删除，审核结果作废'
+            if int(prompt.data.get('revision') or 0) != int(candidate.get('revision') or 0):
+                return '审核期间提示词已变化，本次结果作废，请重新提交'
+        for item in package.get('required') or []:
+            if item.get('kind') not in ('rule', 'skill'):
+                continue
+            row = db.get(Entity, item.get('id'))
+            if row is None or row.status == 'deleted':
+                return '审核期间适用规则发生变化，本次结果作废'
+            if int(row.data.get('revision') or 1) != int(item.get('revision') or 1):
+                return '审核期间适用规则版本变化，本次结果作废'
+        for item in package.get('upstream') or []:
+            if item.get('kind') != 'document' or not item.get('id'):
+                continue
+            row = db.get(Entity, item['id'])
+            if row is None or row.status == 'deleted':
+                return '审核期间上游文档已删除，本次结果作废'
+            if int(row.data.get('revision') or 0) != int(item.get('revision') or 0):
+                return '审核期间上游文档已变化，本次结果作废'
+        return ''
+
+    def _messages(self, package, rules):
+        return self.build_messages(package, rules)
+
+    @staticmethod
+    def build_messages(package, rules):
+        system = (
+            '你是短剧创作的阶段审核员。只依据本次资料包中提供的规则、原文、上游与候选全文检查，'
+            '不要求也无法自行检索。资料缺失或版本冲突时报告证据边界，不猜缺失内容。'
+            '只输出 JSON，不要输出思考过程或代码块围栏。\n'
+            '输出格式：{"issues": []}。有问题时每个独立问题列一项：'
+            '{"segment": "位置", "location": "字段或句子", "severity": "P1", '
+            '"problem": "具体矛盾或所违反规则", "fix": "最小必要修改"}。\n'
+            'severity 只能是 P0、P1、P2；P0/P1 为不通过，P2 达到 3 条也不通过，少于 3 条提示但通过。'
+            '同一根因只列一项；不确定 P1/P2 时按 P2。\n\n审核规则：\n'
+        )
+        if rules:
+            system += '\n\n'.join('### %s\n%s' % (item.get('title') or '',
+                                                  item.get('content') or '')
+                                  for item in rules)
+        else:
+            system += '（本次未提供检查规则，只报告有明确依据的问题。）'
+        skills = [item for item in package.get('required') or []
+                  if item.get('kind') == 'skill']
+        if skills:
+            system += '\n\n技能资料（仅作为字段与写法依据）：'
+            for skill in skills:
+                system += '\n## %s\n' % (skill.get('title') or '')
+                for entry in skill.get('files') or []:
+                    system += '\n### %s\n%s\n' % (entry.get('name') or '',
+                                                  entry.get('content') or '')
+        user = json.dumps(package, ensure_ascii=False)
+        return system, user
+
+
+def create_router(service, reviews):
+    """REST 入口复用同一个审核服务实例，保证队列与通知一致。"""
+    from fastapi import APIRouter
+
+    api = APIRouter(prefix='/api/drama')
+
+    @api.post('/stage-reviews/prepare')
+    def prepare_stage_review(payload: dict):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': reviews.prepare(db, payload)}
+
+    @api.post('/stage-reviews/submit')
+    def submit_stage_review(payload: dict):
+        with service.db.transaction() as db:
+            result = reviews.submit(db, payload)
+        if result.get('status') == 'queued':
+            reviews.enqueue(result.get('id'))
+        return {'ok': True, 'data': result}
+
+    @api.get('/stage-reviews')
+    def list_stage_reviews(project_id: str | None = None,
+                           episode_id: str | None = None,
+                           stage: str | None = None,
+                           document_id: str | None = None,
+                           prompt_id: str | None = None):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': reviews.list_reviews(db, {
+                'project_id': project_id, 'episode_id': episode_id, 'stage': stage,
+                'document_id': document_id, 'prompt_id': prompt_id})}
+
+    @api.get('/stage-reviews/{review_id}')
+    def stage_review_detail(review_id: str):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': reviews.detail(db, review_id)}
+
+    return api

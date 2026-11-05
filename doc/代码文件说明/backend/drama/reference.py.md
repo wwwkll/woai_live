@@ -1,4 +1,4 @@
-﻿﻿﻿# reference.py - 抓取 B 站字幕并维护参考库任务与总结
+﻿﻿﻿﻿# reference.py - 抓取 B 站字幕并维护参考库任务与总结
 
 代码路径：`backend/drama/reference.py`。适用业务版本：v1.1。状态：已实现；真实登录态和 B 站接口变化待验证。
 

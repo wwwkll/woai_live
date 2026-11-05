@@ -48,16 +48,20 @@ def test_mcp_creates_and_edits_skill_rule(client):
     created = ok(client, 'write', {
         'action': 'create_knowledge_item', 'rules_token': token,
         'kind': 'rule', 'type': 'skill', 'skill_id': 'mcp-skill',
-        'title': 'MCP技能', 'body': '# MCP技能\n\n第一版', 'scope': [], 'tasks': []})
+        'title': 'MCP技能', 'body': '# MCP技能\n\n第一版', 'scope': [], 'tasks': [],
+        'files': [{'name': 'references/a.md', 'content': '附件第一版'}]})
     assert created['type'] == 'skill' and created['skill_id'] == 'mcp-skill'
-    assert '第一版' in ok(client, 'skill', {'skill_id': 'mcp-skill'})['content']
+    detail = ok(client, 'skill', {'skill_id': 'mcp-skill'})
+    assert '第一版' in detail['content'] and '附件第一版' in detail['content']
 
     edited = ok(client, 'write', {
         'action': 'edit_knowledge_item', 'rules_token': token,
         'knowledge_id': created['id'], 'version': created['version'],
-        'revision': created['revision'], 'body': '# MCP技能\n\n第二版'})
+        'revision': created['revision'], 'body': '# MCP技能\n\n第二版',
+        'files': [{'name': 'references/a.md', 'content': '附件第二版'}]})
     assert edited['revision'] == created['revision'] + 1
-    assert '第二版' in ok(client, 'skill', {'skill_id': 'mcp-skill'})['content']
+    detail = ok(client, 'skill', {'skill_id': 'mcp-skill'})
+    assert '第二版' in detail['content'] and '附件第二版' in detail['content']
 
     duplicate = call(client, 'write', {
         'action': 'create_knowledge_item', 'rules_token': token,
@@ -154,6 +158,86 @@ def test_task_rules_and_delivery_check(client):
         'rule_tokens': [read_rule_token(client, prompt_rule['id'])],
         'segment_id': segment['id'], 'pid': 'A', 'prompt': '提示词'})
     assert prompt['pid'] == 'A'
+
+
+def test_delete_actions_do_not_require_rule_tokens(client):
+    """删除分镜段和提示词不受创作前必读门控，只有新增和修改才需要凭证。"""
+    skill_token = rules_token(client)
+    project = ok(client, 'write', {'action': 'create_project', 'name': '删除免读规则剧'})
+    episode = ok(client, 'write', {'action': 'create_episode',
+                                   'project_id': project['id'], 'no': 1})
+    segment_rule = create_rule(client, project['id'], '分镜要求与自然表演', ['转分镜'])
+    prompt_rule = create_rule(client, project['id'], '剧本转分镜提示词', ['写提示词'])
+
+    refused = call(client, 'write', {'action': 'create_segment',
+                                     'episode_id': episode['id'], 'no': 1})
+    assert refused['error']['code'] == 'RULES_NOT_READ'
+    segment = ok(client, 'write', {
+        'action': 'create_segment', 'episode_id': episode['id'], 'no': 1,
+        'rule_tokens': [read_rule_token(client, segment_rule['id'])]})
+    prompt = ok(client, 'write', {
+        'action': 'create_prompt', 'rules_token': skill_token,
+        'rule_tokens': [read_rule_token(client, prompt_rule['id'])],
+        'segment_id': segment['id'], 'pid': 'A', 'prompt': '提示词'})
+
+    removed_prompt = ok(client, 'write', {'action': 'delete_prompt', 'prompt_id': prompt['id']})
+    assert removed_prompt['status'] == 'deleted'
+    removed_segment = ok(client, 'write', {'action': 'delete_segment',
+                                           'segment_id': segment['id']})
+    assert removed_segment['status'] == 'deleted'
+
+
+def test_batch_delete_segments_prompts_and_videos(client):
+    """批量删除是唯一支持批量的写入动作；单条失败不影响其他项。"""
+    from backend.database import Entity
+
+    token = rules_token(client)
+    project = ok(client, 'write', {'action': 'create_project', 'name': '批量删除剧'})
+    episode = ok(client, 'write', {'action': 'create_episode',
+                                   'project_id': project['id'], 'no': 1})
+    segments = ok(client, 'write', {
+        'action': 'create_segments', 'episode_id': episode['id'],
+        'segments': [{'duration': 3, 'intro': 'S%d' % index} for index in range(3)]})['items']
+    prompts = [ok(client, 'write', {
+        'action': 'create_prompt', 'rules_token': token,
+        'segment_id': segment['id'], 'pid': 'A', 'prompt': '提示词'}) for segment in segments]
+
+    selected = ok(client, 'write', {'action': 'select_prompt',
+                                    'segment_id': segments[0]['id'], 'pid': 'A'})['prompt']
+    with client.service.db.transaction() as db:
+        row = db.get(Entity, prompts[1]['id'])
+        client.service.db.change(row, {
+            **row.data,
+            'videos': [{'stage': 'pass2', 'asset_id': 'video-asset',
+                        'media_key': 'k', 'checksum': 'c', 'size': 1}],
+            'video_asset_id': 'video-asset', 'video_status': 'completed'})
+
+    videos = ok(client, 'write', {'action': 'delete_prompt_videos',
+                                  'prompt_ids': [prompts[1]['id'], prompts[2]['id']]})
+    assert videos['deleted'] == [prompts[1]['id']]
+    assert videos['skipped'][0]['id'] == prompts[2]['id']
+    assert videos['failed'] == []
+
+    refused = ok(client, 'write', {'action': 'delete_prompts',
+                                   'prompt_ids': [selected['id'], prompts[1]['id']]})
+    assert refused['deleted'] == [prompts[1]['id']]
+    assert refused['failed'][0]['id'] == selected['id']
+    assert refused['failed'][0]['code'] == 'REFERENCED'
+
+    forced = ok(client, 'write', {'action': 'delete_prompts',
+                                  'prompt_ids': [selected['id']], 'force': True})
+    assert forced['deleted'] == [selected['id']]
+
+    removed = ok(client, 'write', {'action': 'delete_segments',
+                                   'segment_ids': [item['id'] for item in segments],
+                                   'force': True})
+    assert removed['count'] == 3 and removed['failed'] == []
+    listed = ok(client, 'query', {'action': 'list', 'resource': 'segment',
+                                  'episode_id': episode['id']})
+    assert listed == []
+
+    missing = call(client, 'write', {'action': 'delete_segments'})
+    assert missing['isError'] and missing['error']['code'] == 'INVALID_ARGUMENT'
 
 
 def test_query_and_write_project_document(client):
@@ -264,6 +348,36 @@ def test_prompt_slots_versions_and_delete_actions(client):
                                 'reason': '测试'})['mode'] == 'IDLE'
 
 
+def test_select_prompt_accepts_prompt_id_and_pid(client):
+    token = rules_token(client)
+    project = ok(client, 'write', {'action': 'create_project', 'name': '选提示词剧'})
+    episode = ok(client, 'write', {'action': 'create_episode', 'project_id': project['id'], 'no': 1})
+    segment = ok(client, 'write', {'action': 'create_segment', 'episode_id': episode['id'],
+                                   'no': 1, 'duration': 5, 'intro': '第一段'})
+    first = ok(client, 'write', {'action': 'create_prompt', 'rules_token': token,
+                                 'segment_id': segment['id'], 'pid': 'A', 'prompt': '第一行'})
+    second = ok(client, 'write', {'action': 'create_prompt', 'rules_token': token,
+                                  'segment_id': segment['id'], 'pid': 'B', 'prompt': '第二行'})
+
+    selected = ok(client, 'write', {'action': 'select_prompt', 'segment_id': segment['id'],
+                                    'prompt_id': second['id']})
+    assert selected['prompt']['id'] == second['id']
+    assert selected['segment']['selected_prompt_id'] == second['id']
+
+    selected = ok(client, 'write', {'action': 'select_prompt', 'segment_id': segment['id'],
+                                    'pid': 'A'})
+    assert selected['prompt']['id'] == first['id']
+
+    missing = call(client, 'write', {'action': 'select_prompt', 'segment_id': segment['id']})
+    assert missing['isError'] and missing['error']['code'] == 'INVALID_ARGUMENT'
+    mismatch = call(client, 'write', {'action': 'select_prompt', 'segment_id': segment['id'],
+                                      'prompt_id': first['id'], 'pid': 'B'})
+    assert mismatch['isError'] and mismatch['error']['code'] == 'INVALID_ARGUMENT'
+    foreign = call(client, 'write', {'action': 'select_prompt', 'segment_id': segment['id'],
+                                     'prompt_id': 'not-exist'})
+    assert foreign['isError'] and foreign['error']['code'] == 'NOT_FOUND'
+
+
 def test_reference_queue_and_clip_resources(client):
     token = rules_token(client)
     project = ok(client, 'write', {'action': 'create_project', 'name': '查询资源剧'})
@@ -308,7 +422,9 @@ def test_reference_queue_and_clip_resources(client):
 
 
 def test_tool_schema_matches_dispatch(client):
+    from backend.drama.mcp_api import TOKEN_TTL
     from backend.drama.mcp_stdio import QUERY_SCHEMA, WRITE_SCHEMA
+    assert TOKEN_TTL == 2400
     resources = QUERY_SCHEMA['properties']['resource']['enum']
     assert 'workflow' not in resources and 'workflow_revision' not in resources
     assert 'prompt_revision' in resources
@@ -321,6 +437,182 @@ def test_tool_schema_matches_dispatch(client):
             'delete_workflow_profile'} <= set(actions)
     assert 'file_path' in WRITE_SCHEMA['properties']
     assert 'batch_generation' not in actions and 'second_pass' not in actions
+
+
+def test_write_schema_accepts_single_segment_fields(client):
+    """单条新建分镜段、提示词的顶层字段不能被工具 schema 挡回。"""
+    from backend.drama.mcp_stdio import WRITE_SCHEMA
+
+    assert WRITE_SCHEMA.get('additionalProperties') is not False
+    fields = {'no', 'duration', 'intro', 'storyboard', 'dialogue', 'prompt', 'draft', 'files'}
+    assert fields <= set(WRITE_SCHEMA['properties'])
+
+
+def test_asset_request_can_be_project_level(client):
+    project = ok(client, 'write', {'action': 'create_project', 'name': '项目级需求剧'})
+    role = ok(client, 'write', {'action': 'create_role', 'project_id': project['id'],
+                                'name': '男主', 'desc': '海边青年'})
+    request = ok(client, 'write', {
+        'action': 'create_asset_request', 'project_id': project['id'],
+        'slot': 'Picture 1', 'type': '人物参考',
+        'cat1': '角色定妆', 'owner': role['name'],
+        'gen_prompt': '海边白衬衫男主半身正面，自然光',
+        'need': '缺少男主海边定妆图', 'desc': '半身正面，白衬衫，自然光'})
+    assert request['project_id'] == project['id'] and request['segment_ids'] == []
+    assert request['parent'] == project['id']
+    assert request['asset']['status'] == 'pending'
+    assert request['gen_prompt'].startswith('海边白衬衫')
+    listed = ok(client, 'query', {'action': 'list', 'resource': 'asset_request',
+                                  'project_id': project['id']})
+    assert [item['id'] for item in listed] == [request['id']]
+    assert listed[0]['asset']['id'] == request['asset']['id']
+
+    missing = call(client, 'write', {
+        'action': 'create_asset_request', 'project_id': project['id'],
+        'slot': 'Picture 1', 'type': '人物参考',
+        'cat1': '角色定妆', 'owner': role['name'],
+        'need': '缺图', 'desc': '缺图'})
+    assert missing['error']['code'] == 'INVALID_ARGUMENT'
+    assert '生成提示词' in missing['error']['message']
+
+
+def test_asset_request_query_and_delete(client):
+    token = rules_token(client)
+    project = ok(client, 'write', {'action': 'create_project', 'name': '需求查询剧'})
+    role = ok(client, 'write', {'action': 'create_role', 'project_id': project['id'],
+                                'name': '女主', 'desc': '测试'})
+    request = ok(client, 'write', {
+        'action': 'create_asset_request', 'rules_token': token,
+        'project_id': project['id'], 'slot': 'Picture 1', 'type': '人物参考',
+        'cat1': '角色定妆', 'owner': role['name'], 'gen_prompt': '测试定妆图',
+        'need': '缺定妆图', 'desc': '正面半身'})
+    pending = ok(client, 'query', {'action': 'list', 'resource': 'asset_request',
+                                   'project_id': project['id'], 'status': 'pending'})
+    assert [item['id'] for item in pending] == [request['id']]
+    detail = ok(client, 'query', {'action': 'detail', 'resource': 'asset_request',
+                                  'request_id': request['id']})
+    assert detail['asset']['id'] == request['asset']['id']
+    removed = ok(client, 'write', {'action': 'delete_asset_request',
+                                   'rules_token': token, 'request_id': request['id']})
+    assert removed['status'] == 'deleted'
+    assert ok(client, 'query', {'action': 'list', 'resource': 'asset_request',
+                                'project_id': project['id']}) == []
+    gone = call(client, 'query', {'action': 'detail', 'resource': 'asset_request',
+                                  'request_id': request['id']})
+    assert gone['error']['code'] == 'NOT_FOUND'
+
+
+def test_p0_role_refs_prompt_slots_and_request_update(client):
+    token = rules_token(client)
+    project = ok(client, 'write', {'action': 'create_project', 'name': 'P0能力剧'})
+    episode = ok(client, 'write', {'action': 'create_episode',
+                                   'project_id': project['id'], 'no': 1})
+    segment = ok(client, 'write', {'action': 'create_segment',
+                                   'episode_id': episode['id'], 'no': 1})
+    role = ok(client, 'write', {'action': 'create_role', 'project_id': project['id'],
+                                'name': '男主', 'desc': '测试'})
+    asset = ok(client, 'write', {'action': 'create_asset', 'project_id': project['id'],
+                                 'type': '人物参考', 'name': '定妆', 'owner': role['name'],
+                                 'cat1': '角色定妆', 'desc': '正面'})
+    edited_role = ok(client, 'write', {
+        'action': 'edit_role', 'role_id': role['id'], 'version': role['version'],
+        'ref_images': [asset['id']], 'appearance': '白衬衫'})
+    assert edited_role['ref_images'] == [asset['id']]
+    role_detail = ok(client, 'query', {'action': 'detail', 'resource': 'role',
+                                       'role_id': role['id']})
+    assert role_detail['ref_assets'][0]['id'] == asset['id']
+
+    prompt = ok(client, 'write', {'action': 'create_prompt', 'rules_token': token,
+                                  'segment_id': segment['id'], 'pid': 'A', 'prompt': '提示词'})
+    edited_prompt = ok(client, 'write', {
+        'action': 'edit_prompt', 'rules_token': token, 'prompt_id': prompt['id'],
+        'version': prompt['version'], 'revision': prompt['revision'],
+        'refs': [asset['id']], 'slots': {'Picture 1': asset['id']}})
+    assert edited_prompt['slots']['ref_image_1'] == asset['id']
+    assert asset['id'] in edited_prompt['refs']
+
+    request = ok(client, 'write', {
+        'action': 'create_asset_request', 'project_id': project['id'],
+        'slot': 'Picture 1', 'type': '人物参考', 'cat1': '角色定妆',
+        'owner': role['name'], 'name': '旧名称', 'need': '缺图', 'desc': '旧说明',
+        'gen_prompt': '旧提示词'})
+    changed = ok(client, 'write', {
+        'action': 'update_asset_request', 'request_id': request['id'],
+        'version': request['version'], 'gen_prompt': '新提示词', 'desc': '新说明',
+        'priority': 'suggested', 'slot': 'Picture 2'})
+    assert changed['gen_prompt'] == '新提示词' and changed['desc'] == '新说明'
+    assert changed['priority'] == 'suggested' and changed['slot'] == 'Picture 2'
+    listed = ok(client, 'query', {'action': 'list', 'resource': 'asset_request',
+                                  'project_id': project['id']})
+    assert listed[0]['asset']['gen_prompt'] == '新提示词'
+
+    bad = call(client, 'write', {
+        'action': 'create_asset_request', 'project_id': project['id'],
+        'slot': 'Picture 9', 'type': '人物参考', 'cat1': '角色定妆',
+        'owner': role['name'], 'need': '缺图', 'desc': '缺图', 'gen_prompt': '测试'})
+    assert bad['error']['code'] == 'INVALID_ARGUMENT'
+    assert 'unknown slot' in bad['error']['message'] and 'Picture 1–4' in bad['error']['message']
+
+
+def test_p1_batch_document_body_audio_slot_and_replace(client, tmp_path):
+    from io import BytesIO
+
+    from PIL import Image
+
+    token = rules_token(client)
+    project = ok(client, 'write', {'action': 'create_project', 'name': 'P1批处理剧'})
+    episode = ok(client, 'write', {'action': 'create_episode',
+                                   'project_id': project['id'], 'no': 1})
+    batch = ok(client, 'write', {
+        'action': 'create_segments', 'episode_id': episode['id'],
+        'segments': [{'no': 1, 'duration': 5, 'intro': '第一段'},
+                     {'no': 2, 'duration': 6, 'intro': '第二段'}]})
+    assert batch['count'] == 2 and [item['no'] for item in batch['items']] == [1, 2]
+    prompts = ok(client, 'write', {
+        'action': 'create_prompts', 'rules_token': token,
+        'segment_id': batch['items'][0]['id'],
+        'prompts': [{'pid': 'A', 'prompt': '第一条'}, {'pid': 'B', 'prompt': '第二条'}]})
+    assert prompts['count'] == 2 and [item['pid'] for item in prompts['items']] == ['A', 'B']
+
+    document = ok(client, 'write', {
+        'action': 'create_document', 'rules_token': token,
+        'project_id': project['id'], 'type': 'character', 'title': '男主',
+        'body': '# 男主\n\n海边青年'})
+    assert document['chars'] > 0
+    assert ok(client, 'query', {'action': 'detail', 'resource': 'document',
+                                'document_id': document['id']})['draft'] == '# 男主\n\n海边青年'
+
+    audio = ok(client, 'write', {
+        'action': 'create_asset_request', 'project_id': project['id'],
+        'slot': 'Audio 9', 'type': '声音', 'cat1': '其他声音',
+        'need': '缺蝉鸣', 'desc': '夏夜蝉鸣'})
+    assert audio['slot'] == 'Audio 9'
+    summary = ok(client, 'query', {
+        'action': 'list', 'resource': 'asset_request', 'project_id': project['id'],
+        'summary': True, 'slot': 'Audio 9', 'status': 'pending'})
+    assert summary['total'] == 1 and summary['by_slot']['Audio 9'] == 1
+
+    role = ok(client, 'write', {'action': 'create_role', 'project_id': project['id'],
+                                'name': '男主', 'desc': '测试'})
+    request = ok(client, 'write', {
+        'action': 'create_asset_request', 'project_id': project['id'],
+        'slot': 'Picture 1', 'type': '人物参考', 'cat1': '角色定妆', 'owner': '男主',
+        'need': '缺定妆', 'desc': '正面', 'gen_prompt': '正面定妆'})
+    ok(client, 'write', {'action': 'edit_role', 'role_id': role['id'],
+                         'version': role['version'], 'ref_images': []})
+    buffer = BytesIO()
+    Image.new('RGB', (8, 8), (255, 255, 255)).save(buffer, 'PNG')
+    uploaded = client.post('/api/drama/asset-requests/%s/upload' % request['id'],
+                           files={'file': ('a.png', buffer.getvalue(), 'image/png')})
+    assert uploaded.status_code == 200, uploaded.text
+    asset_id = uploaded.json()['data']['asset_id']
+    path = tmp_path / '替换.png'
+    buffer = BytesIO()
+    Image.new('RGB', (8, 8), (0, 0, 0)).save(buffer, 'PNG')
+    path.write_bytes(buffer.getvalue())
+    replaced = ok(client, 'write', {'action': 'replace_asset_file',
+                                    'asset_id': asset_id, 'file_path': str(path)})
+    assert replaced['media_key'] and replaced['mime'] == 'image/png'
 
 
 def test_prompt_segment_and_asset_request(client):
@@ -342,7 +634,9 @@ def test_prompt_segment_and_asset_request(client):
                                  'cat1': '角色定妆', 'desc': '正面半身'})
     request = ok(client, 'write', {'action': 'create_asset_request', 'segment_id': segment['id'],
                                    'segment_ids': [segment['id']], 'prompt_ids': ['A'],
-                                   'slot': 'Picture 5', 'type': '人物参考',
+                                   'slot': 'Picture 4', 'type': '人物参考',
+                                   'cat1': '角色定妆', 'owner': role['name'],
+                                   'gen_prompt': '米小满正面半身定妆图',
                                    'need': '缺定妆图', 'desc': '正面半身'})
     bound = ok(client, 'write', {'action': 'bind_asset_to_request',
                                  'request_id': request['id'], 'asset_id': asset['id']})
@@ -357,6 +651,35 @@ def test_prompt_segment_and_asset_request(client):
 
     search = ok(client, 'query', {'action': 'search', 'project_id': project['id'], 'q': '定妆'})
     assert any(item['resource'] == 'asset_request' for item in search)
+
+
+def test_link_pending_asset_request_to_prompt(client):
+    token = rules_token(client)
+    project = ok(client, 'write', {'action': 'create_project', 'name': '链接需求剧'})
+    episode = ok(client, 'write', {'action': 'create_episode',
+                                   'project_id': project['id'], 'no': 1})
+    segment = ok(client, 'write', {'action': 'create_segment', 'episode_id': episode['id'],
+                                   'no': 1, 'duration': 5, 'intro': '第一段'})
+    prompt = ok(client, 'write', {'action': 'create_prompt', 'rules_token': token,
+                                  'segment_id': segment['id'], 'pid': 'A',
+                                  'intro': '开场', 'prompt': '第一行'})
+    role = ok(client, 'write', {'action': 'create_role', 'project_id': project['id'],
+                                'name': '米小满', 'desc': '测试角色'})
+    request = ok(client, 'write', {'action': 'create_asset_request',
+                                   'project_id': project['id'],
+                                   'type': '人物参考', 'cat1': '角色定妆',
+                                   'owner': role['name'], 'need': '缺定妆图',
+                                   'desc': '正面半身', 'gen_prompt': '正面半身定妆图'})
+    assert request['slot'] == ''
+    linked = ok(client, 'write', {'action': 'link_asset_request', 'rules_token': token,
+                                  'request_id': request['id'], 'prompt_id': prompt['id'],
+                                  'slot': 'Picture 2'})
+    assert linked['request']['slot'] == 'Picture 2'
+    assert linked['prompt']['slots']['ref_image_2'] == request['asset']['id']
+    assert linked['prompt']['warnings'][0]['code'] == 'ASSET_WITHOUT_FILE'
+    refreshed = ok(client, 'query', {'action': 'detail', 'resource': 'prompt',
+                                     'prompt_id': prompt['id']})
+    assert refreshed['slots']['ref_image_2'] == request['asset']['id']
 
 
 def test_knowledge_read_modes_and_asset_catalog_filter(client):
@@ -390,8 +713,10 @@ def test_knowledge_read_modes_and_asset_catalog_filter(client):
     chapters = ok(client, 'write', {'action': 'create_knowledge_item', 'rules_token': token,
                                     'kind': 'rule', 'title': '章节规则', 'read': 'chapters',
                                     'body': '# 第一章\n内容甲\n# 第二章\n内容乙'})
-    assert ok(client, 'query', {'action': 'detail', 'resource': 'knowledge_item',
-                                'knowledge_id': full['id']})['body'] == '第一行\n第二行'
+    full_detail = ok(client, 'query', {'action': 'detail', 'resource': 'knowledge_item',
+                                       'knowledge_id': full['id']})
+    assert full_detail['body'] == '第一行\n第二行'
+    assert 'versions' not in full_detail and full_detail['version_count'] == 0
     short = ok(client, 'query', {'action': 'detail', 'resource': 'knowledge_item',
                                  'knowledge_id': summary['id']})
     assert short['body_truncated'] is True and short['body_length'] == 400
@@ -409,6 +734,9 @@ def test_knowledge_read_modes_and_asset_catalog_filter(client):
     second = ok(client, 'write', {'action': 'edit_knowledge_item', 'rules_token': token,
                                   'knowledge_id': full['id'], 'version': first['version'],
                                   'revision': first['revision'], 'body': '改二', 'save': True})
+    current = ok(client, 'query', {'action': 'detail', 'resource': 'knowledge_item',
+                                   'knowledge_id': full['id']})
+    assert 'versions' not in current and current['version_count'] == 2
     history = ok(client, 'query', {'action': 'list', 'resource': 'knowledge_revision',
                                    'knowledge_id': full['id']})
     assert [item['v'] for item in history['revisions']] == [1, 2]
@@ -566,3 +894,231 @@ def test_upload_markdown_prompt_knowledge_and_reference(client, tmp_path):
                                    'knowledge_id': subtitle.id, 'v': 1})
     assert history['body'] == '旧字幕一\n旧字幕二'
     assert [item['text'] for item in history['segments']] == ['旧字幕一', '旧字幕二']
+
+
+def test_document_write_accepts_id_and_line_operations(client):
+    token = rules_token(client)
+    project = ok(client, 'write', {'action': 'create_project', 'name': '文档行编辑剧'})
+    episode = ok(client, 'write', {'action': 'create_episode',
+                                   'project_id': project['id'], 'no': 1})
+    document = ok(client, 'write', {
+        'action': 'create_document', 'rules_token': token,
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'type': 'storyboard', 'title': '第01集 · 分镜稿',
+        'draft': '第一行\n第二行'})
+    appended = ok(client, 'write', {
+        'action': 'edit_document', 'rules_token': token, 'id': document['id'],
+        'revision': document['revision'], 'operation': 'append_lines',
+        'lines': ['§11 结尾']})
+    assert appended['changed_lines'] == [3]
+    inserted = ok(client, 'write', {
+        'action': 'edit_document', 'rules_token': token, 'id': document['id'],
+        'revision': appended['revision'], 'operation': 'insert_lines',
+        'anchor_line': 1, 'position': 'after', 'expected_anchor': '第一行',
+        'lines': ['插入行']})
+    assert inserted['changed_lines'] == [2]
+    detail = ok(client, 'query', {'action': 'detail', 'resource': 'document',
+                                  'document_id': document['id']})
+    assert detail['draft'] == '第一行\n插入行\n第二行\n§11 结尾'
+
+    saved = ok(client, 'write', {'action': 'save_document', 'rules_token': token,
+                                 'id': document['id'], 'version': inserted['version']})
+    assert saved['version_no'] == 1
+
+    missing = call(client, 'write', {
+        'action': 'edit_document', 'rules_token': token, 'revision': 1,
+        'operation': 'append_lines', 'lines': ['无编号']})
+    assert missing['error']['code'] == 'INVALID_ARGUMENT'
+    assert missing['error']['field'] == 'document_id'
+    assert missing['error']['reason'] == '不能为空'
+
+
+def test_mcp_segment_order_actions(client):
+    project = ok(client, 'write', {'action': 'create_project', 'name': '分镜排序剧'})
+    episode = ok(client, 'write', {'action': 'create_episode',
+                                   'project_id': project['id'], 'no': 1})
+    batch = ok(client, 'write', {
+        'action': 'create_segments', 'episode_id': episode['id'],
+        'segments': [{'no': 1, 'intro': 'S01'}, {'no': 2, 'intro': 'S02'},
+                     {'no': 3, 'intro': 'S03'}]})
+    ids = [item['id'] for item in batch['items']]
+
+    reordered = ok(client, 'write', {
+        'action': 'reorder_segments', 'episode_id': episode['id'],
+        'ordered_ids': ids[::-1], 'expected_version': episode['version']})
+    assert [item['new_order'] for item in reordered['order_changed']] == [1, 3]
+    listed = ok(client, 'query', {'action': 'list', 'resource': 'segment',
+                                  'episode_id': episode['id']})
+    assert [item['id'] for item in listed] == ids[::-1]
+    assert [item['order'] for item in listed] == [1, 2, 3]
+    by_no = ok(client, 'query', {'action': 'list', 'resource': 'segment',
+                                 'episode_id': episode['id'], 'sort': 'no'})
+    assert [item['no'] for item in by_no] == [1, 2, 3]
+
+    moved = ok(client, 'write', {'action': 'move_segment', 'segment_id': ids[0],
+                                 'to_index': 1})
+    assert moved['order_changed']
+    listed = ok(client, 'query', {'action': 'list', 'resource': 'segment',
+                                  'episode_id': episode['id']})
+    assert [item['id'] for item in listed] == [ids[0], ids[2], ids[1]]
+    inserted = ok(client, 'write', {
+        'action': 'create_segment', 'episode_id': episode['id'], 'no': 4,
+        'intro': 'S04', 'position': {'after': ids[2]}})
+    assert inserted['order'] == 3
+
+    missing = call(client, 'write', {
+        'action': 'reorder_segments', 'episode_id': episode['id'],
+        'ordered_ids': ids[:-1]})
+    assert missing['error']['code'] == 'VALIDATION_FAILED'
+    assert set(missing['error']['missing']) == {ids[-1], inserted['id']}
+
+    bad = call(client, 'write', {'action': 'move_segment', 'segment_id': ids[0],
+                                 'to_index': 99})
+    assert bad['error']['code'] == 'INVALID_ARGUMENT'
+    assert bad['error']['field'] == 'to_index'
+
+
+def test_batch_minimal_examples_and_delete_cascade(client):
+    token = rules_token(client)
+    project = ok(client, 'write', {'action': 'create_project', 'name': '批量示例剧'})
+    episode = ok(client, 'write', {'action': 'create_episode',
+                                   'project_id': project['id'], 'no': 1})
+    role = ok(client, 'write', {'action': 'create_role', 'project_id': project['id'],
+                                'name': '示例角色', 'desc': '测试'})
+    asset = ok(client, 'write', {'action': 'create_asset', 'project_id': project['id'],
+                                 'type': '人物参考', 'name': '定妆', 'owner': role['name'],
+                                 'cat1': '角色定妆', 'desc': '正面'})
+    batch = ok(client, 'write', {
+        'action': 'create_segments', 'episode_id': episode['id'],
+        'segments': [{'no': 1, 'duration': 5, 'intro': 'S01 空镜',
+                      'storyboard': '树冠叶隙，光斑落向地面', 'dialogue': '',
+                      'refs': [asset['id']]}]})
+    segment = batch['items'][0]
+    assert segment['order'] == 1 and segment['duration'] == 5
+
+    prompts = ok(client, 'write', {
+        'action': 'create_prompts', 'rules_token': token, 'segment_id': segment['id'],
+        'prompts': [{'pid': 'A', 'intro': '四秒空镜', 'prompt': '完整提示词正文',
+                     'refs': [asset['id']], 'slots': {'Picture 1': asset['id']}}]})
+    prompt = prompts['items'][0]
+    assert prompt['slots']['ref_image_1'] == asset['id']
+    assert asset['id'] in prompt['refs']
+
+    refused = call(client, 'write', {'action': 'delete_segment', 'segment_id': segment['id']})
+    assert refused['error']['code'] == 'REFERENCED'
+    removed = ok(client, 'write', {'action': 'delete_segment', 'segment_id': segment['id'],
+                                   'force': True})
+    assert removed['prompts'] == 1
+    assert ok(client, 'query', {'action': 'list', 'resource': 'prompt',
+                                'segment_id': segment['id']}) == []
+
+
+def test_project_scoped_segment_and_prompt_queries(client):
+    token = rules_token(client)
+    first = ok(client, 'write', {'action': 'create_project', 'name': '项目甲'})
+    first_episode = ok(client, 'write', {'action': 'create_episode',
+                                         'project_id': first['id'], 'no': 1})
+    first_segment = ok(client, 'write', {
+        'action': 'create_segment', 'episode_id': first_episode['id'], 'no': 1,
+        'intro': '甲的分镜'})
+    first_prompt = ok(client, 'write', {
+        'action': 'create_prompt', 'rules_token': token, 'segment_id': first_segment['id'],
+        'pid': 'A', 'prompt': '甲的提示词'})
+
+    second = ok(client, 'write', {'action': 'create_project', 'name': '项目乙'})
+    second_episode = ok(client, 'write', {'action': 'create_episode',
+                                          'project_id': second['id'], 'no': 1})
+    second_segment = ok(client, 'write', {
+        'action': 'create_segment', 'episode_id': second_episode['id'], 'no': 1,
+        'intro': '乙的分镜'})
+    ok(client, 'write', {'action': 'create_prompt', 'rules_token': token,
+                         'segment_id': second_segment['id'], 'pid': 'A',
+                         'prompt': '乙的提示词'})
+
+    segments = ok(client, 'query', {'action': 'list', 'resource': 'segment',
+                                    'project_id': first['id']})
+    assert [item['id'] for item in segments] == [first_segment['id']]
+    assert segments[0]['project_id'] == first['id']
+    assert segments[0]['episode_id'] == first_episode['id']
+    assert segments[0]['order'] == 1
+
+    prompts = ok(client, 'query', {'action': 'list', 'resource': 'prompt',
+                                   'project_id': first['id']})
+    assert [item['id'] for item in prompts] == [first_prompt['id']]
+    assert prompts[0]['project_id'] == first['id']
+    assert prompts[0]['segment_id'] == first_segment['id']
+    by_episode = ok(client, 'query', {'action': 'list', 'resource': 'prompt',
+                                      'episode_id': second_episode['id']})
+    assert len(by_episode) == 1
+    assert by_episode[0]['segment_id'] == second_segment['id']
+    assert by_episode[0]['project_id'] == second['id']
+
+    empty = ok(client, 'write', {'action': 'create_project', 'name': '空项目'})
+    assert ok(client, 'query', {'action': 'list', 'resource': 'segment',
+                                'project_id': empty['id']}) == []
+    assert ok(client, 'query', {'action': 'list', 'resource': 'prompt',
+                                'project_id': empty['id']}) == []
+
+    missing_scope = call(client, 'query', {'action': 'list', 'resource': 'segment'})
+    assert missing_scope['isError']
+    assert missing_scope['error']['field'] == 'episode_id'
+    missing_context = call(client, 'query', {'action': 'context'})
+    assert missing_context['error']['field'] == 'project_id'
+
+
+def test_p2_duration_dialogue_and_asset_warning(client):
+    token = rules_token(client)
+    project = ok(client, 'write', {'action': 'create_project', 'name': 'P2校验剧'})
+    episode = ok(client, 'write', {'action': 'create_episode',
+                                   'project_id': project['id'], 'no': 1})
+
+    bad_duration = call(client, 'write', {
+        'action': 'create_segment', 'episode_id': episode['id'], 'no': 1, 'duration': 11})
+    assert bad_duration['error']['code'] == 'INVALID_ARGUMENT'
+    assert bad_duration['error']['field'] == 'duration'
+    assert bad_duration['error']['allowed_values'] == list(range(1, 11))
+    assert bad_duration['error']['reason'] == '必须是 1～10 的整数秒'
+
+    float_duration = call(client, 'write', {
+        'action': 'create_segment', 'episode_id': episode['id'], 'no': 1, 'duration': 2.5})
+    assert float_duration['error']['field'] == 'duration'
+
+    ok(client, 'write', {
+        'action': 'create_document', 'rules_token': token,
+        'project_id': project['id'], 'episode_id': episode['id'], 'type': 'script',
+        'title': '第01集', 'draft': '旁白：海风吹过\n米小满：今天真热'})
+    segment = ok(client, 'write', {
+        'action': 'create_segment', 'episode_id': episode['id'], 'no': 1,
+        'duration': 5, 'dialogue': '旁白：海风吹过'})
+    assert segment['duration'] == 5
+
+    mismatch = call(client, 'write', {
+        'action': 'update_segment', 'segment_id': segment['id'],
+        'version': segment['version'], 'dialogue': '米小满：今天好冷'})
+    assert mismatch['error']['code'] == 'VALIDATION_FAILED'
+    assert mismatch['error']['field'] == 'dialogue'
+    assert '米小满：今天好冷' in mismatch['error']['message']
+    updated = ok(client, 'write', {
+        'action': 'update_segment', 'segment_id': segment['id'],
+        'version': segment['version'], 'dialogue': '米小满：今天真热'})
+    assert updated['dialogue'] == '米小满：今天真热'
+
+    ok(client, 'write', {'action': 'create_role', 'project_id': project['id'],
+                         'name': '米小满', 'desc': '测试'})
+    request = ok(client, 'write', {
+        'action': 'create_asset_request', 'project_id': project['id'],
+        'slot': 'Picture 1', 'type': '人物参考', 'cat1': '角色定妆',
+        'owner': '米小满', 'need': '缺定妆', 'desc': '正面', 'gen_prompt': '正面定妆'})
+    prompt = ok(client, 'write', {
+        'action': 'create_prompt', 'rules_token': token, 'segment_id': segment['id'],
+        'pid': 'A', 'prompt': '参考占位素材', 'refs': [request['asset']['id']]})
+    assert prompt['warnings'] == [{
+        'code': 'ASSET_WITHOUT_FILE', 'asset_id': request['asset']['id'],
+        'field': 'refs', 'reason': '素材还没有文件', 'allowed_values': []}]
+
+    bad_slot = call(client, 'write', {
+        'action': 'create_prompt', 'rules_token': token, 'segment_id': segment['id'],
+        'pid': 'B', 'prompt': '槽位越界', 'slots': {'Picture 5': request['asset']['id']}})
+    assert bad_slot['error']['code'] == 'INVALID_ARGUMENT'
+    assert bad_slot['error']['field'] == 'slot'
+    assert bad_slot['error']['allowed_values'][0] == 'Picture 1'

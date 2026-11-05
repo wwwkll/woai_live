@@ -36,8 +36,13 @@ from .drama.api import create_router as drama_router
 from .drama.mcp_api import create_router as drama_mcp_router
 from .drama.queue import DramaQueue, create_router as drama_queue_router
 from .drama.reference import ReferenceWorker, create_router as drama_reference_router
+from .drama.review import PromptReviewService
+from .drama.stage_review import StageReviewService, create_router as drama_stage_review_router
+from .drama.sound import create_router as drama_sound_router
+from .drama import rules as drama_rules
 from .drama.export import create_router as drama_export_router
 from .drama.service import DramaError
+from .llm_services import LLMServices, create_router as llm_router
 
 
 def create_app(config=None, background=True):
@@ -48,6 +53,9 @@ def create_app(config=None, background=True):
     comfy_queue = ComfyQueue(service, planning)
     drama_queue = DramaQueue(service)
     drama_reference = ReferenceWorker(service)
+    prompt_review = PromptReviewService(service, drama_queue)
+    stage_reviews = StageReviewService(service)
+    llm_services = LLMServices(service)
     # 队列线程订阅会话变化：直播开始/结束时立即让路或恢复，不靠定时查库。
     # 会话变化时要求队列下一轮完整刷新，而不是只做ComfyUI远端对账。
     service.wake_hooks.add(comfy_queue.notify_change)
@@ -60,10 +68,15 @@ def create_app(config=None, background=True):
     @asynccontextmanager
     async def lifespan(app):
         service.initialize()
+        with service.db.transaction() as db:
+            llm_services.migrate_legacy(db)
+            drama_rules.migrate(service.db, db)
         planning.initialize()
         comfy_queue.initialize(background=background)
         drama_queue.initialize(background=background)
         drama_reference.initialize(background=background)
+        prompt_review.initialize(background=background)
+        stage_reviews.initialize(background=background)
         diagnostics = Diagnostics(project_path(config['logging']['root']), config['logging'])
         app.state.diagnostics = diagnostics
         diagnostics.cleanup()
@@ -147,6 +160,8 @@ def create_app(config=None, background=True):
             await asyncio.to_thread(comfy_queue.shutdown)
             await asyncio.to_thread(drama_queue.shutdown)
             await asyncio.to_thread(drama_reference.shutdown)
+            await asyncio.to_thread(stage_reviews.shutdown)
+            await asyncio.to_thread(prompt_review.shutdown)
             await asyncio.to_thread(planning.shutdown)
             await asyncio.to_thread(live_inputs.shutdown)
             if task:
@@ -167,20 +182,26 @@ def create_app(config=None, background=True):
     app.state.planning = planning
     app.state.comfy_queue = comfy_queue
     app.state.drama_queue = drama_queue
+    app.state.prompt_review = prompt_review
+    app.state.stage_reviews = stage_reviews
     app.state.drama_reference = drama_reference
     app.include_router(comfy_router(comfy_queue))
     app.include_router(drama_router(service))
+    app.include_router(llm_router(service))
     app.include_router(drama_queue_router(drama_queue))
     app.include_router(drama_reference_router(drama_reference, service))
     app.include_router(drama_export_router(service))
-    app.include_router(drama_mcp_router(service, drama_queue, drama_reference))
+    app.include_router(drama_stage_review_router(service, stage_reviews))
+    app.include_router(drama_sound_router(service))
+    app.include_router(drama_mcp_router(service, drama_queue, drama_reference, prompt_review,
+                                        stage_reviews))
     from .mcp_api import create_mcp_router
     app.include_router(create_mcp_router(service, planning, comfy_queue))
 
     @app.exception_handler(DramaError)
     async def drama_error_handler(request, exc):
-        return JSONResponse(status_code=exc.status,
-                            content={'ok': False, 'error': {'code': exc.code, 'message': exc.message}})
+        error = {'code': exc.code, 'message': exc.message, **exc.details()}
+        return JSONResponse(status_code=exc.status, content={'ok': False, 'error': error})
     app.state.token = token
     app.state.runtime_error = None
     app.state.workbench_launcher = WorkbenchLauncher(ROOT)

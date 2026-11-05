@@ -39,6 +39,13 @@ def validate(config):
     planning_timeout = config['models']['llm'].get('planning_timeout_seconds', 120)
     if type(planning_timeout) is not int or not 30 <= planning_timeout <= 600:
         raise ValueError('models.llm.planning_timeout_seconds须为30～600秒的整数')
+    drama = config.setdefault('drama', {})
+    source_limit = drama.setdefault('source_max_chars', 2000000)
+    if type(source_limit) is not int or not 100000 <= source_limit <= 50000000:
+        raise ValueError('drama.source_max_chars须为100000～50000000的整数')
+    package_bytes = drama.setdefault('review_package_bytes', 1200000)
+    if type(package_bytes) is not int or not 100000 <= package_bytes <= 20000000:
+        raise ValueError('drama.review_package_bytes须为100000～20000000的整数')
     counts={'imports':('max_batch_files','concurrency'),'scheduler':('candidate_limit','prepare_slots','render_ahead'),
             'logging':('queue_capacity',),'app':('port',),
             'media':('width','height','video_slots','audio_slots','fps_num','fps_den','sample_rate','channels',

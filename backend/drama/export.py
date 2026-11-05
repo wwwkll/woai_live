@@ -17,7 +17,7 @@ from ..config import project_path
 from ..database import Entity
 from .. import media
 from . import jianying
-from .service import DramaError, alive, now_iso
+from .service import DramaError, alive, now_iso, ordered_segment_rows
 from .timeline import adopted_clips, build as build_timeline
 
 EXPORT_ROOT = Path('data') / 'drama' / 'exports'
@@ -66,7 +66,8 @@ def export_episode(service, episode_id, target='package', width=1920, height=108
         view = build_timeline(service, db, episode_id)
         # 当前 MiniMax 档案要求选中段都做二采；导出前列出仍未二采的段，不静默导出。
         unsecondpassed = []
-        for segment in alive(service.db.list(db, 'drama_segment', episode_id)):
+        segments, _ = ordered_segment_rows(service.db, db, episode_id)
+        for segment in segments:
             prompts = alive(service.db.list(db, 'drama_prompt', segment.id))
             prompt = next((x for x in prompts
                            if x.id == segment.data.get('selected_prompt_id')), None)

@@ -1,6 +1,7 @@
 """视频组、两层加权评分、消费计数与显式历史迁移回归。"""
 import importlib.util
 import random
+import shutil
 from pathlib import Path
 
 import pytest
@@ -307,8 +308,14 @@ def test_real_alembic_upgrade_is_repeatable_and_old_schema_backup_works(tmp_path
             assert connection.execute(sa.text('SELECT count(*) FROM video_groups')).scalar() == 1
     finally:
         engine.dispose()
-        archive.unlink(missing_ok=True)
-        database_path.unlink(missing_ok=True)
+        # 先移出受保护的项目目录，再在系统临时目录删除，避免删除进入回收站。
+        for path in (archive, database_path):
+            try:
+                target = tmp_path / path.name
+                shutil.move(str(path), str(target))
+                target.unlink(missing_ok=True)
+            except OSError:
+                path.unlink(missing_ok=True)
 
 
 def test_batch_group_edit_updates_selected_groups_members_and_description(client):

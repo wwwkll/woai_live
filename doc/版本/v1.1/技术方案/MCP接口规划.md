@@ -1,6 +1,6 @@
 # v1.1 短剧 MCP 接口规划
 
-适用版本：v1.1。状态：核心资源、提示词槽位与历史版本、软删除、知识条目版本/删除、生成队列、参考库、工作流档案、运行模式、通用导出包、集时间线与剪映草稿已实现；批量生成和批量二采按确认不写进工具描述；时间线换片/采用和工程导出的 MCP 动作、Premiere 工程尚未实现。新增 `upload_document`：按本机 `.md` 文件路径整篇替换文档、提示词、知识条目或参考库正文，替换前内容自动存成历史版本。依据：[v1.1 业务需求](../业务需求/业务需求.md)、直播素材策划 MCP 的现有实现。
+适用版本：v1.1。状态：核心资源、提示词槽位与历史版本、软删除、知识条目版本/删除、生成队列、最后检查、参考库、工作流档案、运行模式、通用导出包、集时间线与剪映草稿已实现；MCP 生成只提供单条提交，不提供批量生成，批量二采仍不写进工具描述；时间线换片/采用和工程导出的 MCP 动作、Premiere 工程尚未实现。新增 `upload_document`：按本机 `.md` 文件路径整篇替换文档、提示词、知识条目或参考库正文，替换前内容自动存成历史版本。依据：[v1.1 业务需求](../业务需求/业务需求.md)、直播素材策划 MCP 的现有实现。
 
 当前实现范围（2026-11-01）：
 
@@ -24,7 +24,7 @@
 
 | 工具 | 作用 |
 | --- | --- |
-| `skill` | 读取规则库中 `type=skill` 的条目。不传技能返回清单；传技能返回主体与全部子文件，并签发 20 分钟规则凭证。 |
+| `skill` | 读取规则库中 `type=skill` 的条目。不传技能返回清单；传技能返回主体与全部子文件，并签发 40 分钟规则凭证，有效期内可重复使用。 |
 | `query_drama` | 只读查询。覆盖项目、剧本、分镜、提示词、角色、素材、规则、参考库、队列和剪辑映射。 |
 | `write_drama` | 写入。覆盖项目、剧本、分镜、提示词、角色、素材、规则、参考库、生成、二采和外部剪辑动作。 |
 
@@ -37,9 +37,9 @@
 | 参数 | 说明 |
 | --- | --- |
 | `action` | `scopes`、`context`、`list`、`detail`、`search`、`grep`、`tree` |
-| `resource` | `project`、`episode`、`script`、`segment`、`prompt`、`role`、`asset`、`rule`、`reference_source`、`reference_episode`、`reference_doc`、`queue_job`、`edit_clip` |
-| `project_id` | 除 `scopes` 和 `grep` 外必填；参考库全局资源可只传 `project_id` 做绑定过滤 |
-| `episode_id` / `segment_id` / `prompt_id` | 按资源选填 |
+| `resource` | `project`、`episode`、`script`、`segment`、`prompt`、`prompt_review`、`role`、`asset`、`rule`、`reference_source`、`reference_episode`、`reference_doc`、`queue_job`、`edit_clip` |
+| `project_id` | 按资源用于定位或过滤；分镜列表可用 `episode_id` 或 `project_id`，提示词列表可用 `segment_id`、`episode_id` 或 `project_id` |
+| `episode_id` / `segment_id` / `prompt_id` / `review_id` | 按资源选填；`review_id` 用于读取单条最后检查记录 |
 | `ids` | 批量读取，单次最多 50 个 |
 | `filters` | 按资源定义，见下表 |
 | `detail_options` | 控制是否返回完整正文、字幕时间轴、来源引用等 |
@@ -60,14 +60,15 @@
 | `episode` | 集号、标题、时长、分镜段数、已选数、状态 | 分集概览、分镜段摘要、时间线状态 | 状态、关键词 |
 | `document` | 文档类型、标题、当前草稿、已保存版本数 | 当前草稿正文、版本列表、关联集 | 类型、状态、关键词 |
 | `document_revision` | 版本号、保存时间、摘要 | 只读正文、差异摘要 | 文档、版本 |
-| `segment` | 段号、时长、提示词数、选中提示词、状态 | 完整分镜描述、引用素材、提示词列表 | 集、状态、关键词 |
-| `prompt` | 提示词编号、状态、视频状态、是否选中 | 完整原始提示词、Picture/Audio 引用、视频结果 | 段、状态、关键词 |
+| `segment` | 顺序、段号、时长、提示词数、选中提示词、状态 | 完整分镜描述、引用素材、提示词列表 | 集、状态、关键词；支持 `sort=order\|no` |
+| `prompt` | 提示词编号、状态、视频状态、是否选中、最后检查状态 | 完整原始提示词、Picture/Audio 引用、视频结果 | 段、状态、关键词 |
+| `prompt_review` | 最后检查状态、第几次、问题摘要、超时放行原因 | 单条审核记录详情和 P0/P1/P2 问题项 | 提示词、审核编号 |
 | `prompt_revision` | 版本号、保存时间、提示词编号 | 只读正文、引用和槽位 | 提示词、版本 |
 | `asset_request` | 需求说明、目标槽位、用途段/提示词、优先级、状态 | 素材描述、上传结果、应用的提示词版本、共享段 | 项目、段、提示词、状态 |
 | `role` | 角色名、类型、关联数字人、参考图数、声音 | 人设、外观、参考图清单、引用素材 | 类型、关键词 |
 | `pose` | 姿态名、所属角色、参考图数、使用段数 | 姿态说明、参考图、关联段 | 角色、关键词 |
-| `asset` | 名称、类型、一级分类、所属、引用次数 | 说明、归属、分类、引用关系、关联角色 | 类型、一级分类、所属、关键词 |
-| `knowledge_item` | 类型（规则/参考资料）、标题、适用范围、绑定项目 | 正文、来源引用、适用任务、历史版本 | 类型、项目、任务、关键词 |
+| `asset` | 名称、类型、一级分类、所属、引用次数、是否有文件、`preview_url` | 说明、归属、分类、引用关系、关联角色、`file_url` / `preview_url` 和 `media`（大小、图片宽高或音频时长/采样率/声道） | 类型、一级分类、所属、关键词 |
+| `knowledge_item` | 类型（规则/参考资料）、标题、适用范围、绑定项目 | 当前正文、来源引用、适用任务、版本数量 | 类型、项目、任务、关键词 |
 | `knowledge_revision` | 版本号、保存时间、标题 | 只读正文、范围、任务、读取方式和优先级 | 知识条目、版本 |
 | `reference_source` | 平台、UP 主/合集/单集、作品数 | 来源详情、作品列表 | 类型、关键词 |
 | `reference_episode` | 标题、UP 主、时长、字幕段数、拆解状态 | 字幕时间轴、全文、总结文档列表 | 来源、是否有字幕、是否已拆解 |
@@ -77,12 +78,16 @@
 | `workflow` | 段/提示词、档案、版本、校验状态 | 节点、参数、引用槽位、输出、原始 JSON（可选） | 段、提示词、档案、校验状态 |
 | `workflow_revision` | 版本号、保存时间、校验状态 | 只读节点/参数快照 | 工作流、版本 |
 
-`document` 的类型包括：`script`（剧本）、`storyboard`（分镜稿）、`setting`（人设）、`world`（世界观/背景）、`character_visual`（角色视觉设定）、`plot_plan`（剧情规划）、`operations`（运营）、`decision`（决策记录）、`research`（调研）。草稿和历史版本由文档状态与版本表达，不单独建类型。
+`document` 的类型包括：`script`（剧本）、`storyboard`（分镜稿）、`setting`（人设）、`character`（角色人设）、`world`（世界观/背景）、`character_visual`（角色视觉设定）、`plot_plan`（剧情规划）、`operations`（运营）、`decision`（决策记录）、`research`（调研）。`create_document` 可直接传 `body` 落正文，不需要再调一次编辑。草稿和历史版本由文档状态与版本表达，不单独建类型。
 
 ### 3.3 action 行为
 
 - `scopes`：返回项目清单和每个项目的集数、段数、状态。
-- `context`：返回项目或分集的上下文，供外部 Agent 开始工作前读取；不返回全量正文。
+- `context`：返回项目或分集的上下文，供外部 Agent 开始工作前读取；不返回全量正文。必须带 `project_id`，缺失返回 `INVALID_ARGUMENT` 并指向该字段。
+- `tree`：必须带 `project_id`，缺失返回 `INVALID_ARGUMENT`。
+- 分镜列表：带 `episode_id` 读一集；只带 `project_id` 时跨该项目的全部集读取，每条返回 `episode_id`、`episode_no`、`project_id` 和 `order`；两者都不带返回 `INVALID_ARGUMENT`，不再含糊地报 `NOT_FOUND`。
+- 提示词列表：带 `segment_id` 读一段；带 `episode_id` 读一集；带 `project_id` 读项目下全部集的提示词；每条返回 `project_id`、`episode_id`、`segment_id`、`segment_order` 和 `segment_no`，避免跨项目混在一起时无法判断归属。
+- 项目详情和项目列表的集数、分镜数按实际数据库统计；没有集的项目返回空数组和 0。
 - `list`：分页列表，只返回摘要，不返回长正文。
 - `detail`：按编号返回完整对象；`detail_options` 控制是否带正文、字幕时间轴、来源引用、历史版本。
 - `search`：在当前项目内跨资源搜索标题和正文摘要，返回类型、编号、标题和片段；用于文档很多时先定位。
@@ -91,7 +96,7 @@
 
 ### 3.4 统一约定
 
-- 列表只返回摘要；正文、字幕全文、来源引用和历史版本只在详情返回。
+- 列表只返回摘要；正文、字幕全文和来源引用在详情返回；知识条目的历史版本正文只通过 `knowledge_revision` 详情读取，普通详情只返回当前正文和版本数量。
 - 单次结果最多 128KiB；超限返回 `RESULT_TOO_LARGE`，提示缩小范围或改用 `ids`。
 - 单次请求体最多 256KiB。
 - `upload_document` 的 `.md` 文件最多 200KB，解码后正文最多 50000 字；超限返回 `PAYLOAD_TOO_LARGE`。该动作只回摘要，不回传正文或历史正文。
@@ -105,18 +110,23 @@
 | 参数 | 说明 |
 | --- | --- |
 | `action` | 见 4.2 |
-| `project_id` / `episode_id` / `segment_id` / `prompt_id` / `document_id` / `rule_id` / `role_id` / `asset_id` / `reference_doc_id` | 按动作选填 |
+| `project_id` / `episode_id` / `segment_id` / `prompt_id` / `document_id` / `rule_id` / `role_id` / `asset_id` / `reference_doc_id` | 按动作选填；编辑、保存、归档或恢复文档时，查询结果里的 `id` 可直接代替 `document_id` |
 | `expected_version` | 对象版本；更新和删除必填 |
 | `expected_revision` | 文本修订号；编辑正文和提示词必填 |
 | `rules_token` | 写剧本、提示词或规则正文时必须携带，来自 `skill` 详情 |
-| `rule_tokens` | 写剧本、转分镜、写提示词时提交该任务全部创作前必读规则的逐条凭证，来自规则详情 |
+| `rule_tokens` | 写剧本、转分镜、写提示词等新增和修改动作提交该任务全部创作前必读规则的逐条凭证，来自规则详情；删除分镜段、提示词不需要 |
+| `segment_ids` | 批量删除分镜段用，最多 100 个；也可用于按段提交生成 |
+| `prompt_ids` | 批量删除提示词或其生成视频用，最多 100 个 |
 | `idempotency_key` | 写动作幂等键 |
 | `dry_run` | 只校验并返回差异，不落库 |
 | `operation` | `replace_line`、`replace_text`、`insert_lines`、`delete_lines`、`append_lines`、`replace_all` |
 | `line_no` / `line_count` | 目标行号和行数 |
 | `expected_line` / `expected_lines` / `expected_anchor` | 期望行内容，用于冲突检测 |
-| `anchor_line` / `position` | 插入锚点和 before/after |
+| `anchor_line` | 文档行级插入的锚点行号 |
+| `position` | 文档行插入时为 `before` / `after`；`create_segment` 时为 `{after|before|index}` 插入位置 |
 | `lines` | 插入内容，1～20 行 |
+| `ordered_ids` | `reorder_segments` 用：本集全部分镜段的新顺序 |
+| `to_index` | `move_segment` 目标位置，从 1 开始 |
 | `old_text` / `new_text` / `occurrence` | 行内替换 |
 | `content` | 新建对象正文，或显式整篇替换时的正文 |
 | `file_path` | `upload_document` 读取的本机 `.md` 路径；只读，支持绝对路径，不写文件 |
@@ -137,14 +147,20 @@
 - `upload_document`：读取本机 `.md` 整篇替换文档、提示词或知识条目正文，替换前内容存成历史版本
 - `archive_document`：把当前文档移入历史稿，不删除版本
 - `restore_document_revision`：把指定历史版本恢复为当前草稿，生成新的修订
-- `edit_document` 只改当前草稿；`save_document` 把草稿保存成新的历史版本
+- `edit_document` 只改当前草稿；`save_document` 把草稿保存成新的历史版本。编辑、保存、归档或恢复文档时，`id` 和 `document_id` 等价；两者都没给返回 `INVALID_ARGUMENT`，并指出 `document_id` 不能为空，不再含糊地报对象不存在。
 
 **分镜与提示词**
 
-- `create_segment`、`update_segment`、`delete_segment`
+- `create_segment`、`create_segments`（一次提交 `segments` 数组批量新建）、`update_segment`、`delete_segment`；分镜段可带可选 `workflow_profile_id`，不传时绑定唯一的启用工作流档案，生成时未单独登记 v4 画布则使用档案模板
+- `reorder_segments`：`episode_id` + `ordered_ids` 全量重排；必须包含本集全部未删除分镜段且不重复，缺少、重复、其他集或已删除编号返回 `VALIDATION_FAILED`，错误带 `missing`、`duplicated`、`foreign`。成功返回 `{order_changed:[{id,old_order,new_order}],version}`。
+- `move_segment`：`segment_id` + `to_index`（从 1 开始）单段移动，其余段顺延；越界返回 `INVALID_ARGUMENT`，错误字段 `to_index`。
+- `create_segment` 的 `position` 三选一：`after` / `before` / `index`；缺省追加到末尾。定位段不存在返回 `NOT_FOUND`，不属于本集返回 `SCOPE_MISMATCH`。
+- 分镜段用 `order` 表示连续顺序（1..n），`no` 只作可选展示名；列表、时间线和生成候选都按 `order` 排列。删除段后自动压缩顺序并返回 `renumbered`。
+- `query_drama` 的 `resource=segment` 返回 `order`，支持 `sort=order|no`；默认按 `order`。
 - `set_segment_refs`：设置某段的引用素材列表，不改写提示词槽位
 - `set_segment_review_state`：标记待看、已看、已接受、需重做
-- `create_prompt`、`delete_prompt`、`select_prompt`
+- `create_prompt`、`create_prompts`（一次提交 `prompts` 数组批量新建）、`delete_prompt`、`delete_prompt_videos`、`select_prompt`
+- `delete_prompt_videos`：只删除该提示词已生成的视频，提示词保留并回到未生成状态；软删视频素材、解除提示词和分镜段的采用关系，不清理对象存储文件
 - `edit_prompt`
 - `set_prompt_slots`：直接设置提示词的 `ref_image_N` / `ref_audio_N` 槽位，旧状态进历史版本
 - `save_prompt_version`、`restore_prompt_revision`：保存和恢复提示词历史版本
@@ -153,7 +169,7 @@
 
 - `create_role`、`update_role`、`delete_role`
 - `create_pose`、`update_pose`、`delete_pose`、`bind_pose_refs`
-- `create_asset`、`update_asset`、`delete_asset`
+- `create_asset`、`update_asset`、`delete_asset`、`replace_asset_file`（按本机文件路径换图，素材编号和引用不变）
 - `set_asset_owner`、`set_asset_category`
 
 **知识库**
@@ -211,6 +227,12 @@
 - 行内文本多处匹配且未指定 `occurrence` 返回 `AMBIGUOUS_MATCH`。
 - `dry_run` 返回 `changed_line_numbers`、变化前后摘要和校验问题，不落库。
 - 每次修改生成新版本，保留历史；版本号在结果中返回。
+- 槽位只接受 `Picture 1`～`Picture 4` 和 `Audio 1`～`Audio 9`，也接受 `ref_image_N` / `ref_audio_N`；非法名称或超出范围返回 `INVALID_ARGUMENT`，信息为 `unknown slot "x"，允许 Picture 1–4 / Audio 1–9`。
+- `edit_prompt` 可直接写 `refs` 和 `slots`：`refs` 是素材编号数组，`slots` 是 `{槽位名: 素材编号}`；旧引用和槽位进入提示词历史版本。
+- `edit_role` 可直接写 `ref_images`（素材编号数组）、`appearance`、`costume`、`tags`、`voice_id` 等角色字段；参考图必须是本项目素材。
+- 分镜段 `duration` 只接受 1～10 的整数秒；非整数或越界返回 `INVALID_ARGUMENT`，带 `field=duration` 和允许值 1～10。
+- 台词必须逐句出现在本集剧本当前正文中；没有剧本时跳过校验，不一致返回 `VALIDATION_FAILED`，带 `field=dialogue` 和缺失句子摘要。
+- 新建或修改提示词时，引用的素材还没有文件会返回 `warnings`（`ASSET_WITHOUT_FILE`），写入仍然成功，便于调用方随后提素材需求。
 
 整篇上传 `upload_document`：
 
@@ -224,21 +246,85 @@
 
 ### 4.4 新建、删除和插入
 
-- `create_*` 接受完整 `payload`，用于新建项目、集、文档、分镜段、提示词、角色、素材、规则、参考文档。
+- `create_*` 接受完整 `payload`，用于新建项目、集、文档、分镜段、提示词、角色、素材、规则、参考文档。单条新建分镜段、提示词时，`duration`、`intro`、`storyboard`、`dialogue`、`no`、`prompt` 等字段直接放顶层，不需要改用批量入口；工具 schema 允许动作自带字段通过，业务校验仍由服务端执行。
 - `delete_*` 需要 `expected_version`，删除前检查引用；被引用对象返回 `REFERENCED` 和引用清单，不静默删除。
 - `create_prompt` 是给一个分镜段新增一段提示词；不执行重抽。
-- `select_prompt` 用于切换当前选中提示词；切换后旧视频保留，状态标记为未选中。
+- `select_prompt` 用于切换当前选中提示词；可用提示词对象编号 `prompt_id` 或提示词编号 `pid` 指定，二者同时传时必须一致；切换后旧视频保留，状态标记为未选中。
 - `bind_rule` 和 `bind_reference_doc` 只改绑定关系，不改正文。
+
+#### 4.4.1 批量新建最小调用
+
+`create_segments` 的最小可用形态（`duration` 为 1～10 整数秒；`no` 可省略；`refs` 是段级素材编号；参考槽位属于提示词，不在分镜段上）：
+
+```json
+{
+  "action": "create_segments",
+  "episode_id": "<episode_id>",
+  "rule_tokens": ["<转分镜「创作前必读」规则详情返回的 rule_token>"],
+  "segments": [
+    {"no": 1, "duration": 5, "intro": "S01 空镜", "storyboard": "树冠叶隙，光斑落向地面", "dialogue": "", "refs": []},
+    {"no": 2, "duration": 5, "intro": "S02 靠树看书", "storyboard": "夏海靠树干看书，不抬头", "position": {"after": "<上一段 segment_id>"}}
+  ]
+}
+```
+
+- `rule_tokens` 放在顶层数组；项目没有转分镜「创作前必读」规则时可以省略。`create_segments` 不要求 `rules_token`。
+- 每个数组项可省略字段：`duration` 默认 5，`no` 自动取当前最大值加一，`intro`、`storyboard`、`dialogue` 默认为空。
+- 有剧本时，`dialogue` 必须逐句出现在本集剧本当前正文里。
+- 数组任一条失败，整批回滚。
+
+`create_prompts` 的最小可用形态（`rules_token` 和 `rule_tokens` 都放顶层；后者按项目“写提示词”任务的实际规则决定是否必填）：
+
+```json
+{
+  "action": "create_prompts",
+  "rules_token": "<skill 详情返回的 rules_token>",
+  "rule_tokens": ["<写提示词「创作前必读」规则详情返回的 rule_token>"],
+  "segment_id": "<segment_id>",
+  "prompts": [
+    {"pid": "A", "intro": "四秒空镜", "prompt": "完整提示词正文", "refs": ["<素材编号>"],
+     "slots": {"Picture 1": "<图片素材编号>", "Audio 1": "<声音素材编号>"}},
+    {"pid": "B", "intro": "备选", "prompt": "第二条提示词正文"}
+  ]
+}
+```
+
+- `slots` 是提示词级引用槽位，键可写 `Picture 1` / `Audio 1`，也可写 `ref_image_1` / `ref_audio_1`；写入槽位的素材会自动补进 `refs`。
+- 素材必须属于当前项目；图片槽位只接受人物参考、场景、道具、姿态，声音槽位只接受声音素材。
+- `rules_token` 来自 `skill` 详情；每条 `rule_token` 来自对应规则详情，规则改版后旧凭证失效。
+- 数组任一条失败，整批回滚。
+
+`delete_segment` 的级联行为：
+
+- 不带 `force` 且该段还有提示词或生成视频时，返回 `REFERENCED`，不删除。
+- 带 `force` 时，先软删除该段下全部提示词，再从素材需求和时间线采用关系中移除该段，最后软删除分镜段；生成的视频素材和对象存储文件不删除。
+- 删除后自动压缩剩余段的 `order`，返回 `renumbered`。
+- 属于转分镜任务；删除动作不受“创作前必读”门控，不需要 `rule_tokens`。
+
+#### 4.4.2 批量删除
+
+本轮新增的批量能力只覆盖删除；已有的 `create_segments` / `create_prompts` 批量新建保留，单条修改仍逐条调用，查询按项目、集、分镜段或编号范围批量返回。
+
+- `delete_segments`：顶层传 `segment_ids` 数组，可选 `force`；`force` 统一作用于整批。
+- `delete_prompts`：顶层传 `prompt_ids` 数组，可选 `force`；`force` 统一作用于整批。
+- `delete_prompt_videos`：传 `prompt_ids` 数组时批量删除这些提示词的生成视频；仍可只传 `prompt_id` 删除单条。
+- 一次最多 100 个编号，重复编号自动去重；空数组或非字符串数组返回 `INVALID_ARGUMENT`。
+- 逐条执行，单条失败不影响其他项；返回 `deleted`（成功编号）、`skipped`（无需处理的编号及原因，例如提示词没有生成视频）、`failed`（失败编号、错误码和原因）和 `count`（成功条数）。
+- 批量删除不需要 `rules_token` 或 `rule_tokens`；不传 `force` 时，仍有提示词或视频的分镜段、当前选中或已有视频的提示词会进入 `failed`，错误码为 `REFERENCED`。
 
 ### 4.5 生成与二采
 
-- `submit_generation`：`segment_id`，可选 `prompt_id` 和 `stage`；只提交一条提示词，不接受重抽。实现为单个提示词入队。
-- `batch_generation`：`episode_id` + `prompt_ids`，只提交用户勾选且还没有视频的提示词。
+- `submit_generation`：传 `prompt_id` 即可，`segment_id` 可省略并由提示词归属自动定位；只传 `segment_id` 时使用该段当前选中提示词；有视频的提示词重复提交需带 `rerun`；可选 `stage`。只提交一条提示词，不接受重抽。MCP 不提供批量生成，批量生成只在页面使用。
+- 单条提交先进入“最后检查”，默认等待审核结论：`wait_seconds` 默认 300、最大 600；审核不通过直接返回问题项，通过自动进入生成队列，超时或传 `wait=false` 时返回 `reviewing`、`review_id` 和 `wait_timed_out`，之后用 `prompt_review` 查询。同一内容重复提交复用上次结果。返回带 `prompt_version`，修改提示词时使用最新版本。
+- 审核输入包含“最后检查”规则和项目适用 skill 的主文件与全部子文件；技能只作写法、字段和结构核对，不额外充当审核规则。
+- 同一提示词累计最多审核 2 次；第三次提交不同内容时跳过审核直接生成。未配置“最后检查”规则时不阻断，标记未配置审核后直接生成。
+- 审核模型连续 60 秒没有新 token、调用报错时按通过处理；输出不是合法 JSON、正文为空或思考耗尽输出上限时内部用非思考模式重试一次，仍不可解析才按通过，不消耗审核次数。
 - `second_pass`：`episode_id` + 可选 `segment_ids`，只提交当前选中且已完成一采的镜头。
 - `submit_refine`：当前 v4 画布一次提交同时产出节点 12 和 207；二采批次会记录 `stage=pass2`，但真实“只加载 latent 的二采”执行仍待目标机接入，OOM 时由平台内部降级重试。
 - 提交返回任务编号和状态；实际执行由短剧串行队列完成。
 - 直播运行期间提交返回 `LIVE_ACTIVE`，提示直播结束后重试。
 - `cancel_generation`、`pause_generation` 和 `query_drama` 的 `generation_queue` 资源用于查询和控制。
+- `query_drama` 的 `resource=prompt_review` 按 `prompt_id` 列出审核历史，或按 `review_id`/`id` 读取单条；提示词摘要和详情也带 `review` 状态、次数和原因。
 
 ### 4.6 外部剪辑动作
 
@@ -276,13 +362,17 @@
 
 大模型在写分镜或提示词时，可以主动提出缺素材。
 
-- `create_asset_request` 记录：需求说明、素材描述、目标槽位、用途段/提示词、优先级。
-- 同一素材被多个分镜段引用时，只建一条需求，`segment_ids` 填多个；上传一次后所有引用段共享。
-- `bind_asset_to_request` 只接收平台内已有素材编号，不接收文件或路径；上传仍由页面或本机完成。
-- 绑定后状态为“已上传待确认”；`apply_asset_request` 才写回提示词和工作流槽位，并生成新版本。
-- 应用后需求说明在页面隐藏，素材描述保留。
-- 槽位类型不匹配返回 `SLOT_TYPE_MISMATCH`；未上传就应用返回 `REQUEST_STATE_INVALID`。
-- 已有素材的槽位必须显式 `replace=true`，不静默覆盖。
+- `create_asset_request` 记录完整素材字段：所属项目、类型、一级分类、所属角色、素材名称、素材说明和生成提示词，并在同一事务里生成一条无文件的占位素材。可以挂在分镜段（传 `segment_id`），也可以只传 `project_id` 建项目级需求；`segment_ids` 和 `prompt_ids` 都可选。
+- `slot` 用面向人的 `Picture 1`～`Picture 4` 或 `Audio 1`～`Audio 2`，也接受 `ref_image_N` / `ref_audio_N`；`type` 取人物参考、场景、道具、声音，素材类型必须与槽位匹配。
+- 生成提示词 `gen_prompt` 对人物参考、场景、道具等非声音素材必填，声音选填；`name` 不传时用 `need`。
+- 占位素材只在素材库“需求”分类和项目详情“响应需求”里展示，不进入正式素材列表；响应成功后转为正式素材或合并到已有素材。
+- 同一素材被多个分镜段引用时，只建一条需求，`segment_ids` 填多个；响应一次后所有引用段共享。
+- 响应方式只有两种：上传一个 png/jpg/wav/mp3 文件（不超过 50MB），或选择一个已有素材。上传会补文件并把需求字段转为正式素材；同项目选已有素材只关联、不改原素材；跨项目会复制源素材文件到当前项目的占位素材，名称、分类、所属和说明仍以需求为准。
+- 响应后自动写入需求指定的提示词槽位；没有挂分镜段的需求只记录完成，不改提示词。已生成过视频的提示词只标记建议重跑。
+- 已有需求可用 `query_drama` 的 `resource=asset_request` 查询：按项目、分镜段、`status`、`slot`、`type`、`owner` 过滤；`summary=true` 时返回 `items`、`total` 和按状态/类型/槽位/所属的汇总，详情返回占位或已关联素材；默认不返回已删除需求。
+- 写入侧保留 `update_asset_request` 修改 `need`、`desc`、`gen_prompt`、`priority`、`slot`、`type`、`cat1`、`owner`、`name` 等字段；需求未响应时同步更新占位素材，已响应后不允许再改素材字段和槽位。`cancel_asset_request` 软取消需求；`delete_asset_request` 硬删除需求记录，未响应的占位素材一并删除，已响应的正式素材保留。
+- 旧接口 `bind_asset_to_request` / `apply_asset_request` / `replace_asset_request` 保留兼容，页面改用上传或选择已有素材的响应动作。
+- 槽位类型不匹配返回 `SLOT_TYPE_MISMATCH`；需求已完成再次响应返回 `REQUEST_STATE_INVALID`。
 - 已经生成过视频的段落只标记“建议重跑”，不自动删除或替换视频。
 
 ### 4.9 文档版本、历史与知识库
@@ -312,8 +402,8 @@
 
 ### 4.10 必读规则与交付检查
 
-- 读取普通规则详情时返回只对该规则和当前修订号有效的 `rule_token`，有效期 20 分钟。
-- 写剧本、转分镜、写提示词时，服务端按项目和适用任务列出全部“创作前必读”规则；请求必须提交这些规则的 `rule_tokens`，缺一条返回 `RULES_NOT_READ` 并列出标题。规则改版后旧凭证失效。
+- 读取普通规则详情时返回只对该规则和当前修订号有效的 `rule_token`，有效期 40 分钟，有效期内可重复使用。
+- 写剧本、转分镜、写提示词等新增和修改动作，服务端按项目和适用任务列出全部“创作前必读”规则；请求必须提交这些规则的 `rule_tokens`，缺一条返回 `RULES_NOT_READ` 并列出标题。规则改版后旧凭证失效。删除动作不要求规则凭证。
 - “按需参考”不参与写入门禁，但保留在规则列表和详情中供读取。
 - `save_document` 后按“文档编号 + 正文哈希”生成内容密钥，并读取该任务的“交付前检查”规则：新内容首次返回检查全文；同一内容再次保存只提示按之前文档检查；同一文档 30 分钟内提醒满 3 次后不再提醒。
 - 文档写操作只返回成功摘要（编号、修订号、版本、内容哈希、字数、行数、变更行号），不回传全文。
@@ -334,6 +424,15 @@
 ### 5.3 错误码
 
 沿用直播 MCP 的分类，并补充短剧专用：
+
+失败时 `error` 除 `code`、`message`、`retryable` 外，按情况附带 `field`、`reason` 和 `allowed_values`。`field` 指向需要修正的入参字段，`reason` 是可直接读的失败原因，`allowed_values` 给出允许值或范围；不适用时不返回这些键。示例：
+
+```json
+{"isError": true, "error": {"code": "INVALID_ARGUMENT",
+  "message": "duration 必须是 1～10 的整数秒", "retryable": false,
+  "field": "duration", "reason": "必须是 1～10 的整数秒",
+  "allowed_values": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]}}
+```
 
 | 代码 | 含义 |
 | --- | --- |
@@ -402,7 +501,7 @@
 | 每段绑定 Picture 1/2/3/4、Audio 1/2 | `set_prompt_slots` 写 `ref_image_N` / `ref_audio_N`；`set_segment_refs` 只维护段级引用列表 | 可 |
 | 写分镜/提示词时缺素材，提需求并等用户上传后回填 | `asset_request` + 创建、绑定、应用、换图、取消动作 | 可 |
 | 维护姿态状态和姿态参考图 | 姿态作为素材类型 `姿态` 管理和绑定；暂无独立 `pose` 资源 | 可（按素材类型） |
-| 生成一采、选中、二采 | `submit_generation` / `submit_refine`；批量生成和批量二采不写进工具描述 | 可（平台执行） |
+| 生成一采、选中、二采 | `submit_generation` / `submit_refine`；MCP 不提供批量生成，单条生成先走最后检查；批量二采不写进工具描述 | 可（平台执行） |
 | 生成/修改 30 段工作流 JSON、参数修改清单、全局参考清单 | `workflow_profile` 档案可增删改；每段实际工作流通过 `compile_workflow` / `validate_workflow` 校验 | 部分实现 |
 | 静态检查最终 JSON、验证结果 | `validate_workflow` 返回问题和变更参数；ZIP 由平台内部完成 | 可（打包不做命令级） |
 | 上传角色图、场景图、音频、视频 | 媒体文件仍不接收，只写元数据；文本 `.md` 可走 `upload_document` | 媒体只能页面/CLI，文本可上传 |

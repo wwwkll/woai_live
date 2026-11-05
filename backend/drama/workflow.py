@@ -44,9 +44,24 @@ def chunk_count(duration):
     raise WorkflowError('单段时长不能超过10秒')
 
 
-def load_workflow(segment, store, source_root=''):
-    """读取分镜段登记的工作流 JSON；优先对象存储，其次导入源目录。"""
+def profile_for(segment, profiles):
+    """选出分镜段使用的工作流档案；未单独绑定时使用唯一的启用档案。"""
+    profile_id = ((segment.data or {}).get('workflow_profile_id') or '').strip()
+    active = [row for row in profiles if row.status != 'deleted']
+    if profile_id:
+        for row in active:
+            if row.id == profile_id:
+                return row
+        raise WorkflowError('分镜段绑定的工作流档案不存在或已删除')
+    return active[0] if len(active) == 1 else None
+
+
+def load_workflow(segment, store, source_root='', profile=None):
+    """读取分镜段或工作流档案登记的工作流 JSON；优先对象存储，其次导入源目录。"""
     meta = (segment.data or {}).get('workflow') or {}
+    if not meta and profile is not None:
+        # 本机当前只维护一套一采二采画布：分镜段未逐段登记时使用档案里的模板。
+        meta = (profile.data or {}).get('workflow') or {}
     key = meta.get('media_key')
     if key:
         try:
@@ -56,10 +71,10 @@ def load_workflow(segment, store, source_root=''):
     else:
         source = meta.get('source_path') or ''
         if not source:
-            raise WorkflowError('分镜段没有登记可读的工作流 JSON')
+            raise WorkflowError('分镜段和工作流档案都没有登记可读的工作流 JSON')
         path = Path(source) if Path(source).is_absolute() else Path(source_root) / source
         if not path.is_file():
-            raise WorkflowError('分镜段没有登记可读的工作流 JSON')
+            raise WorkflowError('分镜段和工作流档案都没有登记可读的工作流 JSON')
         raw = path.read_bytes()
     try:
         workflow = json.loads(raw.decode('utf-8-sig'))

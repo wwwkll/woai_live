@@ -157,6 +157,11 @@ class Database:
         row.version += 1
         row.updated = time.time()
 
+    @staticmethod
+    def delete(db, row):
+        """物理删除实体；只用于明确要求硬删的需求记录和占位素材。"""
+        db.delete(row)
+
     def event(self, db, kind, data=None, session_id=None, task_id=None):
         self.initialize_events()
         event_id = uid()

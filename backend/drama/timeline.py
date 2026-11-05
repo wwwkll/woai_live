@@ -6,7 +6,7 @@
 import copy
 
 from ..database import Entity
-from .service import DramaError, alive
+from .service import DramaError, alive, ordered_segment_rows
 
 STAGES = ('pass1', 'pass2')
 
@@ -23,8 +23,8 @@ def _episode(db, episode_id):
 
 
 def _segments(service, db, episode_id):
-    rows = alive(service.db.list(db, 'drama_segment', episode_id))
-    return sorted(rows, key=lambda row: (row.data.get('no') or 0, row.id))
+    rows, _ = ordered_segment_rows(service.db, db, episode_id)
+    return rows
 
 
 def _selected_prompt(service, db, segment):
@@ -87,6 +87,7 @@ def build(service, db, episode_id):
         adopted = entry.get('adopted', chosen is not None)
         clips.append({
             'segment_id': segment.id, 'segment_no': segment.data.get('no'),
+            'segment_order': segment.data.get('order'),
             'duration': segment.data.get('duration'),
             'dialogue': segment.data.get('dialogue') or '',
             'intro': segment.data.get('intro') or '',
@@ -123,6 +124,12 @@ def _save(service, db, episode_id, clips):
                        parent=episode_id)
     else:
         service.db.change(row, data)
+    # 采用、换片或调序后，声音方案受影响片段标为待核对；无方案时不创建记录。
+    try:
+        from .sound import mark_timeline_changed
+        mark_timeline_changed(service, db, episode_id)
+    except Exception:
+        pass
 
 
 def _segment_entry(service, db, episode_id, segment_id):

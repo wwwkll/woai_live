@@ -70,11 +70,19 @@ def test_export_package_without_videos(client, tmp_path, monkeypatch):
 def test_job_context_snapshot_is_frozen(client):
     client.app.state.drama_queue.config['enabled'] = True
     project, episode, segment, prompt = base(client)
+    ok(client.put('/api/drama/projects/%s' % project['id'],
+                  json={'version': project['version'], 'style': '喜剧'}))
     rule = ok(client.post('/api/drama/knowledge', json={
         'kind': 'rule', 'title': '编剧要求', 'body': '旧规则',
         'tasks': ['写剧本'], 'read': 'full'}))
-    ok(client.post('/api/drama/projects/%s/bindings' % project['id'],
-                   json={'knowledge_id': rule['id']}))
+    category_rule = ok(client.post('/api/drama/knowledge', json={
+        'kind': 'rule', 'title': '喜剧规则', 'body': '喜剧正文',
+        'scope_mode': 'categories', 'categories': ['喜剧'],
+        'tasks': ['写剧本'], 'read': 'full'}))
+    other_rule = ok(client.post('/api/drama/knowledge', json={
+        'kind': 'rule', 'title': '文艺规则', 'body': '文艺正文',
+        'scope_mode': 'categories', 'categories': ['文艺'],
+        'tasks': ['写剧本'], 'read': 'full'}))
     document = ok(client.post('/api/drama/documents', json={
         'project_id': project['id'], 'type': 'setting', 'title': '人设',
         'draft': '旧人设'}))
@@ -83,7 +91,9 @@ def test_job_context_snapshot_is_frozen(client):
         from backend.database import Entity
         snapshot = db.get(Entity, job['id']).data['context_snapshot']
     assert snapshot['documents'][0]['id'] == document['id']
-    assert snapshot['knowledge'][0]['body'] == '旧规则'
+    titles = {item['title'] for item in snapshot['knowledge']}
+    assert '编剧要求' in titles and '喜剧规则' in titles
+    assert '文艺规则' not in titles
     assert snapshot['rule_set']['version']
     ok(client.put('/api/drama/knowledge/%s' % rule['id'],
                   json={'version': rule['version'], 'revision': rule['revision'],
@@ -91,7 +101,7 @@ def test_job_context_snapshot_is_frozen(client):
     with client.service.lock, client.service.db.transaction() as db:
         from backend.database import Entity
         frozen = db.get(Entity, job['id']).data['context_snapshot']
-    assert frozen['knowledge'][0]['body'] == '旧规则'
+    assert next(item for item in frozen['knowledge'] if item['id'] == rule['id'])['body'] == '旧规则'
     ok(client.post('/api/drama/queue/%s/cancel' % job['id']))
 
 

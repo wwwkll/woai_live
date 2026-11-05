@@ -1,0 +1,246 @@
+"""规则按项目“风格与题材”分类匹配，并处理旧项目范围迁移。
+
+分类键只做首尾空白清理后的整段比较；空值不是分类，也不是通用。规则显式区分
+通用、指定分类和迁移待确认。同一判断供页面、REST、MCP、技能、必读凭证和审核
+组包使用，避免只改选项而匹配仍走旧项目名单。
+"""
+from datetime import datetime, timedelta, timezone
+
+from ..database import Entity
+
+TZ = timezone(timedelta(hours=8))
+MODE_GENERAL = 'general'
+MODE_CATEGORIES = 'categories'
+MODE_PENDING = 'pending_migration'
+MODES = (MODE_GENERAL, MODE_CATEGORIES, MODE_PENDING)
+
+
+def now_iso():
+    return datetime.now(TZ).isoformat(timespec='seconds')
+
+
+def category_key(value):
+    """分类键：仅去首尾空白，保留内部空格、标点和大小写。"""
+    return str(value or '').strip()
+
+
+def project_category(project):
+    return category_key((project.data or {}).get('style'))
+
+
+def alive(rows):
+    return [row for row in rows if row.status != 'deleted']
+
+
+def project_maps(database, db):
+    rows = alive(database.list(db, 'drama_project'))
+    by_id = {row.id: row for row in rows}
+    by_name = {str(row.data.get('name') or ''): row for row in rows}
+    return by_id, by_name
+
+
+def category_catalog(database, db):
+    """按当前有效项目的风格与题材去重；同名项目共用同一分类。"""
+    groups = {}
+    for row in alive(database.list(db, 'drama_project')):
+        value = project_category(row)
+        if not value:
+            continue
+        item = groups.setdefault(value, {'value': value, 'projects': []})
+        item['projects'].append({'id': row.id, 'name': row.data.get('name') or row.id})
+    result = []
+    for item in groups.values():
+        item['count'] = len(item['projects'])
+        result.append(item)
+    result.sort(key=lambda item: (-item['count'], item['value']))
+    return result
+
+
+def normalize_categories(values):
+    result = []
+    for item in values or []:
+        key = category_key(item)
+        if key and key not in result:
+            result.append(key)
+    return result
+
+
+def scope_from_legacy(legacy, by_id, by_name):
+    """把旧项目范围转换为分类；任何异常项使整条规则待确认，不转通用。"""
+    values = [str(item) for item in (legacy or []) if str(item or '').strip()]
+    if not values or '通用' in values:
+        return {'mode': MODE_GENERAL, 'categories': [], 'legacy_scope': values,
+                'issues': []}
+    categories, issues = [], []
+    for item in values:
+        project = by_id.get(item) or by_name.get(item)
+        if project is None:
+            issues.append({'value': item, 'reason': '原关联项目不存在、已删除或无法识别'})
+            continue
+        key = project_category(project)
+        if not key:
+            issues.append({'value': item,
+                           'project_id': project.id,
+                           'project_name': project.data.get('name'),
+                           'reason': '原关联项目未填写风格与题材'})
+            continue
+        if key not in categories:
+            categories.append(key)
+    return {
+        'mode': MODE_PENDING if issues else MODE_CATEGORIES,
+        'categories': categories,
+        'legacy_scope': values,
+        'issues': issues,
+    }
+
+
+def resolve_scope(row, by_id, by_name):
+    """返回规则当前适用范围；旧数据没有新字段时按旧项目范围即时换算。"""
+    data = row.data or {}
+    mode = data.get('scope_mode')
+    if mode in MODES:
+        categories = normalize_categories(data.get('categories'))
+        if mode == MODE_GENERAL:
+            categories = []
+        return {
+            'mode': mode,
+            'categories': categories,
+            'legacy_scope': [str(item) for item in (data.get('legacy_scope')
+                                                    or data.get('scope') or [])],
+            'issues': list(data.get('migration_issues') or []),
+        }
+    return scope_from_legacy(data.get('scope'), by_id, by_name)
+
+
+def applies(row, project, by_id=None, by_name=None):
+    if project is None:
+        return False
+    scope = resolve_scope(row, by_id or {}, by_name or {})
+    if scope['mode'] == MODE_GENERAL:
+        return True
+    if scope['mode'] == MODE_CATEGORIES:
+        return project_category(project) in scope['categories']
+    # 待迁移确认：临时保留原项目读取范围，不扩大为通用，也不使用新绑定绕过。
+    legacy = set(scope.get('legacy_scope') or [])
+    return project.id in legacy or str(project.data.get('name') or '') in legacy
+
+
+def is_general(row, by_id=None, by_name=None):
+    return resolve_scope(row, by_id or {}, by_name or {})['mode'] == MODE_GENERAL
+
+
+def is_pending(row, by_id=None, by_name=None):
+    return resolve_scope(row, by_id or {}, by_name or {})['mode'] == MODE_PENDING
+
+
+def scope_public(row, by_id=None, by_name=None):
+    scope = resolve_scope(row, by_id or {}, by_name or {})
+    mode = scope['mode']
+    label = '通用' if mode == MODE_GENERAL else (
+        '待迁移确认' if mode == MODE_PENDING else '、'.join(scope['categories']))
+    return {
+        'scope_mode': mode,
+        'categories': scope['categories'],
+        'scope_label': label,
+        'migration_pending': mode == MODE_PENDING,
+        'migration_issues': scope['issues'],
+        'legacy_scope': scope['legacy_scope'],
+    }
+
+
+def scope_from_payload(payload, by_id, by_name):
+    """解析页面/MCP 写入的分类范围；旧 scope 参数转换成分类并返回升级提示。"""
+    from .service import DramaError
+    mode = payload.get('scope_mode')
+    categories = payload.get('categories')
+    if mode is None and categories is not None:
+        mode = MODE_CATEGORIES if normalize_categories(categories) else MODE_GENERAL
+    if mode is None and 'scope' in payload:
+        converted = scope_from_legacy(payload.get('scope'), by_id, by_name)
+        return {
+            'scope_mode': converted['mode'],
+            'categories': converted['categories'],
+            'legacy_scope': converted['legacy_scope'],
+            'migration_issues': converted['issues'],
+            'scope_upgrade_notice': '旧的项目范围已按项目风格与题材转换；'
+                                    '请改用适用题材分类，避免按旧项目名单写入',
+        }
+    if mode is None:
+        return None
+    if mode == MODE_PENDING:
+        raise DramaError('INVALID_ARGUMENT', '待迁移确认只能由系统标记，不能手动写入',
+                         field='scope_mode')
+    if mode == MODE_GENERAL:
+        if normalize_categories(categories):
+            raise DramaError('INVALID_ARGUMENT', '通用与指定题材分类不能同时选择',
+                             field='categories')
+        return {'scope_mode': MODE_GENERAL, 'categories': [],
+                'legacy_scope': [], 'migration_issues': []}
+    if mode != MODE_CATEGORIES:
+        raise DramaError('INVALID_ARGUMENT', 'scope_mode 只能是 general 或 categories',
+                         field='scope_mode')
+    values = normalize_categories(categories)
+    if not values:
+        raise DramaError('INVALID_ARGUMENT', '指定题材分类时至少选择一个分类',
+                         field='categories')
+    return {'scope_mode': MODE_CATEGORIES, 'categories': values,
+            'legacy_scope': [], 'migration_issues': []}
+
+
+def apply_scope(data, scope):
+    if scope is None:
+        return data
+    result = {**data, **scope}
+    if scope.get('scope_mode') in (MODE_GENERAL, MODE_CATEGORIES):
+        result['migration_issues'] = []
+        result['scope_confirmed_at'] = now_iso()
+    return result
+
+
+def migration_preview(database, db):
+    by_id, by_name = project_maps(database, db)
+    items = []
+    for row in alive(database.list(db, 'drama_knowledge_item')):
+        if row.data.get('kind') != 'rule' or row.data.get('scope_mode') in MODES:
+            continue
+        scope = scope_from_legacy(row.data.get('scope'), by_id, by_name)
+        items.append({
+            'id': row.id, 'title': row.data.get('title'),
+            'type': row.data.get('type'),
+            'legacy_scope': scope['legacy_scope'],
+            'scope_mode': scope['mode'],
+            'categories': scope['categories'],
+            'issues': scope['issues'],
+            'pending': scope['mode'] == MODE_PENDING,
+        })
+    return {'items': items, 'count': len(items),
+            'pending': sum(1 for item in items if item['pending']),
+            'note': '预览不写库；执行迁移可重复运行，不覆盖已保存的新分类。'}
+
+
+def migrate(database, db):
+    """幂等迁移旧项目范围；不重建正文、不删除历史、不覆盖新分类配置。"""
+    by_id, by_name = project_maps(database, db)
+    migrated, pending, skipped = [], [], 0
+    for row in alive(database.list(db, 'drama_knowledge_item')):
+        if row.data.get('kind') != 'rule':
+            continue
+        if row.data.get('scope_mode') in MODES:
+            skipped += 1
+            continue
+        scope = scope_from_legacy(row.data.get('scope'), by_id, by_name)
+        data = {**row.data,
+                'scope_mode': scope['mode'],
+                'categories': scope['categories'],
+                'legacy_scope': scope['legacy_scope'],
+                'migration_issues': scope['issues'],
+                'migrated_at': now_iso()}
+        database.change(row, data, row.status)
+        item = {'id': row.id, 'title': row.data.get('title'),
+                'legacy_scope': scope['legacy_scope'],
+                'scope_mode': scope['mode'], 'categories': scope['categories'],
+                'issues': scope['issues']}
+        (pending if scope['mode'] == MODE_PENDING else migrated).append(item)
+    return {'migrated': migrated, 'pending': pending, 'skipped': skipped,
+            'migrated_count': len(migrated), 'pending_count': len(pending),
+            'skipped_count': skipped}

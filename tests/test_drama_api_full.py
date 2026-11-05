@@ -44,6 +44,20 @@ def failed(client, method, path, payload=None, params=None):
     return response.json()['error']
 
 
+def upload(client, path, data, filename='a.png', content_type='image/png'):
+    full = '/api/drama' + path
+    response = client.post(full, files={'file': (filename, data, content_type)})
+    match_route(client, full, 'POST')
+    return response
+
+
+def png_bytes():
+    from PIL import Image
+    buffer = BytesIO()
+    Image.new('RGB', (8, 8), (255, 255, 255)).save(buffer, 'PNG')
+    return buffer.getvalue()
+
+
 def mcp_call(client, tool, payload):
     response = client.post('/api/drama-mcp/' + tool, json=payload)
     match_route(client, '/api/drama-mcp/' + tool, 'POST')
@@ -111,6 +125,13 @@ def test_project_episode_scene_and_segments(client):
     refs = ok(client, 'PUT', '/segments/%s/refs' % segment['id'], {
         'version': segment_edited['version'], 'refs': []})
     assert refs['refs'] == []
+    reordered = ok(client, 'POST', '/episodes/%s/segments/reorder' % episode['id'],
+                   {'ordered_ids': [segment['id']]})
+    assert reordered['order_changed'] == []
+    moved = ok(client, 'POST', '/segments/%s/move' % segment['id'], {'to_index': 1})
+    assert moved['order_changed'] == []
+    assert ok(client, 'GET', '/episodes/%s/segments' % episode['id'],
+              params={'sort': 'no'})[0]['order'] == 1
     prompts = ok(client, 'GET', '/segments/%s/prompts' % segment['id'])
     assert prompts[0]['pid'] == 'A'
     assert ok(client, 'GET', '/prompts/%s' % prompt['id'])['pid'] == 'A'
@@ -123,7 +144,7 @@ def test_project_episode_scene_and_segments(client):
 
 
 def test_document_lifecycle_and_storyboard_sync(client):
-    project, episode, _, _, _ = base(client)
+    project, episode, _, segment, _ = base(client)
     script = ok(client, 'POST', '/documents', {
         'project_id': project['id'], 'episode_id': episode['id'], 'type': 'script',
         'title': '剧本', 'draft': '第一行'})
@@ -157,6 +178,90 @@ def test_document_lifecycle_and_storyboard_sync(client):
                 {'version': storyboard['version'], 'segment_snapshot': snapshot})
     assert synced['version_no'] == 1
 
+    director = ok(client, 'POST', '/documents', {
+        'project_id': project['id'], 'episode_id': episode['id'], 'type': 'director',
+        'title': '导演设计', 'draft': '观众先看到门。'})
+    assert director['type'] == 'director_design'
+    unknown = call(client, 'POST', '/documents', {
+        'project_id': project['id'], 'type': 'unknown', 'title': '未知'})
+    assert unknown.status_code == 400
+    assert 'director_design' in unknown.json()['error']['allowed_values']
+    conflict = call(client, 'PUT', '/projects/%s' % project['id'], {
+        'version': project['version'] + 99, 'name': '冲突改名'})
+    assert conflict.status_code == 409
+    error = conflict.json()['error']
+    assert error['current_version'] == project['version']
+    assert error['submitted_version'] == project['version'] + 99
+
+    # 分镜段变化后旧快照不再一致：普通保存仍拒绝，同步动作负责对齐。
+    ok(client, 'PUT', '/segments/%s' % segment['id'], {
+        'version': segment['version'], 'duration': 7})
+    stale = call(client, 'POST', '/documents/%s/save' % storyboard['id'], {
+        'version': synced['version'], 'segment_snapshot': snapshot})
+    assert stale.status_code == 409
+    assert stale.json()['error']['code'] == 'STORYBOARD_SYNC_CONFLICT'
+    mismatch = call(client, 'POST', '/documents/%s/sync-storyboard' % storyboard['id'], {
+        'version': synced['version'], 'revision': synced['revision'],
+        'content': '第一段改写', 'segment_snapshot': snapshot})
+    assert mismatch.status_code == 409
+    aligned = ok(client, 'POST', '/documents/%s/sync-storyboard' % storyboard['id'], {
+        'version': synced['version'], 'revision': synced['revision'],
+        'content': '第一段改写'})
+    assert aligned['draft'] == '第一段改写' and aligned['aligned_segments'] == 1
+    detail = ok(client, 'GET', '/documents/%s' % storyboard['id'])
+    assert detail['segment_snapshot'] == [{'no': 1, 'duration': 7}]
+    rejected = call(client, 'POST', '/documents/%s/sync-storyboard' % director['id'], {
+        'version': director['version'], 'revision': director['revision'],
+        'content': '不适用'})
+    assert rejected.status_code == 400
+    assert '分镜稿' in rejected.json()['error']['message']
+
+
+def test_pending_asset_request_can_link_to_prompt(client):
+    project, episode, _, segment, prompt = base(client)
+    role = ok(client, 'POST', '/projects/%s/roles' % project['id'],
+              {'name': '米小满', 'desc': '仓鼠精'})
+    request = ok(client, 'POST', '/projects/%s/asset-requests' % project['id'], {
+        'type': '人物参考', 'cat1': '角色定妆', 'owner': role['name'],
+        'need': '缺定妆图', 'desc': '正面半身', 'gen_prompt': '仓鼠精正面半身定妆图'})
+    assert request['slot'] == '' and request['status'] == 'pending'
+    missing_slot = call(client, 'POST', '/asset-requests/%s/link-prompt' % request['id'],
+                         {'prompt_id': prompt['id']})
+    assert missing_slot.status_code == 400
+
+    linked = ok(client, 'POST', '/asset-requests/%s/link-prompt' % request['id'], {
+        'prompt_id': prompt['id'], 'slot': 'Picture 1'})
+    assert linked['request']['slot'] == 'Picture 1'
+    assert segment['id'] in linked['request']['segment_ids']
+    assert linked['request']['prompt_ids'] == ['A']
+    assert linked['prompt']['slots']['ref_image_1'] == request['asset']['id']
+    refreshed = ok(client, 'GET', '/prompts/%s' % prompt['id'])
+    assert refreshed['slots']['ref_image_1'] == request['asset']['id']
+    assert request['asset']['id'] in refreshed['refs']
+
+    # 写提示词阶段新提需求时，占位素材直接挂到目标提示词。
+    scene = ok(client, 'POST', '/segments/%s/asset-requests' % segment['id'], {
+        'slot': 'Picture 2', 'type': '场景', 'cat1': '场景', 'need': '办公室参考',
+        'desc': '白天办公室', 'gen_prompt': '白天办公室全景', 'prompt_ids': ['A']})
+    assert scene['linked_prompts'][0]['prompt_id'] == prompt['id']
+    refreshed = ok(client, 'GET', '/prompts/%s' % prompt['id'])
+    assert refreshed['slots']['ref_image_2'] == scene['asset']['id']
+
+    # 需求响应后，已链接槽位换成正式素材。
+    asset = ok(client, 'POST', '/projects/%s/assets' % project['id'], {
+        'type': '人物参考', 'name': '定妆图', 'owner': role['name'],
+        'cat1': '角色定妆', 'desc': '正面半身'})
+    ok(client, 'POST', '/asset-requests/%s/bind' % request['id'], {'asset_id': asset['id']})
+    applied = ok(client, 'POST', '/asset-requests/%s/apply' % request['id'])
+    assert applied['request']['status'] == 'applied'
+    refreshed = ok(client, 'GET', '/prompts/%s' % prompt['id'])
+    assert refreshed['slots']['ref_image_1'] == asset['id']
+
+    rejected = call(client, 'POST', '/asset-requests/%s/link-prompt' % request['id'], {
+        'prompt_id': prompt['id'], 'slot': 'Picture 1'})
+    assert rejected.status_code == 409
+    assert rejected.json()['error']['code'] == 'REQUEST_STATE_INVALID'
+
 
 def test_asset_request_full_states(client):
     project, _, _, segment, prompt = base(client)
@@ -167,9 +272,15 @@ def test_asset_request_full_states(client):
         'desc': '正面半身'})
     request = ok(client, 'POST', '/segments/%s/asset-requests' % segment['id'], {
         'slot': 'Picture 1', 'type': '人物参考', 'need': '缺图', 'desc': '正面半身',
+        'cat1': '角色定妆', 'owner': role['name'], 'gen_prompt': '定妆正面半身',
         'prompt_ids': ['A']})
+    project_request = ok(client, 'POST', '/projects/%s/asset-requests' % project['id'], {
+        'slot': 'Picture 1', 'type': '人物参考', 'need': '项目级缺图', 'desc': '正面半身',
+        'cat1': '角色定妆', 'owner': role['name'], 'gen_prompt': '项目级定妆图'})
+    assert project_request['segment_ids'] == [] and project_request['parent'] == project['id']
     assert ok(client, 'GET', '/segments/%s/asset-requests' % segment['id'])[0]['id'] == request['id']
-    assert ok(client, 'GET', '/projects/%s/asset-requests' % project['id'])[0]['id'] == request['id']
+    assert {item['id'] for item in ok(client, 'GET', '/projects/%s/asset-requests' % project['id'])} \
+        == {request['id'], project_request['id']}
     updated = ok(client, 'PUT', '/asset-requests/%s' % request['id'], {
         'version': request['version'], 'priority': 'suggested'})
     assert updated['priority'] == 'suggested'
@@ -185,11 +296,96 @@ def test_asset_request_full_states(client):
                   {'asset_id': second['id']})
     assert replaced['request']['status'] == 'applied'
     cancel_target = ok(client, 'POST', '/segments/%s/asset-requests' % segment['id'], {
-        'slot': 'Picture 2', 'type': '人物参考', 'need': '取消', 'desc': '取消'})
+        'slot': 'Picture 2', 'type': '人物参考', 'need': '取消', 'desc': '取消',
+        'cat1': '角色定妆', 'owner': role['name'], 'gen_prompt': '取消测试图'})
     cancelled = ok(client, 'POST', '/asset-requests/%s/cancel' % cancel_target['id'])
     assert cancelled['status'] == 'ignored'
     assets = ok(client, 'GET', '/projects/%s/assets' % project['id'])
     assert any(item['references'] for item in assets)
+
+
+def test_asset_request_upload_and_link(client):
+    project, _, _, segment, prompt = base(client)
+    role = ok(client, 'POST', '/projects/%s/roles' % project['id'],
+              {'name': '男主', 'desc': '海边青年'})
+    request = ok(client, 'POST', '/segments/%s/asset-requests' % segment['id'], {
+        'slot': 'Picture 1', 'type': '人物参考', 'need': '男主定妆', 'desc': '白衬衫正面',
+        'cat1': '角色定妆', 'owner': role['name'], 'gen_prompt': '海边白衬衫男主正面',
+        'prompt_ids': ['A']})
+    assert request['asset']['status'] == 'pending'
+    response = upload(client, '/asset-requests/%s/upload' % request['id'], png_bytes())
+    assert response.status_code == 200, response.text
+    uploaded = response.json()['data']
+    assert uploaded['request']['status'] == 'applied'
+    assert uploaded['applied'][0]['prompt_id'] == prompt['id']
+    detail = ok(client, 'GET', '/prompts/%s' % prompt['id'])
+    assert detail['slots']['ref_image_1'] == uploaded['asset_id']
+    assets = ok(client, 'GET', '/projects/%s/assets' % project['id'])
+    assert any(item['id'] == uploaded['asset_id'] and item['has_file'] for item in assets)
+    preview_path = '/api/drama/assets/%s/preview' % uploaded['asset_id']
+    preview = client.get(preview_path)
+    match_route(client, preview_path, 'GET')
+    assert preview.status_code == 200, preview.text
+    assert preview.headers['content-type'] == 'image/png'
+    asset_detail = mcp_ok(client, 'query', {
+        'action': 'detail', 'resource': 'asset', 'project_id': project['id'],
+        'asset_id': uploaded['asset_id']})
+    assert asset_detail['preview_url'].endswith('/preview')
+    assert asset_detail['media']['width'] == 8 and asset_detail['media']['height'] == 8
+    assert asset_detail['media']['bytes'] > 0
+
+    same = ok(client, 'POST', '/projects/%s/asset-requests' % project['id'], {
+        'slot': 'Picture 1', 'type': '人物参考', 'need': '同项目补图', 'desc': '复用已有',
+        'cat1': '角色定妆', 'owner': role['name'], 'gen_prompt': '复用已有定妆'})
+    linked = ok(client, 'POST', '/asset-requests/%s/link' % same['id'],
+                {'asset_id': uploaded['asset_id']})
+    assert linked['asset_id'] == uploaded['asset_id']
+    assert linked['request']['status'] == 'resolved'
+    remaining = ok(client, 'GET', '/projects/%s/assets' % project['id'])
+    assert [item['id'] for item in remaining if item['id'] == uploaded['asset_id']] == [uploaded['asset_id']]
+
+    other = ok(client, 'POST', '/projects', {'name': '复制目标剧'})
+    other_role = ok(client, 'POST', '/projects/%s/roles' % other['id'],
+                    {'name': '女主', 'desc': '海边少女'})
+    copied = ok(client, 'POST', '/projects/%s/asset-requests' % other['id'], {
+        'slot': 'Picture 1', 'type': '人物参考', 'need': '跨项目借图', 'desc': '从别的项目复制',
+        'cat1': '角色定妆', 'owner': other_role['name'], 'gen_prompt': '海边少女正面'})
+    cross = ok(client, 'POST', '/asset-requests/%s/link' % copied['id'],
+               {'asset_id': uploaded['asset_id']})
+    copied_assets = ok(client, 'GET', '/projects/%s/assets' % other['id'])
+    copied_asset = next(item for item in copied_assets if item['id'] == cross['asset_id'])
+    assert copied_asset['name'] == '跨项目借图'
+    assert copied_asset['desc'] == '从别的项目复制'
+    assert copied_asset['has_file'] is True
+
+
+def test_asset_file_can_be_replaced_without_changing_references(client):
+    project, _, _, segment, prompt = base(client)
+    role = ok(client, 'POST', '/projects/%s/roles' % project['id'],
+              {'name': '海边男主', 'desc': '青年'})
+    image = ok(client, 'POST', '/projects/%s/assets' % project['id'], {
+        'type': '人物参考', 'name': '定妆图', 'owner': role['name'],
+        'cat1': '角色定妆', 'desc': '正面'})
+    replaced = upload(client, '/assets/%s/file' % image['id'], png_bytes())
+    assert replaced.status_code == 200, replaced.text
+    data = replaced.json()['data']
+    assert data['id'] == image['id'] and data['checksum']
+    assert data['mime'] == 'image/png' and data['input_name'] == 'a.png'
+    stored = client.get('/api/drama/assets/%s/file' % image['id'])
+    assert stored.status_code == 200 and stored.content.startswith(b'\x89PNG')
+    assets = ok(client, 'GET', '/projects/%s/assets' % project['id'])
+    assert next(item for item in assets if item['id'] == image['id'])['has_file'] is True
+
+    audio = ok(client, 'POST', '/projects/%s/assets' % project['id'], {
+        'type': '声音', 'name': '音色样本', 'cat1': '其他声音', 'desc': '样本'})
+    wav = b'RIFF' + b'\x00\x00\x00\x00' + b'WAVE'
+    audio_replaced = upload(client, '/assets/%s/file' % audio['id'], wav, 'a.wav', 'audio/wav')
+    assert audio_replaced.status_code == 200, audio_replaced.text
+    assert audio_replaced.json()['data']['mime'] == 'audio/wav'
+
+    wrong = upload(client, '/assets/%s/file' % audio['id'], png_bytes())
+    assert wrong.status_code == 400
+    assert wrong.json()['error']['code'] == 'INVALID_ARGUMENT'
 
 
 def test_asset_apply_marks_rerun_for_generated_prompt(client):
@@ -200,7 +396,8 @@ def test_asset_apply_marks_rerun_for_generated_prompt(client):
         'type': '人物参考', 'name': '新定妆', 'owner': role['name'],
         'cat1': '角色定妆', 'desc': '正面'})
     request = ok(client, 'POST', '/segments/%s/asset-requests' % segment['id'], {
-        'slot': 'Picture 1', 'type': '人物参考', 'need': '缺图', 'desc': '正面'})
+        'slot': 'Picture 1', 'type': '人物参考', 'need': '缺图', 'desc': '正面',
+        'cat1': '角色定妆', 'owner': role['name'], 'gen_prompt': '定妆正面'})
     ok(client, 'POST', '/asset-requests/%s/bind' % request['id'], {'asset_id': asset['id']})
     with client.service.lock, client.service.db.transaction() as db:
         row = db.get(Entity, prompt['id'])
@@ -314,7 +511,8 @@ def test_knowledge_bindings_and_profiles(client):
         'timing': '执行前必读', 'priority': 1})
     assert edited['priority'] == 1
     assert ok(client, 'DELETE', '/projects/%s/bindings/%s' % (project['id'], rule['id']))['status'] == 'deleted'
-    assert ok(client, 'GET', '/knowledge', params={'project_id': project['id']}) == []
+    # v1.2：通用规则按分类口径始终适用，不再依赖项目显式绑定。
+    assert ok(client, 'GET', '/knowledge', params={'project_id': project['id']})[0]['id'] == rule['id']
 
     profile = ok(client, 'POST', '/workflow-profiles', {
         'name': 'MiniMax 一采二采', 'model': 'minimax_h3',
@@ -374,6 +572,28 @@ def test_run_mode_and_queue_interfaces(client):
     assert second['submitted'][0]['stage'] == 'pass2'
     repeat = ok(client, 'POST', '/episodes/%s/second-pass-batch' % episode['id'])
     assert repeat['submitted'] == [] and repeat['skipped'][0]['reason']
+
+
+def test_delete_prompt_videos_and_prompt(client):
+    _, _, _, segment, prompt = base(client)
+    ok(client, 'POST', '/segments/%s/select-prompt' % segment['id'], {'pid': 'A'})
+    with client.service.lock, client.service.db.transaction() as db:
+        row = db.get(Entity, prompt['id'])
+        client.service.db.change(row, {
+            **row.data, 'videos': [{'stage': 'pass2', 'asset_id': 'video-asset',
+                                    'media_key': 'k', 'checksum': 'c', 'size': 1}],
+            'video_asset_id': 'video-asset', 'video_status': 'completed',
+            'latents': {'video': 'v', 'audio': 'a'}})
+        segment_row = db.get(Entity, segment['id'])
+        client.service.db.change(segment_row, {
+            **segment_row.data, 'selected_video_asset_id': 'video-asset',
+            'video_status': 'completed'})
+    cleared = ok(client, 'DELETE', '/prompts/%s/videos' % prompt['id'])
+    assert cleared['videos'] == [] and cleared['video_status'] == ''
+    assert cleared['latents'] == {}
+    failed(client, 'DELETE', '/prompts/%s/videos' % prompt['id'])
+    deleted = ok(client, 'DELETE', '/prompts/%s' % prompt['id'], {'force': True})
+    assert deleted['status'] == 'deleted'
 
 
 def test_export_package_and_download(client):
@@ -658,6 +878,55 @@ def test_prompt_and_knowledge_history_restore(client):
     assert restored_rule['read'] == 'summary' and restored_rule['priority'] == 1
 
 
+def test_skill_files_create_update_restore_and_type_switch(client):
+    skill = ok(client, 'POST', '/knowledge', {
+        'kind': 'rule', 'type': 'skill', 'skill_id': 'file-skill', 'title': '文件技能',
+        'body': '# 文件技能\n\n主文档', 'scope': [], 'tasks': [], 'priority': 1,
+        'files': [{'name': 'references/a.md', 'content': '第一版'}]})
+    assert [item['name'] for item in skill['files']] == ['references/a.md']
+
+    body_only = ok(client, 'PUT', '/knowledge/%s' % skill['id'], {
+        'version': skill['version'], 'revision': skill['revision'],
+        'body': '# 文件技能\n\n只改正文', 'save': True})
+    assert body_only['files'][0]['content'] == '第一版'
+
+    edited = ok(client, 'PUT', '/knowledge/%s' % skill['id'], {
+        'version': body_only['version'], 'revision': body_only['revision'],
+        'files': [{'name': 'references/a.md', 'content': '第二版'},
+                  {'name': 'references/b.md', 'content': '新增附件'}], 'save': True})
+    assert [item['name'] for item in edited['files']] == ['references/a.md', 'references/b.md']
+    first_save = edited['versions'][0]
+    assert [item['name'] for item in first_save['files']] == ['references/a.md']
+    assert first_save['files'][0]['content'] == '第一版'
+    assert [item['name'] for item in edited['files']] == ['references/a.md', 'references/b.md']
+
+    restored = ok(client, 'POST', '/knowledge/%s/restore' % skill['id'], {
+        'version': edited['version'], 'v': first_save['v']})
+    assert [item['content'] for item in restored['files']] == ['第一版']
+    assert restored['body'] == '# 文件技能\n\n只改正文'
+
+    duplicate = failed(client, 'PUT', '/knowledge/%s' % skill['id'], {
+        'version': restored['version'], 'revision': restored['revision'],
+        'files': [{'name': 'references/a.md', 'content': '一'},
+                  {'name': 'references/a.md', 'content': '二'}]})
+    assert duplicate['code'] == 'DUPLICATE'
+    invalid = failed(client, 'PUT', '/knowledge/%s' % skill['id'], {
+        'version': restored['version'], 'revision': restored['revision'],
+        'files': [{'name': 'SKILL.md', 'content': '不能作为附件'}]})
+    assert invalid['code'] == 'INVALID_ARGUMENT'
+
+    switched = ok(client, 'PUT', '/knowledge/%s' % skill['id'], {
+        'version': restored['version'], 'revision': restored['revision'],
+        'type': '其他规则', 'body': '# 文件技能\n\n改为普通规则'})
+    assert 'files' not in switched and 'skill_id' not in switched
+
+    rule = ok(client, 'POST', '/knowledge', {'kind': 'rule', 'title': '普通规则', 'body': '正文'})
+    rejected = failed(client, 'PUT', '/knowledge/%s' % rule['id'], {
+        'version': rule['version'], 'revision': rule['revision'],
+        'files': [{'name': 'a.md', 'content': '正文'}]})
+    assert rejected['code'] == 'INVALID_ARGUMENT'
+
+
 def test_reference_cookie_episode_and_regenerate(client, tmp_path, monkeypatch):
     from backend.drama import reference
     monkeypatch.setattr(reference, 'COOKIE_FILE', tmp_path / 'cookie.enc')
@@ -714,6 +983,72 @@ def test_knowledge_legacy_task_codes_are_normalized(client):
        {'knowledge_id': legacy.id})
     rows = ok(client, 'GET', '/knowledge')
     assert rows[0]['tasks'] == ['写剧本'] and rows[0]['timing'] == '创作前必读'
+
+
+def test_v12_source_review_and_sound_routes(client):
+    """v1.2 新增接口逐个调用；错误分支只证明路由可达，业务断言在专项测试。"""
+    ok(client, 'GET', '/categories')
+    ok(client, 'GET', '/knowledge/scope-migration/preview')
+    ok(client, 'POST', '/knowledge/scope-migration/apply', {})
+    project = ok(client, 'POST', '/projects', {'name': 'v1.2路由', 'style': '喜剧'})
+    episode = ok(client, 'POST', '/projects/%s/episodes' % project['id'],
+                 {'title': '第01集', 'no': 1})
+    body = '\n'.join('第%02d行' % number for number in range(1, 21))
+    source = ok(client, 'POST', '/projects/%s/source-documents' % project['id'],
+                {'title': '原文', 'body': body})
+    ok(client, 'GET', '/projects/%s/source-documents' % project['id'])
+    upload_path = '/api/drama/projects/%s/source-documents/upload' % project['id']
+    uploaded = client.post(upload_path,
+                           files={'file': ('extra.txt', '第一行\n第二行'.encode(), 'text/plain')},
+                           data={'title': '文件导入原文'})
+    match_route(client, upload_path, 'POST')
+    assert uploaded.status_code == 200, uploaded.text
+    ok(client, 'GET', '/source-documents/%s' % source['id'])
+    ok(client, 'PUT', '/source-documents/%s' % source['id'], {'title': '原文一'})
+    ok(client, 'GET', '/source-documents/%s/range' % source['id'],
+       params={'start': 1, 'end': 5})
+    ok(client, 'GET', '/source-documents/%s/revisions' % source['id'])
+    ok(client, 'POST', '/source-documents/%s/text' % source['id'],
+       {'mode': 'append', 'body': '\n第21行'})
+    ok(client, 'GET', '/projects/%s/source-progress' % project['id'])
+    ref = ok(client, 'POST', '/episodes/%s/source-refs' % episode['id'],
+             {'document_id': source['id'], 'purpose': 'main',
+              'ranges': [{'start': 1, 'end': 5}]})
+    ok(client, 'GET', '/episodes/%s/source-refs' % episode['id'])
+    ok(client, 'DELETE', '/source-refs/%s' % ref['id'])
+    other = ok(client, 'POST', '/projects/%s/source-documents' % project['id'],
+               {'title': '可删除原文', 'body': '正文'})
+    ok(client, 'DELETE', '/source-documents/%s' % other['id'])
+
+    task = ok(client, 'POST', '/creation-tasks',
+              {'project_id': project['id'], 'episode_id': episode['id'],
+               'stage': '写剧本'})
+    ok(client, 'GET', '/episodes/%s/creation-tasks' % episode['id'])
+    ok(client, 'GET', '/creation-tasks/%s' % task['id'])
+    ok(client, 'POST', '/creation-tasks/%s/materials' % task['id'],
+       {'title': '用户补充', 'body': '外部要求'})
+    call(client, 'POST', '/stage-reviews/prepare',
+         {'project_id': project['id'], 'episode_id': episode['id'],
+          'stage': '写剧本', 'document_id': source['id']})
+    call(client, 'POST', '/stage-reviews/submit',
+         {'project_id': project['id'], 'episode_id': episode['id'],
+          'stage': '写剧本', 'document_id': source['id']})
+    ok(client, 'GET', '/stage-reviews', params={'episode_id': episode['id']})
+    call(client, 'GET', '/stage-reviews/missing')
+
+    plan = ok(client, 'GET', '/episodes/%s/sound-plan' % episode['id'])
+    ok(client, 'PUT', '/episodes/%s/sound-plan' % episode['id'],
+       {'time_basis': 'estimate', 'version': plan['version']})
+    clip = ok(client, 'POST', '/episodes/%s/sound-plan/clips' % episode['id'],
+              {'category': '配乐', 'name': '主题', 'start_ms': 0, 'end_ms': 1000,
+               'prompt': '低音乐器'})['clips'][0]
+    ok(client, 'PUT', '/episodes/%s/sound-plan/clips/%s' % (episode['id'], clip['id']),
+       {'name': '主题音乐'})
+    ok(client, 'POST', '/episodes/%s/sound-plan/commit' % episode['id'], {})
+    ok(client, 'GET', '/episodes/%s/sound-plan/versions' % episode['id'])
+    ok(client, 'POST', '/episodes/%s/sound-plan/generation-preview' % episode['id'],
+       {'clip_ids': [clip['id']]})
+    ok(client, 'DELETE', '/episodes/%s/sound-plan/clips/%s' % (episode['id'], clip['id']))
 
 
 def test_every_drama_route_is_exercised(client):
