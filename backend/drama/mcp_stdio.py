@@ -8,7 +8,9 @@ stdio 传输。控制服务未运行时返回 BACKEND_UNAVAILABLE，不缓存旧
 import argparse
 import json
 import os
+import queue
 import sys
+import threading
 
 import httpx
 
@@ -41,6 +43,7 @@ QUERY_SCHEMA = {
             'prompt_revision', 'asset_request', 'role', 'asset', 'knowledge_item',
             'knowledge_revision', 'reference_source', 'reference_episode', 'reference_doc',
             'queue_job', 'edit_clip', 'generation_queue', 'reference_task', 'workflow_profile',
+            'image_workflow', 'audio_workflow',
             'prompt_review', 'source_document', 'source_range', 'source_ref',
             'adaptation_progress', 'creation_task', 'review_package', 'stage_review',
             'sound_plan', 'sound_plan_versions', 'category_catalog',
@@ -120,12 +123,17 @@ WRITE_SCHEMA = {
             'unbind_knowledge_item',
             'edit_role', 'edit_asset', 'replace_asset_file',
             'create_workflow_profile', 'update_workflow_profile', 'delete_workflow_profile',
+            'create_image_workflow', 'update_image_workflow', 'delete_image_workflow',
+            'create_audio_workflow', 'update_audio_workflow', 'delete_audio_workflow',
             'set_run_mode',
             'create_asset_request', 'link_asset_request', 'update_asset_request',
             'cancel_asset_request',
             'delete_asset_request',
             'bind_asset_to_request', 'apply_asset_request', 'replace_asset_request',
-            'submit_generation', 'generate_prompt', 'cancel_generation', 'pause_generation',
+            'submit_generation', 'generate_prompt', 'submit_prompt_review',
+            'submit_prompt_reviews', 'submit_generations',
+            'submit_image_generations', 'regenerate_image',
+            'cancel_generation', 'pause_generation',
             'submit_refine', 'submit_workflow', 'compile_workflow',
             'validate_workflow', 'export_episode', 'fetch_reference',
             'create_reference_summary', 'edit_reference_summary', 'edit_reference_episode',
@@ -135,11 +143,15 @@ WRITE_SCHEMA = {
             'begin_creation_task', 'resume_creation_task', 'close_creation_task',
             'attach_task_material', 'prepare_stage_review', 'submit_stage_review',
             'save_sound_plan', 'create_sound_clip', 'update_sound_clip',
-            'delete_sound_clip', 'commit_sound_plan', 'preview_sound_generation']},
+            'delete_sound_clip', 'commit_sound_plan', 'preview_sound_generation',
+            'generate_sound_prompt', 'submit_sound_generation',
+            'submit_sound_generations', 'apply_sound_candidate',
+            'cancel_sound_generation']},
         'project_id': {'type': 'string'},
         'episode_id': {'type': 'string'},
         'segment_id': {'type': 'string'},
-        'prompt_id': {'type': 'string'},
+        'prompt_id': {'type': 'string',
+                      'description': '单条提示词编号；批量审核或生成改用顶层 prompt_ids 数组'},
         'pid': {'type': 'string',
                 'description': '提示词编号，如 A；select_prompt 可用 prompt_id 或 pid 选择，二者同时传时必须一致'},
         'document_id': {'type': 'string'},
@@ -156,6 +168,14 @@ WRITE_SCHEMA = {
         'knowledge_id': {'type': 'string'},
         'job_id': {'type': 'string'},
         'profile_id': {'type': 'string'},
+        'workflow_id': {'type': 'string',
+                        'description': '生图或音频工作流编号；创建后由返回结果给出'},
+        'audio_workflow_id': {'type': 'string',
+                              'description': '音频工作流编号；创建后由返回结果给出'},
+        'workflow': {'type': 'object',
+                     'description': '生图工作流文件登记：{"source_path": "本机JSON路径"} 或 {"media_key": "已上传对象键"}；按生图形式各登记一条启用记录'},
+        'model_overrides': {'type': 'object',
+                            'description': '按节点类型覆盖模型文件名，例如 {"UNETLoader":{"unet_name":"..."},"CLIPLoader":{"clip_name":"..."},"VAELoader":{"vae_name":"..."}}；用于同一画布在不同机器上替换模型'},
         'slots': {'type': 'object', 'additionalProperties': {'type': 'string'},
                   'description': '提示词槽位，如 {"Picture 1": "素材编号", "Audio 1": "素材编号"}'},
         'segments': {'type': 'array', 'items': {'type': 'object'},
@@ -167,9 +187,32 @@ WRITE_SCHEMA = {
                      'description': '分镜段时长，1～10 整数秒；集时长可写字符串'},
         'intro': {'type': 'string', 'description': '简介、画面概述或素材用途'},
         'storyboard': {'type': 'string'},
-        'dialogue': {'type': 'string', 'description': '台词，必须逐句出现在本集剧本正文中'},
+        'dialogue': {'type': 'string', 'description': '台词，逐句对应本集剧本，由转分镜审核核对'},
         'prompt': {'type': 'string', 'description': '提示词正文；create_prompt、edit_prompt 用'},
         'draft': {'type': 'string', 'description': '文档正文；create_document、sync_storyboard 用'},
+        'operation': {'type': 'string',
+                      'enum': ['replace_line', 'replace_text', 'insert_lines', 'delete_lines'],
+                      'description': 'edit_document/edit_prompt/edit_knowledge_item 的行级编辑；'
+                                     'replace_line 用 content（或兼容写法 text）直接替换该行；'
+                                     'replace_text 用 old_text/new_text 只改行内片段，'
+                                     '可只给 old_text/new_text 在全文定位，也可给 line_no 限定行；'
+                                     '改几个字优先用 replace_text'},
+        'line_no': {'type': 'integer', 'minimum': 1,
+                    'description': '行级编辑目标行，从 1 开始；replace_text 可省略（全文定位）'},
+        'line': {'type': 'integer', 'minimum': 1,
+                 'description': 'line_no 的兼容写法，等价于 line_no'},
+        'expected_line': {'type': 'string',
+                          'description': '行级编辑防错位：目标行当前应等于此内容，不一致报 LINE_MISMATCH'},
+        'old_text': {'type': 'string', 'description': 'replace_text：行内被替换的原文片段'},
+        'new_text': {'type': 'string', 'description': 'replace_text：替换后的文字'},
+        'lines': {'type': 'array', 'items': {'type': 'string'},
+                  'description': 'insert_lines/delete_lines 用：要插入或删除的多行文本'},
+        'anchor_line': {'type': 'integer', 'minimum': 1,
+                        'description': 'insert_lines 的锚点行'},
+        'expected_anchor': {'type': 'string',
+                            'description': 'insert_lines 防错位：锚点行当前应等于此内容'},
+        'changed_lines': {'type': 'array', 'items': {'type': 'integer'},
+                          'description': '行级编辑返回：本次发生变化的行号'},
         'files': {'type': 'array', 'items': {'type': 'object'},
                   'description': '技能条目的附属文件；每项 name + content'},
         'format': {'type': 'string', 'description': '项目画幅，如 横屏、竖屏'},
@@ -196,7 +239,28 @@ WRITE_SCHEMA = {
         'time_basis': {'type': 'string', 'enum': ['estimate', 'timeline']},
         'tracks': {'type': 'array', 'items': {'type': 'object'}},
         'clip_ids': {'type': 'array', 'items': {'type': 'string'}},
-        'clip': {'type': 'object', 'description': '声音片段；创建或更新时使用'},
+        'clip': {'type': 'object',
+                 'description': '声音片段；创建或更新时使用。也可把 start_ms、end_ms、anchor、end_anchor、category 等字段放在这里，服务端会展开'},
+        'clip_id': {'type': 'string', 'description': '声音片段编号；更新或删除时使用'},
+        'track_id': {'type': 'string', 'description': '声音片段所属音轨；省略时按类别自动建轨'},
+        'category': {'type': 'string',
+                     'description': '声音类别：配乐、环境底声、后配对白、旁白、后配音效、画内同步事件声'},
+        'source': {'type': 'string', 'description': '声音来源，如 generated、video_original'},
+        'story_function': {'type': 'string', 'description': '声音服务哪一处剧情'},
+        'start_ms': {'type': 'number', 'description': '片段开始毫秒；与 end_ms 或 duration/duration_ms 配套'},
+        'end_ms': {'type': 'number', 'description': '片段结束毫秒'},
+        'start': {'type': 'number', 'description': '片段开始秒数，start_ms 的别名'},
+        'end': {'type': 'number', 'description': '片段结束秒数，end_ms 的别名'},
+        'duration_ms': {'type': 'number', 'description': '片段时长毫秒；未给 end_ms 时按 start_ms + duration_ms 计算'},
+        'anchor': {'type': 'object', 'description': '开始锚点，如 {"segment_id":"...","offset_ms":0}'},
+        'end_anchor': {'type': 'object', 'description': '结束锚点，如 {"segment_id":"...","offset_ms":1200}'},
+        'target_duration_ms': {'type': 'number', 'description': '生成目标时长毫秒'},
+        'loop': {'type': 'boolean', 'description': '是否允许循环'},
+        'trim': {'type': 'string', 'description': '裁切要求'},
+        'fade_in_ms': {'type': 'number'}, 'fade_out_ms': {'type': 'number'},
+        'volume': {'type': 'number'}, 'speaker': {'type': 'string'},
+        'performance': {'type': 'string'}, 'voice_ref': {'type': 'string'},
+        'video_asset_id': {'type': 'string'},
         'to_index': {'type': 'integer', 'minimum': 1,
                      'description': 'move_segment 的目标位置，从 1 开始'},
         'refs': {'type': 'array', 'items': {'type': 'string'},
@@ -215,17 +279,46 @@ WRITE_SCHEMA = {
         'cat1': {'type': 'string', 'description': '素材一级分类，如角色定妆、剧情道具、角色声音'},
         'owner': {'type': 'string', 'description': '所属角色名；场景不填'},
         'gen_prompt': {'type': 'string', 'description': '生成素材的提示词；图片类必填，声音选填'},
+        'image_no': {'type': ['string', 'null'], 'maxLength': 20,
+                     'description': '素材编号；每条素材需求必填（含声音类），格式任意；同一分镜段内唯一，不同段可重复；页面手动创建可不传、自动生成默认编号'},
+        'depends_on': {'type': 'array', 'items': {
+                           'type': 'object',
+                           'properties': {'image_no': {'type': 'string', 'maxLength': 20},
+                                          'relation': {'type': 'string',
+                                                       'description': '依赖关系短说明，如 母版重绘/同机位变体/反向机位；选填'}},
+                           'required': ['image_no']},
+                       'description': '本图生成依赖的图片编号列表；指向项目内已有或同批提交的图片编号；指向不存在的编号或声音素材编号会被拒绝；声音素材本身不设依赖；选填'},
+        'main_image': {'type': ['string', 'null'], 'maxLength': 20,
+                       'description': '主参考编号，只认一张；生成这条图片素材时主要对齐的参考；不能是本图编号或声音素材编号；可空'},
+        'gen_mode': {'type': 'string',
+                     'enum': ['text_to_image', 'image_to_image', 'reference_to_image'],
+                     'description': '生图形式：文生图/图生图/参考生图；存量需求可空，提交生图前必须补齐'},
+        'negative_prompt': {'type': 'string',
+                            'description': '参考生图的负面提示词；其他形式忽略'},
+        'source_prompt': {'type': 'string',
+                          'description': '基准提示词：写提示词阶段形成的原始画面提示词，供生图提示词对齐画面类型、风格和内容'},
+        'request_ids': {'type': 'array', 'items': {'type': 'string'}, 'maxItems': 100,
+                        'description': 'submit_image_generations 指定素材需求编号；省略时按项目或集提交全部符合条件的需求'},
+        'rerun': {'type': 'boolean',
+                  'description': '已有候选图片时是否重跑；regenerate_image 默认重跑'},
+        'missing_gen_mode': {'type': 'boolean',
+                             'description': '查询素材需求时只返回缺少生图形式的记录'},
+        'missing_reference': {'type': 'boolean',
+                              'description': '查询素材需求时只返回图生图/参考生图但缺主参考的记录'},
+        'limit': {'type': 'integer', 'minimum': 1, 'maximum': 100},
+        'requests': {'type': 'array', 'items': {'type': 'object'},
+                     'description': 'create_asset_request 批量建需求用；每项为单条需求的字段（slot、type、cat1、need、desc、gen_prompt、image_no、depends_on、main_image、segment_id、segment_ids 等），同批内依赖可前向引用'},
         'priority': {'type': 'string'},
         'segment_ids': {'type': 'array', 'items': {'type': 'string'}, 'maxItems': 100,
-                        'description': 'delete_segments 批量删除用：要删除的分镜段编号数组；也可用于按段提交生成'},
+                        'description': 'delete_segments 批量删除用；submit_prompt_reviews / submit_generations 未传 prompt_ids 时按这些段当前选中的提示词批量提交'},
         'prompt_ids': {'type': 'array', 'items': {'type': 'string'}, 'maxItems': 100,
-                       'description': 'delete_prompts 批量删除提示词、delete_prompt_videos 批量删除提示词视频用'},
+                       'description': '批量删除提示词/视频，或 submit_prompt_reviews / submit_generations 批量审核、生成用'},
         'save': {'type': 'boolean'},
         'force': {'type': 'boolean'},
         'wait': {'type': 'boolean',
-                 'description': 'submit_generation/generate_prompt 是否等待审核结论；默认 true，超时返回 reviewing 和 review_id'},
-        'wait_seconds': {'type': 'integer', 'minimum': 1, 'maximum': 600,
-                         'description': '等待审核结论的最长秒数，默认 300'},
+                 'description': '单条提交或四阶段写入触发的审核是否等待结论，默认 true；批量 submit_prompt_reviews / submit_generations 默认 false，传 true 时按 wait_seconds 总预算依次等待'},
+        'wait_seconds': {'type': 'integer', 'minimum': 1, 'maximum': 1800,
+                         'description': '等待审核结论的最长秒数，默认 900，上限 1800；批量调用或四阶段写入等待共用该预算'},
         'mode': {'type': 'string', 'enum': ['IDLE', 'LIVE', 'DRAMA', 'MAINTENANCE']},
         'model': {'type': 'string'},
         'stages': {'type': 'array', 'items': {'type': 'object'}},
@@ -254,6 +347,8 @@ WRITE_SCHEMA = {
                         'description': '各规则详情返回的 rule_token，放请求顶层，不放进数组项；仅新增和修改动作需要，删除分镜段和提示词不需要'},
         'idempotency_key': {'type': 'string'},
         'dry_run': {'type': 'boolean'},
+        'review': {'type': 'boolean',
+                   'description': '本次写入是否提交阶段审核；整篇写入省略时默认提交，逐行编辑省略时默认不提交；true 强制提交，false 只保存不审核'},
         'operation': {'type': 'string', 'enum': [
             'replace_line', 'replace_text', 'insert_lines', 'delete_lines',
             'append_lines', 'replace_all']},
@@ -277,8 +372,10 @@ WRITE_SCHEMA = {
         'new_text': {'type': 'string'},
         'occurrence': {'type': 'integer'},
         'content': {'type': 'string'},
+        'text': {'type': 'string',
+                 'description': 'replace_line 的兼容写法，等价于 content'},
         'file_path': {'type': 'string',
-                      'description': '本机 .md 文件路径，仅 upload_document 使用；只读、最大 200KB / 50000 字'},
+                      'description': '本机 .md 文件路径，仅 upload_document 使用；只读、最大 1MB / 200000 字'},
         'confirm_full_replace': {'type': 'boolean'},
         'payload': {'type': 'object'},
     },
@@ -292,7 +389,7 @@ TOOLS = [
      'description': '查询短剧项目、集、文档、分镜、提示词、素材需求、角色、素材、知识库、参考库、生成队列和剪辑映射；支持文档、提示词和知识条目的历史版本。分镜列表可用 episode_id 读一集，或只用 project_id 跨该项目全部集读取；提示词列表可用 segment_id、episode_id 或 project_id 过滤；摘要会带上项目、集和分镜段归属。提示词摘要和详情带 review（最后检查状态、次数、原因、审核记录编号）；resource=prompt_review 按 prompt_id 列出审核历史，或按 review_id/id 读取单条。`resource=asset_request` 可查已有素材需求，按项目、分镜段和 status（pending/applied/resolved/ignored/deleted）过滤，详情返回占位或已关联素材。读取普通规则详情会额外返回只对该规则当前修订有效的 rule_token，写剧本、转分镜或写提示词时要提交这些规则的凭证。resource=workflow_status 按 project_id 返回原文、剧本、导演设计、分镜、提示词、素材和审核状态及 next_actions；resource=required_credentials 按 project_id 和 stage 返回该阶段需读取的规则清单、凭证获取方式和放置位置，不签发凭证。action=grep 可按关键词和多个条件按行搜索正文；返回命中行号和原文。',
      'inputSchema': QUERY_SCHEMA, 'annotations': {'readOnlyHint': True}},
     {'name': 'write_drama',
-     'description': '写入短剧项目、文档、分镜、提示词、角色、素材、知识库和素材需求；可保存和恢复文档、提示词、知识条目的历史版本。写剧本、分镜稿、提示词或规则前须先读取 skill 获取 rules_token；写剧本、转分镜、写提示词还须提交该任务全部创作前必读规则的 rule_tokens，缺一条会被拒绝。分镜段顺序用 order 表示，从 1 连续编号：create_segment 可用 position={after|before|index} 插到指定位置，reorder_segments 用 ordered_ids 全量重排，move_segment 用 to_index 单段移动；删除段后自动压缩 order。create_segments / create_prompts 可一次提交 segments / prompts 数组批量新建，任一条失败整批回滚。批量最小形态：create_segments 顶层传 episode_id、segments、可选 rule_tokens；每项传 duration（1～10 整数秒）、intro、storyboard、dialogue、refs、position；no 可省略，refs 是段级素材编号，参考槽位属于提示词。create_segments 不要求 rules_token，rule_tokens 只在项目有转分镜创作前必读规则时必填。create_prompts 顶层传 segment_id、rules_token、可选 rule_tokens 和 prompts；每项传 pid、intro、prompt、refs、slots；slots 写 {"Picture 1": "素材编号"} 或 {"Audio 1": "素材编号"}，槽位素材自动补进 refs；rules_token 必有，rule_tokens 按写提示词创作前必读规则是否必填。create_segments / create_prompts 都把凭证放顶层，不放进数组项。最小示例：create_segments={"action":"create_segments","episode_id":"<episode_id>","rule_tokens":["<rule_token>"],"segments":[{"duration":5,"intro":"S01","storyboard":"正文","refs":[]}]}；create_prompts={"action":"create_prompts","rules_token":"<rules_token>","rule_tokens":["<rule_token>"],"segment_id":"<segment_id>","prompts":[{"pid":"A","prompt":"正文","slots":{"Picture 1":"<asset_id>"}}]}。delete_segment 不带 force 且仍有提示词或视频时返回 REFERENCED；带 force 会软删除该段全部提示词、解除素材需求和时间线关联，再软删除分镜段，生成的视频素材和对象存储文件不删除；删除分镜段和提示词不需要 rules_token 或 rule_tokens。批量删除用 delete_segments（segment_ids）、delete_prompts（prompt_ids）和 delete_prompt_videos（prompt_ids），一次最多 100 条，force 统一作用于整批；逐条执行，返回 deleted、skipped、failed 和 count，单条失败不影响其他项；本轮新增的批量能力只覆盖删除，已有的批量新建 create_segments / create_prompts 保留，单条修改仍逐条调用。select_prompt 用 segment_id 加 prompt_id 或 pid 选择当前提示词，二者同时传时必须一致。submit_generation / generate_prompt 只接受单条提示词，传 prompt_id 即可，segment_id 可省略并由提示词归属自动定位；只传 segment_id 时使用该段当前选中提示词；MCP 不提供批量生成；默认等待审核结论（wait_seconds 默认 300 秒），审核不通过直接返回问题项，超时或 wait=false 时返回 reviewing 和 review_id，用 query_drama 的 prompt_review 资源或提示词 review 字段查询结果。审核通过自动入队；不通过返回原因，修改后重提；同一提示词累计审核两次，第三次不同内容直接生成；同一内容重复提交复用上次结果。返回里带 prompt_version，修改提示词时用最新 version。提素材需求用 create_asset_request：写剧本、导演设计、转分镜都可先登记需求，可传 segment_id 挂到分镜段，也可只传 project_id 建项目级需求；早期阶段 slot 可暂不填，到写提示词时再链接。写提示词时可传 segment_id + prompt_ids + slot 新建需求，占位素材会直接写入目标提示词槽位；也可用 link_asset_request 把未响应需求链接到 prompt_id 并指定 slot。slot 用 Picture 1～4 或 Audio 1～9，另需 type、cat1、need、desc；name 选填（默认 need），owner 按素材类型填角色名；图片类必须填 gen_prompt，声音可选。需求创建后会先生成一条无文件占位素材，等用户上传文件或关联已有素材；未响应时提示词引用的是占位素材，生成前会提示素材没有文件，不要编造参考图。已有需求可用 update_asset_request 改说明、cancel_asset_request 取消、delete_asset_request 硬删除；写提示词前可先按 project_id 和 status=pending 查询未响应需求。upload_document 按本机 .md 文件路径整篇替换文档、提示词或知识条目，旧内容自动存成历史版本；只支持 .md，文件不超过 200KB、正文不超过 50000 字，自动识别 UTF-8/GB18030。分镜段改动后要同步分镜稿正文时用 sync_storyboard，传 document_id、content、version、revision，整篇替换正文并把文档快照对齐当前分镜段；传入 segment_snapshot 会先核对，不一致返回 STORYBOARD_SYNC_CONFLICT。replace_asset_file 按本机 png/jpg/wav/mp3 路径替换素材文件，素材编号和现有引用不变。文档写操作只返回成功摘要，保存版本时可能附带交付前检查文档。',
+     'description': '写入短剧项目、文档、分镜、提示词、角色、素材、知识库和素材需求；可保存和恢复文档、提示词、知识条目的历史版本。写剧本、分镜稿、提示词或规则前须先读取 skill 获取 rules_token；写剧本、转分镜、写提示词还须提交该任务全部创作前必读规则的 rule_tokens，缺一条会被拒绝。分镜段顺序用 order 表示，从 1 连续编号；no 是 order 的展示名，始终同步为同一数字，不再单独维护：create_segment 可用 position={after|before|index} 插到指定位置，插入后后方段的 order 和 no 一起顺延；reorder_segments 用 ordered_ids 全量重排，move_segment 用 to_index 单段移动，两者都返回 order_changed 和 no_changed；删除段后自动压缩 order 和 no。create_segment 不要传 no 作为定位手段，传 position；update_segment 不接受单独修改 no。create_segments / create_prompts 可一次提交 segments / prompts 数组批量新建，任一条失败整批回滚。批量最小形态：create_segments 顶层传 episode_id、segments、可选 rule_tokens；每项传 duration（1～10 整数秒）、intro、storyboard、dialogue、refs、position；no 可省略，refs 是段级素材编号，参考槽位属于提示词。create_segments 不要求 rules_token，rule_tokens 只在项目有转分镜创作前必读规则时必填。create_prompts 顶层传 segment_id、rules_token、可选 rule_tokens 和 prompts；每项传 pid、intro、prompt、refs、slots；slots 写 {"Picture 1": "素材编号"} 或 {"Audio 1": "素材编号"}，槽位素材自动补进 refs；rules_token 必有，rule_tokens 按写提示词创作前必读规则是否必填。create_segments / create_prompts 都把凭证放顶层，不放进数组项。最小示例：create_segments={"action":"create_segments","episode_id":"<episode_id>","rule_tokens":["<rule_token>"],"segments":[{"duration":5,"intro":"S01","storyboard":"正文","refs":[]}]}；create_prompts={"action":"create_prompts","rules_token":"<rules_token>","rule_tokens":["<rule_token>"],"segment_id":"<segment_id>","prompts":[{"pid":"A","prompt":"正文","slots":{"Picture 1":"<asset_id>"}}]}。delete_segment 不带 force 且仍有提示词或视频时返回 REFERENCED；带 force 会软删除该段全部提示词、解除素材需求和时间线关联，再软删除分镜段，生成的视频素材和对象存储文件不删除；删除分镜段和提示词不需要 rules_token 或 rule_tokens。批量删除用 delete_segments（segment_ids）、delete_prompts（prompt_ids）和 delete_prompt_videos（prompt_ids），一次最多 100 条，force 统一作用于整批；逐条执行，返回 deleted、skipped、failed 和 count，单条失败不影响其他项；批量能力覆盖新建、删除、审核和生成；单条修改仍逐条调用。select_prompt 用 segment_id 加 prompt_id 或 pid 选择当前提示词，二者同时传时必须一致。submit_generation / generate_prompt 传单条 prompt_id 即可，segment_id 可省略并由提示词归属自动定位；只传 segment_id 时使用该段当前选中提示词；默认等待审核结论（wait_seconds 默认 900 秒、上限 1800 秒），审核不通过直接返回问题项，超时或 wait=false 时返回 reviewing 和 review_id，用 query_drama 的 prompt_review 资源或提示词 review 字段查询结果。批量用 submit_generations（生成）或 submit_prompt_reviews（只审不生成）：顶层传 prompt_ids 数组（最多 100 条，建议优先用它），或传 segment_ids 数组按各段当前选中提示词提交；默认 wait=false，只提交到审核队列并立即返回 count、queued、reviewing、passed、failed、error、skipped 和 items 汇总；审核队列由多个线程并行处理不同提示词；传 wait=true 时按 wait_seconds 总预算依次等待，单条失败或已有视频只记入对应 items，不影响整批。批量提交不改变单条的两次审核额度、第三次跳过审核和同内容复用规则。审核通过自动入队；不通过返回原因，修改后重提；同一提示词累计审核两次，第三次不同内容直接生成；同一内容重复提交复用上次结果。submit_prompt_review 单独提交审核，只审不生成：传 prompt_id（或 segment_id + 提示词），语义和等待参数与 submit_generation 相同；已通过且内容未变则直接复用通过结果，审核通过只返回通过状态和第几轮，不进生成队列，不通过返回问题项。submit_generation 提交生成前会先核对审核状态，未审核过的内容自动先提交一次审核，审核通过才入队；单独审核通过且内容未变的提示词直接入队生成。返回里带 prompt_version，修改提示词时用最新 version。提素材需求用 create_asset_request：写剧本、导演设计、转分镜都可先登记需求，可传 segment_id 挂到分镜段，也可只传 project_id 建项目级需求；早期阶段 slot 可暂不填，到写提示词时再链接。写提示词时可传 segment_id + prompt_ids + slot 新建需求，占位素材会直接写入目标提示词槽位；也可用 link_asset_request 把未响应需求链接到 prompt_id 并指定 slot。slot 用 Picture 1～4 或 Audio 1～9，另需 type、cat1、need、desc；type 只能是人物参考、场景、道具、声音；cat1 随 type 固定：人物参考=角色定妆，道具=角色道具/剧情道具/场景道具，声音=角色声音/其他声音，场景不限定固定值（常用“场景”）；写错会返回 INVALID_ARGUMENT 并带 allowed_values；name 选填（默认 need），owner 按素材类型填角色名（人物参考、道具、角色声音必须有；场景不填）；图片类必须填 gen_prompt，声音可选。需求创建后会先生成一条无文件占位素材，等用户上传文件或关联已有素材；未响应时提示词引用的是占位素材，生成前会提示素材没有文件，不要编造参考图。已有需求可用 update_asset_request 改说明、cancel_asset_request 取消、delete_asset_request 硬删除；写提示词前可先按 project_id 和 status=pending 查询未响应需求。每条素材需求（含声音类）必须带 image_no（不超过 20 字符，格式任意；同一分镜段内唯一，不同段可重复）；图片类生成该图依赖其他图时填 depends_on=[{"image_no":"<编号>","relation":"<母版重绘/同机位变体/反向机位等短说明>"}]——依赖指向项目内不存在的编号、命中多个分段重复编号、指向声音素材或自依赖都会被拒绝，同一批提交（requests 数组）内的相互依赖允许前向引用；依赖链供后续自动生图按序生成；声音素材不设依赖。编号会随素材入库：需求响应后素材实体也带 image_no 和 depends_on。图片生成参考只认一张主参考 main_image（可空，不能是本图编号或声音素材编号），生成时一起投喂生图模型；已取消副参考列表。素材生成提示词 gen_prompt 里引用其他图时用中括号加编号的写法（例如 [room-n]），平台后续会把中括号替换为实际投喂给生图工作流的图片输入。upload_document 按本机 .md 文件路径整篇替换文档、提示词或知识条目，旧内容自动存成历史版本；只支持 .md，文件不超过 1MB、正文不超过 200000 字，自动识别 UTF-8/GB18030。四阶段内容写入（新建带正文、保存版本、同步分镜稿、整篇上传文档或提示词）默认提交该阶段真实审核；逐行编辑默认不提交；两者都可用 review=true/false 显式指定。提交后按 wait/wait_seconds 决定是否挂起等结论，默认等待，返回 stage_review。分镜段改动后要同步分镜稿正文时用 sync_storyboard，传 document_id、content、version、revision，整篇替换正文并把文档快照对齐当前分镜段；传入 segment_snapshot 会先核对，不一致返回 STORYBOARD_SYNC_CONFLICT。replace_asset_file 按本机 png/jpg/wav/mp3 路径替换素材文件，素材编号和现有引用不变。edit_document 支持行级编辑：传 operation=replace_line/replace_text/insert_lines/delete_lines（带 expected_line/expected_anchor 防错位，replace_text 用 old_text/new_text 只改行内片段，返回 changed_lines），改几个字不需要整篇 content 重传。文档写操作只返回成功摘要，保存版本时可能附带交付前检查文档。',
      'inputSchema': WRITE_SCHEMA, 'annotations': {'readOnlyHint': False}},
 ]
 
@@ -303,8 +400,8 @@ class Bridge:
             '127.0.0.1' if config['app']['host'] == 'localhost' else config['app']['host'],
             config['app']['port'])
         self.token = None
-        # 提交审核默认等待结论；桥接超时覆盖 600 秒等待上限，避免等待中被误判为后端不可用。
-        self.http = httpx.Client(base_url=self.base, timeout=max(30.0, 630.0))
+        # 提交审核默认等待结论；桥接超时覆盖 1800 秒等待上限，避免等待中被误判为后端不可用。
+        self.http = httpx.Client(base_url=self.base, timeout=max(30.0, 1830.0))
 
     def control_token(self):
         if self.token:
@@ -383,6 +480,27 @@ def main(argv=None):
     parser.add_argument('--config')
     args = parser.parse_args(argv)
     bridge = Bridge(load(args.config, False))
+    out_lock = threading.Lock()
+    calls = queue.Queue()
+
+    def write(response):
+        if response is None:
+            return
+        # 工作线程和主线程都会写 stdout，协议响应必须整行原子写出。
+        with out_lock:
+            sys.stdout.write(json.dumps(response, ensure_ascii=False) + '\n')
+            sys.stdout.flush()
+
+    def run_calls():
+        # 工具调用按到达顺序串行执行；等待审核期间主线程仍能即时应答 tools/list。
+        while True:
+            message = calls.get()
+            try:
+                write(handle(bridge, message))
+            except Exception:
+                write(failure(message.get('id'), -32603, '内部错误'))
+
+    threading.Thread(target=run_calls, daemon=True).start()
     for line in sys.stdin:
         line = line.strip()
         if not line:
@@ -390,16 +508,15 @@ def main(argv=None):
         try:
             message = json.loads(line)
         except ValueError:
-            sys.stdout.write(json.dumps(failure(None, -32700, 'JSON 解析失败')) + '\n')
-            sys.stdout.flush()
+            write(failure(None, -32700, 'JSON 解析失败'))
+            continue
+        if message.get('method') == 'tools/call':
+            calls.put(message)
             continue
         try:
-            response = handle(bridge, message)
+            write(handle(bridge, message))
         except Exception:
-            response = failure(message.get('id'), -32603, '内部错误')
-        if response is not None:
-            sys.stdout.write(json.dumps(response, ensure_ascii=False) + '\n')
-            sys.stdout.flush()
+            write(failure(message.get('id'), -32603, '内部错误'))
     return 0
 
 

@@ -71,12 +71,21 @@ class QueueControl(Strict):
 
 
 class ComfyQueue:
+    # 合并调度来源标识：与短剧队列按提交时间共用本地 ComfyUI。
+    name = 'live'
+    label = '直播生成队列'
+    executor = 'local-comfyui'
+
     def __init__(self, service, planning):
         self.service, self.planning = service, planning
         self.config = settings(service.config)
         self.remote = ComfyClient(self.config, 'woai-offline-generation')
         self.recovery = LocalRecovery(self.config, project_path(service.config['logging']['root']))
         self.stop = threading.Event()
+        # 合并调度裁决器；未注入时按单队列运行，不影响隔离测试。
+        self.arbiter = None
+        # 因另一来源更早提交的任务而让位时的说明，供界面显示。
+        self.defer_reason = None
         # 队列空闲时等待此事件；入队、编辑、恢复等写操作主动唤醒，避免定时空转查库。
         self.wake = threading.Event()
         # GPU 监控只在有运行任务时按频率采样；任务切换时单独唤醒，避免与队列事件互相清除。
@@ -124,7 +133,7 @@ class ComfyQueue:
                 row.status in WORK for row in self.service.db.list(db, 'comfy_job'))
             self.active_job = None
             self.session_dirty = True
-            self.live = self.service.active(db) is not None or drama_active(db)
+            self.live = self.service.active(db) is not None
         self.cache_dirty = True
         if background and self.config['enabled']:
             self.thread = threading.Thread(target=self.loop, name='comfy-offline-queue', daemon=True)
@@ -148,7 +157,29 @@ class ComfyQueue:
 
     def live_active(self):
         with self.service.lock, self.service.db.transaction() as db:
-            return self.service.active(db) is not None or drama_active(db)
+            return self.service.active(db) is not None
+
+    def dispatch_state(self, db):
+        """供合并调度裁决：是否占用、能否派发及队首等待任务的提交时间。"""
+        state = self.state(db)
+        rows = self.service.db.list(db, 'comfy_job')
+        waiting = {row.id: row for row in rows if row.status == 'queued'}
+        head = next((waiting[item] for item in state.data['order'] if item in waiting), None)
+        return {'name': self.name, 'executor': self.executor, 'enabled': self.config['enabled'],
+                'paused': bool(state.data['paused']), 'blocked': state.data.get('blocked_reason'),
+                # download_failed 不占用GPU，只等用户决定重试或跳过，不挡另一来源。
+                'busy': any(row.status in WORK for row in rows),
+                'head_id': head.id if head else None,
+                'head_created': head.created if head else None}
+
+    def dispatch_allowed(self, db):
+        if self.arbiter is None:
+            return True, ''
+        return self.arbiter.decide(db, self.name)
+
+    def wake_peers(self):
+        if self.arbiter is not None:
+            self.arbiter.wake_peers(self.name)
 
     def monitor_loop(self):
         # GPU采样独立于ComfyUI HTTP，接口超时不会把采样窗口拖成长间隔。
@@ -283,6 +314,7 @@ class ComfyQueue:
         elif self.active_job and self.active_job['id'] == id:
             # 当前任务离开推进状态后由下一轮完整调度派发或结束队列。
             self.active_job, self.active_hint = None, True
+        self.wake_peers()
 
     def pause(self, reason):
         with self.service.lock, self.service.db.transaction() as db:
@@ -325,6 +357,8 @@ class ComfyQueue:
                     'paused': state.data['paused'], 'blocked_reason': state.data.get('blocked_reason'),
                     'deferred_for_live': self.service.active(db) is not None,
                     'deferred_for_drama': drama_active(db),
+                    'arbiter_active': getattr(self.arbiter, 'active', None),
+                    'deferred_reason': self.defer_reason,
                     'current': public(active[0]) if active else None,
                     'queued': [public(waiting[id]) for id in state.data['order'] if id in waiting],
                     'history': [public(r) for r in rows if r.status in TERMINAL][-100:][::-1],
@@ -406,6 +440,7 @@ class ComfyQueue:
             self.active_hint = True
             self.cache_dirty = True
             self.wake.set()
+            self.wake_peers()
             return response
 
     def edit(self, value):
@@ -440,6 +475,7 @@ class ComfyQueue:
                 order = value.order
             self.service.db.change(state, {**state.data, 'order': order})
         self.cache_dirty = True
+        self.wake_peers()
         return self.snapshot()
 
     def control(self, value):
@@ -448,6 +484,7 @@ class ComfyQueue:
             self.service.db.change(state, {**state.data, 'paused': value.paused, 'blocked_reason': None})
         self.cache_dirty = True
         self.wake.set()
+        self.wake_peers()
         return self.snapshot()
 
     def current_data(self, id):
@@ -509,12 +546,24 @@ class ComfyQueue:
                 job = dump(active)
                 self.active_job = job
                 self.active_hint = job['status'] in WORK
+                self.defer_reason = None
             else:
                 if state.data['paused'] or not state.data['order'] or self.service.active(db):
                     self.active_hint = False
                     self.active_job = None
+                    self.defer_reason = None
                     self.reset_gpu()
                     return
+                # 与短剧队列共用本地执行资源时，只有最早提交的一方才派发。
+                allowed, reason = self.dispatch_allowed(db)
+                if not allowed:
+                    self.defer_reason = reason
+                    # 让位时不设定时兜底，等对方队列变化主动唤醒，避免空闲查库。
+                    self.active_hint = False
+                    self.active_job = None
+                    self.reset_gpu()
+                    return
+                self.defer_reason = None
                 self.active_hint = True
                 waiting_id = state.data['order'][0]
                 row = db.get(Entity, waiting_id)
@@ -536,6 +585,13 @@ class ComfyQueue:
                 if (state.data['paused'] or row.status != 'queued' or self.service.active(db)
                         or state.data['order'][:1] != [row.id] or row.version != job['version']):
                     return
+                # 远端空闲后才真正占用；提交前再裁决一次，避免两边同时认领。
+                allowed, reason = self.dispatch_allowed(db)
+                if not allowed:
+                    self.defer_reason = reason
+                    self.active_hint = False
+                    return
+                self.defer_reason = None
                 self.active_job = None
                 try:
                     card, _ = self.validate_card(db, row.parent, prompt_version_id=row.data.get('prompt_version_id'))

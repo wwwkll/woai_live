@@ -5,6 +5,8 @@
 组包使用，避免只改选项而匹配仍走旧项目名单。
 """
 from datetime import datetime, timedelta, timezone
+import hashlib
+import re
 
 from ..database import Entity
 
@@ -195,6 +197,98 @@ def apply_scope(data, scope):
         result['migration_issues'] = []
         result['scope_confirmed_at'] = now_iso()
     return result
+
+
+GLOBAL_SEGMENT = '全局说明'
+SEGMENT_PATTERN = re.compile('【([^】]{1,12})段(开始|结束)】')
+LETTER_SEGMENT_PATTERN = re.compile('[A-Z]')
+
+
+def _segment_issue_reason(starts, ends):
+    reasons = []
+    if len(starts) > 1 or len(ends) > 1:
+        reasons.append('标记重复')
+    if not starts:
+        reasons.append('缺少开始标记')
+    if not ends:
+        reasons.append('缺少结束标记')
+    if starts and ends and not reasons and ends[0] <= starts[0]:
+        reasons.append('结束标记必须在开始标记之后')
+    return '；'.join(reasons) or '标记异常'
+
+
+def parse_segments(body):
+    """按正文标记解析分段，不按行号做主键。
+
+    只认成对的 `【X段开始】`/`【X段结束】`；`【全局说明开始】`/`【全局说明结束】`
+    单独返回，供所有调用作参考。缺结束、重复、嵌套、顺序错误都算异常，页面和
+    MCP 据此要求重新校准，不静默忽略。
+    """
+    found = {}
+    for number, line in enumerate((body or '').split('\n'), 1):
+        for match in SEGMENT_PATTERN.finditer(line):
+            label = match.group(1).strip()
+            item = found.setdefault(label, {'starts': [], 'ends': []})
+            item['starts' if match.group(2) == '开始' else 'ends'].append(number)
+    issues, segments, global_reference = [], [], None
+    for label, item in found.items():
+        starts, ends = item['starts'], item['ends']
+        if label == GLOBAL_SEGMENT:
+            if len(starts) == 1 and len(ends) == 1 and ends[0] > starts[0]:
+                global_reference = {
+                    'label': label, 'title': '全局说明',
+                    'start_line': starts[0], 'end_line': ends[0],
+                    'start_marker': '【%s开始】' % GLOBAL_SEGMENT,
+                    'end_marker': '【%s结束】' % GLOBAL_SEGMENT,
+                }
+            else:
+                issues.append({'label': label,
+                               'reason': _segment_issue_reason(starts, ends)})
+            continue
+        if not LETTER_SEGMENT_PATTERN.fullmatch(label):
+            issues.append({'label': label, 'reason': '分段名只能是单个大写字母'})
+            continue
+        if len(starts) != 1 or len(ends) != 1 or ends[0] <= starts[0]:
+            issues.append({'label': label,
+                           'reason': _segment_issue_reason(starts, ends)})
+            continue
+        segments.append({
+            'label': label, 'title': label + '段',
+            'start_line': starts[0], 'end_line': ends[0],
+            'start_marker': '【%s段开始】' % label,
+            'end_marker': '【%s段结束】' % label,
+        })
+    segments.sort(key=lambda item: item['start_line'])
+    for index, item in enumerate(segments, 1):
+        item['index'] = index
+    for position, item in enumerate(segments):
+        for later in segments[position + 1:]:
+            if later['start_line'] < item['end_line']:
+                issues.append({'label': item['label'],
+                               'reason': '段内嵌套了 %s 段' % later['label']})
+                break
+    status = 'invalid' if issues else ('ok' if segments else 'none')
+    return {'status': status, 'enabled': status == 'ok' and bool(segments),
+            'segments': segments, 'global_reference': global_reference,
+            'issues': issues}
+
+
+def segment_public(body):
+    """把分段解析结果附给规则，供页面卡片和矩阵派发使用。"""
+    parsed = parse_segments(body)
+    markers = [line for line in (body or '').split('\n') if SEGMENT_PATTERN.search(line)]
+    digest = (hashlib.sha256('\n'.join(markers).encode('utf-8')).hexdigest()
+              if markers else '')
+    return {
+        'matrix_segments': parsed['segments'],
+        'matrix_enabled': parsed['enabled'],
+        'segment_status': parsed['status'],
+        'segment_issues': parsed['issues'],
+        'global_reference': parsed['global_reference'],
+        'segment_hash': digest,
+        'segments_stale': parsed['status'] == 'invalid',
+        'requires_recalibration': parsed['status'] == 'invalid',
+    }
 
 
 def migration_preview(database, db):

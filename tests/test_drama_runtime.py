@@ -57,6 +57,46 @@ def test_mcp_generation_queue_actions(client):
     assert cancelled['id'] == job['id']
 
 
+def test_unknown_job_times_out_and_releases_queue(client, monkeypatch):
+    """远端日志已丢失的未知任务超过总期限后应失败，不能永久占住当前位。"""
+    from backend.drama import queue as drama_queue
+    client.app.state.drama_queue.config['enabled'] = True
+    _, _, segment, _ = base(client)
+    job = ok(client.post('/api/drama/segments/%s/generate' % segment['id'], json={}))
+    queue = client.app.state.drama_queue
+    with client.service.lock, client.service.db.transaction() as db:
+        row = db.get(Entity, job['id'])
+        client.service.db.change(row, {
+            **row.data, 'remote_prompt_id': 'remote-lost',
+            'submitted_at': 1.0}, 'unknown')
+        current = drama_queue._job_data(row)
+    monkeypatch.setattr(queue.remote, 'queue',
+                        lambda: {'queue_running': [], 'queue_pending': []})
+    monkeypatch.setattr(queue.remote, 'history', lambda prompt_id: {})
+    assert queue.watch(current) is True
+    with client.service.lock, client.service.db.transaction() as db:
+        assert db.get(Entity, job['id']).status == 'failed'
+    assert queue.active_job is None
+
+
+def test_snapshot_keeps_dirty_when_change_happens_during_build(client, monkeypatch):
+    """重建期间发生入队等变化时，下一次快照仍要刷新，不能丢掉这次变化。"""
+    queue = client.app.state.drama_queue
+    original = queue._build_snapshot
+
+    def build():
+        queue.cache_dirty = True
+        return original()
+
+    queue.cache_dirty = True
+    monkeypatch.setattr(queue, '_build_snapshot', build)
+    queue.snapshot()
+    assert queue.cache_dirty is True
+    monkeypatch.setattr(queue, '_build_snapshot', original)
+    queue.snapshot()
+    assert queue.cache_dirty is False
+
+
 def test_export_package_without_videos(client, tmp_path, monkeypatch):
     monkeypatch.setattr(drama_export, 'EXPORT_ROOT', tmp_path / 'exports')
     project, episode, segment, prompt = base(client)

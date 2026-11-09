@@ -32,6 +32,7 @@ from .polling import interval as polling_interval
 from . import prompts
 from . import avatar_images
 from .comfy_queue import ComfyQueue, router as comfy_router
+from .generation_arbiter import GenerationArbiter
 from .drama.api import create_router as drama_router
 from .drama.mcp_api import create_router as drama_mcp_router
 from .drama.queue import DramaQueue, create_router as drama_queue_router
@@ -41,6 +42,8 @@ from .drama.stage_review import StageReviewService, create_router as drama_stage
 from .drama.sound import create_router as drama_sound_router
 from .drama import rules as drama_rules
 from .drama.export import create_router as drama_export_router
+from .drama.edit import create_router as drama_edit_router
+from .drama.edit_export import create_router as drama_edit_export_router
 from .drama.service import DramaError
 from .llm_services import LLMServices, create_router as llm_router
 
@@ -52,10 +55,18 @@ def create_app(config=None, background=True):
     planning = Planning(service)
     comfy_queue = ComfyQueue(service, planning)
     drama_queue = DramaQueue(service)
+    # 直播与短剧共用本地 ComfyUI：由同一裁决器按提交时间决定下一个派发谁。
+    arbiter = GenerationArbiter()
+    arbiter.register(comfy_queue)
+    arbiter.register(drama_queue)
+    comfy_queue.arbiter = arbiter
+    drama_queue.arbiter = arbiter
     drama_reference = ReferenceWorker(service)
     prompt_review = PromptReviewService(service, drama_queue)
     stage_reviews = StageReviewService(service)
     llm_services = LLMServices(service)
+    service.llm = llm_services
+    drama_queue.llm = llm_services
     # 队列线程订阅会话变化：直播开始/结束时立即让路或恢复，不靠定时查库。
     # 会话变化时要求队列下一轮完整刷新，而不是只做ComfyUI远端对账。
     service.wake_hooks.add(comfy_queue.notify_change)
@@ -193,6 +204,8 @@ def create_app(config=None, background=True):
     app.include_router(drama_export_router(service))
     app.include_router(drama_stage_review_router(service, stage_reviews))
     app.include_router(drama_sound_router(service))
+    app.include_router(drama_edit_router(service))
+    app.include_router(drama_edit_export_router(service))
     app.include_router(drama_mcp_router(service, drama_queue, drama_reference, prompt_review,
                                         stage_reviews))
     from .mcp_api import create_mcp_router

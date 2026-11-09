@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>视频生成队列弹窗 · 优化草图</title>
+<style>
+  :root{
+    --bg:#eef2f6; --card:#fff; --line:#dde4ec; --text:#1f2a35; --muted:#77838f;
+    --primary:#0f766e; --primary-soft:#e6f4f1; --blue:#1f5f8b; --blue-soft:#eef6fd;
+    --warn:#9a5b00; --danger:#b42318;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 "Microsoft YaHei",system-ui,sans-serif}
+  .page{padding:26px}
+  .note{max-width:1120px;margin:0 auto 16px;padding:12px 16px;background:#fff;border:1px solid var(--line);border-radius:10px}
+  .note h1{margin:0 0 6px;font-size:16px}
+  .note p{margin:0;color:var(--muted);font-size:13px}
+  .backdrop{max-width:1120px;margin:0 auto;padding:24px;background:#17212b66;border-radius:14px}
+  .dialog{background:var(--card);border-radius:12px;box-shadow:0 18px 50px #17212b33;overflow:hidden}
+  .head{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;padding:16px 20px;border-bottom:1px solid var(--line)}
+  .head h2{margin:0;font-size:19px}
+  .head h2 small{font-size:12px;color:var(--muted);font-weight:400;margin-left:6px}
+  .head p{margin:4px 0 0;color:var(--muted);font-size:12px}
+  .head-actions{display:flex;gap:8px;flex-wrap:wrap}
+  .btn{padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:#fff;cursor:pointer;font:inherit}
+  .btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600}
+  .btn.small{padding:4px 9px;font-size:12px;border-radius:6px}
+  .btn.ghost{border-color:transparent;background:#f3f6f9}
+  .statusbar{display:grid;grid-template-columns:1.2fr 1fr 1.2fr;gap:12px;padding:14px 20px;background:#f7f9fb;border-bottom:1px solid var(--line)}
+  .stat{background:#fff;border:1px solid var(--line);border-radius:9px;padding:10px 12px;min-width:0}
+  .stat small{display:block;color:var(--muted);font-size:11px;margin-bottom:3px}
+  .stat strong{font-size:14px}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+  .chip{font-size:11px;padding:2px 8px;border-radius:999px;background:#eef3f7;color:#51606e}
+  .chip.green{background:var(--primary-soft);color:var(--primary)}
+  .chip.blue{background:var(--blue-soft);color:var(--blue)}
+  .chip.warn{background:#fff7e6;color:var(--warn)}
+  .tabs{display:flex;gap:6px;padding:0 20px;border-bottom:1px solid var(--line);background:#fff}
+  .tab{padding:12px 14px;border:0;background:none;cursor:pointer;color:#5b6773;border-bottom:2px solid transparent;font:inherit}
+  .tab.active{color:var(--primary);border-bottom-color:var(--primary);font-weight:600}
+  .content{padding:16px 20px 20px;max-height:70vh;overflow:auto}
+  .panel{display:none}
+  .panel.active{display:block}
+  .hint{background:var(--primary-soft);border:1px solid #bfe3db;color:#0b5f57;border-radius:9px;padding:10px 12px;font-size:13px;margin:0 0 14px}
+  .hint b{color:#084c46}
+  .current{border:1px solid #b8e0d2;background:#f3fbf8;border-radius:10px;padding:14px;margin-bottom:14px;display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap}
+  .current h3{margin:0 0 4px;font-size:15px}
+  .current p{margin:2px 0;color:#4c5a66;font-size:13px}
+  .group{border:1px solid var(--line);border-radius:10px;margin:12px 0;overflow:hidden;background:#fff}
+  .group-head{display:flex;align-items:center;gap:10px;padding:10px 12px;background:#f7f9fb;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .order-no{width:24px;height:24px;border-radius:50%;background:#e6edf3;color:#4d5b68;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;flex:none}
+  .group-name{font-weight:600;display:flex;align-items:center;gap:8px}
+  .group-count{color:var(--muted);font-size:12px}
+  .group-tools{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+  .task{display:flex;align-items:center;gap:10px;padding:10px 12px;border-top:1px dashed #e7ecf1;flex-wrap:wrap}
+  .task:first-of-type{border-top:0}
+  .task-main{flex:1;min-width:200px}
+  .task-main strong{display:block;font-size:13px}
+  .task-main small{color:var(--muted);font-size:12px}
+  .task-tools{display:flex;gap:6px}
+  .empty{padding:12px;color:#8a96a3;font-size:13px}
+  .subhead{display:flex;justify-content:space-between;align-items:center;margin:18px 0 8px}
+  .subhead h3{margin:0;font-size:14px}
+  .list-row{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:8px;padding:9px 11px;margin:7px 0;flex-wrap:wrap}
+  .list-row .main{flex:1;min-width:180px}
+  .list-row .main small{display:block;color:var(--muted);font-size:12px}
+  .source{font-size:11px;padding:2px 8px;border-radius:999px;background:#eef3f7;color:#51606e;flex:none}
+  .source.live{background:var(--blue-soft);color:var(--blue)}
+  .source.drama{background:var(--primary-soft);color:var(--primary)}
+  .next{font-size:11px;padding:2px 8px;border-radius:999px;background:#fff3cd;color:#8a5a00;flex:none}
+  .footer-note{color:var(--muted);font-size:12px;margin-top:12px}
+  .collapse{border:1px solid var(--line);border-radius:9px;padding:10px 12px;margin-top:14px;color:#4c5a66}
+  .collapse summary{cursor:pointer;font-weight:600}
+  @media(max-width:900px){.statusbar{grid-template-columns:1fr}.content{padding:12px}}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="note">
+    <h1>视频生成队列弹窗 · 操作优化草图</h1>
+    <p>核心变化：一条状态栏说清“现在在跑什么、还等多少”；总览、短剧、直播、历史分页签；短剧四组用编号和两套排序按钮明确区分“组顺序”和“组内顺序”。</p>
+  </div>
+  <div class="backdrop">
+    <section class="dialog">
+      <header class="head">
+        <div>
+          <h2>视频生成队列 <small>全局 · 直播与短剧共用</small></h2>
+          <p>同一时间只跑一个重任务；关闭面板不会中断后台任务。</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn">刷新状态</button>
+          <button class="btn">检查连接</button>
+          <button class="btn ghost">关闭</button>
+        </div>
+      </header>
+
+      <div class="statusbar">
+        <div class="stat">
+          <small>当前执行</small>
+          <strong>声音 · 清晨主题</strong>
+          <div class="chips"><span class="chip green">生成中</span><span class="chip">短剧</span><span class="chip">第 1 次尝试</span></div>
+        </div>
+        <div class="stat">
+          <small>等待任务</small>
+          <strong>7 条</strong>
+          <div class="chips"><span class="chip">生图 2</span><span class="chip">一采 1</span><span class="chip">二采 0</span><span class="chip">声音 1</span><span class="chip blue">直播 3</span></div>
+        </div>
+        <div class="stat">
+          <small>队列控制</small>
+          <strong>运行中 · 未暂停</strong>
+          <div class="chips" style="margin-top:8px">
+            <button class="btn small">暂停后续任务</button>
+            <button class="btn small">暂停短剧</button>
+          </div>
+        </div>
+      </div>
+
+      <nav class="tabs">
+        <button class="tab" data-tab="overview">总览</button>
+        <button class="tab active" data-tab="drama">短剧队列</button>
+        <button class="tab" data-tab="live">直播队列</button>
+        <button class="tab" data-tab="history">历史</button>
+      </nav>
+
+      <div class="content">
+        <section class="panel" id="overview">
+          <div class="hint"><b>调度规则：</b>同一时间只跑一个任务；哪边先开始，就继续跑它的队列，直到该队列清空，再换另一边。第一次派发时比较两边队首的提交时间。短剧内部先按大组、再按组内顺序，所以短剧任务不能按提交时间拆散混排。</div>
+          <div class="current">
+            <div>
+              <h3>下一条 · 短剧 · 声音 · 清晨主题</h3>
+              <p>当前没有任务在跑；短剧队首提交于 15:20，直播队首提交于 15:21，所以先开始短剧，并把短剧等待队列全部跑完后再换直播。</p>
+            </div>
+            <div><span class="chip green">先清空短剧队列</span></div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+            <div>
+              <div class="subhead"><h3>直播队列 · 3 条</h3></div>
+              <div class="list-row"><span class="source live">直播</span><div class="main"><strong>待机 · 海边</strong><small>提示词1 · 提交于 15:21</small></div></div>
+              <div class="list-row"><span class="source live">直播</span><div class="main"><strong>说话 · 海边</strong><small>提示词1 · 提交于 15:26</small></div></div>
+              <div class="list-row"><span class="source live">直播</span><div class="main"><strong>待机 · 室内</strong><small>提示词2 · 提交于 15:29</small></div></div>
+            </div>
+            <div>
+              <div class="subhead"><h3>短剧队列 · 4 条</h3></div>
+              <div class="list-row"><span class="source drama">短剧</span><div class="main"><strong>1 生图 · 2 条</strong><small>sc-forest-back、sc-summit-glow</small></div></div>
+              <div class="list-row"><span class="source drama">短剧</span><div class="main"><strong>2 一采 · 1 条</strong><small>第3段 A</small></div></div>
+              <div class="list-row"><span class="source drama">短剧</span><div class="main"><strong>3 二采 · 0 条</strong><small>暂无等待任务</small></div></div>
+              <div class="list-row"><span class="source drama">短剧</span><div class="main"><strong>4 声音 · 1 条</strong><small>街道底声</small></div></div>
+            </div>
+          </div>
+          <p class="footer-note">总览只读，不在这里排序；要调顺序去“短剧队列”或“直播队列”页签。</p>
+        </section>
+
+        <section class="panel active" id="drama">
+          <div class="current">
+            <div>
+              <h3>正在生成 · 声音 · 清晨主题</h3>
+              <p>配乐 · 8 秒 · 尝试 1 次 · 未降级</p>
+              <p class="chip green" style="display:inline-block">生成中</p>
+            </div>
+            <div><button class="btn small">取消当前</button></div>
+          </div>
+
+          <div class="hint">
+            <b>排序规则：</b>① 先按大组顺序执行：<b>1 生图 → 2 一采 → 3 二采 → 4 声音</b>；② 同一组内再按任务顺序执行；③ 正在运行的任务固定，不参与排序。
+          </div>
+
+          <div class="group">
+            <div class="group-head">
+              <span class="order-no">1</span>
+              <span class="group-name">生图 <span class="group-count">2 条</span></span>
+              <span class="group-tools">
+                <button class="btn small">组上移</button>
+                <button class="btn small">组下移</button>
+                <span class="chip">调整这一整组的执行先后</span>
+              </span>
+            </div>
+            <div class="task">
+              <div class="task-main"><strong>生图 sc-forest-back</strong><small>参考生图 · 主参考 sc-summit-back · 提交于 15:22</small></div>
+              <div class="task-tools"><button class="btn small">上移</button><button class="btn small">下移</button><button class="btn small">取消</button></div>
+            </div>
+            <div class="task">
+              <div class="task-main"><strong>生图 sc-summit-glow</strong><small>图生图 · 主参考 sc-summit-back · 提交于 15:24</small></div>
+              <div class="task-tools"><button class="btn small">上移</button><button class="btn small">下移</button><button class="btn small">取消</button></div>
+            </div>
+          </div>
+
+          <div class="group">
+            <div class="group-head">
+              <span class="order-no">2</span>
+              <span class="group-name">一采 <span class="group-count">1 条</span></span>
+              <span class="group-tools"><button class="btn small">组上移</button><button class="btn small">组下移</button></span>
+            </div>
+            <div class="task">
+              <div class="task-main"><strong>第3段 A</strong><small>5 秒 · 一采 · 提交于 15:23</small></div>
+              <div class="task-tools"><button class="btn small">上移</button><button class="btn small">下移</button><button class="btn small">取消</button></div>
+            </div>
+          </div>
+
+          <div class="group">
+            <div class="group-head">
+              <span class="order-no">3</span>
+              <span class="group-name">二采 <span class="group-count">0 条</span></span>
+              <span class="group-tools"><button class="btn small">组上移</button><button class="btn small">组下移</button></span>
+            </div>
+            <div class="empty">该组暂无等待任务。需要二采时，在分镜页对已完成一采的镜头提交。</div>
+          </div>
+
+          <div class="group">
+            <div class="group-head">
+              <span class="order-no">4</span>
+              <span class="group-name">声音 <span class="group-count">1 条</span></span>
+              <span class="group-tools"><button class="btn small">组上移</button><button class="btn small">组下移</button></span>
+            </div>
+            <div class="task">
+              <div class="task-main"><strong>声音 · 街道底声</strong><small>环境底声 · 8 秒 · 提交于 15:25</small></div>
+              <div class="task-tools"><button class="btn small">上移</button><button class="btn small">下移</button><button class="btn small">取消</button></div>
+            </div>
+          </div>
+
+          <details class="collapse">
+            <summary>短剧最近结果（4）</summary>
+            <div class="list-row"><span class="source drama">短剧</span><div class="main"><strong>第2段 A · 已完成</strong><small>已产生 2 个结果</small></div></div>
+          </details>
+        </section>
+
+        <section class="panel" id="live">
+          <div class="current">
+            <div><h3>直播当前任务</h3><p>当前无活动任务</p></div>
+          </div>
+          <div class="hint"><b>直播等待任务</b>：可多选后统一修改运行次数或移除；上移、下移只调整直播队列内部顺序。</div>
+          <div class="list-row"><input type="checkbox"><span class="source live">直播</span><div class="main"><strong>待机 · 海边</strong><small>提示词1 · 运行次数 3</small></div><button class="btn small">上移</button><button class="btn small">下移</button><button class="btn small">移除</button></div>
+          <div class="list-row"><input type="checkbox"><span class="source live">直播</span><div class="main"><strong>说话 · 海边</strong><small>提示词1 · 运行次数 1</small></div><button class="btn small">上移</button><button class="btn small">下移</button><button class="btn small">移除</button></div>
+          <details class="collapse"><summary>直播最近任务历史（8）</summary><div class="empty">展开后显示状态、回收次数和失败原因。</div></details>
+        </section>
+
+        <section class="panel" id="history">
+          <div class="hint">直播和短剧最近结果放在同一页，按时间倒序；只读，不再提供排序。</div>
+          <div class="list-row"><span class="source drama">短剧</span><div class="main"><strong>声音 · 清晨主题 · 已完成</strong><small>已产生 1 个结果 · 15:41</small></div></div>
+          <div class="list-row"><span class="source live">直播</span><div class="main"><strong>待机 · 海边 · 已完成</strong><small>已回收 3/3 次 · 15:36</small></div></div>
+          <div class="list-row"><span class="source drama">短剧</span><div class="main"><strong>第2段 A · 已完成</strong><small>已产生 2 个结果 · 15:30</small></div></div>
+        </section>
+      </div>
+    </section>
+  </div>
+</div>
+<script>
+  document.querySelectorAll('.tab').forEach(function (tab) {
+    tab.addEventListener('click', function () {
+      document.querySelectorAll('.tab').forEach(function (item) { item.classList.remove('active') })
+      document.querySelectorAll('.panel').forEach(function (panel) { panel.classList.remove('active') })
+      tab.classList.add('active')
+      document.getElementById(tab.dataset.tab).classList.add('active')
+    })
+  })
+</script>
+</body>
+</html>

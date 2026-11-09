@@ -1,4 +1,4 @@
-﻿"""短剧领域服务：项目、集、文档、分镜、提示词、素材需求和知识库。
+"""短剧领域服务：项目、集、文档、分镜、提示词、素材需求和知识库。
 
 数据落在现有 entities 表，按 drama_* kind 区分；不修改直播业务数据。
 本模块只做业务编排和版本控制，不直接操作 ComfyUI 或外部剪辑。
@@ -18,12 +18,17 @@ ASSET_TYPES = ('人物参考', '场景', '道具', '声音')
 ASSET_CATEGORIES = {
     '人物参考': ('角色定妆',),
     '道具': ('角色道具', '剧情道具', '场景道具'),
-    '声音': ('角色声音', '其他声音'),
+    '声音': ('角色声音', '配音', '其他声音'),
 }
 REQUEST_STATES = ('pending', 'uploaded', 'applied', 'resolved', 'merged', 'ignored', 'deleted')
 REQUEST_DONE = ('applied', 'resolved', 'merged', 'ignored', 'deleted')
 PROJECT_FORMATS = ('横屏', '竖屏')
 RUN_MODES = ('IDLE', 'LIVE', 'DRAMA', 'MAINTENANCE')
+GEN_MODES = ('text_to_image', 'image_to_image', 'reference_to_image')
+GEN_MODE_LABELS = {'text_to_image': '文生图', 'image_to_image': '图生图',
+                   'reference_to_image': '参考生图'}
+# 素材需求只登记角色声线和配音；配乐、底声、音效和同步事件声走声音设计或视频提示词。
+REQUEST_SOUND_CATEGORIES = ('角色声音', '配音')
 KNOWLEDGE_TIMINGS = ('创作前必读', '执行前必读', '按需参考', '交付前检查')
 RULE_TYPES = ('skill', '其他规则')
 SKILL_ID_PATTERN = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
@@ -48,7 +53,10 @@ TIMING_ALIASES = {
 ROLE_FIELDS = ('name', 'kind', 'linked_avatar_id', 'voice', 'voice_id', 'desc',
                'tags', 'ref_images', 'appearance', 'costume')
 ASSET_FIELDS = ('type', 'name', 'owner', 'cat1', 'desc', 'use', 'gen_prompt',
-                'media_id', 'media_key', 'input_name', 'mime', 'checksum')
+                'media_id', 'media_key', 'input_name', 'mime', 'checksum',
+                'image_no', 'depends_on', 'main_image')
+SOUND_DEP_KEYS = ('depends_on', 'main_image', 'ref_images')
+IMAGE_NO_MAX_CHARS = 20
 SLOT_PATTERN = re.compile(r'^ref_(image|audio)_(\d+)$')
 SLOT_ALIAS_PATTERN = re.compile(r'^(picture|audio)\s+(\d+)$', re.IGNORECASE)
 SLOT_LIMITS = {'image': 4, 'audio': 9}
@@ -70,7 +78,7 @@ def segment_order_key(row):
 
 
 def ordered_segment_rows(database, db, episode_id, renumber=False):
-    """返回按 order 排列的分镜段；renumber=True 时把空洞压成连续 1..n。"""
+    """返回按 order 排列的分镜段；renumber=True 时把 order 和 no 同步成连续 1..n。"""
     rows = alive(database.list(db, 'drama_segment', episode_id))
     ordered = sorted(rows, key=segment_order_key)
     renumbered = []
@@ -78,9 +86,12 @@ def ordered_segment_rows(database, db, episode_id, renumber=False):
         for index, row in enumerate(ordered, 1):
             old = row.data.get('order')
             old = old if isinstance(old, int) and not isinstance(old, bool) else None
-            if old != index:
-                database.change(row, {**row.data, 'order': index})
-                renumbered.append({'id': row.id, 'old': old, 'new': index})
+            old_no = row.data.get('no')
+            old_no = old_no if isinstance(old_no, int) and not isinstance(old_no, bool) else None
+            if old != index or old_no != index:
+                database.change(row, {**row.data, 'order': index, 'no': index})
+                renumbered.append({'id': row.id, 'old': old, 'new': index,
+                                   'old_no': old_no, 'new_no': index})
     return ordered, renumbered
 
 
@@ -258,6 +269,74 @@ def _text(value, field, required=False):
     return value
 
 
+def _image_no(value, field='image_no', required=True):
+    """图片编号：格式任意，不超过 20 个字符。"""
+    text = _text(value, field, required=required).strip()
+    if not text:
+        if required:
+            raise DramaError('INVALID_ARGUMENT', field + '不能为空', field=field,
+                             reason='素材需求必须自带编号', allowed_values=[])
+        return ''
+    if len(text) > IMAGE_NO_MAX_CHARS:
+        raise DramaError('INVALID_ARGUMENT', field + '超过%d个字符' % IMAGE_NO_MAX_CHARS,
+                         field=field, allowed_values=[])
+    return text
+
+
+def _gen_mode(value, field='gen_mode', required=False):
+    """生图形式：只接受三种代码；允许为空，由写作 agent 后续补齐。"""
+    text = _text(value, field, required=required).strip()
+    if not text:
+        if required:
+            raise DramaError('INVALID_ARGUMENT', field + '不能为空', field=field,
+                             reason='提交生图前必须填写生图形式',
+                             allowed_values=list(GEN_MODES))
+        return ''
+    if text in GEN_MODE_LABELS.values():
+        text = next(key for key, label in GEN_MODE_LABELS.items() if label == text)
+    if text not in GEN_MODES:
+        raise DramaError('INVALID_ARGUMENT', field + '不支持', field=field,
+                         reason='只能是文生图、图生图或参考生图',
+                         allowed_values=list(GEN_MODES))
+    return text
+
+
+def _depends_on(value, own_no, field='depends_on'):
+    """依赖列表规范化为 [{image_no, relation}]；允许直接传编号字符串，去重但不校验存在性。"""
+    if value is None or value == [] or value == {}:
+        return []
+    if isinstance(value, (str, dict)):
+        value = [value]
+    if not isinstance(value, list):
+        raise DramaError('INVALID_ARGUMENT', field + '必须是数组', field=field,
+                         reason='每项是编号或 {image_no, relation}',
+                         allowed_values=[])
+    result = []
+    seen = set()
+    touched = False
+    for index, item in enumerate(value):
+        if isinstance(item, str):
+            no, relation = item, ''
+        elif isinstance(item, dict):
+            no = _image_no(item.get('image_no') or item.get('target') or '',
+                           field + '.image_no')
+            relation = _text(item.get('relation'), field + '.relation').strip()
+        else:
+            raise DramaError('INVALID_ARGUMENT', field + '每项必须是编号或对象',
+                             field=field, allowed_values=[])
+        if not no:
+            continue
+        touched = True
+        if no == own_no:
+            raise DramaError('INVALID_ARGUMENT', '依赖列表不能包含本图编号', field=field,
+                             reason='不能自依赖', allowed_values=[])
+        if no in seen:
+            continue
+        seen.add(no)
+        result.append({'image_no': no, 'relation': relation})
+    return result if touched else []
+
+
 def _int(value, field, default=None, minimum=None, maximum=None):
     if value is None:
         if default is not None:
@@ -276,6 +355,17 @@ def _int(value, field, default=None, minimum=None, maximum=None):
                          field=field, reason='不能大于' + str(maximum),
                          allowed_values=[minimum, maximum] if minimum is not None else [])
     return value
+
+
+def priority_value(value, default=2):
+    """规则/技能排序优先级：兼容数字、数字字符串和 P0/P1/P2 写法。"""
+    if isinstance(value, bool) or value in (None, ''):
+        return default
+    if isinstance(value, int):
+        return value
+    text = str(value).strip().strip("'\"")
+    match = re.search(r'\d+', text)
+    return int(match.group()) if match else default
 
 
 def _duration(value, default=None):
@@ -307,6 +397,15 @@ def _line_no(value, total):
     return number
 
 
+def _line_arg(payload):
+    """行号兼容 line_no 与旧写法 line（只接受整数，避免把正文行当成行号）。"""
+    value = payload.get('line_no')
+    legacy = payload.get('line')
+    if value is None and isinstance(legacy, int) and not isinstance(legacy, bool):
+        value = legacy
+    return value
+
+
 def apply_line_edit(text, operation, payload):
     """对文本做行级编辑；返回新文本和变化行号。
 
@@ -316,31 +415,54 @@ def apply_line_edit(text, operation, payload):
     changed = []
 
     if operation == 'replace_line':
-        no = _line_no(payload.get('line_no'), len(lines))
+        no = _line_no(_line_arg(payload), len(lines))
         expected = _text(payload.get('expected_line'), 'expected_line', required=True)
         if lines[no - 1] != expected:
             raise DramaError('LINE_MISMATCH', '第 %d 行与期望内容不一致' % no)
-        replacement = _text(payload.get('content'), 'content', required=True).split('\n')
+        content = payload.get('content')
+        if content is None:
+            content = payload.get('text')
+        replacement = _text(content, 'content', required=True).split('\n')
         lines[no - 1:no] = replacement
         changed = list(range(no, no + len(replacement)))
 
     elif operation == 'replace_text':
-        no = _line_no(payload.get('line_no'), len(lines))
-        expected = _text(payload.get('expected_line'), 'expected_line', required=True)
-        if lines[no - 1] != expected:
-            raise DramaError('LINE_MISMATCH', '第 %d 行与期望内容不一致' % no)
         old = _text(payload.get('old_text'), 'old_text', required=True)
         new = _text(payload.get('new_text'), 'new_text')
-        count = lines[no - 1].count(old)
-        if not count:
-            raise DramaError('TEXT_NOT_FOUND', '目标行里没有要替换的文字')
-        occurrence = payload.get('occurrence')
-        if count > 1 and occurrence is None:
-            raise DramaError('AMBIGUOUS_MATCH', '目标行里有多处匹配，请指定第几处')
-        occurrence = 1 if occurrence is None else _int(occurrence, 'occurrence', minimum=1, maximum=count)
-        parts = lines[no - 1].split(old)
-        lines[no - 1] = old.join(parts[:occurrence]) + new + old.join(parts[occurrence:])
-        changed = [no]
+        line_no = _line_arg(payload)
+        if line_no is None:
+            # 未给行号时在全文定位；多处匹配必须指定 occurrence，避免猜着改。
+            hits = []
+            for index, line in enumerate(lines):
+                for nth in range(1, line.count(old) + 1):
+                    hits.append((index, nth))
+            if not hits:
+                raise DramaError('TEXT_NOT_FOUND', '正文里没有要替换的文字')
+            if len(hits) > 1 and payload.get('occurrence') is None:
+                raise DramaError('AMBIGUOUS_MATCH',
+                                 '正文里有多处匹配，请指定 line_no 或第几处 occurrence')
+            occurrence = (1 if payload.get('occurrence') is None else
+                          _int(payload.get('occurrence'), 'occurrence', minimum=1,
+                               maximum=len(hits)))
+            index, nth = hits[occurrence - 1]
+            parts = lines[index].split(old)
+            lines[index] = old.join(parts[:nth]) + new + old.join(parts[nth:])
+            changed = [index + 1]
+        else:
+            no = _line_no(line_no, len(lines))
+            expected = _text(payload.get('expected_line'), 'expected_line', required=True)
+            if lines[no - 1] != expected:
+                raise DramaError('LINE_MISMATCH', '第 %d 行与期望内容不一致' % no)
+            count = lines[no - 1].count(old)
+            if not count:
+                raise DramaError('TEXT_NOT_FOUND', '目标行里没有要替换的文字')
+            occurrence = payload.get('occurrence')
+            if count > 1 and occurrence is None:
+                raise DramaError('AMBIGUOUS_MATCH', '目标行里有多处匹配，请指定第几处')
+            occurrence = 1 if occurrence is None else _int(occurrence, 'occurrence', minimum=1, maximum=count)
+            parts = lines[no - 1].split(old)
+            lines[no - 1] = old.join(parts[:occurrence]) + new + old.join(parts[occurrence:])
+            changed = [no]
 
     elif operation == 'insert_lines':
         anchor = _line_no(payload.get('anchor_line'), len(lines))
@@ -393,6 +515,8 @@ class DramaService:
     def __init__(self, service):
         self.service = service
         self.db = service.db
+        # 由 main 注入语言模型服务；未注入时声音提示词生成返回明确错误。
+        self.llm = None
 
     # ---------------------------------------------------------------- 基础
     def _row(self, db, row_id, kind):
@@ -621,18 +745,30 @@ class DramaService:
     def _segment_snapshot(self, db, episode_id):
         if not episode_id:
             return []
+        ordered, _ = ordered_segment_rows(self.db, db, episode_id, renumber=True)
         return [{'no': x.data.get('no'), 'duration': x.data.get('duration')}
-                for x in alive(self.db.list(db, 'drama_segment', episode_id))]
+                for x in ordered]
 
     @staticmethod
-    def _same_snapshot(left, right):
+    def _snapshot_mismatch(left, right):
+        """返回第一处不一致的位置和值；长度不同时指出缺失或多余的段。"""
         left = left or []
         right = right or []
+        for index, (a, b) in enumerate(zip(left, right)):
+            if int(a.get('no') or 0) != int(b.get('no') or 0) \
+                    or int(a.get('duration') or 0) != int(b.get('duration') or 0):
+                return {'index': index, 'expected': a, 'actual': b}
         if len(left) != len(right):
-            return False
-        return all(int(a.get('no') or 0) == int(b.get('no') or 0)
-                   and int(a.get('duration') or 0) == int(b.get('duration') or 0)
-                   for a, b in zip(left, right))
+            index = min(len(left), len(right))
+            return {'index': index,
+                    'expected': left[index] if index < len(left) else None,
+                    'actual': right[index] if index < len(right) else None,
+                    'expected_count': len(left), 'actual_count': len(right)}
+        return None
+
+    @classmethod
+    def _same_snapshot(cls, left, right):
+        return cls._snapshot_mismatch(left, right) is None
 
     def update_document(self, db, document_id, payload):
         row = self._document(db, document_id)
@@ -665,9 +801,11 @@ class DramaService:
         snapshot = payload.get('segment_snapshot')
         if data.get('type') == 'storyboard' and snapshot is not None and not payload.get('force'):
             current = self._segment_snapshot(db, data.get('episode_id'))
-            if not self._same_snapshot(snapshot, current):
+            mismatch = self._snapshot_mismatch(snapshot, current)
+            if mismatch is not None:
                 raise DramaError('STORYBOARD_SYNC_CONFLICT',
-                                 '分镜稿与结构化分镜段不一致，请先核对段号和时长', 409)
+                                 '分镜稿与结构化分镜段不一致，请先核对段号和时长', 409,
+                                 extra={'mismatch': mismatch})
         versions = list(data.get('versions') or [])
         number = max([v.get('v', 0) for v in versions] or [0]) + 1
         versions.append({'v': number, 'time': now_iso(), 'body': data.get('draft', ''),
@@ -694,9 +832,11 @@ class DramaService:
                     if data.get('type') == 'storyboard' else None)
         if data.get('type') == 'storyboard' and not payload.get('force'):
             stored = data.get('segment_snapshot')
-            if stored is not None and not self._same_snapshot(stored, snapshot):
+            mismatch = self._snapshot_mismatch(stored, snapshot) if stored is not None else None
+            if mismatch is not None:
                 raise DramaError('STORYBOARD_SYNC_CONFLICT',
-                                 '分镜稿与结构化分镜段不一致，请先核对段号和时长', 409)
+                                 '分镜稿与结构化分镜段不一致，请先核对段号和时长', 409,
+                                 extra={'mismatch': mismatch})
         versions = list(data.get('versions') or [])
         number = max([item.get('v', 0) for item in versions] or [0]) + 1
         versions.append({'v': number, 'time': now_iso(), 'body': data.get('draft', ''),
@@ -736,11 +876,11 @@ class DramaService:
                              field='content', reason='不能为空', allowed_values=[])
         current = self._segment_snapshot(db, row.data.get('episode_id'))
         supplied = payload.get('segment_snapshot')
-        if supplied is not None and not self._same_snapshot(supplied, current):
+        mismatch = self._snapshot_mismatch(supplied, current) if supplied is not None else None
+        if mismatch is not None:
             raise DramaError('STORYBOARD_SYNC_CONFLICT',
                              '分镜稿与结构化分镜段不一致，请先核对段号和时长', 409,
-                             extra={'document_snapshot': supplied,
-                                    'segment_snapshot': current})
+                             extra={'mismatch': mismatch})
         data = {**row.data}
         previous = data.get('segment_snapshot')
         versions = list(data.get('versions') or [])
@@ -783,7 +923,7 @@ class DramaService:
 
     # ---------------------------------------------------------------- 分镜
     def segment_rows(self, db, episode_id, sort='order'):
-        """按 order 返回分镜段实体；sort=no 用于按旧展示名校对。"""
+        """按 order 返回分镜段实体；sort=no 按同步后的编号排序核对。"""
         self._row(db, episode_id, 'drama_episode')
         if sort not in ('order', 'no'):
             raise DramaError('INVALID_ARGUMENT', 'sort 只能是 order 或 no',
@@ -800,40 +940,21 @@ class DramaService:
     def list_segments(self, db, episode_id, sort='order'):
         return [dump(row) for row in self.segment_rows(db, episode_id, sort)]
 
-    def _check_dialogue(self, db, episode_id, dialogue):
-        """台词必须逐句出现在本集剧本当前正文里；没有剧本时跳过。"""
-        lines = [line.strip() for line in (dialogue or '').splitlines() if line.strip()]
-        if not lines:
-            return
-        documents = [row for row in self.db.list(db, 'drama_document', episode_id)
-                     if row.status != 'deleted' and row.data.get('type') == 'script']
-        if not documents:
-            return
-        script_lines = {line.strip() for line in (documents[-1].data.get('draft') or '').splitlines()
-                        if line.strip()}
-        if not script_lines:
-            return
-        missing = [line for line in lines if line not in script_lines]
-        if missing:
-            raise DramaError('VALIDATION_FAILED',
-                             '台词与剧本当前正文不一致：' + '、'.join(missing[:3]),
-                             field='dialogue', reason='台词必须与剧本逐句一致',
-                             allowed_values=[])
-
     def create_segment(self, db, episode_id, payload):
         self._row(db, episode_id, 'drama_episode')
         scene_id = self._check_scene(db, payload.get('scene_id'), episode_id)
         ordered, _ = ordered_segment_rows(self.db, db, episode_id, renumber=True)
         index = self._segment_position(db, episode_id, ordered, payload)
-        existing = self.db.list(db, 'drama_segment', episode_id)
-        no = payload.get('no')
-        if no is None:
-            no = max([x.data.get('no', 0) for x in existing] or [0]) + 1
-        else:
-            no = _int(no, 'no', minimum=1)
+        # no 只作展示名，始终由顺序派生；插入后统一重编，避免 order 与 no 双轨。
+        no = index + 1
+        if payload.get('no') not in (None, ''):
+            requested = _int(payload.get('no'), 'no', minimum=1)
+            if requested != no:
+                raise DramaError('INVALID_ARGUMENT',
+                                 '分镜段编号由插入位置决定（本次为 %d）；如需其他位置请传 position' % no,
+                                 field='no', reason='编号与顺序绑定', allowed_values=[no])
         duration = _duration(payload.get('duration'), 5)
         dialogue = _text(payload.get('dialogue'), 'dialogue')
-        self._check_dialogue(db, episode_id, dialogue)
         # 未指定档案时绑定唯一的启用档案；MCP/页面新建分镜段也能明确登记工作流来源。
         profile_id = payload.get('workflow_profile_id') or ''
         if not profile_id:
@@ -854,6 +975,8 @@ class DramaService:
             'workflow_profile_id': profile_id,
             'selected_prompt_id': payload.get('selected_prompt_id') or '',
         }, status=payload.get('status') or 'draft', parent=episode_id)
+        # 新段插入后，后续段的 order/no 一起顺延，快照与正文使用同一套编号。
+        ordered_segment_rows(self.db, db, episode_id, renumber=True)
         return dump(row)
 
     def _segment_position(self, db, episode_id, ordered, payload):
@@ -958,9 +1081,12 @@ class DramaService:
                                     'foreign': foreign})
         rows = {row.id: row for row in ordered}
         changed = self._apply_segment_orders(db, rows, ids)
-        if changed:
+        _, renumbered = ordered_segment_rows(self.db, db, episode_id, renumber=True)
+        no_changed = [item for item in renumbered if item['old_no'] != item['new_no']]
+        if changed or no_changed:
             self.db.change(episode, {**episode.data})
-        return {'order_changed': changed, 'version': episode.version}
+        return {'order_changed': changed, 'no_changed': no_changed,
+                'version': episode.version}
 
     def move_segment(self, db, segment_id, payload):
         """单段移动到 to_index（1 基），其余顺延。"""
@@ -978,9 +1104,12 @@ class DramaService:
         ids.pop(ids.index(row.id))
         ids.insert(to_index - 1, row.id)
         changed = self._apply_segment_orders(db, {item.id: item for item in ordered}, ids)
-        if changed:
+        _, renumbered = ordered_segment_rows(self.db, db, row.parent, renumber=True)
+        no_changed = [item for item in renumbered if item['old_no'] != item['new_no']]
+        if changed or no_changed:
             self.db.change(episode, {**episode.data})
-        return {'order_changed': changed, 'version': episode.version}
+        return {'order_changed': changed, 'no_changed': no_changed,
+                'version': episode.version}
 
     def _check_scene(self, db, scene_id, episode_id):
         if not scene_id:
@@ -995,17 +1124,19 @@ class DramaService:
         if row.status == 'deleted':
             raise DramaError('NOT_FOUND', '分镜段已删除', 404)
         self._check_version(row, payload)
+        if 'no' in payload:
+            raise DramaError('INVALID_ARGUMENT',
+                             '分镜段编号随顺序自动生成，不能单独修改；请用 move_segment 或 reorder_segments',
+                             field='no', reason='编号与顺序绑定', allowed_values=[])
         data = {**row.data}
         if 'scene_id' in payload:
             data['scene_id'] = self._check_scene(db, payload.get('scene_id'), row.parent)
-        for key in ('duration', 'intro', 'refs', 'selected_prompt_id', 'no',
+        for key in ('duration', 'intro', 'refs', 'selected_prompt_id',
                     'storyboard', 'dialogue', 'workflow_profile_id', 'video_status'):
             if key in payload:
                 data[key] = payload[key]
         if 'duration' in payload:
             data['duration'] = _duration(data['duration'])
-        if 'dialogue' in payload:
-            self._check_dialogue(db, row.parent, data.get('dialogue') or '')
         self.db.change(row, data, status=payload.get('status'))
         return dump(row)
 
@@ -1332,7 +1463,8 @@ class DramaService:
     # ---------------------------------------------------------------- 素材需求
     def list_asset_requests(self, db, segment_id=None, project_id=None,
                             status=None, include_deleted=False,
-                            slot=None, type=None, owner=None):
+                            slot=None, type=None, owner=None, gen_mode=None,
+                            missing_gen_mode=False, missing_reference=False):
         statuses = status if isinstance(status, (list, tuple, set)) else ([status] if status else [])
         if 'deleted' in statuses:
             include_deleted = True
@@ -1350,9 +1482,19 @@ class DramaService:
             rows = [x for x in rows if x.data.get('type') == type]
         if owner:
             rows = [x for x in rows if x.data.get('owner') == owner]
+        if gen_mode:
+            rows = [x for x in rows if x.data.get('gen_mode') == gen_mode]
+        if missing_gen_mode:
+            rows = [x for x in rows if x.data.get('type') != '声音'
+                    and not str(x.data.get('gen_mode') or '').strip()]
+        if missing_reference:
+            rows = [x for x in rows if x.data.get('gen_mode') in
+                    ('image_to_image', 'reference_to_image')
+                    and not str(x.data.get('main_image') or '').strip()]
         result = []
         for row in rows:
             item = dump(row)
+            item['gen_mode_label'] = GEN_MODE_LABELS.get(item.get('gen_mode') or '', '')
             asset = db.get(Entity, row.data.get('asset_id')) if row.data.get('asset_id') else None
             if asset is not None:
                 item['asset'] = dump(asset)
@@ -1360,11 +1502,154 @@ class DramaService:
             result.append(item)
         return result
 
-    def create_asset_request(self, db, segment_id, payload):
-        """创建素材需求，并先生成一条无文件的占位素材。
+    def _image_pool(self, db, project_id):
+        """项目内有编号的需求与独立素材快照，用于查重和依赖解析；忽略已删除与已取消。
 
-        需求记录完整素材字段：项目、类型、分类、所属、说明和生成提示词。
-        图片类素材必须填写生成提示词；声音可选。占位素材只在需求视图展示。
+        需求自己的占位素材跟随需求条目计算，不重复入池，避免需求与自己的占位素材互相撞号。
+        is_sound 标记声音条目：声音不参与依赖与参考的解析目标。
+        """
+        pool = []
+        pair = set()
+        rows = []
+        for row in self.db.list(db, 'drama_asset_request'):
+            if row.data.get('project_id') != project_id:
+                continue
+            rows.append(row)
+            if row.data.get('asset_id'):
+                pair.add(row.data['asset_id'])
+        for row in rows:
+            if row.status in ('deleted', 'ignored') or not row.data.get('image_no'):
+                continue
+            pool.append({'image_no': row.data['image_no'],
+                         'seg_ids': list(row.data.get('segment_ids') or []),
+                         'status': row.status, 'is_sound': row.data.get('type') == '声音',
+                         'asset_id': row.data.get('asset_id') or '',
+                         'ref': 'request:' + row.id})
+        for asset in self.db.list(db, 'drama_asset', project_id):
+            if asset.status in ('deleted', 'merged') or asset.id in pair \
+                    or not asset.data.get('image_no'):
+                continue
+            pool.append({'image_no': asset.data['image_no'], 'seg_ids': [], 'status': asset.status,
+                         'is_sound': asset.data.get('type') == '声音',
+                         'asset_id': asset.id, 'ref': 'asset:' + asset.id})
+        return pool
+
+    def _check_image_no_unique(self, pool, image_no, seg_ids, batch=None, own_ref=None):
+        """编号查重：同一分镜段内唯一；素材库已有编号也不允许撞号，避免跨段依赖时歧义。"""
+        if not image_no:
+            return
+        for candidate in pool:
+            if candidate['ref'] == own_ref or candidate['image_no'] != image_no:
+                continue
+            if candidate['seg_ids'] and seg_ids and \
+                    not set(candidate['seg_ids']) & set(seg_ids or []):
+                continue
+            if candidate['seg_ids'] and not seg_ids:
+                continue
+            raise DramaError('DUPLICATE_IMAGE_NO',
+                             '图片编号"%s"已存在：同一分镜段内编号或全项目素材编号不能重复'
+                             % image_no, 409)
+        for item_no, item_seg_ids in (batch or []):
+            if item_no != image_no or not (seg_ids and item_seg_ids):
+                continue
+            if set(item_seg_ids) & set(seg_ids):
+                raise DramaError('DUPLICATE_IMAGE_NO',
+                                 '同一批提交里"%s"在同一分镜段重复' % image_no, 409)
+
+    def _resolve_image_no(self, pool, no, seg_ids, batch_nos=None):
+        """编号定位：同段优先；本段没有时全项目唯一命中；缺失或歧义都拒绝；同批前向引用豁免。
+
+        声音条目不参与依赖与参考的目标，指向声音编号直接拒绝。
+        """
+        if batch_nos and no in batch_nos:
+            return
+        own_seg_ids = set(seg_ids or [])
+        same_seg = [c for c in pool
+                    if c['image_no'] == no and own_seg_ids
+                    and set(c['seg_ids']) & own_seg_ids]
+        if not same_seg:
+            others = [c for c in pool if c['image_no'] == no]
+            if not others:
+                raise DramaError('DEPENDENCY_NOT_FOUND',
+                                 '图片编号"%s"在本项目内不存在' % no, 409)
+            if len(others) > 1:
+                raise DramaError('AMBIGUOUS_IMAGE_NO',
+                                 '图片编号"%s"在多个分镜段重复，无法唯一定位；'
+                                 '请改用唯一编号或引用同段编号' % no, 409)
+            if others[0].get('is_sound'):
+                raise DramaError('INVALID_ARGUMENT', '依赖与参考的目标不能是声音素材',
+                                 reason='声音不参与依赖链', allowed_values=[no])
+            return
+        if len(same_seg) > 1:
+            raise DramaError('AMBIGUOUS_IMAGE_NO',
+                             '图片编号"%s"在本段命中多条，请先修正编号' % no, 409)
+        if same_seg[0].get('is_sound'):
+            raise DramaError('INVALID_ARGUMENT', '依赖与参考的目标不能是声音素材',
+                             reason='声音不参与依赖链', allowed_values=[no])
+
+    def _check_depends(self, db, project_id, depends, seg_ids, batch_nos=None):
+        """依赖解析：同段优先；本段没有时全项目唯一命中；缺失或歧义都拒绝；同批前向引用豁免。"""
+        if not depends:
+            return
+        pool = self._image_pool(db, project_id)
+        for dep in depends:
+            self._resolve_image_no(pool, dep['image_no'], seg_ids, batch_nos)
+
+    def _check_main_image(self, db, project_id, main_image, seg_ids, batch_nos=None, own_no=''):
+        """主参考图只认一张；不许引用自己，按依赖规则解析，目标不能是声音。"""
+        if not main_image:
+            return
+        if main_image == (own_no or ''):
+            raise DramaError('INVALID_ARGUMENT', '参考图不能包含本图编号',
+                             field='main_image', reason='不能引用自己', allowed_values=[])
+        pool = self._image_pool(db, project_id)
+        self._resolve_image_no(pool, main_image, seg_ids, batch_nos)
+
+    @staticmethod
+    def _reject_sound_deps(rtype, payload):
+        """声音素材不设依赖与参考；写这三类字段即拒绝。"""
+        if rtype == '声音' and any(payload.get(key) for key in SOUND_DEP_KEYS):
+            raise DramaError('INVALID_ARGUMENT', '声音素材不设依赖与参考，只登记素材编号',
+                             field='type', allowed_values=[])
+
+    def _next_image_no(self, db, project_id):
+        used = {c['image_no'] for c in self._image_pool(db, project_id)}
+        index = 1
+        while 'pic-%d' % index in used:
+            index += 1
+        return 'pic-%d' % index
+
+    def create_asset_request(self, db, segment_id, payload):
+        """创建素材需求，支持 requests 数组的一批提交（同批内依赖允许前向引用）。
+
+        每条需求再先生成一条无文件的占位素材。图片类必须自带编号和生成提示词；声音编号可选。
+        批量项未带 segment_id/project_id 时沿用顶层值。
+        """
+        items = payload.get('requests')
+        if isinstance(items, list) and items:
+            batch_nos = set()
+            for item in items:
+                item_no = _image_no(item.get('image_no'))
+                if item_no:
+                    batch_nos.add(item_no)
+            merged = []
+            for item in items:
+                one = {**item}
+                if one.get('segment_id') is None and one.get('segment_ids') is None:
+                    one['segment_id'] = segment_id
+                if one.get('project_id') is None:
+                    one['project_id'] = payload.get('project_id')
+                merged.append(one)
+            return {'requests': [self._create_asset_request_one(db, one.get('segment_id'),
+                                                               one, batch_nos)
+                                 for one in merged]}
+        return self._create_asset_request_one(db, segment_id, payload)
+
+    def _create_asset_request_one(self, db, segment_id, payload, batch_nos=None):
+        """创建单条素材需求，并先生成一条无文件的占位素材。
+
+        需求记录完整素材字段：项目、类型、分类、所属、说明、生成提示词、图片编号和依赖链。
+        图片类素材必须填写生成提示词和编号；声音可选。占位素材只在需求视图展示。
         """
         segment_ids = [str(item) for item in (payload.get('segment_ids') or []) if item]
         if segment_id:
@@ -1401,12 +1686,31 @@ class DramaService:
         desc = _text(payload.get('desc'), 'desc', required=True)
         name = _text(payload.get('name'), 'name') or need[:60]
         cat1 = _text(payload.get('cat1'), 'cat1', required=True)
+        if rtype == '声音' and cat1 not in REQUEST_SOUND_CATEGORIES:
+            raise DramaError(
+                'INVALID_ARGUMENT',
+                '声音素材需求只允许角色声线或配音；配乐、环境底声、后配音效、画内同步事件声请写入本集声音设计',
+                field='cat1', reason='声音需求分类受限',
+                allowed_values=list(REQUEST_SOUND_CATEGORIES))
         owner = _text(payload.get('owner'), 'owner')
         gen_prompt = _text(payload.get('gen_prompt', payload.get('prompt')), 'gen_prompt')
         if rtype != '声音' and not gen_prompt.strip():
-            raise DramaError('INVALID_ARGUMENT', '图片类素材需求必须填写生成提示词',
+            raise DramaError('INVALID_ARGUMENT',
+                             '除“声音”外的素材需求（人物参考/场景/道具）必须填写生成提示词',
                              field='gen_prompt', reason='图片类素材必须填写生成提示词',
                              allowed_values=[])
+        gen_mode = _gen_mode(payload.get('gen_mode'))
+        negative_prompt = _text(payload.get('negative_prompt'), 'negative_prompt').strip()
+        source_prompt = _text(payload.get('source_prompt'), 'source_prompt').strip()
+        if rtype == '声音':
+            gen_mode, negative_prompt, source_prompt = '', '', ''
+        image_no = _image_no(payload.get('image_no'))
+        self._reject_sound_deps(rtype, payload)
+        if payload.get('ref_images'):
+            raise DramaError('INVALID_ARGUMENT', '参考图只支持单张主参考，不再接受参考列表',
+                             field='ref_images', allowed_values=[])
+        depends_on = _depends_on(payload.get('depends_on'), image_no)
+        main_image = _image_no(payload.get('main_image'), required=False)
         prompt_ids = [str(item) for item in (payload.get('prompt_ids') or []) if item]
         if prompt_ids:
             known = set()
@@ -1423,10 +1727,19 @@ class DramaService:
             'type': rtype, 'name': name, 'owner': owner, 'cat1': cat1, 'desc': desc,
             'use': '', 'gen_prompt': gen_prompt, 'media_id': '', 'media_key': '',
             'input_name': '', 'mime': '', 'checksum': '',
+            'image_no': image_no, 'depends_on': depends_on,
+            'main_image': main_image,
+            'gen_mode': gen_mode, 'negative_prompt': negative_prompt,
+            'source_prompt': source_prompt,
         }
         self._validate_asset(db, project.id, asset_data)
         if slot.strip():
             validate_slot(slot, rtype)
+        pool = self._image_pool(db, project.id)
+        self._check_image_no_unique(pool, image_no, segment_ids)
+        self._check_depends(db, project.id, depends_on, segment_ids, batch_nos)
+        self._check_main_image(db, project.id, main_image, segment_ids,
+                               batch_nos, own_no=image_no)
         asset = self.db.add(db, 'drama_asset', asset_data, 'pending', parent=project.id)
         row = self.db.add(db, 'drama_asset_request', {
             'project_id': project.id,
@@ -1441,6 +1754,12 @@ class DramaService:
             'need': need,
             'desc': desc,
             'gen_prompt': gen_prompt,
+            'gen_mode': gen_mode,
+            'negative_prompt': negative_prompt,
+            'source_prompt': source_prompt,
+            'image_no': image_no,
+            'depends_on': depends_on,
+            'main_image': main_image,
             'priority': payload.get('priority') or 'must',
             'asset_id': asset.id,
         }, status=payload.get('status') or 'pending', parent=parent)
@@ -1461,8 +1780,14 @@ class DramaService:
         row = self._asset_request(db, request_id)
         self._check_version(row, payload)
         data = {**row.data}
-        asset_fields = ('type', 'name', 'cat1', 'owner', 'desc', 'gen_prompt')
-        structural = asset_fields + ('slot',)
+        asset_fields = ('type', 'name', 'cat1', 'owner', 'desc', 'gen_prompt',
+                        'gen_mode', 'negative_prompt', 'source_prompt')
+        structural = asset_fields + ('slot', 'image_no', 'depends_on', 'main_image')
+        self._reject_sound_deps(data.get('type') or '', payload)
+        ref_sent = 'ref_images' in payload
+        if ref_sent and (payload.get('ref_images') or []):
+            raise DramaError('INVALID_ARGUMENT', '参考图只支持单张主参考，不再接受参考列表',
+                             field='ref_images', allowed_values=[])
         if row.status != 'pending' and any(key in payload for key in structural):
             raise DramaError('REQUEST_STATE_INVALID', '需求已响应，不能再改素材字段和槽位')
         for key in structural + ('need', 'priority', 'prompt_ids', 'segment_ids'):
@@ -1475,15 +1800,58 @@ class DramaService:
                 target_project = self._project_of(db, target)
                 if target_project is None or target_project.id != project.id:
                     raise DramaError('SCOPE_MISMATCH', '分镜段不属于当前项目')
+        if 'image_no' in payload or 'depends_on' in payload:
+            data['image_no'] = _image_no(payload.get('image_no', data.get('image_no')))
+            data['depends_on'] = _depends_on(payload.get('depends_on', data.get('depends_on')),
+                                             data['image_no'])
+        if 'main_image' in payload or ref_sent:
+            data['main_image'] = _image_no(payload.get('main_image', data.get('main_image')),
+                                           required=False)
+        if 'gen_mode' in payload:
+            data['gen_mode'] = _gen_mode(payload.get('gen_mode'))
+        if 'negative_prompt' in payload:
+            data['negative_prompt'] = _text(payload.get('negative_prompt'),
+                                            'negative_prompt').strip()
+        if 'source_prompt' in payload:
+            data['source_prompt'] = _text(payload.get('source_prompt'),
+                                          'source_prompt').strip()
+        if data.get('type') == '声音':
+            if 'cat1' in payload and data.get('cat1') not in REQUEST_SOUND_CATEGORIES:
+                raise DramaError(
+                    'INVALID_ARGUMENT',
+                    '声音素材需求只允许角色声线或配音；其他声音请写入本集声音设计',
+                    field='cat1', reason='声音需求分类受限',
+                    allowed_values=list(REQUEST_SOUND_CATEGORIES))
+            data['gen_mode'] = ''
+            data['negative_prompt'] = ''
+            data['source_prompt'] = ''
+        data.pop('ref_images', None)
         if any(key in payload for key in structural):
             if data.get('type') != '声音' and not str(data.get('gen_prompt') or '').strip():
                 raise DramaError('INVALID_ARGUMENT', '图片类素材需求必须填写生成提示词',
                                  field='gen_prompt', reason='图片类素材必须填写生成提示词',
                                  allowed_values=[])
+            if data.get('image_no'):
+                pool = self._image_pool(db, data.get('project_id'))
+                self._check_image_no_unique(pool, data['image_no'],
+                                            list(data.get('segment_ids') or []),
+                                            own_ref='request:' + row.id)
+                self._check_depends(db, data.get('project_id'), data['depends_on'],
+                                    list(data.get('segment_ids') or []))
+            if data.get('main_image'):
+                self._check_main_image(db, data.get('project_id'), data['main_image'],
+                                       list(data.get('segment_ids') or []),
+                                       own_no=str(data.get('image_no') or ''))
             asset_data = {
                 'type': data.get('type'), 'name': data.get('name'), 'owner': data.get('owner'),
                 'cat1': data.get('cat1'), 'desc': data.get('desc'),
                 'use': '', 'gen_prompt': data.get('gen_prompt') or '',
+                'gen_mode': data.get('gen_mode') or '',
+                'negative_prompt': data.get('negative_prompt') or '',
+                'source_prompt': data.get('source_prompt') or '',
+                'image_no': data.get('image_no') or '',
+                'depends_on': data.get('depends_on') or [],
+                'main_image': data.get('main_image') or '',
                 'media_id': '', 'media_key': '', 'input_name': '', 'mime': '', 'checksum': '',
             }
             self._validate_asset(db, data.get('project_id'), asset_data)
@@ -1530,6 +1898,10 @@ class DramaService:
         segment_ids = list(data.get('segment_ids') or [])
         if segment.id not in segment_ids:
             segment_ids.append(segment.id)
+        if row.data.get('image_no'):
+            pool = self._image_pool(db, row.data.get('project_id'))
+            self._check_image_no_unique(pool, row.data['image_no'],
+                                        segment_ids, own_ref='request:' + row.id)
         prompt_ids = list(data.get('prompt_ids') or [])
         if prompt_ids:
             if prompt.data.get('pid') not in prompt_ids:
@@ -1629,6 +2001,17 @@ class DramaService:
 
     def _finish_asset_request(self, db, row, asset_id):
         applied = self._apply_request_slots(db, row, asset_id)
+        image_no = row.data.get('image_no') or ''
+        if image_no:
+            asset = db.get(Entity, asset_id)
+            if asset is not None and not str(asset.data.get('image_no') or '').strip():
+                # 占位素材默认带需求编号；合并到已有素材时保留该素材自己的编号。
+                self.db.change(asset, {**asset.data, 'image_no': image_no,
+                                       'depends_on': row.data.get('depends_on') or [],
+                                       'main_image': row.data.get('main_image') or '',
+                                       'gen_mode': row.data.get('gen_mode') or '',
+                                       'negative_prompt': row.data.get('negative_prompt') or '',
+                                       'source_prompt': row.data.get('source_prompt') or ''})
         data = {**row.data, 'asset_id': asset_id, 'applied_prompts': applied,
                 'resolved_at': now_iso()}
         self.db.change(row, data, status='applied' if applied else 'resolved')
@@ -1907,12 +2290,18 @@ class DramaService:
         cat1 = data.get('cat1') or ''
         owner = data.get('owner') or ''
         if kind not in ASSET_TYPES:
-            raise DramaError('INVALID_ARGUMENT', '素材类型只能是人物参考、场景、道具或声音')
+            raise DramaError('INVALID_ARGUMENT', '素材类型只能是人物参考、场景、道具或声音',
+                             field='type', reason='未知素材类型',
+                             allowed_values=list(ASSET_TYPES))
         if not cat1:
-            raise DramaError('INVALID_ARGUMENT', '素材必须填写一级分类')
+            raise DramaError('INVALID_ARGUMENT', '素材必须填写一级分类',
+                             field='cat1', reason='不能为空',
+                             allowed_values=list(ASSET_CATEGORIES.get(kind, ())))
         allowed = ASSET_CATEGORIES.get(kind, ())
         if allowed and cat1 not in allowed:
-            raise DramaError('INVALID_ARGUMENT', kind + '的分类只能是' + '、'.join(allowed))
+            raise DramaError('INVALID_ARGUMENT', kind + '的分类只能是' + '、'.join(allowed),
+                             field='cat1', reason='不支持的分类',
+                             allowed_values=list(allowed))
         roles = self._role_names(db, project_id)
         if kind == '场景':
             if owner:
@@ -1920,14 +2309,29 @@ class DramaService:
             return
         if kind in ('人物参考', '道具') and not owner:
             raise DramaError('INVALID_ARGUMENT', kind + '必须选择所属角色')
-        if kind == '声音' and cat1 == '角色声音' and not owner:
-            raise DramaError('INVALID_ARGUMENT', '角色声音必须选择所属角色')
-        if kind in ('人物参考', '道具') or (kind == '声音' and cat1 == '角色声音'):
+        if kind == '声音' and cat1 in ('角色声音', '配音') and not owner:
+            raise DramaError('INVALID_ARGUMENT', '角色声音和配音必须选择所属角色')
+        if kind in ('人物参考', '道具') or (kind == '声音' and cat1 in ('角色声音', '配音')):
             if owner not in roles:
-                raise DramaError('INVALID_ARGUMENT', '所属角色不在本项目或已删除')
+                existing = '、'.join(sorted(roles)) or '（项目还没有角色）'
+                raise DramaError('INVALID_ARGUMENT',
+                                 '所属角色“%s”不在本项目或已删除；请先用 create_role 创建角色，'
+                                 '或填写以下已有角色之一：%s' % (owner, existing))
 
     def create_asset(self, db, project_id, payload):
         self._require_project(db, project_id)
+        atype = _text(payload.get('type'), 'type', required=True)
+        # 素材编号必填，未给时自动生成项目内可用编号（声音类同样生成）。
+        image_no = _image_no(payload.get('image_no'), required=False) \
+            if payload.get('image_no') not in (None, '') else ''
+        if atype in IMAGE_ASSET_TYPES or atype == '声音':
+            if not image_no:
+                image_no = self._next_image_no(db, project_id)
+        self._reject_sound_deps(atype, payload)
+        if payload.get('ref_images'):
+            raise DramaError('INVALID_ARGUMENT', '参考图只支持单张主参考，不再接受参考列表',
+                             field='ref_images', allowed_values=[])
+        main_image = _image_no(payload.get('main_image'), required=False)
         data = {
             'type': _text(payload.get('type'), 'type', required=True),
             'name': _text(payload.get('name'), 'name', required=True),
@@ -1941,8 +2345,14 @@ class DramaService:
             'input_name': payload.get('input_name') or '',
             'mime': payload.get('mime') or '',
             'checksum': payload.get('checksum') or '',
+            'image_no': image_no,
+            'depends_on': _depends_on(payload.get('depends_on'), image_no),
+            'main_image': main_image,
         }
         self._validate_asset(db, project_id, data)
+        if image_no:
+            self._check_image_no_unique(self._image_pool(db, project_id), image_no, [])
+        self._check_main_image(db, project_id, main_image, [], own_no=image_no)
         row = self.db.add(db, 'drama_asset', data,
                           status=payload.get('status') or 'active', parent=project_id)
         return dump(row)
@@ -1951,12 +2361,31 @@ class DramaService:
         row = self._row(db, asset_id, 'drama_asset')
         self._check_version(row, payload)
         data = {**row.data}
+        self._reject_sound_deps(data.get('type') or '', payload)
+        if payload.get('ref_images'):
+            raise DramaError('INVALID_ARGUMENT', '参考图只支持单张主参考，不再接受参考列表',
+                             field='ref_images', allowed_values=[])
         for key in ASSET_FIELDS:
             if key in payload:
                 data[key] = payload[key]
         data.pop('cat2', None)
+        if 'image_no' in payload or 'depends_on' in payload:
+            data['image_no'] = _image_no(payload.get('image_no', data.get('image_no')),
+                                         required=False)
+            data['depends_on'] = _depends_on(payload.get('depends_on', data.get('depends_on')),
+                                             data['image_no'])
+        if 'main_image' in payload:
+            data['main_image'] = _image_no(payload.get('main_image', data.get('main_image')),
+                                           required=False)
+        data.pop('ref_images', None)
         if any(key in payload for key in ('type', 'owner', 'cat1')):
             self._validate_asset(db, row.parent, data)
+        if data.get('image_no'):
+            self._check_image_no_unique(self._image_pool(db, row.parent), data['image_no'],
+                                        [], own_ref='asset:' + row.id)
+        if data.get('main_image'):
+            self._check_main_image(db, row.parent, data['main_image'], [],
+                                   own_no=str(data.get('image_no') or ''))
         self.db.change(row, data, status=payload.get('status'))
         return dump(row)
 
@@ -2075,12 +2504,17 @@ class DramaService:
             rows = [x for x in rows if x.data.get('kind') != 'rule'
                     or rules.resolve_scope(x, by_id, by_name)['mode'] == rules.MODE_GENERAL
                     or key in rules.resolve_scope(x, by_id, by_name)['categories']]
-        return [{**dump(x), 'type': x.data.get('type')
-                 or ('其他规则' if x.data.get('kind') == 'rule' else ''),
-                 'tasks': normalize_tasks(x.data.get('tasks')),
-                 'timing': normalize_timing(x.data.get('timing')),
-                 **(rules.scope_public(x, by_id, by_name)
-                    if x.data.get('kind') == 'rule' else {})} for x in rows]
+        items = []
+        for x in rows:
+            item = {**dump(x), 'type': x.data.get('type')
+                    or ('其他规则' if x.data.get('kind') == 'rule' else ''),
+                    'tasks': normalize_tasks(x.data.get('tasks')),
+                    'timing': normalize_timing(x.data.get('timing'))}
+            if x.data.get('kind') == 'rule':
+                item.update(rules.scope_public(x, by_id, by_name))
+                item.update(rules.segment_public(x.data.get('body')))
+            items.append(item)
+        return items
 
     def create_knowledge(self, db, payload):
         kind = payload.get('kind') or 'rule'
@@ -2100,7 +2534,7 @@ class DramaService:
             'tasks': normalize_tasks(payload.get('tasks')),
             'timing': normalize_timing(payload.get('timing')),
             'read': payload.get('read') or 'full',
-            'priority': payload.get('priority') or 2,
+            'priority': priority_value(payload.get('priority')),
             'revision': 1,
             'versions': [],
         }
@@ -2137,6 +2571,7 @@ class DramaService:
         if kind == 'rule':
             by_id, by_name = rules.project_maps(self.db, db)
             result.update(rules.scope_public(row, by_id, by_name))
+            result.update(rules.segment_public(result.get('body')))
         return result
 
     def _check_skill_id(self, db, skill_id, current_id=None):
@@ -2181,7 +2616,8 @@ class DramaService:
             data['review_stages'] = primary_review_stages(payload['review_stages'])
         for key in ('read', 'priority'):
             if key in payload:
-                data[key] = payload[key]
+                data[key] = (priority_value(payload[key]) if key == 'priority'
+                             else payload[key])
         if 'type' in payload and row.data.get('kind') == 'rule':
             rule_type = str(payload.get('type') or '').strip()
             if rule_type not in RULE_TYPES:
@@ -2225,6 +2661,7 @@ class DramaService:
         if row.data.get('kind') == 'rule':
             by_id, by_name = rules.project_maps(self.db, db)
             result.update(rules.scope_public(row, by_id, by_name))
+            result.update(rules.segment_public(result.get('body')))
         return result
 
     def upload_knowledge(self, db, knowledge_id, payload, text):
@@ -2246,7 +2683,10 @@ class DramaService:
         self.db.change(row, data, status=payload.get('status'))
         if data.get('kind') == 'rule' and data.get('type') != 'skill':
             self._sync_rule_bindings(db, row.id, data.get('scope') or [], data.get('scope_mode'))
-        return dump(row)
+        result = dump(row)
+        if data.get('kind') == 'rule':
+            result.update(rules.segment_public(result.get('body')))
+        return result
 
     def restore_knowledge(self, db, knowledge_id, payload):
         """整条恢复到指定历史版本，标题、正文、范围、任务、时机、读取方式和优先级一起回退。"""
@@ -2297,6 +2737,7 @@ class DramaService:
         if row.data.get('kind') == 'rule':
             by_id, by_name = rules.project_maps(self.db, db)
             result.update(rules.scope_public(row, by_id, by_name))
+            result.update(rules.segment_public(result.get('body')))
         return result
 
     def knowledge_revisions(self, db, knowledge_id):
@@ -2409,6 +2850,118 @@ class DramaService:
 
     def delete_workflow_profile(self, db, profile_id):
         row = self._profile(db, profile_id)
+        self.db.change(row, {**row.data}, 'deleted')
+        return {'id': row.id, 'status': 'deleted'}
+
+    # ---------------------------------------------------------------- 生图工作流
+    def list_image_workflows(self, db):
+        return [dump(row) for row in self.db.list(db, 'drama_image_workflow')
+                if row.status != 'deleted']
+
+    def _image_workflow(self, db, workflow_id):
+        row = db.get(Entity, workflow_id)
+        if row is None or row.kind != 'drama_image_workflow' or row.status == 'deleted':
+            raise DramaError('NOT_FOUND', '生图工作流不存在', 404)
+        return row
+
+    def create_image_workflow(self, db, payload):
+        gen_mode = _gen_mode(payload.get('gen_mode'), required=True)
+        workflow = payload.get('workflow') or {}
+        if not isinstance(workflow, dict):
+            raise DramaError('INVALID_ARGUMENT', 'workflow 必须是对象', field='workflow')
+        overrides = payload.get('model_overrides') or {}
+        if not isinstance(overrides, dict):
+            raise DramaError('INVALID_ARGUMENT', 'model_overrides 必须是对象',
+                             field='model_overrides')
+        row = self.db.add(db, 'drama_image_workflow', {
+            'name': _text(payload.get('name'), 'name', required=True),
+            'gen_mode': gen_mode,
+            'workflow': workflow,
+            'model_overrides': overrides,
+            'notes': _text(payload.get('notes'), 'notes'),
+            'revision': 1,
+        }, status=payload.get('status') or 'active')
+        return dump(row)
+
+    def update_image_workflow(self, db, workflow_id, payload):
+        row = self._image_workflow(db, workflow_id)
+        self._check_version(row, payload)
+        data = {**row.data}
+        if 'name' in payload:
+            data['name'] = _text(payload.get('name'), 'name', required=True)
+        if 'gen_mode' in payload:
+            data['gen_mode'] = _gen_mode(payload.get('gen_mode'), required=True)
+        if 'workflow' in payload:
+            if not isinstance(payload.get('workflow'), dict):
+                raise DramaError('INVALID_ARGUMENT', 'workflow 必须是对象', field='workflow')
+            data['workflow'] = payload['workflow']
+        if 'model_overrides' in payload:
+            if not isinstance(payload.get('model_overrides'), dict):
+                raise DramaError('INVALID_ARGUMENT', 'model_overrides 必须是对象',
+                                 field='model_overrides')
+            data['model_overrides'] = payload['model_overrides']
+        if 'notes' in payload:
+            data['notes'] = _text(payload.get('notes'), 'notes')
+        data['revision'] = data.get('revision', 1) + 1
+        self.db.change(row, data, status=payload.get('status'))
+        return dump(row)
+
+    def delete_image_workflow(self, db, workflow_id):
+        row = self._image_workflow(db, workflow_id)
+        self.db.change(row, {**row.data}, 'deleted')
+        return {'id': row.id, 'status': 'deleted'}
+
+    # ---------------------------------------------------------------- 音频工作流
+    def list_audio_workflows(self, db):
+        return [dump(row) for row in self.db.list(db, 'drama_audio_workflow')
+                if row.status != 'deleted']
+
+    def _audio_workflow(self, db, workflow_id):
+        row = db.get(Entity, workflow_id)
+        if row is None or row.kind != 'drama_audio_workflow' or row.status == 'deleted':
+            raise DramaError('NOT_FOUND', '音频工作流不存在', 404)
+        return row
+
+    def create_audio_workflow(self, db, payload):
+        workflow = payload.get('workflow') or {}
+        if not isinstance(workflow, dict):
+            raise DramaError('INVALID_ARGUMENT', 'workflow 必须是对象', field='workflow')
+        overrides = payload.get('model_overrides') or {}
+        if not isinstance(overrides, dict):
+            raise DramaError('INVALID_ARGUMENT', 'model_overrides 必须是对象',
+                             field='model_overrides')
+        row = self.db.add(db, 'drama_audio_workflow', {
+            'name': _text(payload.get('name'), 'name', required=True),
+            'workflow': workflow,
+            'model_overrides': overrides,
+            'notes': _text(payload.get('notes'), 'notes'),
+            'revision': 1,
+        }, status=payload.get('status') or 'active')
+        return dump(row)
+
+    def update_audio_workflow(self, db, workflow_id, payload):
+        row = self._audio_workflow(db, workflow_id)
+        self._check_version(row, payload)
+        data = {**row.data}
+        if 'name' in payload:
+            data['name'] = _text(payload.get('name'), 'name', required=True)
+        if 'workflow' in payload:
+            if not isinstance(payload.get('workflow'), dict):
+                raise DramaError('INVALID_ARGUMENT', 'workflow 必须是对象', field='workflow')
+            data['workflow'] = payload['workflow']
+        if 'model_overrides' in payload:
+            if not isinstance(payload.get('model_overrides'), dict):
+                raise DramaError('INVALID_ARGUMENT', 'model_overrides 必须是对象',
+                                 field='model_overrides')
+            data['model_overrides'] = payload['model_overrides']
+        if 'notes' in payload:
+            data['notes'] = _text(payload.get('notes'), 'notes')
+        data['revision'] = data.get('revision', 1) + 1
+        self.db.change(row, data, status=payload.get('status'))
+        return dump(row)
+
+    def delete_audio_workflow(self, db, workflow_id):
+        row = self._audio_workflow(db, workflow_id)
         self.db.change(row, {**row.data}, 'deleted')
         return {'id': row.id, 'status': 'deleted'}
 

@@ -2,7 +2,9 @@
 
 仅保存凭据引用，密钥由本机凭据库保管；目录获取和能力验证都由用户显式动作触发，
 没有定时轮询。DeepSeek 直连保留原有 Chat Completions 链路，OpenCode Go 使用
-官方 Go 推理基址、独立目录路径和稳定会话标识。
+官方 Go 推理基址、独立目录路径和稳定会话标识；Command Code 按目录端点分流。
+另支持任意 OpenAI 格式（/v1/chat/completions，Bearer 鉴权）和 Anthropic 格式
+（/v1/messages，x-api-key 鉴权）的兼容网关来源。
 """
 import json
 import secrets
@@ -17,11 +19,15 @@ TZ = timezone(timedelta(hours=8))
 SERVICE_KIND = 'llm_service'
 MODEL_KIND = 'llm_model'
 BINDING_KIND = 'llm_scene_binding'
-SCENES = ('live_decision', 'review')
-SCENE_LABELS = {'live_decision': '直播决策', 'review': '审核'}
-PROVIDERS = ('deepseek', 'opencode_go', 'commandcode')
+SCENES = ('live_decision', 'review', 'sound_prompt')
+SCENE_LABELS = {'live_decision': '直播决策', 'review': '审核',
+                'sound_prompt': '声音提示词'}
+PROVIDERS = ('deepseek', 'opencode_go', 'commandcode', 'openai_compatible',
+             'anthropic_compatible')
 PROVIDER_LABELS = {'deepseek': 'DeepSeek 直连', 'opencode_go': 'OpenCode Go',
-                   'commandcode': 'Command Code'}
+                   'commandcode': 'Command Code',
+                   'openai_compatible': 'OpenAI 格式（兼容网关）',
+                   'anthropic_compatible': 'Anthropic 格式（兼容网关）'}
 PROTOCOL_OPENAI = 'openai_chat'
 PROTOCOL_ANTHROPIC = 'anthropic_messages'
 PROTOCOLS = (PROTOCOL_OPENAI, PROTOCOL_ANTHROPIC)
@@ -29,12 +35,22 @@ PROTOCOL_LABELS = {PROTOCOL_OPENAI: 'OpenAI Chat Completions',
                    PROTOCOL_ANTHROPIC: 'Anthropic Messages'}
 DEFAULT_TIMEOUT = 120
 MAX_RESPONSE_BYTES = 2 * 1024 ** 2
+# 流式响应的保护改为按“有效内容字符”判断：正文与思考字符合计上限，
+# 另限制事件条数和单条事件大小，避免网关重复回传累计内容时误判。
+MAX_CONTENT_CHARS = 2 * 1024 ** 2
+MAX_STREAM_EVENTS = 200000
+MAX_EVENT_BYTES = 1024 ** 2
+STREAM_PROGRESS_SECONDS = 20
 GO_DISCOVERY_PATH = '/v1/models'
 GO_CALL_PATH = '/openai/v1/chat/completions'
 DEEPSEEK_CALL_PATH = '/chat/completions'
 COMMANDCODE_DISCOVERY_PATH = '/v1/models'
 COMMANDCODE_CHAT_PATH = '/v1/chat/completions'
 COMMANDCODE_MESSAGES_PATH = '/v1/messages'
+GENERIC_OPENAI_DISCOVERY_PATH = '/v1/models'
+GENERIC_OPENAI_CALL_PATH = '/v1/chat/completions'
+GENERIC_ANTHROPIC_DISCOVERY_PATH = '/v1/models'
+GENERIC_ANTHROPIC_MESSAGES_PATH = '/v1/messages'
 
 
 class LLMError(ValueError):
@@ -85,17 +101,25 @@ def service_root(provider, endpoint):
 
 
 def paths(provider, endpoint):
-    """返回目录获取与实际调用地址；Go 与 Command Code 的路径规则不同。"""
+    """返回目录获取与实际调用地址；各类来源的路径规则不同。"""
     root = service_root(provider, endpoint)
     if provider == 'opencode_go':
         return root, root + GO_DISCOVERY_PATH, root + GO_CALL_PATH
     if provider == 'commandcode':
         return root, root + COMMANDCODE_DISCOVERY_PATH, root + COMMANDCODE_CHAT_PATH
+    if provider == 'openai_compatible':
+        return (root, root + GENERIC_OPENAI_DISCOVERY_PATH,
+                root + GENERIC_OPENAI_CALL_PATH)
+    if provider == 'anthropic_compatible':
+        return (root, root + GENERIC_ANTHROPIC_DISCOVERY_PATH,
+                root + GENERIC_ANTHROPIC_MESSAGES_PATH)
     return root, root + '/models', root + DEEPSEEK_CALL_PATH
 
 
 def call_url(provider, endpoint, protocol=PROTOCOL_OPENAI):
-    """按模型协议返回实际调用地址；Claude 只能走 Anthropic Messages。"""
+    """按来源与模型协议返回实际调用地址；Anthropic 格式始终走 Messages。"""
+    if provider == 'anthropic_compatible':
+        return service_root(provider, endpoint) + GENERIC_ANTHROPIC_MESSAGES_PATH
     if provider == 'commandcode' and protocol == PROTOCOL_ANTHROPIC:
         return service_root(provider, endpoint) + COMMANDCODE_MESSAGES_PATH
     return paths(provider, endpoint)[2]
@@ -119,6 +143,8 @@ def protocol_for_model(provider, model_data=None):
     优先使用目录的 supported_endpoints；手工档案缺元数据时，只有 Claude
     编号回退到 Anthropic，其余保持 OpenAI 兼容，不推断其他能力。
     """
+    if provider == 'anthropic_compatible':
+        return PROTOCOL_ANTHROPIC
     if provider != 'commandcode':
         return PROTOCOL_OPENAI
     data = model_data or {}
@@ -139,6 +165,11 @@ def protocol_for_model(provider, model_data=None):
 
 
 def _headers(key, session_id=None, provider='deepseek', protocol=PROTOCOL_OPENAI):
+    if provider == 'anthropic_compatible':
+        # Anthropic 格式使用 x-api-key 鉴权并要求版本头；不再叠加 Bearer。
+        headers = {'x-api-key': key or '', 'Accept': 'application/json',
+                   'anthropic-version': '2023-06-01'}
+        return headers
     headers = {'Authorization': 'Bearer ' + (key or ''), 'Accept': 'application/json'}
     if provider == 'opencode_go':
         headers['User-Agent'] = 'woai-live/1.2'
@@ -277,13 +308,15 @@ def usage_dict(value):
         details = usage.get('prompt_tokens_details')
         if isinstance(details, dict):
             hit = details.get('cached_tokens')
+    if hit is None:
+        hit = usage.get('cache_read_input_tokens')
     try:
         hit = int(hit or 0)
-        prompt = int(usage.get('prompt_tokens') or 0)
+        prompt = int(usage.get('prompt_tokens') or usage.get('input_tokens') or 0)
         miss = usage.get('prompt_cache_miss_tokens')
         miss = int(miss) if miss is not None else max(0, prompt - hit)
-        completion = int(usage.get('completion_tokens') or 0)
-        total = int(usage.get('total_tokens') or 0)
+        completion = int(usage.get('completion_tokens') or usage.get('output_tokens') or 0)
+        total = int(usage.get('total_tokens') or 0) or (prompt + completion)
     except (TypeError, ValueError):
         return {}
     return {'prompt_tokens': prompt, 'completion_tokens': completion,
@@ -292,9 +325,126 @@ def usage_dict(value):
             'cache_hit_rate': round(hit / prompt, 4) if prompt else 0.0}
 
 
+def _stream_content_events(resp, protocol, progress=None):
+    """读取流式响应，返回(正文, 结束原因, 用量原始值, 计数与诊断)。
+
+    以 HTTP 读取超时作为空闲检测：持续有字节流动视为仍在运行；
+    只有连接空闲、错误或流终止才算失败。网关若忽略 stream 参数而直接
+    返回完整 JSON，也兼容解析。progress 在每个间隔回调一次累计进度，
+    只含字符计数，不含输出正文，避免日志膨胀。
+    保护阈值按正文与思考的有效字符总数、事件条数和单条事件大小判断；
+    原始接收字节只用于诊断，不再作为中止依据。
+    """
+    parts, finish, usage = [], None, {}
+    cached = None
+    raw_bytes = 0
+    events = 0
+    max_event_bytes = 0
+    text_chars = 0
+    reasoning_chars = 0
+    started = time.time()
+    last_progress = started
+    progress_started = False
+    for line in resp.iter_lines():
+        if not line:
+            continue
+        if not line.startswith('data:'):
+            continue
+        data = line[5:].strip()
+        if data == '[DONE]':
+            break
+        try:
+            value = json.loads(data)
+        except ValueError:
+            continue
+        if not isinstance(value, dict):
+            continue
+        if protocol == PROTOCOL_ANTHROPIC:
+            event_type = value.get('type')
+            if event_type == 'message_start':
+                message = value.get('message') or {}
+                source_usage = message.get('usage') or {}
+                usage = {**source_usage, 'prompt_tokens': source_usage.get('input_tokens')}
+                cached = source_usage.get('cache_read_input_tokens')
+            elif event_type == 'content_block_delta':
+                delta = value.get('delta') or {}
+                if delta.get('type') == 'thinking_delta':
+                    reasoning_chars += len(str(delta.get('text') or ''))
+                elif delta.get('type', 'text_delta') == 'text_delta':
+                    text = delta.get('text')
+                    if isinstance(text, str):
+                        parts.append(text)
+                        text_chars += len(text)
+            elif event_type == 'message_delta':
+                delta = value.get('delta') or {}
+                finish = delta.get('stop_reason') or finish
+                delta_usage = value.get('usage') or {}
+                usage = {**usage, **delta_usage,
+                         'completion_tokens': delta_usage.get('output_tokens')}
+            elif event_type == 'error':
+                raise ValueError('stream error event')
+        else:
+            choice = next(iter(value.get('choices') or [{}]), {})
+            delta = choice.get('delta') or choice.get('message') or {}
+            thinking = delta.get('reasoning_content')
+            if isinstance(thinking, str):
+                reasoning_chars += len(thinking)
+            text = delta.get('content')
+            if isinstance(text, str) and text:
+                parts.append(text)
+                text_chars += len(text)
+            if choice.get('finish_reason'):
+                finish = choice.get('finish_reason')
+            stream_usage = value.get('usage')
+            if isinstance(stream_usage, dict) and stream_usage:
+                usage = {**usage, **stream_usage}
+        if usage.get('cache_read_input_tokens') is not None and cached is None:
+            cached = usage.get('cache_read_input_tokens')
+        elif usage.get('prompt_tokens_details') and cached is None:
+            cached = (usage.get('prompt_tokens_details') or {}).get('cached_tokens')
+        events += 1
+        line_bytes = len(line)
+        raw_bytes += line_bytes
+        max_event_bytes = max(max_event_bytes, line_bytes)
+        content_chars = text_chars + reasoning_chars
+        if (content_chars > MAX_CONTENT_CHARS or events > MAX_STREAM_EVENTS
+                or line_bytes > MAX_EVENT_BYTES):
+            raise ValueError(
+                'stream too large: content_chars=%d events=%d raw_bytes=%d '
+                'max_event_bytes=%d' % (content_chars, events, raw_bytes,
+                                        max_event_bytes))
+        if progress is not None:
+            current = time.time()
+            # 首个内容字节立即回报一次（供调用方作缓存预热完成的触发信号），
+            # 之后每 2 分钟回报一次累计进度。
+            if text_chars or reasoning_chars:
+                if not progress_started:
+                    progress_started = True
+                    last_progress = current
+                    progress({'elapsed_seconds': int(current - started),
+                              'text_chars': text_chars, 'reasoning_chars': reasoning_chars})
+                elif current - last_progress >= STREAM_PROGRESS_SECONDS:
+                    last_progress = current
+                    progress({'elapsed_seconds': int(current - started),
+                              'text_chars': text_chars, 'reasoning_chars': reasoning_chars})
+    if progress is not None:
+        progress({'elapsed_seconds': int(time.time() - started), 'final': True,
+                  'text_chars': text_chars, 'reasoning_chars': reasoning_chars})
+    if cached is not None:
+        usage = {**usage, 'prompt_tokens_details': {'cached_tokens': cached}}
+    return (''.join(parts), finish, usage,
+            {'text_chars': text_chars, 'reasoning_chars': reasoning_chars,
+             'events': events, 'raw_bytes': raw_bytes,
+             'max_event_bytes': max_event_bytes})
+
+
 def probe_chat(provider, endpoint, model, key, timeout=DEFAULT_TIMEOUT, session_id=None,
-               max_tokens=32, protocol=None):
-    """最小真实请求验证；只发送固定测试文本，不发送剧情或项目资料。"""
+               max_tokens=768, protocol=None):
+    """最小真实请求验证；只发送固定测试文本，不发送剧情或项目资料。
+
+    输出配额取 768 而非 32：思考型模型（如 GLM-5.3 Flash）会先把配额烧在
+    reasoning 段，32 会随机得到空正文；配额足以容纳思考与最终 JSON。
+    """
     protocol = protocol or protocol_for_model(provider, {'provider_model_id': model})
     url = call_url(provider, endpoint, protocol)
     payload = _chat_payload(protocol, model, '只输出JSON：{"ok":true}',
@@ -362,7 +512,8 @@ class ChatClient:
         self.protocol = protocol or protocol_for_model(
             provider, {'provider_model_id': model})
 
-    def chat(self, system, user, *, temperature=0.2, response_format=True):
+    def chat(self, system, user, *, temperature=0.2, response_format=True,
+             stream=False, progress=None, http_client=None):
         url = call_url(self.provider, self.endpoint, self.protocol)
         payload = _chat_payload(self.protocol, self.model, system, user,
                                 self.max_tokens, temperature)
@@ -370,11 +521,54 @@ class ChatClient:
             payload['response_format'] = {'type': 'json_object'}
         if self.provider == 'deepseek' and self.thinking is not None:
             payload['thinking'] = {'type': 'enabled' if self.thinking else 'disabled'}
+        if stream:
+            payload['stream'] = True
+            if self.protocol == PROTOCOL_OPENAI:
+                payload['stream_options'] = {'include_usage': True}
+        headers = _headers(self.key, self.session_id, self.provider, self.protocol)
         try:
+            if stream:
+                # 流式：无总时限；read 超时仅作为空闲检测，持续出字视为仍在运行。
+                # http_client 由调用方共享复用（连接级缓存亲和实验），调用方负责关闭。
+                client = http_client
+                owned = client is None
+                if owned:
+                    client = httpx.Client(timeout=httpx.Timeout(self.timeout, connect=5))
+                result = None
+                try:
+                    with client.stream('POST', url, json=payload, headers=headers) as resp:
+                        if resp.status_code != 200:
+                            resp.read()
+                            raise LLMError(_error_code(resp.status_code),
+                                           _message(resp.status_code), 502)
+                        content, finish_reason, stream_usage, stream_stats = \
+                            _stream_content_events(resp, self.protocol, progress=progress)
+                        if not content:
+                            usage_stats = usage_dict(stream_usage)
+                            raise LLMError(
+                                'LLM_RESPONSE_INVALID',
+                                '模型流式响应缺少文本正文（结束原因：%s；思考 %s 字符、正文 %s 字符；'
+                                '输出 %s token、输入 %s token、命中 %s token）'
+                                % (str(finish_reason) if finish_reason else '未给出，流已结束',
+                                   stream_stats['reasoning_chars'], stream_stats['text_chars'],
+                                   usage_stats.get('completion_tokens') if usage_stats else '-',
+                                   usage_stats.get('prompt_tokens') if usage_stats else '-',
+                                   usage_stats.get('cache_hit_tokens') if usage_stats else '-'),
+                                502)
+                        if len(content.encode('utf-8')) > MAX_RESPONSE_BYTES:
+                            raise LLMError('LLM_RESPONSE_INVALID', '模型响应过大', 502)
+                        result = {'content': content, 'finish_reason': finish_reason,
+                                  'model': self.model, 'session_id': self.session_id,
+                                  'protocol': self.protocol,
+                                  'usage': usage_dict(stream_usage)}
+                finally:
+                    if owned:
+                        client.close()
+                return result
             with httpx.Client(timeout=httpx.Timeout(self.timeout, connect=5)) as client:
-                response = client.post(url, json=payload,
-                                       headers=_headers(self.key, self.session_id,
-                                                        self.provider, self.protocol))
+                response = client.post(url, json=payload, headers=headers)
+        except LLMError:
+            raise
         except httpx.TimeoutException:
             raise LLMError('LLM_TIMEOUT', '模型请求超时', 504) from None
         except httpx.HTTPError:
@@ -489,7 +683,8 @@ class LLMServices:
         if not name:
             raise LLMError('INVALID_ARGUMENT', '请填写服务名称')
         if provider not in PROVIDERS and not (provider == 'mock' and self.service.simulation):
-            raise LLMError('INVALID_ARGUMENT', '仅支持 DeepSeek 直连、OpenCode Go 和 Command Code')
+            raise LLMError('INVALID_ARGUMENT',
+                           '仅支持 DeepSeek 直连、OpenCode Go、Command Code 以及 OpenAI/Anthropic 格式来源')
         root = service_root(provider, payload.get('endpoint'))
         key_ref = None
         if payload.get('api_key'):
@@ -739,7 +934,8 @@ class LLMServices:
         if model_row.data.get('service_id') != service_row.id:
             raise LLMError('INVALID_ARGUMENT', '模型不属于所选服务')
         if not model_row.data.get('verified'):
-            raise LLMError('MODEL_NOT_VERIFIED', '请先对模型发起一次最小调用验证，再应用场景')
+            # 保存即自动验证：先对该模型发起一次最小真实请求，成功后标记已验证再应用。
+            self.verify_model(db, model_row.id)
         params = self._params(scene, payload.get('params') or {}, model_row.data)
         data = {
             'scene': scene, 'service_id': service_row.id, 'model_id': model_row.id,
@@ -756,7 +952,8 @@ class LLMServices:
 
     def _params(self, scene, raw, model_data):
         context = _tokens(raw.get('context_tokens') or model_data.get('context_tokens'))
-        output = _tokens(raw.get('max_output_tokens') or model_data.get('max_output_tokens'))
+        # 输出预留全局跟随模型档案；场景值仅作为档案缺失时的兜底，不覆盖全局配置。
+        output = _tokens(model_data.get('max_output_tokens') or raw.get('max_output_tokens'))
         timeout = _tokens(raw.get('timeout_seconds'), DEFAULT_TIMEOUT)
         if scene == 'review':
             if not context:
@@ -764,7 +961,7 @@ class LLMServices:
                                '请补充所选模型的上下文容量，再应用到审核场景')
             if not output:
                 raise LLMError('CAPACITY_REQUIRED',
-                               '请补充所选模型的最大输出预留，再应用到审核场景')
+                               '请先在模型档案里填写该模型的最大输出，再应用到审核场景')
             if output >= context:
                 raise LLMError('INVALID_ARGUMENT', '输出预留必须小于上下文容量')
         if not 10 <= timeout <= 1800:

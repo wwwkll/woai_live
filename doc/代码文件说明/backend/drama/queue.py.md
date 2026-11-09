@@ -1,6 +1,36 @@
-﻿﻿﻿﻿﻿# queue.py - 短剧生成队列、直播互斥、OOM 降级与成品回收
+﻿﻿﻿﻿﻿﻿﻿# queue.py - 短剧生成队列、四类分组、直播互斥与成品回收
 
-代码路径：`backend/drama/queue.py`。适用业务版本：v1.1。状态：已实现；真实 ComfyUI 生成待目标机验收。
+代码路径：`backend/drama/queue.py`。适用业务版本：v1.1，v1.3 增加生图、声音与分组。状态：已实现；真实 ComfyUI 生成待目标机验收。
+
+## 声音任务（2026-11-08）
+
+队列增加 `sound` 类型，默认大组顺序为生图、一采、二采、声音。
+
+- `enqueue_sound` 校验类别属于配乐/环境底声/后配音效、时间不待核对、未重复入队、目标时长在 1～150 秒、已登记音频工作流；写入 `sound` 任务并把片段标为排队。
+- `submit_sound_generations` 批量提交，逐条返回已提交和跳过原因。
+- `prepare_sound` 在缺少 `audio_prompt` 时调用平台语言模型把简短需求转成最终提示词，加载音频画布、注入提示词与时长、编译 API 图后提交。
+- `collect_sound` 回收 FLAC，用 ffprobe 读取实际时长（不可用时回退目标时长），写为片段候选音频；不自动覆盖已采用音频。
+- 声音显存不足时按 8 → 6 → 4 采样步数降级重试，并标记“已降级”；仍失败则停止重试。
+- 新增 `POST /episodes/{id}/sound-plan/clips/{clip_id}/generate` 和 `POST /episodes/{id}/sound-plan/generate-batch`；候选采用与试听在 `sound.py` 的路由。
+
+## 三类任务分组与生图（2026-11-08）
+
+队列增加 `kind`：`image`、`pass1`、`pass2`。状态保存 `type_order`，默认生图、一采、二采、声音；每次入队和重排都按大组顺序重建等待顺序，新任务落在自己组末尾。`POST /api/drama/queue/order` 可只传 `type_order` 调整大组，也可传完整 `order` 调整组内顺序；运行中任务不受影响。快照返回 `type_order`、`groups` 和每个任务的类型。
+
+生图任务复用同一队列和显存互斥：
+
+- `enqueue_image` 校验生图形式、提示词、主参考图、依赖文件和重复任务，写入 `image` 任务。
+- `submit_images` 批量提交，逐条返回已提交和跳过原因。
+- `prepare_image` 读取生图工作流，上传主参考图，注入 16:9/2 百万像素并编译 API 图；本地 Prompt Upsampler 已旁路。
+- `collect_image` 下载 SaveImage 结果，写入需求占位素材，需求状态转为 `uploaded`，等待确认入库。
+- 生图显存不足时停止当前任务，按 2.0 → 1.5 → 1.0 百万像素降级重试两次，并标记“已降级”；视频任务保持原分块和缩放降级。
+- 新增 `POST /asset-requests/{id}/generate` 和 `POST /asset-requests/generate-batch`。
+
+## 合并调度与手动排序（2026-11-07）
+
+派发不再只看直播会话：`dispatch_state(db)` 向 `generation_arbiter` 报告启用、暂停、运行模式阻塞、是否占用和队首等待任务的提交时间；`_tick` 与 `prepare` 认领前各裁决一次。2026-11-08 起改为“整边清空再换边”：第一次按两边队首提交时间选边，之后继续跑该边直到队列清空或不可运行，再换另一边；快照带出当前优先边。让位时清空活动标记、等待对方队列变化唤醒，不设定时兜底；`change`、`cancel`、`pause`、`enqueue`、`fail`、`collect` 后唤醒对方。
+
+新增 `POST /api/drama/queue/order`（`reorder`）：按页面调整结果重排等待任务，要求完整包含当前全部等待任务且不重复，已在远端的任务保持原位置；快照新增 `version` 供并发校验、`defer_reason` 说明让位原因。`prepare` 把提示词和分镜段的“生成中”标记移到真正认领成功时，避免让位后残留错误状态。
 
 ## 职责与需求依据
 
@@ -21,7 +51,7 @@
 - `refresh()`：手动刷新入口 `POST /api/drama/queue/refresh`，只核对当前活动任务并返回最新快照，不派发新任务。
 - `cancel(job_id)`、`pause(paused, reason)`。取消后把仍为 `generating` 的提示词和分镜段恢复为 `draft`（已有产物则为 `completed`），避免页面继续显示生成中。
 - `tick()`：按队列顺序准备、提交、观察、回收；失败或 OOM 时更新任务状态。
-- REST：`POST /api/drama/segments/{id}/generate`、`GET /api/drama/episodes/{id}/generation-candidates`、`POST /api/drama/episodes/{id}/generate-batch`、`POST /api/drama/episodes/{id}/second-pass-batch`、`GET /api/drama/queue`、`POST /api/drama/queue/refresh`、`POST /api/drama/queue/{job_id}/cancel`、`POST /api/drama/queue/pause`。
+- REST：`POST /api/drama/segments/{id}/generate`、`GET /api/drama/episodes/{id}/generation-candidates`、`POST /api/drama/episodes/{id}/generate-batch`、`POST /api/drama/episodes/{id}/second-pass-batch`、`GET /api/drama/queue`、`POST /api/drama/queue/refresh`、`POST /api/drama/queue/order`、`POST /api/drama/queue/{job_id}/cancel`、`POST /api/drama/queue/pause`。
 
 ## 处理流程与依赖
 
@@ -41,6 +71,19 @@
 - 运行事件写入 `drama.generation.*`；不记录 Cookie、绝对媒体路径或提示词完整内容。
 - 本模块只做串行队列，不并发抽卡；一条提示词一次生成。
 
+## 2026-11-09 未知任务释放与快照刷新
+
+现场问题：ComfyUI 崩溃重启后历史被清空，昨天 16:21 提交的一条一采任务在 16:30 被标为“提交结果未知”；该任务之后一直没有释放，今天 08:37 提交的 10 条任务虽然已进入等待顺序，但调度器始终停在旧未知任务上，ComfyUI 队列为空。另有队列页面短暂显示“没有等待任务”，实际是快照重建窗口内入队被清掉了刷新标记。
+
+修正两点：
+
+- 未知任务也纳入总期限判断：远端运行队列和历史都找不到、且状态已是 `unknown` 时，继续等到 `task_timeout_seconds`（默认 2 小时）后按失败结束并释放当前位，后续排队任务可以继续派发。未知任务仍不会自动重发。
+- 快照重建改为先清刷新标记再重建；重建期间入队、取消等变化会重新置位，下一次读取必然重新构建，不再长期显示旧的等待列表。
+
+验证：`tests/test_drama_runtime.py` 新增未知任务超时释放和重建期间变化保留用例。现场本次 10 条任务的恢复由人工取消旧未知任务后按正常队列派发，代码修正在后台重新加载后生效。
+
 ## 验证与限制
 
 `tests/test_drama_runtime.py` 覆盖入队、快照、取消、MCP 生成动作、提交上下文冻结、二采自动切换和导出；快照用例同时验证同题材分类规则进入生成快照、其他分类规则不进入；`tests/test_drama_api_full.py` 覆盖候选列表、按提示词批量生成、二采批次、重复任务和暂停/继续。已用本机 ComfyUI `/object_info` 实际编译第一集 v4 工作流并渲染 API 图，未提交真实生成。二采单独阶段的真实 latent 加载、OOM 真实降级、目标机显存和长时任务仍需验收。
+
+`tests/test_drama_v12.py::test_sound_generation_queue_and_candidate_apply` 覆盖声音入队、四组快照、重复任务、150 秒上限、候选采用与音频字段保留；`tests/test_drama_image_workflow.py` 覆盖音频画布注入与编译。真实音频提交、FLAC 回收、ffprobe 实际时长和显存降级待目标机验收。

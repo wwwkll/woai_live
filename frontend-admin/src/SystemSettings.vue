@@ -7,11 +7,13 @@ import LanguageModels from './LanguageModels.vue'
 const props = defineProps<{ api: Api, tab: string, avatars: Row[], avatarId: string }>()
 const emit = defineEmits<{ (e: 'tab', value: string): void }>()
 const services = ref<Row[]>([])
+const imageWorkflows = ref<Row[]>([])
+const audioWorkflows = ref<Row[]>([])
 const mode = ref<Row>({ mode: 'IDLE', reason: '' })
 const error = ref('')
 const notice = ref('')
 
-const tabs = [['services', '模型服务'], ['language', '语言模型'], ['prompts', '提示词管理'], ['runtime', '运行模式'], ['mcp', '外部工具 MCP'], ['storage', '存储与日志']] as const
+const tabs = [['services', '模型服务'], ['language', '语言模型'], ['prompts', '提示词管理'], ['generation', '资源生成类型'], ['runtime', '运行模式'], ['mcp', '外部工具 MCP'], ['storage', '存储与日志']] as const
 
 async function load() {
   try {
@@ -19,6 +21,10 @@ async function load() {
     services.value = (Array.isArray(rows) ? rows : []).filter((row: Row) => row.id !== 'llm')
     const result = await props.api('/drama/mode')
     mode.value = result?.data ?? result
+    const workflows = await props.api('/drama/image-workflows')
+    imageWorkflows.value = (workflows?.data ?? workflows) || []
+    const audio = await props.api('/drama/audio-workflows')
+    audioWorkflows.value = (audio?.data ?? audio) || []
   } catch (e) {
     error.value = e instanceof Error ? e.message : String(e)
   }
@@ -99,6 +105,37 @@ onMounted(load)
       <PromptManager :api="props.api" :avatars="props.avatars" :avatar-id="props.avatarId" />
     </section>
 
+    <section v-if="props.tab === 'generation'" class="panel">
+      <h2>资源生成类型管理</h2>
+      <p class="muted">本版只展示已接入的生成资源。工作流文件、模型和参数配置后续在此扩展。</p>
+      <p class="muted">生图工作流已登记 {{ imageWorkflows.length }} 条，需按文生图、图生图、参考生图各登记一条 JSON 文件；音频工作流已登记 {{ audioWorkflows.length }} 条，用于本集声音设计里的配乐、环境底声和后配音效。</p>
+      <table class="settings-table">
+        <thead><tr><th>类型</th><th>用途</th><th>本版状态</th></tr></thead>
+        <tbody>
+          <tr><td>一采工作流</td><td>短剧一采视频</td><td>已接入</td></tr>
+          <tr><td>二采工作流</td><td>短剧二采视频</td><td>已接入</td></tr>
+          <tr>
+            <td>生图工作流</td>
+            <td>图片生成，包含文生图、图生图、参考生图三种模式</td>
+            <td>本期展示</td>
+          </tr>
+          <tr>
+            <td>音频工作流</td>
+            <td>纯音乐与声音生成，服务配乐、环境底声和后配音效</td>
+            <td>本期展示</td>
+          </tr>
+        </tbody>
+      </table>
+      <div v-if="imageWorkflows.length" class="readbox" style="margin-top:12px">
+        <div v-for="item in imageWorkflows" :key="item.id">
+          {{ item.name }} · {{ ({ text_to_image: '文生图', image_to_image: '图生图', reference_to_image: '参考生图' } as Row)[item.gen_mode] || item.gen_mode }}
+        </div>
+      </div>
+      <div v-if="audioWorkflows.length" class="readbox" style="margin-top:12px">
+        <div v-for="item in audioWorkflows" :key="item.id">{{ item.name }} · 音频</div>
+      </div>
+    </section>
+
     <section v-if="props.tab === 'runtime'" class="panel form">
       <h2>全局运行模式</h2>
       <p class="muted">一台机器默认只允许一个 GPU 重任务运行。直播运行中不能进入短剧生产；进入直播运行中时短剧队列停止派发。</p>
@@ -158,4 +195,7 @@ onMounted(load)
 .error{background:#fdf0f0;color:#a33a3a;padding:9px 12px;border-radius:8px}
 .notice{background:#eaf6f0;color:#287e65;padding:9px 12px;border-radius:8px}
 .check{display:flex!important;align-items:center;gap:6px}
+.settings-table{width:100%;border-collapse:collapse;margin-top:12px;font-size:13px}
+.settings-table th,.settings-table td{border:1px solid #e0e8e8;padding:9px 12px;text-align:left}
+.settings-table th{background:#f6f9f8;color:#516a70;font-weight:600}
 </style>

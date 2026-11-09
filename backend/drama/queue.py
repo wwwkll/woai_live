@@ -7,6 +7,8 @@ GPU 重任务运行，直播运行中不派发短剧任务。
 import copy
 import hashlib
 import json
+import shutil
+import subprocess
 import threading
 import time
 import uuid
@@ -19,9 +21,19 @@ from sqlalchemy import select
 from ..comfy_runtime import ComfyClient, ComfyResponseError, settings, safe_file
 from ..database import Entity
 from . import rules as rule_scope
-from .service import DramaError, alive, now_iso, ordered_segment_rows
+from .audio_workflow import compile_audio, inject_audio, load_audio_workflow
+from .service import (DramaError, GEN_MODE_LABELS, alive, now_iso,
+                      ordered_segment_rows)
+from .sound import GENERATABLE as SOUND_GENERATABLE
+from .sound import MAX_AUDIO_SECONDS
+from .sound import PLAN_KIND as SOUND_PLAN_KIND
+from .sound import SoundService, plan_id as sound_plan_id
+from .sound_prompt import SoundPromptService
 from .workflow import (FIRST_PASS_MEGAPIXELS, WorkflowError, chunk_count, compile_template,
                        load_workflow, profile_for, reference_inputs, render, validate)
+from .image_workflow import (IMAGE_ASPECT, IMAGE_MEGAPIXELS, ImageWorkflowError,
+                             compile_image, inject, load_workflow as load_image_file,
+                             randomize_seeds)
 
 ACTIVE = ('queued', 'preparing', 'submitting', 'running', 'unknown', 'collecting')
 TERMINAL = ('completed', 'partial', 'failed', 'oom', 'cancelled')
@@ -29,6 +41,18 @@ TERMINAL = ('completed', 'partial', 'failed', 'oom', 'cancelled')
 REMOTE = ('submitting', 'unknown', 'running')
 MAX_ATTEMPTS = 3
 VIDEO_SUFFIXES = ('.mp4', '.webm', '.mkv', '.mov')
+IMAGE_SUFFIXES = ('.png', '.jpg', '.jpeg', '.webp')
+AUDIO_SUFFIXES = ('.flac', '.wav', '.mp3', '.ogg', '.opus')
+SOUND_MAX_SECONDS = MAX_AUDIO_SECONDS
+# 音频显存不足时按采样步数降级；工作流默认 8 步 lcm。
+SOUND_STEPS = (8, 6, 4)
+# 四类任务分组：生图、一采、二采、声音。新任务进入自己组末尾，减少ComfyUI换模型。
+TASK_KINDS = ('image', 'pass1', 'pass2', 'sound')
+TASK_KIND_LABELS = {'image': '生图', 'pass1': '一采', 'pass2': '二采', 'sound': '声音'}
+IMAGE_MEGAPIXELS = 2.0
+IMAGE_MAX_MEGAPIXELS = 2.0
+IMAGE_MIN_MEGAPIXELS = 1.0
+IMAGE_DEGRADE_STEP = 0.5
 
 
 def drama_active(db):
@@ -42,6 +66,45 @@ def _video_files(output):
             if Path(f.get('filename', '')).suffix.lower() in VIDEO_SUFFIXES]
 
 
+def _image_files(output):
+    return [f for key in ('images',) for f in (output or {}).get(key, [])
+            if Path(f.get('filename', '')).suffix.lower() in IMAGE_SUFFIXES]
+
+
+def _audio_files(output):
+    return [f for key in ('audio', 'audios', 'files', 'gifs')
+            for f in (output or {}).get(key, [])
+            if Path(f.get('filename', '')).suffix.lower() in AUDIO_SUFFIXES]
+
+
+def job_kind(data):
+    """任务类型：旧任务没有 kind 时按 stage 推导。"""
+    kind = (data or {}).get('kind')
+    if kind in TASK_KINDS:
+        return kind
+    return 'pass2' if (data or {}).get('stage') == 'pass2' else 'pass1'
+
+
+def type_order(state_data):
+    """大组顺序：保留已登记的，缺失的按默认顺序补齐。"""
+    order = [item for item in (state_data or {}).get('type_order') or []
+             if item in TASK_KINDS]
+    for kind in TASK_KINDS:
+        if kind not in order:
+            order.append(kind)
+    return order
+
+
+def rebuild_order(order, kinds, order_types):
+    """按大组顺序重建执行顺序；组内保持传入的相对顺序。"""
+    valid = [item for item in order if item in kinds]
+    result = []
+    for kind in order_types:
+        result.extend([item for item in valid if kinds[item] == kind])
+    result.extend([item for item in valid if item not in result])
+    return result
+
+
 def default_params(duration):
     """默认生成参数：一采固定 0.4 像素；分块和放大只作用于二采。"""
     return {'n_tiles': chunk_count(duration), 'scale': 2.0,
@@ -50,11 +113,22 @@ def default_params(duration):
 
 def _public(row):
     data = row.data
+    kind = job_kind(data)
     return {
         'id': row.id, 'status': row.status, 'version': row.version,
+        'kind': kind, 'kind_label': TASK_KIND_LABELS.get(kind, kind),
         'project_id': data.get('project_id'), 'episode_id': data.get('episode_id'),
         'segment_id': data.get('segment_id'), 'segment_no': data.get('segment_no'),
         'prompt_id': data.get('prompt_id'), 'pid': data.get('pid'),
+        'request_id': data.get('request_id'), 'image_no': data.get('image_no'),
+        'gen_mode': data.get('gen_mode'), 'negative_prompt': data.get('negative_prompt'),
+        'clip_id': data.get('clip_id'), 'category': data.get('category'),
+        'clip_name': data.get('clip_name'),
+        'target_duration_ms': data.get('target_duration_ms'),
+        'seconds': data.get('seconds'),
+        'audio_prompt': (data.get('audio_prompt') or '')[:400],
+        'has_audio_prompt': bool(data.get('audio_prompt')),
+        'degraded': bool(data.get('degraded')),
         'duration': data.get('duration'), 'attempt': data.get('attempt', 0),
         'stage': data.get('stage') or 'full', 'batch': bool(data.get('batch')),
         'remote_prompt_id': data.get('remote_prompt_id'),
@@ -128,11 +202,24 @@ def _adopt_pass2(service, db, job, pass2):
 
 
 class DramaQueue:
+    # 合并调度来源标识：与直播生成队列按提交时间共用本地 ComfyUI。
+    name = 'drama'
+    label = '短剧生成队列'
+    executor = 'local-comfyui'
+
     def __init__(self, service):
         self.service = service
+        # 由 main 注入语言模型服务，声音任务准备阶段用它转换音频提示词。
+        self.llm = getattr(service, 'llm', None)
+        # 声音方案读写复用同一业务服务，避免队列直接拼装片段结构。
+        self.sound_plan = SoundService(service)
         self.config = settings(service.config)
         self.remote = ComfyClient(self.config, 'woai-drama-generation')
         self.stop = threading.Event()
+        # 合并调度裁决器；未注入时按单队列运行，不影响隔离测试。
+        self.arbiter = None
+        # 因另一来源更早提交的任务而让位时的说明，供界面显示。
+        self.defer_reason = None
         # 空闲时等待此事件；入队、取消、暂停等写操作主动唤醒，避免定时空转查库。
         self.wake = threading.Event()
         self.active_hint = False
@@ -152,9 +239,16 @@ class DramaQueue:
         self.profile_failures = 0
 
     def state(self, db):
-        return db.get(Entity, 'drama_queue') or self.service.db.add(
-            db, 'drama_queue', {'paused': False, 'order': [], 'blocked_reason': None},
-            'ready', id='drama_queue')
+        row = db.get(Entity, 'drama_queue')
+        if row is None:
+            return self.service.db.add(
+                db, 'drama_queue', {'paused': False, 'order': [], 'blocked_reason': None,
+                                    'type_order': list(TASK_KINDS)},
+                'ready', id='drama_queue')
+        if 'type_order' not in row.data:
+            # 旧队列没有分组顺序；补默认值，不改变现有任务顺序。
+            row.data['type_order'] = list(TASK_KINDS)
+        return row
 
     def initialize(self, background=True):
         with self.service.lock, self.service.db.transaction() as db:
@@ -169,6 +263,13 @@ class DramaQueue:
                     if row.id not in state.data['order']:
                         self.service.db.change(state, {**state.data,
                                                        'order': [row.id, *state.data['order']]})
+            rows = self.service.db.list(db, 'drama_job')
+            kinds = {row.id: job_kind(row.data) for row in rows}
+            self.service.db.change(state, {
+                **state.data,
+                'type_order': type_order(state.data),
+                'order': rebuild_order(state.data['order'], kinds, type_order(state.data)),
+            })
             self.active_hint = bool(state.data['order'])
             self.active_job = None
             self.session_dirty = True
@@ -186,6 +287,32 @@ class DramaQueue:
     def live_active(self):
         with self.service.lock, self.service.db.transaction() as db:
             return self.service.active(db) is not None
+
+    def dispatch_state(self, db):
+        """供合并调度裁决：是否占用、能否派发及队首等待任务的提交时间。"""
+        state = self.state(db)
+        rows = self.service.db.list(db, 'drama_job')
+        active = next((row for row in rows if row.status in ACTIVE and row.status != 'queued'), None)
+        waiting = {row.id: row for row in rows if row.status == 'queued'}
+        head = next((waiting[item] for item in state.data['order'] if item in waiting), None)
+        mode = db.get(Entity, 'drama_mode')
+        blocked = None
+        if mode is not None and mode.status in ('LIVE', 'MAINTENANCE'):
+            blocked = '运行模式为 %s，短剧队列暂不派发' % mode.status
+        return {'name': self.name, 'executor': self.executor, 'enabled': self.config['enabled'],
+                'paused': bool(state.data['paused']), 'blocked': blocked,
+                'busy': active is not None,
+                'head_id': head.id if head else None,
+                'head_created': head.created if head else None}
+
+    def dispatch_allowed(self, db):
+        if self.arbiter is None:
+            return True, ''
+        return self.arbiter.decide(db, self.name)
+
+    def wake_peers(self):
+        if self.arbiter is not None:
+            self.arbiter.wake_peers(self.name)
 
     def notify_change(self):
         """控制服务状态变化：下一轮完整刷新会话与队列，不依赖定时查库。"""
@@ -240,6 +367,7 @@ class DramaQueue:
         elif self.active_job and self.active_job['id'] == job_id:
             # 当前任务离开推进状态后由下一轮完整调度派发或结束队列。
             self.active_job, self.active_hint = None, True
+        self.wake_peers()
 
     def refresh(self):
         """用户手动刷新：只核对当前活动任务并返回最新快照，不派发新任务、不绕过暂停与直播互斥。"""
@@ -254,8 +382,14 @@ class DramaQueue:
         if self.cache_dirty:
             with self.cache_lock:
                 if self.cache_dirty:
-                    self.cache = self._build_snapshot()
+                    # 先清标记再重建：重建期间若有入队等变化重新置位，下一次快照仍会刷新，
+                    # 避免“变化刚好发生在重建窗口内”导致快照长期显示旧等待列表。
                     self.cache_dirty = False
+                    try:
+                        self.cache = self._build_snapshot()
+                    except Exception:
+                        self.cache_dirty = True
+                        raise
         return {**copy.deepcopy(self.cache), 'health': copy.deepcopy(self.health)}
 
     def detail(self, job_id):
@@ -277,14 +411,27 @@ class DramaQueue:
             mode = db.get(Entity, 'drama_mode')
             run_mode = (mode.status if mode is not None and mode.status in
                         ('IDLE', 'LIVE', 'DRAMA', 'MAINTENANCE') else 'IDLE')
+            order_types = type_order(state.data)
+            queued_rows = [queued[item] for item in state.data['order'] if item in queued]
+            groups = []
+            for kind in order_types:
+                rows = [row for row in queued_rows if job_kind(row.data) == kind]
+                groups.append({'kind': kind, 'label': TASK_KIND_LABELS.get(kind, kind),
+                               'job_ids': [row.id for row in rows],
+                               'count': len(rows)})
             return {
                 'enabled': self.config['enabled'], 'paused': state.data['paused'],
+                'version': state.version,
                 'blocked_reason': state.data.get('blocked_reason'),
+                'defer_reason': self.defer_reason,
                 'mode': 'LIVE' if live else ('DRAMA' if busy else 'IDLE'),
                 'run_mode': run_mode,
                 'deferred_for_live': live or run_mode in ('LIVE', 'MAINTENANCE'),
+                'arbiter_active': getattr(self.arbiter, 'active', None),
+                'type_order': order_types,
+                'groups': groups,
                 'current': _public(active) if active else None,
-                'queued': [_public(queued[item]) for item in state.data['order'] if item in queued],
+                'queued': [_public(row) for row in queued_rows],
                 'history': [_public(row) for row in jobs if row.status in TERMINAL][-100:][::-1],
             }
 
@@ -411,6 +558,7 @@ class DramaQueue:
                 'pid': prompt.data.get('pid'),
                 'prompt_revision': prompt.data.get('revision', 1),
                 'stage': stage,
+                'kind': 'pass2' if stage == 'pass2' else 'pass1',
                 'batch': bool(payload.get('batch')),
                 'duration': segment.data.get('duration'),
                 'prompt_text': prompt.data.get('prompt', ''),
@@ -419,13 +567,337 @@ class DramaQueue:
                 'remote_prompt_id': None, 'params': None, 'template': None,
             }, 'queued', parent=segment.id)
             state = self.state(db)
-            self.service.db.change(state, {**state.data, 'order': [*state.data['order'], job.id]})
+            kinds = {row.id: job_kind(row.data) for row in jobs}
+            kinds[job.id] = job.data.get('kind') or 'pass1'
+            self.service.db.change(state, {
+                **state.data,
+                'type_order': type_order(state.data),
+                'order': rebuild_order([*state.data['order'], job.id], kinds,
+                                       type_order(state.data)),
+            })
             self.service.db.event(db, 'drama.generation.queued',
                                   {'job_id': job.id, 'segment_id': segment.id,
                                    'prompt_id': prompt.id}, task_id=job.id)
             self.active_hint = True
             self.wake.set()
+            self.wake_peers()
             return _public(job)
+
+    # ---------------------------------------------------------------- 生图任务
+    def image_workflow_row(self, db, gen_mode):
+        rows = [row for row in self.service.db.list(db, 'drama_image_workflow')
+                if row.status != 'deleted'
+                and (row.data.get('gen_mode') or '') == gen_mode]
+        if not rows:
+            raise WorkflowError('没有启用的生图工作流：' + GEN_MODE_LABELS.get(gen_mode, gen_mode))
+        return rows[0]
+
+    def _image_candidate(self, db, request, image_no):
+        project_id = request.data.get('project_id')
+        pool = self.service._image_pool(db, project_id)
+        seg_ids = set(request.data.get('segment_ids') or [])
+        same_seg = [item for item in pool
+                    if item.get('image_no') == image_no
+                    and seg_ids & set(item.get('seg_ids') or [])]
+        matches = same_seg or [item for item in pool if item.get('image_no') == image_no]
+        if not matches:
+            raise DramaError('DEPENDENCY_NOT_FOUND',
+                             '图片编号"%s"在本项目内不存在' % image_no, 409)
+        if len(matches) > 1:
+            raise DramaError('AMBIGUOUS_IMAGE_NO',
+                             '图片编号"%s"命中多条，无法确定参考图' % image_no, 409)
+        candidate = matches[0]
+        if candidate.get('is_sound'):
+            raise DramaError('INVALID_ARGUMENT', '参考目标不能是声音素材',
+                             allowed_values=[image_no])
+        asset = db.get(Entity, candidate.get('asset_id')) if candidate.get('asset_id') else None
+        if asset is None or not (asset.data.get('media_key') or asset.data.get('media_id')):
+            raise DramaError('IMAGE_REFERENCE_MISSING',
+                             '主参考图"%s"还没有图片文件，请先生成或上传' % image_no, 409)
+        return asset
+
+    def _image_request_values(self, db, request):
+        data = request.data
+        if data.get('type') == '声音':
+            raise DramaError('INVALID_ARGUMENT', '声音素材不能提交生图')
+        gen_mode = (data.get('gen_mode') or '').strip()
+        if gen_mode not in ('text_to_image', 'image_to_image', 'reference_to_image'):
+            raise DramaError('GEN_MODE_REQUIRED',
+                             '请先补齐生图形式（文生图、图生图或参考生图）',
+                             field='gen_mode', allowed_values=[
+                                 'text_to_image', 'image_to_image', 'reference_to_image'])
+        prompt = str(data.get('gen_prompt') or '').strip()
+        if not prompt:
+            raise DramaError('INVALID_ARGUMENT', '生成提示词为空', field='gen_prompt')
+        main_image = str(data.get('main_image') or '').strip()
+        reference = None
+        if gen_mode == 'text_to_image' and main_image:
+            raise DramaError('INVALID_ARGUMENT',
+                             '文生图不使用主参考图；请改为图生图或参考生图',
+                             field='main_image')
+        if gen_mode in ('image_to_image', 'reference_to_image'):
+            if not main_image:
+                raise DramaError('IMAGE_REFERENCE_REQUIRED',
+                                 '图生图和参考生图必须填写主参考图',
+                                 field='main_image')
+            reference = self._image_candidate(db, request, main_image)
+        for dep in data.get('depends_on') or []:
+            no = (dep or {}).get('image_no') or ''
+            if no:
+                self._image_candidate(db, request, no)
+        negative = str(data.get('negative_prompt') or '').strip() \
+            if gen_mode == 'reference_to_image' else ''
+        return gen_mode, prompt, negative, reference
+
+    def enqueue_image(self, request_id, payload=None):
+        """把一条素材需求提交为生图任务；校验不过直接拒绝。"""
+        payload = payload or {}
+        if not self.config['enabled']:
+            raise DramaError('COMFY_DISABLED', 'ComfyUI生成尚未启用，请先完成配置', 409)
+        with self.service.lock, self.service.db.transaction() as db:
+            if self.service.active(db):
+                raise DramaError('LIVE_ACTIVE', '直播运行中，不能派发短剧生成任务', 409)
+            request = db.get(Entity, request_id)
+            if request is None or request.kind != 'drama_asset_request' or request.status == 'deleted':
+                raise DramaError('NOT_FOUND', '素材需求不存在', 404)
+            if request.status in ('applied', 'resolved', 'merged', 'ignored'):
+                raise DramaError('REQUEST_STATE_INVALID', '素材需求已经响应完成', 409)
+            rerun = bool(payload.get('rerun'))
+            if request.status == 'uploaded' and not rerun:
+                raise DramaError('ALREADY_GENERATED', '该需求已有候选图片；需要重跑请传 rerun', 409)
+            gen_mode, prompt, negative, reference = self._image_request_values(db, request)
+            try:
+                self.image_workflow_row(db, gen_mode)
+            except WorkflowError as exc:
+                raise DramaError('IMAGE_WORKFLOW_MISSING', str(exc), 409) from None
+            jobs = self.service.db.list(db, 'drama_job')
+            if any(row.data.get('request_id') == request.id and row.status in ACTIVE
+                   for row in jobs):
+                raise DramaError('DUPLICATE_JOB', '该素材需求已经在生成队列中', 409)
+            if len([row for row in jobs if row.status in ACTIVE]) >= 100:
+                raise DramaError('QUEUE_FULL', '短剧生成队列已满', 409)
+            segment_ids = request.data.get('segment_ids') or []
+            segment = db.get(Entity, segment_ids[0]) if segment_ids else None
+            job = self.service.db.add(db, 'drama_job', {
+                'project_id': request.data.get('project_id') or '',
+                'episode_id': request.data.get('episode_id') or '',
+                'segment_id': segment.id if segment else '',
+                'segment_no': segment.data.get('no') if segment else 0,
+                'request_id': request.id,
+                'image_no': request.data.get('image_no') or '',
+                'pid': request.data.get('image_no') or '',
+                'kind': 'image',
+                'gen_mode': gen_mode,
+                'prompt_text': prompt,
+                'negative_prompt': negative,
+                'source_prompt': request.data.get('source_prompt') or '',
+                'main_image': request.data.get('main_image') or '',
+                'reference_asset_id': reference.id if reference else '',
+                'duration': 0,
+                'batch': bool(payload.get('batch')),
+                'attempt': 0, 'oom': [], 'results': [], 'error': None,
+                'remote_prompt_id': None, 'template': None, 'graph': None,
+                'output_node': None,
+                'params': {'megapixels': IMAGE_MEGAPIXELS, 'aspect': IMAGE_ASPECT},
+            }, 'queued', parent=request.data.get('project_id') or '')
+            self.service.db.change(request, {
+                **request.data, 'generation_status': 'queued',
+                'generation_job_id': job.id, 'generation_error': '',
+            })
+            state = self.state(db)
+            kinds = {row.id: job_kind(row.data) for row in jobs}
+            kinds[job.id] = 'image'
+            self.service.db.change(state, {
+                **state.data,
+                'type_order': type_order(state.data),
+                'order': rebuild_order([*state.data['order'], job.id], kinds,
+                                       type_order(state.data)),
+            })
+            self.service.db.event(db, 'drama.image.queued',
+                                  {'job_id': job.id, 'request_id': request.id,
+                                   'gen_mode': gen_mode}, task_id=job.id)
+            self.active_hint = True
+            self.wake.set()
+            self.wake_peers()
+            return _public(job)
+
+    def submit_images(self, project_id=None, episode_id=None, request_ids=None,
+                      rerun=False, limit=100):
+        """批量提交生图；逐条校验，返回已提交和跳过。"""
+        with self.service.lock, self.service.db.transaction() as db:
+            rows = [row for row in self.service.db.list(db, 'drama_asset_request')
+                    if row.status not in ('deleted', 'applied', 'resolved', 'merged', 'ignored')]
+            if request_ids:
+                wanted = {str(item) for item in request_ids}
+                rows = [row for row in rows if row.id in wanted]
+            elif episode_id:
+                rows = [row for row in rows if row.data.get('episode_id') == episode_id]
+            elif project_id:
+                rows = [row for row in rows if row.data.get('project_id') == project_id]
+            limit = max(1, min(int(limit or 100), 100))
+        submitted, skipped = [], []
+        for row in rows:
+            if len(submitted) >= limit:
+                break
+            try:
+                submitted.append(self.enqueue_image(row.id, {'batch': True, 'rerun': rerun}))
+            except DramaError as exc:
+                skipped.append({'request_id': row.id,
+                                'image_no': row.data.get('image_no') or '',
+                                'reason': exc.message})
+            except WorkflowError as exc:
+                skipped.append({'request_id': row.id,
+                                'image_no': row.data.get('image_no') or '',
+                                'reason': str(exc)})
+        return {'submitted': submitted, 'skipped': skipped,
+                'total': len(rows), 'accepted': len(submitted)}
+
+    # ---------------------------------------------------------------- 声音任务
+    def _audio_workflow_row(self, db):
+        rows = [row for row in self.service.db.list(db, 'drama_audio_workflow')
+                if row.status != 'deleted']
+        if not rows:
+            raise DramaError('AUDIO_WORKFLOW_MISSING',
+                             '没有启用的音频工作流，请先在资源生成类型里登记纯音乐工作流', 409)
+        return rows[0]
+
+    def _sound_plan_row(self, db, episode_id):
+        row = db.get(Entity, sound_plan_id(episode_id))
+        if row is None or row.kind != SOUND_PLAN_KIND or row.status == 'deleted':
+            raise DramaError('NOT_FOUND', '声音方案不存在', 404)
+        return row
+
+    def _sound_clip_update(self, db, job, fields, reset_status=False):
+        """在已开启的事务里更新声音片段；方案或片段已删除时静默跳过。"""
+        plan_row = db.get(Entity, sound_plan_id(job.get('episode_id') or ''))
+        if plan_row is None or plan_row.kind != SOUND_PLAN_KIND or plan_row.status == 'deleted':
+            return None
+        data = copy.deepcopy(plan_row.data)
+        clip = next((item for item in data.get('clips') or []
+                     if item.get('id') == job.get('clip_id')), None)
+        if clip is None:
+            return None
+        clip.update(fields)
+        if reset_status and clip.get('status') != 'adopted':
+            clip['status'] = 'generated' if clip.get('candidate_media_key') else 'planned'
+        self.sound_plan._persist(db, job.get('episode_id'), data, plan_row)
+        return clip
+
+    def enqueue_sound(self, episode_id, clip_id, payload=None):
+        """把一条声音片段提交为音频生成任务；提示词缺失时在准备阶段生成。"""
+        payload = payload or {}
+        if not self.config['enabled']:
+            raise DramaError('COMFY_DISABLED', 'ComfyUI生成尚未启用，请先完成配置', 409)
+        with self.service.lock, self.service.db.transaction() as db:
+            if self.service.active(db):
+                raise DramaError('LIVE_ACTIVE', '直播运行中，不能派发短剧生成任务', 409)
+            plan_row = self._sound_plan_row(db, episode_id)
+            data = copy.deepcopy(plan_row.data)
+            clip = next((item for item in data.get('clips') or []
+                         if item.get('id') == clip_id), None)
+            if clip is None:
+                raise DramaError('NOT_FOUND', '声音片段不存在', 404)
+            category = clip.get('category') or ''
+            if category not in SOUND_GENERATABLE:
+                raise DramaError('SOUND_CATEGORY_UNSUPPORTED',
+                                 '该声音类别不走音频工作流；后配对白、旁白请用独立配音流程',
+                                 field='category', allowed_values=list(SOUND_GENERATABLE))
+            if clip.get('status') == 'needs_check':
+                raise DramaError('SOUND_TIMING_UNSTABLE',
+                                 '该片段的时间待核对，请先完成剪辑后校时', 409)
+            rerun = bool(payload.get('rerun'))
+            if clip.get('status') == 'adopted' and not rerun:
+                raise DramaError('ALREADY_GENERATED',
+                                 '该片段已采用音频；需要重跑请传 rerun', 409)
+            target_ms = int(clip.get('target_duration_ms')
+                            or (int(clip.get('end_ms') or 0) - int(clip.get('start_ms') or 0))
+                            or 0)
+            if target_ms <= 0:
+                raise DramaError('SOUND_DURATION_INVALID', '目标时长必须大于 0',
+                                 field='target_duration_ms')
+            if target_ms > SOUND_MAX_SECONDS * 1000:
+                raise DramaError('SOUND_TOO_LONG',
+                                 '目标时长超过 %d 秒上限' % int(SOUND_MAX_SECONDS),
+                                 field='target_duration_ms',
+                                 extra={'max_seconds': SOUND_MAX_SECONDS})
+            self._audio_workflow_row(db)
+            jobs = self.service.db.list(db, 'drama_job')
+            if any(job_kind(row.data) == 'sound' and row.data.get('clip_id') == clip_id
+                   and row.status in ACTIVE for row in jobs):
+                raise DramaError('DUPLICATE_JOB', '该声音片段已经在生成队列中', 409)
+            if len([row for row in jobs if row.status in ACTIVE]) >= 100:
+                raise DramaError('QUEUE_FULL', '短剧生成队列已满', 409)
+            episode = db.get(Entity, episode_id)
+            project = db.get(Entity, plan_row.data.get('project_id')) \
+                if plan_row.data.get('project_id') else None
+            seconds = round(target_ms / 1000, 3)
+            job = self.service.db.add(db, 'drama_job', {
+                'project_id': project.id if project else '',
+                'episode_id': episode_id,
+                'episode_no': episode.data.get('no') if episode else 0,
+                'clip_id': clip_id,
+                'clip_name': clip.get('name') or '',
+                'category': category,
+                'kind': 'sound',
+                'prompt_text': clip.get('prompt') or '',
+                'audio_prompt': clip.get('audio_prompt') or '',
+                'target_duration_ms': target_ms,
+                'seconds': seconds,
+                'duration': int(round(seconds)),
+                'batch': bool(payload.get('batch')),
+                'params': {'seconds': seconds, 'steps': SOUND_STEPS[0]},
+                'attempt': 0, 'oom': [], 'results': [], 'error': None,
+                'remote_prompt_id': None, 'graph': None, 'output_node': None,
+            }, 'queued', parent=episode_id)
+            if clip.get('status') != 'adopted':
+                clip['status'] = 'pending_generation'
+            clip['generation_status'] = 'queued'
+            clip['generation_job_id'] = job.id
+            clip['generation_error'] = ''
+            self.sound_plan._persist(db, episode_id, data, plan_row)
+            state = self.state(db)
+            kinds = {row.id: job_kind(row.data) for row in jobs}
+            kinds[job.id] = 'sound'
+            self.service.db.change(state, {
+                **state.data,
+                'type_order': type_order(state.data),
+                'order': rebuild_order([*state.data['order'], job.id], kinds,
+                                       type_order(state.data)),
+            })
+            self.service.db.event(db, 'drama.sound.queued',
+                                  {'job_id': job.id, 'clip_id': clip_id,
+                                   'category': category}, task_id=job.id)
+            self.active_hint = True
+            self.wake.set()
+            self.wake_peers()
+            self.cache_dirty = True
+            return _public(job)
+
+    def submit_sound_generations(self, episode_id, clip_ids=None, rerun=False):
+        """批量提交声音片段；逐条校验，返回已提交和跳过。"""
+        plan_row = None
+        with self.service.lock, self.service.db.transaction() as db:
+            plan_row = self._sound_plan_row(db, episode_id)
+            data = copy.deepcopy(plan_row.data)
+        clips = data.get('clips') or []
+        if clip_ids:
+            wanted = {str(item) for item in clip_ids}
+            selected = [clip for clip in clips if clip.get('id') in wanted]
+        else:
+            selected = [clip for clip in clips
+                        if clip.get('category') in SOUND_GENERATABLE
+                        and clip.get('status') not in ('adopted',)
+                        and clip.get('generation_status') not in ('queued', 'generating')]
+        submitted, skipped = [], []
+        for clip in selected:
+            try:
+                submitted.append(self.enqueue_sound(episode_id, clip['id'],
+                                                    {'batch': True, 'rerun': rerun}))
+            except DramaError as exc:
+                skipped.append({'clip_id': clip.get('id'), 'name': clip.get('name'),
+                                'category': clip.get('category'), 'reason': exc.message})
+        return {'episode_id': episode_id, 'submitted': submitted, 'skipped': skipped,
+                'total': len(selected), 'accepted': len(submitted)}
 
     def cancel(self, job_id):
         with self.service.lock, self.service.db.transaction() as db:
@@ -439,6 +911,16 @@ class DramaQueue:
             order = [item for item in state.data['order'] if item != job.id]
             self.service.db.change(state, {**state.data, 'order': order})
             self.service.db.change(job, {**job.data, 'error': '用户取消'}, 'cancelled')
+            if job_kind(job.data) == 'image' and job.data.get('request_id'):
+                request = db.get(Entity, job.data['request_id'])
+                if request is not None:
+                    self.service.db.change(request, {
+                        **request.data, 'generation_status': 'cancelled',
+                        'generation_error': '用户取消'})
+            if job_kind(job.data) == 'sound' and job.data.get('clip_id'):
+                self._sound_clip_update(db, job.data, {
+                    'generation_status': 'cancelled', 'generation_error': '用户取消'},
+                    reset_status=True)
             # 取消后把仍显示“生成中”的提示词和分镜段恢复成可再次生成的状态。
             prompt = db.get(Entity, job.data.get('prompt_id')) if job.data.get('prompt_id') else None
             if prompt is not None and prompt.data.get('video_status') == 'generating':
@@ -453,6 +935,7 @@ class DramaQueue:
         if self.active_job and self.active_job['id'] == job_id:
             self.active_job = None
         self.wake.set()
+        self.wake_peers()
         if remote_id:
             try:
                 self.remote.cancel(remote_id)
@@ -468,6 +951,50 @@ class DramaQueue:
         self.cache_dirty = True
         self.paused = bool(paused)
         self.wake.set()
+        self.wake_peers()
+        return self.snapshot()
+
+    def reorder(self, job_ids=None, version=None, order_types=None):
+        """重排等待任务：可只调整大组顺序，也可提交完整组内顺序。
+
+        `order_types` 是三类任务的大组顺序；`job_ids` 是等待任务的完整新顺序。
+        两者都可单独使用；同时传时先按 `job_ids` 取组内相对顺序，再按大组顺序重建。
+        """
+        with self.service.lock, self.service.db.transaction() as db:
+            state = self.state(db)
+            if version is not None and state.version != version:
+                raise DramaError('CONFLICT', '队列已变化，请刷新后操作', 409)
+            rows = {row.id: row for row in self.service.db.list(db, 'drama_job')}
+            kinds = {item: job_kind(row.data) for item, row in rows.items()}
+            old_order = list(state.data['order'])
+            waiting = [item for item in old_order
+                       if item in rows and rows[item].status == 'queued']
+            current_types = type_order(state.data)
+            if order_types is not None:
+                if (not isinstance(order_types, list)
+                        or len(order_types) != len(set(order_types))
+                        or any(item not in TASK_KINDS for item in order_types)):
+                    raise DramaError('INVALID_ARGUMENT',
+                                     '大组顺序只能包含生图、一采、二采且不得重复',
+                                     allowed_values=list(TASK_KINDS))
+                current_types = [*order_types,
+                                 *[item for item in TASK_KINDS if item not in order_types]]
+            if job_ids is not None:
+                if (not isinstance(job_ids, list) or len(job_ids) != len(set(job_ids))
+                        or set(job_ids) != set(waiting)):
+                    raise DramaError('INVALID_ARGUMENT',
+                                     '排序须完整包含全部等待任务且不得重复')
+                order = job_ids
+            else:
+                order = old_order
+            self.service.db.change(state, {
+                **state.data,
+                'type_order': current_types,
+                'order': rebuild_order(order, kinds, current_types),
+            })
+        self.cache_dirty = True
+        self.wake.set()
+        self.wake_peers()
         return self.snapshot()
 
     def tick(self):
@@ -491,11 +1018,13 @@ class DramaQueue:
                 self.paused = True
                 self.active_hint = False
                 self.active_job = None
+                self.defer_reason = None
                 return
             if state.data['paused'] or not state.data['order']:
                 self.paused = bool(state.data['paused'])
                 self.active_hint = False
                 self.active_job = None
+                self.defer_reason = None
                 return
             self.paused = False
             self.active_hint = True
@@ -506,14 +1035,358 @@ class DramaQueue:
                 self.service.db.change(state, {**state.data, 'order': state.data['order'][1:]})
                 return
             job = _job_data(row)
+            # 与直播队列共用本地执行资源时，等待中的任务只有最早提交的一方才派发；
+            # 已在远端的任务继续对账和回收，不参与让位。
+            if job['status'] == 'queued':
+                allowed, reason = self.dispatch_allowed(db)
+                if not allowed:
+                    self.defer_reason = reason
+                    # 让位时不设定时兜底，等直播队列变化主动唤醒，避免空闲查库。
+                    self.active_hint = False
+                    self.active_job = None
+                    return
+            self.defer_reason = None
             # 排队任务还需要准备和提交；其余状态交给远端对账或回收。
             self.active_job = None if job['status'] == 'queued' else job
+        kind = job_kind(job)
         if job['status'] == 'queued':
-            self.prepare(job)
+            if kind == 'image':
+                self.prepare_image(job)
+            elif kind == 'sound':
+                self.prepare_sound(job)
+            else:
+                self.prepare(job)
         elif job['status'] == 'collecting':
-            self.collect(job)
+            if kind == 'image':
+                self.collect_image(job)
+            elif kind == 'sound':
+                self.collect_sound(job)
+            else:
+                self.collect(job)
         else:
             self.watch(job)
+
+    def prepare_image(self, job):
+        """准备生图画布：注入提示词/参考图，编译成 API 图并提交。"""
+        if self.live_active():
+            return
+        try:
+            with self.service.lock, self.service.db.transaction() as db:
+                request = db.get(Entity, job.get('request_id'))
+                project = db.get(Entity, job.get('project_id')) if job.get('project_id') else None
+                if request is None:
+                    raise WorkflowError('素材需求已不存在')
+                workflow_row = self.image_workflow_row(db, job.get('gen_mode') or '')
+                meta = workflow_row.data.get('workflow') or {}
+                source_root = ((project.data.get('settings') or {}).get('import_source', '')
+                               if project else '')
+                workflow, digest = load_image_file(meta, self.service.store, source_root)
+                overrides = dict(workflow_row.data.get('model_overrides') or {})
+                params = dict(job.get('params') or {})
+                megapixels = float(params.get('megapixels') or IMAGE_MEGAPIXELS)
+                aspect = params.get('aspect') or IMAGE_ASPECT
+                reference_name = ''
+                reference = db.get(Entity, job.get('reference_asset_id')) \
+                    if job.get('reference_asset_id') else None
+                if reference is not None:
+                    key = reference.data.get('media_key') or ''
+                    if not key:
+                        raise WorkflowError('主参考素材没有可上传文件')
+                    suffix = Path(reference.data.get('input_name') or
+                                  reference.data.get('source_path') or '').suffix or '.png'
+                    name = (reference.data.get('checksum')
+                            or hashlib.sha256(key.encode()).hexdigest())[:16] + suffix
+                    with self.service.store.get(key) as source:
+                        reference_name = self.remote.upload(source, name).split('/')[-1]
+            injected = inject(workflow, job.get('prompt_text') or '',
+                              job.get('negative_prompt') or '', reference_name,
+                              megapixels=megapixels, aspect=aspect)
+            info = self.remote.request('GET', '/object_info')
+            template = compile_image(injected, info, overrides)
+            graph = randomize_seeds(template['graph'])
+            output = graph.get(template['output_node'])
+            if output is not None:
+                output['inputs']['filename_prefix'] = self.image_output_prefix(job)
+            with self.service.lock, self.service.db.transaction() as db:
+                row = db.get(Entity, job['id'])
+                if row is None or row.status != 'queued':
+                    return
+                allowed, reason = self.dispatch_allowed(db)
+                if not allowed:
+                    self.defer_reason = reason
+                    self.active_hint = False
+                    return
+                self.defer_reason = None
+                request_row = db.get(Entity, job.get('request_id'))
+                if request_row is not None:
+                    self.service.db.change(request_row, {
+                        **request_row.data, 'generation_status': 'preparing',
+                        'generation_error': ''})
+                self.service.db.change(row, {
+                    **row.data, 'graph': graph, 'output_node': template['output_node'],
+                    'workflow_checksum': digest, 'params': {
+                        **params, 'megapixels': megapixels, 'aspect': aspect},
+                    'attempt': int(job.get('attempt') or 1),
+                    'remote_prompt_id': str(uuid.uuid4()), 'submitted_at': time.time(),
+                }, 'submitting')
+            self.submit(job['id'])
+        except (WorkflowError, ImageWorkflowError, ValueError) as exc:
+            self.fail(job['id'], '准备失败：' + str(exc))
+        except httpx.HTTPError:
+            self.fail(job['id'], 'ComfyUI连接失败，未提交生成')
+        except Exception:
+            self.fail(job['id'], '准备失败，请检查生图工作流、参考图和ComfyUI连接')
+
+    def collect_image(self, job):
+        """回生图结果：写入需求占位素材，等待确认入库。"""
+        history = job.get('output_history') or {}
+        if not history:
+            history = self.remote.history(job['remote_prompt_id']).get('outputs', {})
+        node_id = job.get('output_node') or '9'
+        files = _image_files(history.get(node_id) or {})
+        if not files:
+            self.fail(job['id'], '生成结束但没有可回收的图片')
+            return
+        file = files[0]
+        safe_file(file)
+        limit = self.service.config['imports']['max_file_mb'] * 1024**2
+        handle = self.remote.download(file, limit)
+        try:
+            stored = self.service.store.put(handle, limit)
+        finally:
+            handle.close()
+        suffix = Path(file.get('filename') or '').suffix.lower()
+        mime = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+                '.webp': 'image/webp'}.get(suffix, 'image/png')
+        with self.service.lock, self.service.db.transaction() as db:
+            row = db.get(Entity, job['id'])
+            request = db.get(Entity, job.get('request_id'))
+            if row is None or request is None:
+                return
+            asset = db.get(Entity, request.data.get('asset_id')) \
+                if request.data.get('asset_id') else None
+            if asset is not None:
+                previous = asset.data.get('media_key') or ''
+                self.service.db.change(asset, {
+                    **asset.data, 'media_key': stored['key'], 'checksum': stored['checksum'],
+                    'size': stored['size'], 'storage_driver': 'local', 'mime': mime,
+                    'input_name': file.get('filename', ''), 'source_path': file.get('filename', ''),
+                    'generation_job_id': job['id'],
+                    'gen_mode': request.data.get('gen_mode') or '',
+                    'previous_media_key': previous,
+                }, 'active')
+            self.service.db.change(request, {
+                **request.data, 'generation_status': 'uploaded', 'generation_error': '',
+                'generated_at': now_iso(), 'generation_job_id': job['id'],
+                'candidate_asset_id': asset.id if asset is not None else '',
+                'candidate_media_key': stored['key'],
+            }, status='uploaded')
+            self.service.db.change(row, {
+                **row.data, 'results': [{'asset_id': asset.id if asset else '',
+                                          'media_key': stored['key'],
+                                          'checksum': stored['checksum'],
+                                          'size': stored['size'],
+                                          'filename': file.get('filename', '')}],
+                'error': None}, 'completed')
+            state = self.state(db)
+            self.service.db.change(state, {
+                **state.data,
+                'order': [item for item in state.data['order'] if item != job['id']],
+            })
+        self.wake_peers()
+
+    def image_output_prefix(self, job):
+        return 'drama-image/%s/%s' % (
+            (job.get('project_id') or 'project')[:8], job.get('image_no') or job['id'][:8])
+
+    # ---------------------------------------------------------------- 声音准备与回收
+    def sound_output_prefix(self, job):
+        return 'drama-audio/%s/%s' % (
+            (job.get('project_id') or 'project')[:8],
+            (job.get('clip_id') or job['id'])[:8])
+
+    @staticmethod
+    def _apply_audio_steps(graph, steps):
+        """按降级步数改写采样节点；只调整 KSampler 的 steps。"""
+        for node in (graph or {}).values():
+            if node.get('class_type') == 'KSampler' and 'steps' in (node.get('inputs') or {}):
+                node['inputs']['steps'] = int(steps)
+
+    def _probe_audio_ms(self, key):
+        """用 ffprobe 读取实际音频时长；不可用时返回 0，由目标时长兜底。"""
+        exe = shutil.which('ffprobe')
+        if not exe:
+            return 0
+        try:
+            path = self.service.store.path(key)
+            result = subprocess.run(
+                [exe, '-v', 'error', '-show_entries', 'format=duration',
+                 '-of', 'default=noprint_wrappers=1:nokey=1', str(path)],
+                capture_output=True, text=True, timeout=20)
+            return int(round(float(result.stdout.strip()) * 1000))
+        except Exception:
+            return 0
+
+    def prepare_sound(self, job):
+        """准备音频任务：提示词缺失时先转换，再注入时长并编译提交。"""
+        if self.live_active():
+            return
+        try:
+            with self.service.lock, self.service.db.transaction() as db:
+                plan_row = self._sound_plan_row(db, job['episode_id'])
+                clip = next((item for item in plan_row.data.get('clips') or []
+                             if item.get('id') == job.get('clip_id')), None)
+                if clip is None:
+                    raise DramaError('NOT_FOUND', '声音片段已不存在', 404)
+                prompt = (clip.get('audio_prompt') or '').strip()
+            if not prompt:
+                with self.service.db.transaction() as db:
+                    result = SoundPromptService(self.service, self.llm).generate(
+                        db, job['episode_id'], job['clip_id'])
+                    prompt = (result['clip'].get('audio_prompt') or '').strip()
+            if not prompt:
+                raise DramaError('SOUND_PROMPT_EMPTY', '声音提示词为空，无法提交', 409)
+            with self.service.lock, self.service.db.transaction() as db:
+                workflow_row = self._audio_workflow_row(db)
+                meta = workflow_row.data.get('workflow') or {}
+                project = db.get(Entity, job['project_id']) if job.get('project_id') else None
+                source_root = ((project.data.get('settings') or {}).get('import_source', '')
+                               if project else '')
+                overrides = dict(workflow_row.data.get('model_overrides') or {})
+                workflow, digest = load_audio_workflow(meta, self.service.store, source_root)
+                params = dict(job.get('params') or {})
+                seconds = float(params.get('seconds') or job.get('seconds') or 1)
+                steps = int(params.get('steps') or SOUND_STEPS[0])
+            injected = inject_audio(workflow, prompt, seconds, '',
+                                    self.sound_output_prefix(job))
+            info = self.remote.request('GET', '/object_info')
+            template = compile_audio(injected, info, overrides)
+            graph = template['graph']
+            self._apply_audio_steps(graph, steps)
+            output = graph.get(template['output_node'])
+            if output is not None:
+                output['inputs']['filename_prefix'] = self.sound_output_prefix(job)
+            with self.service.lock, self.service.db.transaction() as db:
+                row = db.get(Entity, job['id'])
+                if row is None or row.status != 'queued':
+                    return
+                # 准备阶段较慢，真正占用前再按提交时间裁决一次。
+                allowed, reason = self.dispatch_allowed(db)
+                if not allowed:
+                    self.defer_reason = reason
+                    self.active_hint = False
+                    return
+                self.defer_reason = None
+                self._sound_clip_update(db, job, {
+                    'generation_status': 'generating', 'generation_error': '',
+                    'generation_job_id': job['id']})
+                self.service.db.change(row, {
+                    **row.data, 'graph': graph, 'output_node': template['output_node'],
+                    'workflow_checksum': digest, 'audio_prompt': prompt,
+                    'params': {**params, 'seconds': seconds, 'steps': steps},
+                    'attempt': int(job.get('attempt') or 1),
+                    'remote_prompt_id': str(uuid.uuid4()), 'submitted_at': time.time(),
+                }, 'submitting')
+            self.submit(job['id'])
+        except DramaError as exc:
+            self.fail(job['id'], '准备失败：' + exc.message)
+        except (WorkflowError, ImageWorkflowError, ValueError) as exc:
+            self.fail(job['id'], '准备失败：' + str(exc))
+        except httpx.HTTPError:
+            self.fail(job['id'], 'ComfyUI连接失败，未提交生成')
+        except Exception:
+            self.fail(job['id'], '准备失败，请检查音频工作流、提示词模型和ComfyUI连接')
+
+    def collect_sound(self, job):
+        """回声音结果：存为候选音频，等待用户试听后采用。"""
+        history = job.get('output_history') or {}
+        if not history:
+            history = self.remote.history(job['remote_prompt_id']).get('outputs', {})
+        node_id = job.get('output_node') or ''
+        files = _audio_files(history.get(node_id) or {}) if node_id else []
+        if not files:
+            for entry in history.values():
+                files = _audio_files(entry)
+                if files:
+                    break
+        if not files:
+            self.fail(job['id'], '生成结束但没有可回收的音频')
+            return
+        file = files[0]
+        safe_file(file)
+        limit = self.service.config['imports']['max_file_mb'] * 1024**2
+        handle = self.remote.download(file, limit)
+        try:
+            stored = self.service.store.put(handle, limit)
+        finally:
+            handle.close()
+        suffix = Path(file.get('filename') or '').suffix.lower()
+        mime = {'.flac': 'audio/flac', '.wav': 'audio/wav', '.mp3': 'audio/mpeg',
+                '.ogg': 'audio/ogg', '.opus': 'audio/ogg'}.get(suffix, 'audio/flac')
+        duration_ms = self._probe_audio_ms(stored['key']) \
+            or int(round(float(job.get('seconds') or 0) * 1000))
+        with self.service.lock, self.service.db.transaction() as db:
+            row = db.get(Entity, job['id'])
+            if row is None:
+                return
+            self._sound_clip_update(db, job, {
+                'generation_status': 'generated', 'generation_error': '',
+                'generation_job_id': job['id'],
+                'candidate_media_key': stored['key'], 'candidate_mime': mime,
+                'candidate_size': stored['size'],
+                'candidate_filename': file.get('filename', ''),
+                'candidate_checksum': stored['checksum'],
+                'candidate_duration_ms': duration_ms, 'generated_at': now_iso(),
+            }, reset_status=True)
+            self.service.db.change(row, {
+                **row.data, 'results': [{'media_key': stored['key'],
+                                          'checksum': stored['checksum'],
+                                          'size': stored['size'],
+                                          'duration_ms': duration_ms,
+                                          'filename': file.get('filename', '')}],
+                'error': None}, 'completed')
+            state = self.state(db)
+            self.service.db.change(state, {
+                **state.data,
+                'order': [item for item in state.data['order'] if item != job['id']],
+            })
+        self.wake_peers()
+
+    def retry_sound_oom(self, job, attempt):
+        """声音显存不足：停止当前任务，降低采样步数后回到声音组队首。"""
+        if attempt >= MAX_ATTEMPTS:
+            self.fail(job['id'], '声音生成连续显存不足，已停止重试', status='oom')
+            return
+        params = dict(job.get('params') or {})
+        current = int(params.get('steps') or SOUND_STEPS[0])
+        params['steps'] = next((item for item in reversed(SOUND_STEPS) if item < current),
+                               SOUND_STEPS[-1])
+        try:
+            self.remote.cancel(job['remote_prompt_id'])
+        except Exception:
+            pass
+        with self.service.lock, self.service.db.transaction() as db:
+            row = db.get(Entity, job['id'])
+            if row is None:
+                return
+            state = self.state(db)
+            jobs = self.service.db.list(db, 'drama_job')
+            kinds = {item.id: job_kind(item.data) for item in jobs}
+            order = [item for item in state.data['order'] if item != job['id']]
+            order = rebuild_order([job['id'], *order], kinds, type_order(state.data))
+            self.service.db.change(state, {**state.data, 'order': order})
+            self.service.db.change(row, {
+                **row.data, 'params': params, 'attempt': attempt + 1,
+                'degraded': True, 'remote_prompt_id': str(uuid.uuid4()),
+                'submitted_at': None, 'graph': None, 'output_node': None,
+                'oom': [*(row.data.get('oom') or []),
+                        {'attempt': attempt, 'steps': current}],
+                'error': None,
+            }, 'queued')
+            self._sound_clip_update(db, job, {
+                'generation_status': 'queued', 'generation_error': ''})
+        self.cache_dirty = True
+        self.wake.set()
 
     def prepare(self, job):
         if self.live_active():
@@ -540,8 +1413,6 @@ class DramaQueue:
                 if stage == 'pass2' and not (latents or {}).get('video'):
                     raise WorkflowError('二采缺少一采保存的 latent，请重新生成一采')
                 attempt = int(job.get('attempt') or 1)
-                self.service.db.change(segment, {**segment.data, 'video_status': 'generating'})
-                self.service.db.change(prompt, {**prompt.data, 'video_status': 'generating'})
             template = compile_template(workflow, self.remote)
             refs = self.upload_refs(refs, assets)
             validate(template, job['prompt_text'], job['duration'], refs)
@@ -549,6 +1420,19 @@ class DramaQueue:
                 row = db.get(Entity, job['id'])
                 if row is None or row.status != 'queued':
                     return
+                # 准备阶段较慢，真正占用前再按提交时间裁决一次，避免两边同时认领。
+                allowed, reason = self.dispatch_allowed(db)
+                if not allowed:
+                    self.defer_reason = reason
+                    self.active_hint = False
+                    return
+                self.defer_reason = None
+                prompt_row = db.get(Entity, job['prompt_id'])
+                if prompt_row is not None:
+                    self.service.db.change(prompt_row, {**prompt_row.data, 'video_status': 'generating'})
+                segment_row = db.get(Entity, job['segment_id'])
+                if segment_row is not None:
+                    self.service.db.change(segment_row, {**segment_row.data, 'video_status': 'generating'})
                 self.service.db.change(row, {
                     **row.data, 'template': template, 'refs': refs, 'stage': stage,
                     'latents': latents, 'workflow_checksum': digest, 'params': params,
@@ -590,9 +1474,14 @@ class DramaQueue:
                 return
             job = _job_data(row)
         try:
-            graph = render(job['template'], job['prompt_text'], job['duration'], job['refs'],
-                           self.output_prefix(job), stage=job.get('stage') or 'pass1',
-                           latents=job.get('latents'), **(job['params'] or {}))
+            if job_kind(job) in ('image', 'sound'):
+                graph = copy.deepcopy(job.get('graph') or {})
+                if not graph:
+                    raise WorkflowError('执行图为空，请重新提交')
+            else:
+                graph = render(job['template'], job['prompt_text'], job['duration'], job['refs'],
+                               self.output_prefix(job), stage=job.get('stage') or 'pass1',
+                               latents=job.get('latents'), **(job['params'] or {}))
             result = self.remote.submit(graph, job['remote_prompt_id'])
             if result.get('prompt_id') != job['remote_prompt_id']:
                 raise ValueError('ComfyUI未返回预分配任务编号')
@@ -634,7 +1523,8 @@ class DramaQueue:
             if job['status'] != 'unknown':
                 self.change(job['id'], 'unknown', error='远端队列及历史暂未找到该任务，需要人工核对；不会自动重发')
                 return True
-            return False
+            # 未知任务同样受总期限约束；否则远端日志已丢失的旧任务会永久占住当前位，
+            # 后面的排队任务一直派发不出去。
         if time.time() - job.get('submitted_at', 0) > self.config['task_timeout_seconds']:
             self.fail(job['id'], '生成超时，已保留远端编号')
             self.active_job = None
@@ -643,6 +1533,12 @@ class DramaQueue:
 
     def retry_oom(self, job):
         attempt = int(job.get('attempt', 1))
+        if job_kind(job) == 'image':
+            self.retry_image_oom(job, attempt)
+            return
+        if job_kind(job) == 'sound':
+            self.retry_sound_oom(job, attempt)
+            return
         self.profile_failures += 1
         if attempt >= MAX_ATTEMPTS:
             self.fail(job['id'], '二采连续OOM，已停止重试；一采未完成时整段标记失败', status='oom')
@@ -672,6 +1568,46 @@ class DramaQueue:
                                               {'attempt': attempt, 'params': copy.deepcopy(job.get('params'))}],
                 'error': None,
             }, 'queued')
+
+    def retry_image_oom(self, job, attempt):
+        """生图显存不足：停止当前任务，降低输出像素后回到本组队首。"""
+        if attempt >= MAX_ATTEMPTS:
+            self.fail(job['id'], '生图连续显存不足，已停止重试', status='oom')
+            return
+        params = dict(job.get('params') or {})
+        megapixels = max(IMAGE_MIN_MEGAPIXELS,
+                         round(float(params.get('megapixels') or IMAGE_MEGAPIXELS)
+                               - IMAGE_DEGRADE_STEP, 2))
+        params['megapixels'] = megapixels
+        try:
+            self.remote.cancel(job['remote_prompt_id'])
+        except Exception:
+            pass
+        with self.service.lock, self.service.db.transaction() as db:
+            row = db.get(Entity, job['id'])
+            if row is None:
+                return
+            state = self.state(db)
+            jobs = self.service.db.list(db, 'drama_job')
+            kinds = {item.id: job_kind(item.data) for item in jobs}
+            order = [item for item in state.data['order'] if item != job['id']]
+            order = rebuild_order([job['id'], *order], kinds, type_order(state.data))
+            self.service.db.change(state, {**state.data, 'order': order})
+            self.service.db.change(row, {
+                **row.data, 'params': params, 'attempt': attempt + 1,
+                'degraded': True, 'remote_prompt_id': str(uuid.uuid4()),
+                'submitted_at': None, 'graph': None, 'output_node': None,
+                'oom': [*(row.data.get('oom') or []),
+                        {'attempt': attempt, 'megapixels': params.get('megapixels')}],
+                'error': None,
+            }, 'queued')
+            request = db.get(Entity, job.get('request_id')) if job.get('request_id') else None
+            if request is not None:
+                self.service.db.change(request, {
+                    **request.data, 'generation_status': 'queued',
+                    'generation_error': ''})
+        self.cache_dirty = True
+        self.wake.set()
 
     def _store_latents(self, job, history):
         """把一采保存的视频/音频 latent 送进 ComfyUI 输入目录，供二采从 latent 加载。
@@ -769,6 +1705,7 @@ class DramaQueue:
                 'order': [item for item in state.data['order'] if item != job['id']],
             })
         self.profile_failures = 0
+        self.wake_peers()
 
     def fail(self, job_id, message, status='failed'):
         with self.service.lock, self.service.db.transaction() as db:
@@ -779,12 +1716,23 @@ class DramaQueue:
             state = self.state(db)
             self.service.db.change(state, {**state.data,
                                            'order': [item for item in state.data['order'] if item != job_id]})
+            if job_kind(row.data) == 'image' and row.data.get('request_id'):
+                request = db.get(Entity, row.data['request_id'])
+                if request is not None:
+                    self.service.db.change(request, {
+                        **request.data, 'generation_status': status,
+                        'generation_error': message})
+            if job_kind(row.data) == 'sound' and row.data.get('clip_id'):
+                self._sound_clip_update(db, row.data, {
+                    'generation_status': status, 'generation_error': message},
+                    reset_status=True)
             prompt = db.get(Entity, row.data.get('prompt_id'))
             if prompt:
                 self.service.db.change(prompt, {**prompt.data, 'video_status': status})
             segment = db.get(Entity, row.data.get('segment_id'))
             if segment:
                 self.service.db.change(segment, {**segment.data, 'video_status': status})
+        self.wake_peers()
 
     def output_prefix(self, job):
         return 'drama/%s/ep%02d/seg%02d/%s' % (
@@ -808,9 +1756,38 @@ def create_router(queue):
     def refresh_queue():
         return {'ok': True, 'data': queue.refresh()}
 
+    @api.post('/queue/order')
+    def reorder(payload: dict | None = None):
+        value = payload or {}
+        return {'ok': True, 'data': queue.reorder(
+            value.get('order'), value.get('version'),
+            value.get('type_order') or value.get('order_types'))}
+
     @api.post('/segments/{segment_id}/generate')
     def generate(segment_id: str, payload: dict | None = None):
         return {'ok': True, 'data': queue.enqueue(segment_id, payload or {})}
+
+    @api.post('/asset-requests/{request_id}/generate')
+    def generate_image(request_id: str, payload: dict | None = None):
+        return {'ok': True, 'data': queue.enqueue_image(request_id, payload or {})}
+
+    @api.post('/asset-requests/generate-batch')
+    def generate_images(payload: dict | None = None):
+        value = payload or {}
+        return {'ok': True, 'data': queue.submit_images(
+            project_id=value.get('project_id'), episode_id=value.get('episode_id'),
+            request_ids=value.get('request_ids') or value.get('asset_request_ids'),
+            rerun=bool(value.get('rerun')), limit=int(value.get('limit') or 100))}
+
+    @api.post('/episodes/{episode_id}/sound-plan/clips/{clip_id}/generate')
+    def generate_sound(episode_id: str, clip_id: str, payload: dict | None = None):
+        return {'ok': True, 'data': queue.enqueue_sound(episode_id, clip_id, payload or {})}
+
+    @api.post('/episodes/{episode_id}/sound-plan/generate-batch')
+    def generate_sounds(episode_id: str, payload: dict | None = None):
+        value = payload or {}
+        return {'ok': True, 'data': queue.submit_sound_generations(
+            episode_id, value.get('clip_ids'), bool(value.get('rerun')))}
 
     @api.get('/episodes/{episode_id}/generation-candidates')
     def candidates(episode_id: str):

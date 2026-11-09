@@ -6,27 +6,30 @@
 import codecs
 import hashlib
 import io
+import logging
 import re
 import secrets
 import time
+import traceback
 from pathlib import Path
 
 from fastapi import APIRouter
 
 from ..database import Database, Entity, dump
 from .service import (ASSET_UPLOAD_LIMIT, DOC_TYPE_ALIASES, DramaError, DramaService,
-                      alive, normalize_tasks)
+                      GEN_MODE_LABELS, GEN_MODES, alive, normalize_tasks)
 from .review import prompt_review as review_info, review_summary
 from .source import SourceService
 from .sound import SoundService
+from .sound_prompt import SoundPromptService
 from . import rules as rule_scope
 
 SKILL_MAIN = 'SKILL.md'
 TOKEN_TTL = 2400
 DELIVERY_WINDOW = 1800
 DELIVERY_LIMIT = 3
-MAX_UPLOAD_BYTES = 200 * 1024
-MAX_UPLOAD_CHARS = 50000
+MAX_UPLOAD_BYTES = 1024 * 1024
+MAX_UPLOAD_CHARS = 200000
 MAX_BATCH_DELETE = 100
 _TOKENS = {}
 _RULE_TOKENS = {}
@@ -50,6 +53,15 @@ def error_response(code, message, retryable=False, details=None):
     if details is not None:
         error.update(details.details())
     return {'isError': True, 'error': error}
+
+
+LOG = logging.getLogger('woai_live.drama_mcp')
+
+
+def internal_error(scope, exc):
+    """内部错误只在本地留完整堆栈，返回给调用方的仍是脱敏信息。"""
+    LOG.error('短剧 MCP %s 内部错误：%r\n%s', scope, exc, traceback.format_exc())
+    return error_response('INTERNAL_ERROR', '内部错误，未返回堆栈或路径', True)
 
 
 def _decode_markdown(raw):
@@ -83,13 +95,13 @@ def read_markdown_file(file_path):
     except OSError:
         raise DramaError('INVALID_ARGUMENT', '文件不存在或无法读取')
     if size > MAX_UPLOAD_BYTES:
-        raise DramaError('PAYLOAD_TOO_LARGE', '文件不能超过 200KB，请拆分或精简后重试')
+        raise DramaError('PAYLOAD_TOO_LARGE', '文件不能超过 1MB，请拆分或精简后重试')
     try:
         raw = path.read_bytes()
     except OSError:
         raise DramaError('INVALID_ARGUMENT', '文件无法读取')
     if len(raw) > MAX_UPLOAD_BYTES:
-        raise DramaError('PAYLOAD_TOO_LARGE', '文件不能超过 200KB，请拆分或精简后重试')
+        raise DramaError('PAYLOAD_TOO_LARGE', '文件不能超过 1MB，请拆分或精简后重试')
     text, encoding = _decode_markdown(raw)
     text = text.replace('\r\n', '\n').replace('\r', '\n')
     if '\x7f' in text or any(ord(char) < 32 and char not in '\n\t' for char in text):
@@ -97,7 +109,7 @@ def read_markdown_file(file_path):
     if not text.strip():
         raise DramaError('INVALID_ARGUMENT', '文件内容为空')
     if len(text) > MAX_UPLOAD_CHARS:
-        raise DramaError('PAYLOAD_TOO_LARGE', '正文不能超过 50000 字，请拆分后重试')
+        raise DramaError('PAYLOAD_TOO_LARGE', '正文不能超过 200000 字，请拆分后重试')
     return {'text': text, 'encoding': encoding, 'bytes': len(raw), 'name': path.name}
 
 
@@ -228,6 +240,8 @@ def split_chapters(body):
 def read_knowledge(row, payload):
     """按条目的读取方式返回正文，避免模型默认拿到整篇长文。"""
     data = dump(row)
+    if data.get('kind') == 'rule' and data.get('type') != 'skill':
+        data.update(rule_scope.segment_public(data.get('body')))
     # 历史版本正文不随普通详情返回，避免一条长规则把上下文撑爆；
     # 历史版本走 knowledge_revision 资源单独读取。
     versions = data.pop('versions', []) or []
@@ -301,6 +315,9 @@ def _rule_token_list(payload):
 def _merged(payload):
     value = {key: item for key, item in payload.items()
              if key not in ('action', 'rules_token', 'idempotency_key', 'dry_run', 'payload')}
+    if isinstance(payload.get('clip'), dict):
+        # 声音片段允许把 start_ms/end_ms/anchor 等放在 clip 对象里。
+        value.update(payload['clip'])
     value.update(payload.get('payload') or {})
     return value
 
@@ -483,6 +500,39 @@ class DramaMcp:
             return self.search(db, payload)
         if action == 'grep':
             return self.grep(db, payload)
+        if resource == 'image_workflow':
+            if action == 'detail':
+                workflow_id = payload.get('id') or payload.get('workflow_id')
+                if not workflow_id:
+                    raise DramaError('INVALID_ARGUMENT',
+                                     '生图工作流详情需要 id 或 workflow_id', field='id')
+                row = self.drama._image_workflow(db, workflow_id)
+                return dump(row)
+            return self.drama.list_image_workflows(db)
+        if resource == 'audio_workflow':
+            from .audio_workflow import extract_system_prompt, load_audio_workflow
+
+            def audio_prompt(item):
+                try:
+                    workflow, _ = load_audio_workflow(item.get('workflow') or {},
+                                                      self.service.store)
+                    return extract_system_prompt(workflow)
+                except Exception:
+                    return ''
+
+            if action == 'detail':
+                workflow_id = payload.get('id') or payload.get('audio_workflow_id')
+                if not workflow_id:
+                    raise DramaError('INVALID_ARGUMENT',
+                                     '音频工作流详情需要 id 或 audio_workflow_id', field='id')
+                row = self.drama._audio_workflow(db, workflow_id)
+                data = dump(row)
+                data['system_prompt'] = audio_prompt(data)
+                return data
+            items = self.drama.list_audio_workflows(db)
+            for item in items:
+                item['system_prompt'] = audio_prompt(item)
+            return items
         if resource == 'generation_queue':
             if self.queue is None:
                 raise DramaError('NOT_IMPLEMENTED', '生成队列未启用')
@@ -741,17 +791,25 @@ class DramaMcp:
                 row = self.drama._row(db, payload.get('id') or payload.get('request_id'),
                                       'drama_asset_request')
                 item = dump(row)
+                item['gen_mode_label'] = GEN_MODE_LABELS.get(item.get('gen_mode') or '', '')
                 asset = db.get(Entity, row.data.get('asset_id')) if row.data.get('asset_id') else None
                 if asset is not None:
                     item['asset'] = dump(asset)
                     item['has_file'] = bool(asset.data.get('media_key') or asset.data.get('media_id'))
+                    if item['has_file']:
+                        item['preview_url'] = '/api/drama/assets/%s/preview' % asset.id
                 return item
             items = self.drama.list_asset_requests(
                 db, segment_id=payload.get('segment_id'), project_id=project_id,
                 status=status, include_deleted=bool(payload.get('include_deleted')),
                 slot=payload.get('slot') or filters.get('slot'),
                 type=payload.get('type') or filters.get('type'),
-                owner=payload.get('owner') or filters.get('owner'))
+                owner=payload.get('owner') or filters.get('owner'),
+                gen_mode=payload.get('gen_mode') or filters.get('gen_mode'),
+                missing_gen_mode=bool(payload.get('missing_gen_mode')
+                                      or filters.get('missing_gen_mode')),
+                missing_reference=bool(payload.get('missing_reference')
+                                       or filters.get('missing_reference')))
             if payload.get('summary') or filters.get('summary'):
                 def count(key):
                     result = {}
@@ -793,6 +851,9 @@ class DramaMcp:
             items = [{'id': x.id, 'type': x.data.get('type'), 'name': x.data.get('name'),
                       'owner': x.data.get('owner'), 'cat1': x.data.get('cat1'),
                       'desc': x.data.get('desc'), 'status': x.status,
+                      'image_no': x.data.get('image_no') or '',
+                      'depends_on': x.data.get('depends_on') or [],
+                      'main_image': x.data.get('main_image') or '',
                       'has_file': bool(x.data.get('media_key') or x.data.get('media_id')),
                       'file_url': '/api/drama/assets/%s/file' % x.id,
                       'preview_url': '/api/drama/assets/%s/preview' % x.id}
@@ -815,8 +876,33 @@ class DramaMcp:
             rows = alive(self.db.list(db, 'drama_knowledge_item'))
             by_id, by_name = rule_scope.project_maps(self.db, db)
             project = self._project(db, project_id) if project_id else None
-            if payload.get('filters', {}).get('kind'):
-                rows = [x for x in rows if x.data.get('kind') == payload['filters']['kind']]
+            filters = payload.get('filters') or {}
+            kind = filters.get('kind') or payload.get('kind')
+            if kind:
+                rows = [x for x in rows if x.data.get('kind') == kind]
+            rule_type = payload.get('type') or filters.get('type')
+            if rule_type:
+                rows = [x for x in rows if x.data.get('type') == rule_type]
+            statuses = payload.get('status') or filters.get('status')
+            if statuses:
+                if isinstance(statuses, str):
+                    statuses = [statuses]
+                rows = [x for x in rows if x.status in statuses]
+            title_contains = (payload.get('title_contains')
+                              or filters.get('title_contains') or '').lower()
+            if title_contains:
+                rows = [x for x in rows
+                        if title_contains in str(x.data.get('title') or '').lower()]
+            keywords = (payload.get('keywords') or payload.get('q')
+                        or filters.get('keywords') or filters.get('q'))
+            if keywords:
+                from ..text_search import TextMatcher
+                matcher = TextMatcher(keywords, payload.get('mode') or 'any',
+                                      bool(payload.get('regex')),
+                                      bool(payload.get('case_sensitive')))
+                rows = [x for x in rows
+                        if matcher.matches(str(x.data.get('title') or '')
+                                           + '\n' + str(x.data.get('body') or ''))]
             if project is not None:
                 rows = [x for x in rows if x.data.get('kind') != 'rule'
                         or rule_scope.applies(x, project, by_id, by_name)]
@@ -1843,6 +1929,23 @@ class DramaMcp:
                                                       {**payload, **value})
         if action == 'delete_workflow_profile':
             return self.drama.delete_workflow_profile(db, value.get('profile_id'))
+        if action == 'create_image_workflow':
+            return self.drama.create_image_workflow(db, value)
+        if action == 'update_image_workflow':
+            return self.drama.update_image_workflow(
+                db, value.get('workflow_id') or value.get('id'), {**payload, **value})
+        if action == 'delete_image_workflow':
+            return self.drama.delete_image_workflow(
+                db, value.get('workflow_id') or value.get('id'))
+        if action == 'create_audio_workflow':
+            return self.drama.create_audio_workflow(db, value)
+        if action == 'update_audio_workflow':
+            return self.drama.update_audio_workflow(
+                db, value.get('audio_workflow_id') or value.get('workflow_id') or value.get('id'),
+                {**payload, **value})
+        if action == 'delete_audio_workflow':
+            return self.drama.delete_audio_workflow(
+                db, value.get('audio_workflow_id') or value.get('workflow_id') or value.get('id'))
         if action == 'unbind_knowledge_item':
             return self.drama.unbind_knowledge(db, value.get('project_id'),
                                                value.get('knowledge_id'))
@@ -1911,10 +2014,6 @@ class DramaMcp:
             if self.stage_reviews is None:
                 raise DramaError('NOT_IMPLEMENTED', '阶段审核未启用')
             return self.stage_reviews.prepare(db, value)
-        if action == 'submit_stage_review':
-            if self.stage_reviews is None:
-                raise DramaError('NOT_IMPLEMENTED', '阶段审核未启用')
-            return self.stage_reviews.submit(db, value)
         if action == 'save_sound_plan':
             return self.sound.save_draft(db, value.get('episode_id'), value)
         if action == 'create_sound_clip':
@@ -1931,9 +2030,16 @@ class DramaMcp:
         if action == 'preview_sound_generation':
             return self.sound.generation_preview(db, value.get('episode_id'),
                                                  value.get('clip_ids'))
-        if action in ('submit_generation', 'submit_refine', 'submit_workflow',
-                      'compile_workflow', 'validate_workflow', 'export_episode',
-                      'replace_timeline_clip'):
+        if action == 'apply_sound_candidate':
+            self.sound.apply_candidate(db, value.get('episode_id'), value.get('clip_id'))
+            return self.sound.get_plan(db, value.get('episode_id'))
+        if action in ('generate_sound_prompt', 'submit_sound_generation',
+                      'submit_sound_generations', 'cancel_sound_generation'):
+            raise DramaError('INVALID_ARGUMENT',
+                             '声音生成动作需要独立事务，请通过 MCP 写入接口调用')
+        if action in ('submit_generation', 'submit_prompt_review', 'submit_refine',
+                      'submit_workflow', 'compile_workflow', 'validate_workflow',
+                      'export_episode', 'replace_timeline_clip'):
             raise DramaError('NOT_IMPLEMENTED', '该动作尚未实现：' + action)
         raise DramaError('INVALID_ARGUMENT', '不支持的写入动作：' + str(action))
 
@@ -1953,14 +2059,198 @@ class DramaMcp:
                              allowed_values=[])
         return {**value, 'segment_id': prompt.parent}
 
+    @staticmethod
+    def _batch_error(exc, base=None):
+        return {**(base or {}), 'status': 'error',
+                'error': {'code': exc.code, **exc.details()}}
+
+    def _batch_targets(self, db, value):
+        """解析批量审核/生成目标：prompt_ids 优先，否则按 segment_ids 取当前选中提示词。"""
+        prompt_ids = value.get('prompt_ids')
+        segment_ids = value.get('segment_ids')
+        targets = []
+        if prompt_ids is not None:
+            if not isinstance(prompt_ids, list) or not prompt_ids:
+                raise DramaError('INVALID_ARGUMENT', 'prompt_ids 必须是非空数组',
+                                 field='prompt_ids', reason='不能为空', allowed_values=[])
+            if len(prompt_ids) > MAX_BATCH_DELETE:
+                raise DramaError('INVALID_ARGUMENT',
+                                 '一次最多提交 %d 条提示词' % MAX_BATCH_DELETE,
+                                 field='prompt_ids', reason='超过批量上限',
+                                 allowed_values=[MAX_BATCH_DELETE])
+            seen = set()
+            for prompt_id in prompt_ids:
+                if not isinstance(prompt_id, str) or not prompt_id:
+                    raise DramaError('INVALID_ARGUMENT', 'prompt_ids 必须是编号数组',
+                                     field='prompt_ids', reason='必须是字符串数组',
+                                     allowed_values=[])
+                if prompt_id in seen:
+                    continue
+                seen.add(prompt_id)
+                prompt = db.get(Entity, prompt_id)
+                if prompt is None or prompt.kind != 'drama_prompt' \
+                        or prompt.status == 'deleted':
+                    targets.append({'prompt_id': prompt_id, 'error': DramaError(
+                        'NOT_FOUND', '提示词不存在或已删除', 404)})
+                else:
+                    targets.append({'prompt_id': prompt_id, 'segment_id': prompt.parent})
+            return targets
+        if not isinstance(segment_ids, list) or not segment_ids:
+            raise DramaError('INVALID_ARGUMENT', '需要 prompt_ids 或 segment_ids',
+                             field='prompt_ids', reason='不能为空', allowed_values=[])
+        if len(segment_ids) > MAX_BATCH_DELETE:
+            raise DramaError('INVALID_ARGUMENT',
+                             '一次最多提交 %d 个分镜段' % MAX_BATCH_DELETE,
+                             field='segment_ids', reason='超过批量上限',
+                             allowed_values=[MAX_BATCH_DELETE])
+        seen = set()
+        for segment_id in segment_ids:
+            if not isinstance(segment_id, str) or not segment_id:
+                raise DramaError('INVALID_ARGUMENT', 'segment_ids 必须是编号数组',
+                                 field='segment_ids', reason='必须是字符串数组',
+                                 allowed_values=[])
+            if segment_id in seen:
+                continue
+            seen.add(segment_id)
+            segment = db.get(Entity, segment_id)
+            if segment is None or segment.kind != 'drama_segment' \
+                    or segment.status == 'deleted':
+                targets.append({'segment_id': segment_id, 'error': DramaError(
+                    'NOT_FOUND', '分镜段不存在或已删除', 404)})
+                continue
+            prompt_id = segment.data.get('selected_prompt_id')
+            if not prompt_id:
+                targets.append({'segment_id': segment_id, 'error': DramaError(
+                    'INVALID_ARGUMENT', '分镜段没有选中的提示词；请先 select_prompt',
+                    field='selected_prompt_id', reason='没有选中提示词',
+                    allowed_values=[])})
+                continue
+            targets.append({'prompt_id': prompt_id, 'segment_id': segment_id})
+        return targets
+
+    @staticmethod
+    def _batch_summary(items):
+        counts = {}
+        for item in items:
+            key = item.get('status') or ('error' if item.get('error') else 'unknown')
+            counts[key] = counts.get(key, 0) + 1
+        return {'count': len(items), 'queued': counts.get('queued', 0),
+                'reviewing': counts.get('reviewing', 0),
+                'passed': counts.get('passed', 0), 'failed': counts.get('failed', 0),
+                'skipped': counts.get('skipped', 0), 'error': counts.get('error', 0),
+                'items': items}
+
+    def _submit_batch(self, value, review_only):
+        """批量审核或生成：逐条提交到同一审核队列，由多个审核线程并行处理，等待时共用总预算。"""
+        if self.reviews is None:
+            raise DramaError('NOT_IMPLEMENTED', '审核服务未启用')
+        if self.queue is None and not review_only:
+            raise DramaError('NOT_IMPLEMENTED', '生成队列未启用')
+        try:
+            wait_seconds = int(value.get('wait_seconds') or 900)
+        except (TypeError, ValueError):
+            wait_seconds = 900
+        wait_seconds = min(max(wait_seconds, 1), 1800)
+        wait = bool(value.get('wait', False))
+        with self.db.transaction() as db:
+            targets = self._batch_targets(db, value)
+        items = []
+        for target in targets:
+            if 'error' in target:
+                items.append(self._batch_error(target['error'], {
+                    key: target[key] for key in ('prompt_id', 'segment_id') if key in target}))
+                continue
+            base = {'prompt_id': target['prompt_id'], 'segment_id': target['segment_id']}
+            try:
+                result = self.reviews.submit({
+                    **base, 'stage': value.get('stage') or 'pass1',
+                    'rerun': bool(value.get('rerun')), 'review_only': review_only,
+                    'wait': False})
+                items.append({**base, **result})
+            except DramaError as exc:
+                items.append(self._batch_error(exc, base))
+        if wait:
+            deadline = time.time() + wait_seconds
+            for item in items:
+                if item.get('status') != 'reviewing' or not item.get('review_id'):
+                    continue
+                remaining = int(deadline - time.time())
+                if remaining <= 0:
+                    item['wait_timed_out'] = True
+                    item['reason'] = '批量等待总预算已用完，请用 review_id 查询结果'
+                    continue
+                waited = self.reviews.wait_review(item['review_id'], remaining)
+                item.update({key: val for key, val in waited.items()
+                             if key not in ('prompt_id', 'segment_id')})
+        return self._batch_summary(items)
+
     def managed(self, payload):
         """需要独立事务或外部服务的动作，不放在查询事务里执行。"""
         action, value = payload.get('action'), _merged(payload)
+        if action == 'submit_prompt_reviews':
+            return self._submit_batch(value, review_only=True)
+        if action == 'submit_generations':
+            return self._submit_batch(value, review_only=False)
+        if action == 'submit_image_generations':
+            if self.queue is None:
+                raise DramaError('NOT_IMPLEMENTED', '生成队列未启用')
+            if not (value.get('request_ids') or value.get('episode_id')
+                    or value.get('project_id')):
+                raise DramaError('INVALID_ARGUMENT',
+                                 '批量提交生图需要 project_id、episode_id 或 request_ids')
+            return self.queue.submit_images(
+                project_id=value.get('project_id'), episode_id=value.get('episode_id'),
+                request_ids=value.get('request_ids'), rerun=bool(value.get('rerun')),
+                limit=int(value.get('limit') or 100))
+        if action == 'regenerate_image':
+            if self.queue is None:
+                raise DramaError('NOT_IMPLEMENTED', '生成队列未启用')
+            return self.queue.enqueue_image(value.get('request_id'),
+                                            {**value, 'rerun': True})
+        if action == 'generate_sound_prompt':
+            with self.db.transaction() as db:
+                return SoundPromptService(self.service,
+                                          getattr(self.service, 'llm', None)).generate(
+                    db, value.get('episode_id'), value.get('clip_id'))
+        if action == 'submit_sound_generation':
+            if self.queue is None:
+                raise DramaError('NOT_IMPLEMENTED', '生成队列未启用')
+            return self.queue.enqueue_sound(value.get('episode_id'), value.get('clip_id'), value)
+        if action == 'submit_sound_generations':
+            if self.queue is None:
+                raise DramaError('NOT_IMPLEMENTED', '生成队列未启用')
+            return self.queue.submit_sound_generations(
+                value.get('episode_id'), value.get('clip_ids'), bool(value.get('rerun')))
+        if action == 'cancel_sound_generation':
+            if self.queue is None:
+                raise DramaError('NOT_IMPLEMENTED', '生成队列未启用')
+            job_id = value.get('job_id')
+            if not job_id and value.get('clip_id'):
+                with self.db.transaction() as db:
+                    job = next((row for row in self.db.list(db, 'drama_job')
+                                if row.data.get('kind') == 'sound'
+                                and row.data.get('clip_id') == value.get('clip_id')
+                                and row.status in ('queued', 'preparing', 'submitting',
+                                                   'running', 'unknown', 'collecting')), None)
+                    job_id = job.id if job is not None else ''
+            if not job_id:
+                raise DramaError('NOT_FOUND', '没有可取消的声音任务', 404)
+            return self.queue.cancel(job_id)
+        if action == 'submit_prompt_review':
+            if self.reviews is None:
+                raise DramaError('NOT_IMPLEMENTED', '审核服务未启用')
+            with self.db.transaction() as db:
+                value = self._prompt_segment(db, value)
+            # 与四阶段审核一致：MCP 提交默认阻塞到审核出结论（默认 900 秒）。
+            return self.reviews.submit({
+                **value, 'review_only': True,
+                'wait_seconds': value.get('wait_seconds') or 900})
         if action in ('submit_generation', 'generate_prompt'):
             with self.db.transaction() as db:
                 value = self._prompt_segment(db, value)
             if self.reviews is not None:
-                return self.reviews.submit(value)
+                return self.reviews.submit({
+                    **value, 'wait_seconds': value.get('wait_seconds') or 900})
             if self.queue is None:
                 raise DramaError('NOT_IMPLEMENTED', '生成队列未启用')
             return self.queue.enqueue(value.get('segment_id'), value)
@@ -1994,6 +2284,11 @@ class DramaMcp:
                 result = self.stage_reviews.submit(db, value)
             if result.get('status') == 'queued':
                 self.stage_reviews.enqueue(result.get('id'))
+                # 与 submit_generation / submit_prompt_review 一致：wait 默认阻塞到出结论。
+                if value.get('wait', True):
+                    wait_seconds = int(value.get('wait_seconds') or 900)
+                    wait_seconds = min(max(wait_seconds, 1), 1800)
+                    result = self.stage_reviews.wait_result(result.get('id'), wait_seconds) or result
             return result
         raise DramaError('INVALID_ARGUMENT', '不支持的写入动作：' + str(action))
 
@@ -2021,11 +2316,93 @@ class DramaMcp:
                 'duration': segment.data.get('duration'), 'refs': refs,
                 'n_tiles': chunk_count(segment.data.get('duration'))}
 
+    def auto_stage_review(self, payload, result):
+        """四阶段内容写入后按调用方的决定提交一次真实阶段审核。
 
-MANAGED_ACTIONS = {'submit_generation', 'generate_prompt',
+        整篇写入（新建带正文、保存版本、同步分镜稿、整篇上传）默认提交；
+        逐行编辑默认不提交；两者都可用 review=true/false 显式覆盖。
+        提交后按 wait/wait_seconds 决定是否挂起等待结论；提交失败只附加
+        stage_review 错误，不回滚已保存的正文。
+        """
+        if self.stage_reviews is None or not isinstance(result, dict):
+            return result
+        action = payload.get('action')
+        if action not in AUTO_REVIEW_ACTIONS:
+            return result
+        draft = result.get('draft')
+        chars = result.get('chars') or (len(str(draft)) if draft is not None else 0)
+        lines = result.get('lines') or (len(str(draft).split('\n')) if draft is not None else 0)
+        if not chars or not lines:
+            return result
+        stage, target = '', {}
+        with self.db.transaction() as db:
+            if result.get('resource') == 'prompt':
+                stage, target = '写提示词', {'prompt_id': result.get('id')}
+            else:
+                doc_id = result.get('id') or payload.get('document_id') or payload.get('id')
+                row = db.get(Entity, doc_id) if doc_id else None
+                if row is not None and row.kind == 'drama_document':
+                    stage = STAGE_BY_DOCUMENT.get(str(row.data.get('type') or ''))
+                    if stage and row.data.get('episode_id'):
+                        target = {'document_id': row.id}
+        if not stage or not target:
+            return result
+        whole = action in ('create_document', 'save_document', 'sync_storyboard',
+                           'upload_document')
+        flag = payload.get('review')
+        if flag is None and not whole:
+            # 逐行编辑未明确要求审核时保持原行为，不占用轮次。
+            return result
+        if flag is False or (isinstance(flag, str)
+                             and flag.strip().lower() in ('false', '0', 'no')):
+            result['stage_review'] = {'stage': stage, 'skipped': True,
+                                      'reason': '调用方指定本次只保存，不提交审核'}
+            return result
+        wait = payload.get('wait')
+        wait = True if wait is None else bool(wait)
+        try:
+            wait_seconds = int(payload.get('wait_seconds') or 900)
+        except (TypeError, ValueError):
+            wait_seconds = 900
+        wait_seconds = min(max(wait_seconds, 1), 1800)
+        try:
+            with self.db.transaction() as db:
+                review = self.stage_reviews.submit(db, {'stage': stage, **target})
+            if review.get('status') == 'queued':
+                self.stage_reviews.enqueue(review.get('id'))
+                if wait:
+                    waited = self.stage_reviews.wait_result(review.get('id'), wait_seconds)
+                    if waited:
+                        review = waited
+            result['stage_review'] = {
+                'stage': stage, 'review_id': review.get('id'),
+                'status': review.get('status'), 'reused': bool(review.get('reused')),
+                'issues': list(review.get('issues') or []),
+                'reason': review.get('reason') or '',
+                'wait_timed_out': bool(review.get('wait_timed_out'))}
+        except DramaError as exc:
+            result['stage_review'] = {'stage': stage, 'error': {
+                'code': exc.code, 'message': exc.message, **exc.details()}}
+        except Exception:
+            result['stage_review'] = {'stage': stage, 'error': {
+                'code': 'INTERNAL_ERROR', 'message': '自动审核未提交，正文已保存'}}
+        return result
+
+
+MANAGED_ACTIONS = {'submit_generation', 'generate_prompt', 'submit_prompt_review',
+                   'submit_prompt_reviews', 'submit_generations',
+                   'submit_image_generations', 'regenerate_image',
+                   'generate_sound_prompt', 'submit_sound_generation',
+                   'submit_sound_generations', 'cancel_sound_generation',
                    'second_pass', 'cancel_generation', 'pause_generation', 'export_episode',
                    'fetch_reference', 'compile_workflow', 'validate_workflow',
                    'submit_stage_review'}
+# 四阶段内容写入后的审核决策：整篇写入默认审核，逐行编辑默认不审；
+# 两者都可用 review=true/false 显式指定。
+AUTO_REVIEW_ACTIONS = {'create_document', 'edit_document', 'save_document',
+                       'sync_storyboard', 'upload_document'}
+STAGE_BY_DOCUMENT = {'script': '写剧本', 'director_design': '导演设计',
+                     'storyboard': '转分镜'}
 
 
 def create_router(service, queue=None, reference=None, reviews=None, stage_reviews=None):
@@ -2039,8 +2416,9 @@ def create_router(service, queue=None, reference=None, reviews=None, stage_revie
             return error_response(exc.code, exc.message, details=exc)
         except ValueError as exc:
             return error_response('INVALID_ARGUMENT', str(exc))
-        except Exception:
-            return error_response('INTERNAL_ERROR', '内部错误，未返回堆栈或路径', True)
+        except Exception as exc:
+            return internal_error('write/managed' if payload.get('action') in MANAGED_ACTIONS
+                                  else 'write', exc)
 
     @api.post('/skill')
     def skill(payload: dict | None = None):
@@ -2081,8 +2459,8 @@ def create_router(service, queue=None, reference=None, reviews=None, stage_revie
             return error_response(exc.code, exc.message, details=exc)
         except ValueError as exc:
             return error_response('INVALID_ARGUMENT', str(exc))
-        except Exception:
-            return error_response('INTERNAL_ERROR', '内部错误，未返回堆栈或路径', True)
+        except Exception as exc:
+            return internal_error('query', exc)
 
     @api.post('/write')
     def write(payload: dict):
@@ -2090,12 +2468,13 @@ def create_router(service, queue=None, reference=None, reviews=None, stage_revie
             return failed(lambda value: mcp.managed(value), payload)
         try:
             with service.db.transaction() as db:
-                return {'ok': True, 'data': mcp.write(db, payload)}
+                data = mcp.write(db, payload)
+            return {'ok': True, 'data': mcp.auto_stage_review(payload, data)}
         except DramaError as exc:
             return error_response(exc.code, exc.message, details=exc)
         except ValueError as exc:
             return error_response('INVALID_ARGUMENT', str(exc))
-        except Exception:
-            return error_response('INTERNAL_ERROR', '内部错误，未返回堆栈或路径', True)
+        except Exception as exc:
+            return internal_error('write', exc)
 
     return api

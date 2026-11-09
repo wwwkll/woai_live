@@ -592,6 +592,48 @@ def create_router(service):
         with service.db.transaction() as db:
             return {'ok': True, 'data': drama.delete_workflow_profile(db, profile_id)}
 
+    # ---------------------------------------------------------------- 生图工作流
+    @api.get('/image-workflows')
+    def list_image_workflows():
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.list_image_workflows(db)}
+
+    @api.post('/image-workflows')
+    def create_image_workflow(payload: dict):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.create_image_workflow(db, payload)}
+
+    @api.put('/image-workflows/{workflow_id}')
+    def update_image_workflow(workflow_id: str, payload: dict):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.update_image_workflow(db, workflow_id, payload)}
+
+    @api.delete('/image-workflows/{workflow_id}')
+    def delete_image_workflow(workflow_id: str):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.delete_image_workflow(db, workflow_id)}
+
+    # ---------------------------------------------------------------- 音频工作流
+    @api.get('/audio-workflows')
+    def list_audio_workflows():
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.list_audio_workflows(db)}
+
+    @api.post('/audio-workflows')
+    def create_audio_workflow(payload: dict):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.create_audio_workflow(db, payload)}
+
+    @api.put('/audio-workflows/{workflow_id}')
+    def update_audio_workflow(workflow_id: str, payload: dict):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.update_audio_workflow(db, workflow_id, payload)}
+
+    @api.delete('/audio-workflows/{workflow_id}')
+    def delete_audio_workflow(workflow_id: str):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.delete_audio_workflow(db, workflow_id)}
+
     # ---------------------------------------------------------------- 集时间线
     @api.get('/episodes/{episode_id}/timeline')
     def get_timeline(episode_id: str):

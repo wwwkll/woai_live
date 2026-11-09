@@ -1,8 +1,14 @@
 # comfy_queue.py - 调度ComfyUI视频生成，负责入队、冻结、回收与故障恢复
 
+## 与短剧合并调度（2026-11-07，2026-11-08 改为整边清空再换边）
+
+`live_active()` 不再包含短剧活动任务，两边的占用与派发顺序统一交给 `generation_arbiter` 裁决：`dispatch_state(db)` 报告是否启用、暂停、占用及队首等待任务的提交时间；`_tick` 在选中队首后与真正认领前各裁决一次，认领仍在同一 `service.lock` 事务内完成，避免与短剧队列同时提交。2026-11-08 起改为“整边清空再换边”：第一次按两边队首提交时间选边，之后继续跑该边直到队列清空或不可运行，再换另一边。让位时清空活动标记并等待对方队列变化，不设定时兜底，空闲不查库。
+
+`snapshot` 新增 `deferred_reason` 说明让位对象和 `arbiter_active` 说明当前优先清空哪一边；`download_failed` 不视为占用 GPU，因此不阻挡短剧队列。`change`、编辑、暂停和入队后调用 `wake_peers()` 唤醒同执行资源的另一来源。据此修复此前短剧暂停后永久挡住直播、以及两边可能同时派发的问题。
+
 ## 内存快照与活动任务对账（2026-11-01）
 
-`snapshot()` 改为只读内存缓存：启动、`tick()`、`change()`、入队、编辑、暂停/继续、重试回收等写入点把 `cache_dirty` 置位，下一次查询才重建；同一版本被反复查询时不再访问数据库。新增 `active_job` 保存当前任务的内存副本，新增 `session_dirty` 与 `notify_change()`：控制服务会话变化时要求下一轮完整调度；其余时间若任务处于 `submitting/unknown/running`，`loop` 每 `poll_seconds` 只经 `check_remote→watch` 核对 ComfyUI `/queue`、`/history`，状态不变不读写数据库。队列空闲时仍无限等待 `wake`。`monitor_loop` 用内存 `live` 判断直播/短剧占用，GPU 采样只在 `running_target` 存在时进行，不再每轮查库。`health` 增加 `ws_connected/ws_error`，推送断线只记录并每秒重连，不改业务状态。新增 `POST /api/comfyui/queue/refresh` 供页面手动刷新：只核对当前活动任务并返回最新快照，不派发新任务。
+`snapshot()` 改为只读内存缓存：启动、`tick()`、`change()`、入队、编辑、暂停/继续、重试回收等写入点把 `cache_dirty` 置位，下一次查询才重建；同一版本被反复查询时不再访问数据库。新增 `active_job` 保存当前任务的内存副本，新增 `session_dirty` 与 `notify_change()`：控制服务会话变化时要求下一轮完整调度；其余时间若任务处于 `submitting/unknown/running`，`loop` 每 `poll_seconds` 只经 `check_remote→watch` 核对 ComfyUI `/queue`、`/history`，状态不变不读写数据库。队列空闲时仍无限等待 `wake`。`monitor_loop` 用内存 `live`（直播会话占用，2026-11-07 起不含短剧）判断是否采样，GPU 采样只在 `running_target` 存在时进行，不再每轮查库。`health` 增加 `ws_connected/ws_error`，推送断线只记录并每秒重连，不改业务状态。新增 `POST /api/comfyui/queue/refresh` 供页面手动刷新：只核对当前活动任务并返回最新快照，不派发新任务。
 
 ## 空闲队列与GPU监控（2026-10-31）
 
@@ -11,6 +17,8 @@
 ## 与短剧生成互斥（2026-10-31）
 
 `live_active()` 除直播会话外，也检查 `drama_job` 是否有活动任务；短剧任务排队、提交、运行或回收时，直播队列暂停派发并停止 GPU 采样，避免同一台机器同时跑两个重任务。`snapshot()` 新增 `deferred_for_drama`，`deferred_for_live` 仍只表示直播。短剧队列通过 `drama_active()` 复用同一判定，直播原有任务模型和恢复流程不变。
+
+2026-11-07 起该互斥改由 `generation_arbiter` 按提交时间统一裁决（见上节）；`deferred_for_drama` 仍表示短剧有活动任务，只用于展示，不再作为派发判据。
 
 ## 当前多提示词行为（2026-10-27）
 

@@ -1,18 +1,18 @@
-# DramaTimeline.vue - 外部剪辑时间线的预览、换片、采用与导出
+# DramaTimeline.vue - 镜头采用区时间线的预览、换片、采用与导出
 
 代码路径：`frontend-admin/src/DramaTimeline.vue`。
-适用业务版本：v1.1。
+适用业务版本：v1.1；v1.2 起作为“剧情剪辑”入口下半部分的镜头采用区。
 状态：已实现；剪映实际导入和整集连续播放待目标机实测。
 
 ## 职责与需求依据
 
-短剧创作“外部剪辑”入口内的镜头级时间线控制台，按分镜顺序展示当前集的镜头、采用版本和候选，支持整集预览、画面/字幕/配乐轨道、单段预览、换片、采用/取消采用、进入批量二采，以及导出剪映草稿或通用包。
+v1.2 起“剧情剪辑”入口下半部分的镜头采用区（v1.1 为“外部剪辑”主入口），按分镜顺序展示当前集的镜头、采用版本和候选，支持整集预览、画面/字幕/配乐轨道、单段预览、换片、采用/取消采用、进入批量二采，以及导出剪映草稿或通用包。上方 `DramaEdit.vue` 剪辑时间线的素材来自这里的当前采用视频。
 
 依据：[v1.1 业务需求](../../../版本/v1.1/业务需求/业务需求.md) 4.9、[时间线与外部剪辑方案](../../../版本/v1.1/技术方案/时间线与外部剪辑方案.md)。
 
 ## 入口与输入输出
 
-由 `DramaWorkspace.vue` 在“外部剪辑”入口下以 `<DramaTimeline :api="api" :episode-id="episodeId" @second-pass="openBatch('second')" />` 挂载。
+由 `DramaWorkspace.vue` 在“剧情剪辑”入口下半部分以 `<DramaTimeline :api="api" :episode-id="episodeId" @second-pass="openBatch('second')" />` 挂载。
 
 - props：`api` 为统一请求客户端，`episodeId` 为当前集。
 - emit：`second-pass` 请求父组件打开“批量二采”弹窗。

@@ -33,7 +33,7 @@ async function openWorkbench() {
 }
 const module = ref(localStorage.getItem('woai-module') || 'live')
 const dramaView = ref('projects')
-const dramaNav = [['projects', '▤', '项目'], ['knowledge', '◫', '知识库'], ['roles', '◉', '角色与演员'], ['assets', '▦', '短剧素材库'], ['integration', '⇥', '外部剪辑']]
+const dramaNav = [['projects', '▤', '项目'], ['knowledge', '◫', '知识库'], ['roles', '◉', '角色与演员'], ['assets', '▦', '短剧素材库'], ['integration', '⇥', '剧情剪辑']]
 function switchModule(value: string) {
   module.value = value
   localStorage.setItem('woai-module', value)
@@ -694,7 +694,7 @@ async function locateGeneration(job:Row){await planningRef.value?.flush();if(act
   <div class="shell">
     <aside><div class="brand">WOAI <span>LIVE</span></div><p class="sub">数字人互动平台 · v1.2</p><div class="module-switch"><button :class="{active:module==='live'}" @click="switchModule('live')">数字人直播</button><button :class="{active:module==='drama'}" @click="switchModule('drama')">短剧创作</button><button :class="{active:module==='settings'}" @click="switchModule('settings')">系统设置</button></div><nav v-if="module==='live'"><button v-for="t in tabs" :key="t" :class="{selected:tab===t}" @click="run(()=>navigate(t))">{{ t }}</button></nav><nav v-else-if="module==='drama'"><button v-for="item in dramaNav" :key="item[0]" :class="{selected:dramaView===item[0]}" @click="openDramaView(item[0])"><span class="navicon">{{item[1]}}</span> {{item[2]}}</button></nav><div v-if="module==='live'" class="aside-foot">本机管理 · 单人物<br>真实模型验收留待目标机</div><div v-else-if="module==='drama'" class="aside-foot">短剧创作 · 项目与分镜<br>数据与直播隔离</div><div v-else class="aside-foot">系统设置 · 模型与提示词<br>运行模式统一入口</div></aside>
     <main v-if="module==='live'">
-      <header><div><p class="eyebrow">管理后台 / {{ tab }}</p><h1>{{ tab }}</h1></div><div class="toolbar"><button @click="queueVisible=true">视频生成队列</button><AssetUpdateQueue ref="updateQueueRef" :api="api" @changed="updateQueueChanged" /><button :disabled="busy||openingWorkbench" @click="run(openWorkbench)">{{openingWorkbench?'正在打开…':'打开工作台 ↗'}}</button></div></header>
+      <header><div><p class="eyebrow">管理后台 / {{ tab }}</p><h1>{{ tab }}</h1></div><div class="toolbar"><AssetUpdateQueue ref="updateQueueRef" :api="api" @changed="updateQueueChanged" /><button :disabled="busy||openingWorkbench" @click="run(openWorkbench)">{{openingWorkbench?'正在打开…':'打开工作台 ↗'}}</button></div></header>
       <div v-if="simulation" class="banner">模拟后端已启用 · 测试音与合成画面，仅验证流程、编排和异常，不代表真实语音、口型或性能通过</div>
       <div v-if="active" class="banner">会话进行中：素材、姿态和模型服务只读。人设与音色保存仅影响后续接纳任务。</div>
       <p v-if="generationQueue.error.value&&!queueVisible" class="error" role="alert">生成队列：{{generationQueue.error.value}}</p>
@@ -880,7 +880,7 @@ async function locateGeneration(job:Row){await planningRef.value?.flush();if(act
     </main>
     <main v-else-if="module==='settings'" class="settings-main"><SystemSettings :api="api" :tab="settingsTab" :avatars="avatars" :avatar-id="avatarId" @tab="settingsTab=$event" /></main>
     <main v-else class="drama-main"><DramaWorkspace :api="api" :view="dramaView" @view="dramaView=$event" /></main>
-    <button v-if="module!=='live'" class="queue-trigger-fixed" @click="queueVisible=true">视频生成队列</button>
+    <button class="queue-trigger-fixed" @click="queueVisible=true">视频生成队列</button>
     <GenerationQueue :queue="generationQueue" :api="api" :open="queueVisible" @close="queueVisible=false" @locate="job=>run(()=>locateGeneration(job))" />
   </div>
   <dialog ref="uploadDialog" class="upload-dialog" aria-labelledby="upload-title" @close="dragging=false">

@@ -174,6 +174,9 @@ def test_document_lifecycle_and_storyboard_sync(client):
         'segment_snapshot': [{'no': 99, 'duration': 5}]})
     assert mismatch.status_code == 409
     assert mismatch.json()['error']['code'] == 'STORYBOARD_SYNC_CONFLICT'
+    detail = mismatch.json()['error']['mismatch']
+    assert detail['index'] == 0 and detail['expected']['no'] == 99
+    assert detail['actual'] == snapshot[0]
     synced = ok(client, 'POST', '/documents/%s/save' % storyboard['id'],
                 {'version': storyboard['version'], 'segment_snapshot': snapshot})
     assert synced['version_no'] == 1
@@ -204,6 +207,9 @@ def test_document_lifecycle_and_storyboard_sync(client):
         'version': synced['version'], 'revision': synced['revision'],
         'content': '第一段改写', 'segment_snapshot': snapshot})
     assert mismatch.status_code == 409
+    detail = mismatch.json()['error']['mismatch']
+    assert detail['index'] == 0 and detail['expected'] == snapshot[0]
+    assert detail['actual'] == {'no': 1, 'duration': 7}
     aligned = ok(client, 'POST', '/documents/%s/sync-storyboard' % storyboard['id'], {
         'version': synced['version'], 'revision': synced['revision'],
         'content': '第一段改写'})
@@ -223,7 +229,8 @@ def test_pending_asset_request_can_link_to_prompt(client):
               {'name': '米小满', 'desc': '仓鼠精'})
     request = ok(client, 'POST', '/projects/%s/asset-requests' % project['id'], {
         'type': '人物参考', 'cat1': '角色定妆', 'owner': role['name'],
-        'need': '缺定妆图', 'desc': '正面半身', 'gen_prompt': '仓鼠精正面半身定妆图'})
+        'need': '缺定妆图', 'desc': '正面半身', 'gen_prompt': '仓鼠精正面半身定妆图',
+        'image_no': 'pic-ham'})
     assert request['slot'] == '' and request['status'] == 'pending'
     missing_slot = call(client, 'POST', '/asset-requests/%s/link-prompt' % request['id'],
                          {'prompt_id': prompt['id']})
@@ -242,7 +249,8 @@ def test_pending_asset_request_can_link_to_prompt(client):
     # 写提示词阶段新提需求时，占位素材直接挂到目标提示词。
     scene = ok(client, 'POST', '/segments/%s/asset-requests' % segment['id'], {
         'slot': 'Picture 2', 'type': '场景', 'cat1': '场景', 'need': '办公室参考',
-        'desc': '白天办公室', 'gen_prompt': '白天办公室全景', 'prompt_ids': ['A']})
+        'desc': '白天办公室', 'gen_prompt': '白天办公室全景', 'prompt_ids': ['A'],
+        'image_no': 'pic-off'})
     assert scene['linked_prompts'][0]['prompt_id'] == prompt['id']
     refreshed = ok(client, 'GET', '/prompts/%s' % prompt['id'])
     assert refreshed['slots']['ref_image_2'] == scene['asset']['id']
@@ -273,10 +281,11 @@ def test_asset_request_full_states(client):
     request = ok(client, 'POST', '/segments/%s/asset-requests' % segment['id'], {
         'slot': 'Picture 1', 'type': '人物参考', 'need': '缺图', 'desc': '正面半身',
         'cat1': '角色定妆', 'owner': role['name'], 'gen_prompt': '定妆正面半身',
-        'prompt_ids': ['A']})
+        'prompt_ids': ['A'], 'image_no': 'pic-s1'})
     project_request = ok(client, 'POST', '/projects/%s/asset-requests' % project['id'], {
         'slot': 'Picture 1', 'type': '人物参考', 'need': '项目级缺图', 'desc': '正面半身',
-        'cat1': '角色定妆', 'owner': role['name'], 'gen_prompt': '项目级定妆图'})
+        'cat1': '角色定妆', 'owner': role['name'], 'gen_prompt': '项目级定妆图',
+        'image_no': 'pic-pr'})
     assert project_request['segment_ids'] == [] and project_request['parent'] == project['id']
     assert ok(client, 'GET', '/segments/%s/asset-requests' % segment['id'])[0]['id'] == request['id']
     assert {item['id'] for item in ok(client, 'GET', '/projects/%s/asset-requests' % project['id'])} \
@@ -297,7 +306,8 @@ def test_asset_request_full_states(client):
     assert replaced['request']['status'] == 'applied'
     cancel_target = ok(client, 'POST', '/segments/%s/asset-requests' % segment['id'], {
         'slot': 'Picture 2', 'type': '人物参考', 'need': '取消', 'desc': '取消',
-        'cat1': '角色定妆', 'owner': role['name'], 'gen_prompt': '取消测试图'})
+        'cat1': '角色定妆', 'owner': role['name'], 'gen_prompt': '取消测试图',
+        'image_no': 'pic-cx'})
     cancelled = ok(client, 'POST', '/asset-requests/%s/cancel' % cancel_target['id'])
     assert cancelled['status'] == 'ignored'
     assets = ok(client, 'GET', '/projects/%s/assets' % project['id'])
@@ -311,7 +321,7 @@ def test_asset_request_upload_and_link(client):
     request = ok(client, 'POST', '/segments/%s/asset-requests' % segment['id'], {
         'slot': 'Picture 1', 'type': '人物参考', 'need': '男主定妆', 'desc': '白衬衫正面',
         'cat1': '角色定妆', 'owner': role['name'], 'gen_prompt': '海边白衬衫男主正面',
-        'prompt_ids': ['A']})
+        'prompt_ids': ['A'], 'image_no': 'pic-u1'})
     assert request['asset']['status'] == 'pending'
     response = upload(client, '/asset-requests/%s/upload' % request['id'], png_bytes())
     assert response.status_code == 200, response.text
@@ -336,7 +346,8 @@ def test_asset_request_upload_and_link(client):
 
     same = ok(client, 'POST', '/projects/%s/asset-requests' % project['id'], {
         'slot': 'Picture 1', 'type': '人物参考', 'need': '同项目补图', 'desc': '复用已有',
-        'cat1': '角色定妆', 'owner': role['name'], 'gen_prompt': '复用已有定妆'})
+        'cat1': '角色定妆', 'owner': role['name'], 'gen_prompt': '复用已有定妆',
+        'image_no': 'pic-same'})
     linked = ok(client, 'POST', '/asset-requests/%s/link' % same['id'],
                 {'asset_id': uploaded['asset_id']})
     assert linked['asset_id'] == uploaded['asset_id']
@@ -349,7 +360,8 @@ def test_asset_request_upload_and_link(client):
                     {'name': '女主', 'desc': '海边少女'})
     copied = ok(client, 'POST', '/projects/%s/asset-requests' % other['id'], {
         'slot': 'Picture 1', 'type': '人物参考', 'need': '跨项目借图', 'desc': '从别的项目复制',
-        'cat1': '角色定妆', 'owner': other_role['name'], 'gen_prompt': '海边少女正面'})
+        'cat1': '角色定妆', 'owner': other_role['name'], 'gen_prompt': '海边少女正面',
+        'image_no': 'pic-copy'})
     cross = ok(client, 'POST', '/asset-requests/%s/link' % copied['id'],
                {'asset_id': uploaded['asset_id']})
     copied_assets = ok(client, 'GET', '/projects/%s/assets' % other['id'])
@@ -397,7 +409,8 @@ def test_asset_apply_marks_rerun_for_generated_prompt(client):
         'cat1': '角色定妆', 'desc': '正面'})
     request = ok(client, 'POST', '/segments/%s/asset-requests' % segment['id'], {
         'slot': 'Picture 1', 'type': '人物参考', 'need': '缺图', 'desc': '正面',
-        'cat1': '角色定妆', 'owner': role['name'], 'gen_prompt': '定妆正面'})
+        'cat1': '角色定妆', 'owner': role['name'], 'gen_prompt': '定妆正面',
+        'image_no': 'pic-rr'})
     ok(client, 'POST', '/asset-requests/%s/bind' % request['id'], {'asset_id': asset['id']})
     with client.service.lock, client.service.db.transaction() as db:
         row = db.get(Entity, prompt['id'])
@@ -524,6 +537,84 @@ def test_knowledge_bindings_and_profiles(client):
     assert ok(client, 'DELETE', '/workflow-profiles/%s' % profile['id'])['status'] == 'deleted'
 
 
+def test_image_workflows_and_generation_routes(client):
+    project, episode, _, segment, prompt = base(client)
+    created = []
+    for index, mode in enumerate(('text_to_image', 'image_to_image', 'reference_to_image')):
+        created.append(ok(client, 'POST', '/image-workflows', {
+            'name': '生图工作流%d' % index, 'gen_mode': mode,
+            'workflow': {'source_path': 'image-%d.json' % index}}))
+    assert len(ok(client, 'GET', '/image-workflows')) >= 3
+    updated = ok(client, 'PUT', '/image-workflows/%s' % created[0]['id'], {
+        'version': created[0]['version'], 'name': '生图工作流-改名'})
+    assert updated['name'] == '生图工作流-改名'
+    temporary = ok(client, 'POST', '/image-workflows', {
+        'name': '待删除', 'gen_mode': 'text_to_image', 'workflow': {}})
+    assert ok(client, 'DELETE', '/image-workflows/%s' % temporary['id'])['status'] == 'deleted'
+    audio = ok(client, 'POST', '/audio-workflows', {
+        'name': '音频工作流', 'workflow': {'source_path': 'audio.json'}})
+    assert ok(client, 'GET', '/audio-workflows')[0]['name'] == '音频工作流'
+    audio = ok(client, 'PUT', '/audio-workflows/%s' % audio['id'], {
+        'version': audio['version'], 'name': '音频工作流-改名'})
+    assert audio['name'] == '音频工作流-改名'
+    temporary = ok(client, 'POST', '/audio-workflows', {'name': '待删除音频', 'workflow': {}})
+    assert ok(client, 'DELETE', '/audio-workflows/%s' % temporary['id'])['status'] == 'deleted'
+
+    first = ok(client, 'POST', '/segments/%s/asset-requests' % segment['id'], {
+        'type': '场景', 'cat1': '办公区', 'need': '生图测试一', 'desc': '生图测试一',
+        'gen_prompt': 'A plain test room, 16:9', 'image_no': 'gm-test-1',
+        'gen_mode': 'text_to_image', 'source_prompt': '原始画面提示词'})
+    second = ok(client, 'POST', '/segments/%s/asset-requests' % segment['id'], {
+        'type': '场景', 'cat1': '办公区', 'need': '生图测试二', 'desc': '生图测试二',
+        'gen_prompt': 'Another plain test room, 16:9', 'image_no': 'gm-test-2',
+        'gen_mode': 'text_to_image', 'source_prompt': '原始画面提示词'})
+    assert first['gen_mode'] == 'text_to_image'
+    assert first['source_prompt'] == '原始画面提示词'
+    queue = client.app.state.drama_queue
+    queue.config['enabled'] = True
+    job = ok(client, 'POST', '/asset-requests/%s/generate' % first['id'])
+    assert job['kind'] == 'image' and job['gen_mode'] == 'text_to_image'
+    batch = ok(client, 'POST', '/asset-requests/generate-batch', {
+        'project_id': project['id'], 'request_ids': [second['id']]})
+    assert batch['accepted'] == 1, batch
+    for item in batch['submitted']:
+        ok(client, 'POST', '/queue/%s/cancel' % item['id'])
+    ok(client, 'POST', '/queue/%s/cancel' % job['id'])
+
+
+def test_queue_type_grouping_and_reorder(client):
+    project, episode, _, segment, prompt = base(client)
+    queue = client.app.state.drama_queue
+    queue.config['enabled'] = True
+    ok(client, 'POST', '/image-workflows', {
+        'name': '分组测试生图', 'gen_mode': 'text_to_image', 'workflow': {}})
+    video = ok(client, 'POST', '/segments/%s/generate' % segment['id'],
+               {'prompt_id': prompt['id']})
+    images = []
+    for index in (1, 2):
+        request = ok(client, 'POST', '/segments/%s/asset-requests' % segment['id'], {
+            'type': '场景', 'cat1': '办公区', 'need': '队列分组%d' % index,
+            'desc': '队列分组%d' % index, 'gen_prompt': 'A test room %d' % index,
+            'image_no': 'grp-img-%d' % index, 'gen_mode': 'text_to_image'})
+        images.append(ok(client, 'POST', '/asset-requests/%s/generate' % request['id']))
+    snapshot = ok(client, 'GET', '/queue')
+    assert snapshot['type_order'] == ['image', 'pass1', 'pass2', 'sound']
+    groups = {item['kind']: item for item in snapshot['groups']}
+    assert groups['image']['count'] == 2 and groups['pass1']['count'] == 1
+    assert snapshot['queued'][0]['kind'] == 'image'
+    moved = ok(client, 'POST', '/queue/order', {
+        'version': snapshot['version'], 'type_order': ['pass1', 'image', 'pass2']})
+    assert moved['type_order'] == ['pass1', 'image', 'pass2', 'sound']
+    assert moved['queued'][0]['id'] == video['id']
+    order = [item['id'] for item in moved['queued']]
+    order = [order[-1], *order[:-1]]
+    regrouped = ok(client, 'POST', '/queue/order', {
+        'version': moved['version'], 'order': order})
+    assert regrouped['queued'][0]['id'] == video['id']
+    for job in [video, *images]:
+        ok(client, 'POST', '/queue/%s/cancel' % job['id'])
+
+
 def test_run_mode_and_queue_interfaces(client):
     assert ok(client, 'GET', '/mode')['mode'] == 'IDLE'
     assert ok(client, 'PUT', '/mode', {'mode': 'MAINTENANCE', 'reason': '维护'})['mode'] == 'MAINTENANCE'
@@ -545,6 +636,8 @@ def test_run_mode_and_queue_interfaces(client):
     snapshot = ok(client, 'GET', '/queue')
     assert snapshot['queued'][0]['id'] == job['id']
     assert ok(client, 'POST', '/queue/refresh')['queued'][0]['id'] == job['id']
+    assert ok(client, 'POST', '/queue/order', {'order': [job['id']]})['queued'][0]['id'] == job['id']
+    assert failed(client, 'POST', '/queue/order', {'order': []})['code'] == 'INVALID_ARGUMENT'
     assert ok(client, 'POST', '/queue/pause', {'paused': True})['paused'] is True
     assert ok(client, 'POST', '/queue/pause', {'paused': False})['paused'] is False
     assert ok(client, 'POST', '/queue/%s/cancel' % job['id'])['status'] == 'cancelled'
@@ -1048,7 +1141,31 @@ def test_v12_source_review_and_sound_routes(client):
     ok(client, 'GET', '/episodes/%s/sound-plan/versions' % episode['id'])
     ok(client, 'POST', '/episodes/%s/sound-plan/generation-preview' % episode['id'],
        {'clip_ids': [clip['id']]})
+    call(client, 'POST', '/episodes/%s/sound-plan/clips/%s/generate'
+         % (episode['id'], clip['id']), {})
+    call(client, 'POST', '/episodes/%s/sound-plan/generate-batch' % episode['id'],
+         {'clip_ids': [clip['id']]})
+    call(client, 'POST', '/episodes/%s/sound-plan/clips/%s/apply'
+         % (episode['id'], clip['id']), {})
+    call(client, 'GET', '/episodes/%s/sound-plan/clips/%s/audio'
+         % (episode['id'], clip['id']))
     ok(client, 'DELETE', '/episodes/%s/sound-plan/clips/%s' % (episode['id'], clip['id']))
+
+
+def test_drama_edit_routes(client):
+    """剧情剪辑路由在本文件登记覆盖；细节规则在 tests/test_drama_edit.py。"""
+    project, episode, _, _, _ = base(client)
+    ok(client, 'POST', '/episodes/%s/edit-timeline/initialize' % episode['id'])
+    view = ok(client, 'POST', '/episodes/%s/edit-timeline/initialize' % episode['id'],
+              {'confirm': True})
+    ok(client, 'POST', '/episodes/%s/edit-timeline/sync' % episode['id'])
+    ok(client, 'GET', '/episodes/%s/edit-timeline' % episode['id'])
+    not_found = failed(client, 'PUT', '/episodes/%s/edit-timeline' % episode['id'],
+                       {'revision': view['revision'] + 1, 'tracks': [], 'items': []})
+    assert not_found['code'] == 'EDIT_VERSION_CONFLICT'
+    blocked = failed(client, 'POST', '/episodes/%s/edit-export' % episode['id'],
+                     {'target': 'jianying'})
+    assert blocked['code'] == 'CONFIRM_REQUIRED'
 
 
 def test_every_drama_route_is_exercised(client):

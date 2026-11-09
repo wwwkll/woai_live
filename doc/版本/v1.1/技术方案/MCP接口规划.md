@@ -1,6 +1,6 @@
 # v1.1 短剧 MCP 接口规划
 
-适用版本：v1.1。状态：核心资源、提示词槽位与历史版本、软删除、知识条目版本/删除、生成队列、最后检查、参考库、工作流档案、运行模式、通用导出包、集时间线与剪映草稿已实现；MCP 生成只提供单条提交，不提供批量生成，批量二采仍不写进工具描述；时间线换片/采用和工程导出的 MCP 动作、Premiere 工程尚未实现。新增 `upload_document`：按本机 `.md` 文件路径整篇替换文档、提示词、知识条目或参考库正文，替换前内容自动存成历史版本。依据：[v1.1 业务需求](../业务需求/业务需求.md)、直播素材策划 MCP 的现有实现。
+适用版本：v1.1。状态：核心资源、提示词槽位与历史版本、软删除、知识条目版本/删除、生成队列、最后检查、参考库、工作流档案、运行模式、通用导出包、集时间线与剪映草稿已实现；MCP 生成提供单条和批量提交（批量默认只排队并返回汇总），批量二采仍不写进工具描述；时间线换片/采用和工程导出的 MCP 动作、Premiere 工程尚未实现。新增 `upload_document`：按本机 `.md` 文件路径整篇替换文档、提示词、知识条目或参考库正文，替换前内容自动存成历史版本。依据：[v1.1 业务需求](../业务需求/业务需求.md)、直播素材策划 MCP 的现有实现。
 
 当前实现范围（2026-11-01）：
 
@@ -64,7 +64,7 @@
 | `prompt` | 提示词编号、状态、视频状态、是否选中、最后检查状态 | 完整原始提示词、Picture/Audio 引用、视频结果 | 段、状态、关键词 |
 | `prompt_review` | 最后检查状态、第几次、问题摘要、超时放行原因 | 单条审核记录详情和 P0/P1/P2 问题项 | 提示词、审核编号 |
 | `prompt_revision` | 版本号、保存时间、提示词编号 | 只读正文、引用和槽位 | 提示词、版本 |
-| `asset_request` | 需求说明、目标槽位、用途段/提示词、优先级、状态 | 素材描述、上传结果、应用的提示词版本、共享段 | 项目、段、提示词、状态 |
+| `asset_request` | 需求说明、目标槽位、用途段/提示词、优先级、状态、图片编号、依赖 | 素材描述、上传结果、应用的提示词版本、共享段、图片编号与依赖 | 项目、段、提示词、状态 |
 | `role` | 角色名、类型、关联数字人、参考图数、声音 | 人设、外观、参考图清单、引用素材 | 类型、关键词 |
 | `pose` | 姿态名、所属角色、参考图数、使用段数 | 姿态说明、参考图、关联段 | 角色、关键词 |
 | `asset` | 名称、类型、一级分类、所属、引用次数、是否有文件、`preview_url` | 说明、归属、分类、引用关系、关联角色、`file_url` / `preview_url` 和 `media`（大小、图片宽高或音频时长/采样率/声道） | 类型、一级分类、所属、关键词 |
@@ -99,7 +99,7 @@
 - 列表只返回摘要；正文、字幕全文和来源引用在详情返回；知识条目的历史版本正文只通过 `knowledge_revision` 详情读取，普通详情只返回当前正文和版本数量。
 - 单次结果最多 128KiB；超限返回 `RESULT_TOO_LARGE`，提示缩小范围或改用 `ids`。
 - 单次请求体最多 256KiB。
-- `upload_document` 的 `.md` 文件最多 200KB，解码后正文最多 50000 字；超限返回 `PAYLOAD_TOO_LARGE`。该动作只回摘要，不回传正文或历史正文。
+- `upload_document` 的 `.md` 文件最多 1MB，解码后正文最多 200000 字；超限返回 `PAYLOAD_TOO_LARGE`。该动作只回摘要，不回传正文或历史正文。
 - 参考库字幕详情默认最多返回 200 条时间轴；超过时按 `start/end` 范围分段读取。
 - 查询使用同一数据库快照，不跨快照混合。
 
@@ -152,10 +152,10 @@
 **分镜与提示词**
 
 - `create_segment`、`create_segments`（一次提交 `segments` 数组批量新建）、`update_segment`、`delete_segment`；分镜段可带可选 `workflow_profile_id`，不传时绑定唯一的启用工作流档案，生成时未单独登记 v4 画布则使用档案模板
-- `reorder_segments`：`episode_id` + `ordered_ids` 全量重排；必须包含本集全部未删除分镜段且不重复，缺少、重复、其他集或已删除编号返回 `VALIDATION_FAILED`，错误带 `missing`、`duplicated`、`foreign`。成功返回 `{order_changed:[{id,old_order,new_order}],version}`。
-- `move_segment`：`segment_id` + `to_index`（从 1 开始）单段移动，其余段顺延；越界返回 `INVALID_ARGUMENT`，错误字段 `to_index`。
+- `reorder_segments`：`episode_id` + `ordered_ids` 全量重排；必须包含本集全部未删除分镜段且不重复，缺少、重复、其他集或已删除编号返回 `VALIDATION_FAILED`，错误带 `missing`、`duplicated`、`foreign`。成功返回 `{order_changed:[{id,old_order,new_order}],no_changed:[{id,old_no,new_no}],version}`。
+- `move_segment`：`segment_id` + `to_index`（从 1 开始）单段移动，其余段顺延；越界返回 `INVALID_ARGUMENT`，错误字段 `to_index`；成功同样返回 `order_changed` 和 `no_changed`。
 - `create_segment` 的 `position` 三选一：`after` / `before` / `index`；缺省追加到末尾。定位段不存在返回 `NOT_FOUND`，不属于本集返回 `SCOPE_MISMATCH`。
-- 分镜段用 `order` 表示连续顺序（1..n），`no` 只作可选展示名；列表、时间线和生成候选都按 `order` 排列。删除段后自动压缩顺序并返回 `renumbered`。
+- 分镜段用 `order` 表示连续顺序（1..n），`no` 由 `order` 派生并同步；列表、时间线和生成候选都按 `order` 排列。插入、重排、移动和删除后统一重编 `order` 与 `no`；删除返回 `renumbered`。`create_segment` 不要用 `no` 定位，传入与插入位置不一致的 `no` 返回 `INVALID_ARGUMENT`；`update_segment` 不接受单独修改 `no`。
 - `query_drama` 的 `resource=segment` 返回 `order`，支持 `sort=order|no`；默认按 `order`。
 - `set_segment_refs`：设置某段的引用素材列表，不改写提示词槽位
 - `set_segment_review_state`：标记待看、已看、已接受、需重做
@@ -224,6 +224,7 @@
 
 - 修改已有长文本默认只允许行级操作；整篇替换必须显式确认，并在结果里返回变化行号。整篇上传走下面的 `upload_document`，不需要 `confirm_full_replace`。
 - 行号从 1 开始；`expected_line` 与当前文本不一致返回 `LINE_MISMATCH`，不猜测用户意图。
+- 特别注意：`replace_line` 的 `content` 是**该行的替换文本**，不是整篇正文；改为整篇请走整篇替换或 `upload_document`。改行内几个字用 `replace_text` 的 `old_text/new_text`，不要重传全文。
 - 行内文本多处匹配且未指定 `occurrence` 返回 `AMBIGUOUS_MATCH`。
 - `dry_run` 返回 `changed_line_numbers`、变化前后摘要和校验问题，不落库。
 - 每次修改生成新版本，保留历史；版本号在结果中返回。
@@ -231,14 +232,14 @@
 - `edit_prompt` 可直接写 `refs` 和 `slots`：`refs` 是素材编号数组，`slots` 是 `{槽位名: 素材编号}`；旧引用和槽位进入提示词历史版本。
 - `edit_role` 可直接写 `ref_images`（素材编号数组）、`appearance`、`costume`、`tags`、`voice_id` 等角色字段；参考图必须是本项目素材。
 - 分镜段 `duration` 只接受 1～10 的整数秒；非整数或越界返回 `INVALID_ARGUMENT`，带 `field=duration` 和允许值 1～10。
-- 台词必须逐句出现在本集剧本当前正文中；没有剧本时跳过校验，不一致返回 `VALIDATION_FAILED`，带 `field=dialogue` 和缺失句子摘要。
+- 分镜段 `dialogue` 不做剧本字面硬校验，写入时不因“剧本里找不到这句”拒绝；台词与剧本的逐句一致性由转分镜阶段审核核对。
 - 新建或修改提示词时，引用的素材还没有文件会返回 `warnings`（`ASSET_WITHOUT_FILE`），写入仍然成功，便于调用方随后提素材需求。
 
 整篇上传 `upload_document`：
 
 - 必须且只能指定 `document_id`、`prompt_id`、`knowledge_id` 之一；知识条目自动区分规则、参考总结和原始字幕。
 - 必须带 `expected_version` 和 `expected_revision`，版本不一致返回 `VERSION_CONFLICT`，不自动合并。
-- `file_path` 只接受本机 `.md` 文件；按 BOM、UTF-8、GB18030 顺序自动解码，换行统一为 LF。非 `.md`、空文件、二进制控制字符返回 `INVALID_ARGUMENT`；文件超过 200KB 或正文超过 50000 字返回 `PAYLOAD_TOO_LARGE`。
+- `file_path` 只接受本机 `.md` 文件；按 BOM、UTF-8、GB18030 顺序自动解码，换行统一为 LF。非 `.md`、空文件、二进制控制字符返回 `INVALID_ARGUMENT`；文件超过 1MB 或正文超过 200000 字返回 `PAYLOAD_TOO_LARGE`。
 - 替换前正文写入历史版本：文档追加到 `versions` 并更新 `version_no`，提示词追加正文/引用/槽位快照，知识条目、参考总结和字幕追加标题/正文/范围等快照；字幕正文同时同步时间轴。
 - 分镜稿上传沿用 `STORYBOARD_SYNC_CONFLICT` 检查，与结构化分镜段不一致时拒绝，带 `force` 才跳过。
 - 返回摘要：对象编号、资源类型、修订号、版本、本次历史版本号、字数、行数、内容哈希、原文件编码和字节数；不回传正文。
@@ -270,7 +271,7 @@
 
 - `rule_tokens` 放在顶层数组；项目没有转分镜「创作前必读」规则时可以省略。`create_segments` 不要求 `rules_token`。
 - 每个数组项可省略字段：`duration` 默认 5，`no` 自动取当前最大值加一，`intro`、`storyboard`、`dialogue` 默认为空。
-- 有剧本时，`dialogue` 必须逐句出现在本集剧本当前正文里。
+- 有剧本时，`dialogue` 仍按提交内容保存，不做字面一致性拦截；是否忠实于剧本由转分镜阶段审核判断。
 - 数组任一条失败，整批回滚。
 
 `create_prompts` 的最小可用形态（`rules_token` 和 `rule_tokens` 都放顶层；后者按项目“写提示词”任务的实际规则决定是否必填）：
@@ -314,8 +315,12 @@
 
 ### 4.5 生成与二采
 
-- `submit_generation`：传 `prompt_id` 即可，`segment_id` 可省略并由提示词归属自动定位；只传 `segment_id` 时使用该段当前选中提示词；有视频的提示词重复提交需带 `rerun`；可选 `stage`。只提交一条提示词，不接受重抽。MCP 不提供批量生成，批量生成只在页面使用。
-- 单条提交先进入“最后检查”，默认等待审核结论：`wait_seconds` 默认 300、最大 600；审核不通过直接返回问题项，通过自动进入生成队列，超时或传 `wait=false` 时返回 `reviewing`、`review_id` 和 `wait_timed_out`，之后用 `prompt_review` 查询。同一内容重复提交复用上次结果。返回带 `prompt_version`，修改提示词时使用最新版本。
+- `submit_generation`：传 `prompt_id` 即可，`segment_id` 可省略并由提示词归属自动定位；只传 `segment_id` 时使用该段当前选中提示词；有视频的提示词重复提交需带 `rerun`；可选 `stage`。一次提交一条提示词，不接受重抽。
+- `submit_generations`（2026-11-07 新增）：批量提交生成。顶层传 `prompt_ids`（优先，最多 100 条），或传 `segment_ids` 按各段当前选中提示词提交；逐条进入同一审核队列，由多个审核线程并行处理不同提示词（`models.llm.review_concurrency`，默认 10、上限 10）。默认 `wait=false`，立即返回 `count`、`queued`、`reviewing`、`passed`、`failed`、`skipped`、`error` 和 `items`；传 `wait=true` 时整批共用 `wait_seconds` 预算依次等待。单条编号不存在、没有选中提示词、已有视频或审核不通过只记入对应项，不影响整批。
+- 单条提交先进入“最后检查”：提交生成时先核对审核状态，未审核过的内容自动先提交一次审核，审核通过才入队。默认等待审核结论：MCP 提交未传 `wait_seconds` 时按 900 秒等待（网页端沿用配置默认 300 秒），最大 1800；审核不通过直接返回问题项，不生成，通过自动进入生成队列，超时或传 `wait=false` 时返回 `reviewing`、`review_id` 和 `wait_timed_out`，之后用 `prompt_review` 查询。同一内容重复提交复用上次结果。返回带 `prompt_version`，修改提示词时使用最新版本。
+- `submit_prompt_review`（2026-11-07 新增）：单独提交审核，只审不生成。传 `prompt_id`（或 `segment_id` + `prompt_id`），`wait`/`wait_seconds` 与 `submit_generation` 相同（2026-11-07 起 MCP 提交默认按 900 秒阻塞等待，等待上限放宽到 1800 秒）。已通过且内容未变直接复用通过结果；审核通过只返回通过状态和第几轮，不进生成队列；不通过返回问题项。单独审核通过后，提示词内容未变时提交生成直接入队。轮次上限、放行策略与单条提交一致。
+- `submit_prompt_reviews`（2026-11-07 新增）：批量单独提交审核，只审不生成。参数和逐项返回与 `submit_generations` 相同，`prompt_ids` 优先、`segment_ids` 兜底；默认只排队并返回汇总，传 `wait=true` 时按总预算等待。
+- 审核锚点（2026-11-07）：新审核把同一提示词上一轮结论、问题项摘要、规则修订号和规则修订变化写入 `review_context`；它不参与内容指纹，同一内容仍复用结果。系统提示词要求与上一轮已确认结论相反时必须写明规则依据，规则修订变化时标注“规范更新”。`prompt_review` 详情返回本次使用的 `rule_revisions`。
 - 审核输入包含“最后检查”规则和项目适用 skill 的主文件与全部子文件；技能只作写法、字段和结构核对，不额外充当审核规则。
 - 同一提示词累计最多审核 2 次；第三次提交不同内容时跳过审核直接生成。未配置“最后检查”规则时不阻断，标记未配置审核后直接生成。
 - 审核模型连续 60 秒没有新 token、调用报错时按通过处理；输出不是合法 JSON、正文为空或思考耗尽输出上限时内部用非思考模式重试一次，仍不可解析才按通过，不消耗审核次数。
@@ -365,6 +370,8 @@
 - `create_asset_request` 记录完整素材字段：所属项目、类型、一级分类、所属角色、素材名称、素材说明和生成提示词，并在同一事务里生成一条无文件的占位素材。可以挂在分镜段（传 `segment_id`），也可以只传 `project_id` 建项目级需求；`segment_ids` 和 `prompt_ids` 都可选。
 - `slot` 用面向人的 `Picture 1`～`Picture 4` 或 `Audio 1`～`Audio 2`，也接受 `ref_image_N` / `ref_audio_N`；`type` 取人物参考、场景、道具、声音，素材类型必须与槽位匹配。
 - 生成提示词 `gen_prompt` 对人物参考、场景、道具等非声音素材必填，声音选填；`name` 不传时用 `need`。
+- 素材编号 `image_no`（2026-11-07 新增）：每条素材需求必填（含声音类）、页面手动创建可不传自动生成，不超过 20 字符，格式任意；同一分镜段内唯一、不同段可重复。图片类依赖 `depends_on=[{"image_no":"<编号>","relation":"<母版重绘/同机位变体/反向机位等>"}]` 选填；依赖指向项目内不存在的编号（`DEPENDENCY_NOT_FOUND`）、命中多个分段重复编号（`AMBIGUOUS_IMAGE_NO`）、指向声音素材或自依赖都拒绝；同段重复编号返回 `DUPLICATE_IMAGE_NO`；声音类素材不设依赖。`create_asset_request` 支持 `requests` 数组一批提交，同批内依赖允许前向引用。需求响应后素材实体同样带字段（同项目合并时保留已有素材自己的编号）。依赖链供后续 ComfyUI 自动生图按拓扑排序使用，本期不做生图。
+- 生成参考（2026-11-07 同日追加，晚间返工后口径）：`main_image` 主参考 1 张（可空，不能是本图或声音素材编号），按图片编号引用并随素材入库，生成该图时一起投喂生图模型；副参考列表 `ref_images` 已取消，写入即拒绝。`gen_prompt` 用中括号加编号（如 `[room-n]`）引用其他图，平台后续将中括号替换为实际投喂生图工作流的图片输入，本期不替换。
 - 占位素材只在素材库“需求”分类和项目详情“响应需求”里展示，不进入正式素材列表；响应成功后转为正式素材或合并到已有素材。
 - 同一素材被多个分镜段引用时，只建一条需求，`segment_ids` 填多个；响应一次后所有引用段共享。
 - 响应方式只有两种：上传一个 png/jpg/wav/mp3 文件（不超过 50MB），或选择一个已有素材。上传会补文件并把需求字段转为正式素材；同项目选已有素材只关联、不改原素材；跨项目会复制源素材文件到当前项目的占位素材，名称、分类、所属和说明仍以需求为准。
@@ -415,6 +422,18 @@
 - 每次写入返回对象最新 `version` 和文本 `revision`。
 - 更新和删除必须带 `expected_version`；正文编辑必须带 `expected_revision`。
 - 版本不一致返回 `VERSION_CONFLICT`，要求重新读取，不自动合并。
+
+| 操作 | `version` | 文本 `revision` | 历史版本 | 说明 |
+| --- | --- | --- | --- | --- |
+| `edit_prompt` 改正文/介绍/引用 | 递增 | 递增 | 修改前进 `versions` | 返回最新值 |
+| `set_prompt_slots` | 递增 | 递增 | 修改前进 `versions` | 槽位变化按正文变化处理 |
+| `save_prompt_version` | 递增 | 递增 | 新增一条 | 保存当前草稿 |
+| `restore_prompt_revision` | 递增 | 递增 | 不删除历史 | 恢复后生成新修订 |
+| `upload_document` / `upload_prompt` / `upload_knowledge` | 递增 | 递增 | 替换前内容进历史 | 需版本和修订号一致 |
+| `sync_storyboard` | 递增 | 递增 | 新增一条 | 对齐段号和时长 |
+| 普通 `update_*` / `edit_document` | 递增 | 文档正文变化时递增 | 按动作决定 | 只用版本号时按版本校验 |
+
+`submit_prompt_review` / `submit_generation` 的返回里带 `prompt_version`，修改提示词后必须用最新 `version` 再提交。
 
 ### 5.2 幂等
 
@@ -501,7 +520,7 @@
 | 每段绑定 Picture 1/2/3/4、Audio 1/2 | `set_prompt_slots` 写 `ref_image_N` / `ref_audio_N`；`set_segment_refs` 只维护段级引用列表 | 可 |
 | 写分镜/提示词时缺素材，提需求并等用户上传后回填 | `asset_request` + 创建、绑定、应用、换图、取消动作 | 可 |
 | 维护姿态状态和姿态参考图 | 姿态作为素材类型 `姿态` 管理和绑定；暂无独立 `pose` 资源 | 可（按素材类型） |
-| 生成一采、选中、二采 | `submit_generation` / `submit_refine`；MCP 不提供批量生成，单条生成先走最后检查；批量二采不写进工具描述 | 可（平台执行） |
+| 生成一采、选中、二采 | `submit_generation` / `submit_generations` / `submit_refine`；单条和批量生成都先走最后检查；批量二采不写进工具描述 | 可（平台执行） |
 | 生成/修改 30 段工作流 JSON、参数修改清单、全局参考清单 | `workflow_profile` 档案可增删改；每段实际工作流通过 `compile_workflow` / `validate_workflow` 校验 | 部分实现 |
 | 静态检查最终 JSON、验证结果 | `validate_workflow` 返回问题和变更参数；ZIP 由平台内部完成 | 可（打包不做命令级） |
 | 上传角色图、场景图、音频、视频 | 媒体文件仍不接收，只写元数据；文本 `.md` 可走 `upload_document` | 媒体只能页面/CLI，文本可上传 |

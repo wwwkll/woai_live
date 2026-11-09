@@ -46,6 +46,10 @@ async function load() {
     const result = await props.api('/drama/episodes/' + props.episodeId + '/sound-plan')
     plan.value = result?.data ?? result
     if (selectedId.value && !clips.value.some(item => item.id === selectedId.value)) selectedId.value = ''
+    if (selectedId.value) {
+      const row = clips.value.find(item => item.id === selectedId.value)
+      if (row) edit.value = { ...row, start: msToSeconds(row.start_ms), end: msToSeconds(row.end_ms) }
+    }
   } catch (e) { error.value = message(e) }
 }
 
@@ -153,20 +157,65 @@ async function commit() {
   })
 }
 
-async function generate(ids: string[]) {
+function generationLabel(status: string) {
+  return ({ planned: '未生成', pending_generation: '待生成', queued: '排队中',
+    preparing: '准备中', generating: '生成中', generated: '有候选音频',
+    adopted: '已采用', failed: '生成失败', cancelled: '已取消' } as Record<string, string>)[status]
+    || status || '未生成'
+}
+function hasCandidate(row: Row) { return !!row.candidate_media_key }
+function audioUrl(row: Row) {
+  const version = row.adopted_at || row.generated_at || ''
+  return '/api/drama/episodes/' + props.episodeId + '/sound-plan/clips/' + row.id + '/audio'
+    + (version ? '?v=' + encodeURIComponent(version) : '')
+}
+
+async function checkGeneration(ids: string[]) {
   if (!ids.length) { error.value = '请先勾选要生成的声音片段'; return }
   await run(async () => {
     const result = await props.api('/drama/episodes/' + props.episodeId +
       '/sound-plan/generation-preview', 'POST', { clip_ids: ids })
     preview.value = result?.data ?? result
-    notice.value = '仅生成请求预览，未创建任务'
+    notice.value = '已检查可生成项'
+  })
+}
+
+async function generate(ids: string[]) {
+  if (!ids.length) { error.value = '请先勾选要生成的声音片段'; return }
+  await run(async () => {
+    if (ids.length === 1) {
+      await props.api('/drama/episodes/' + props.episodeId + '/sound-plan/clips/' +
+        ids[0] + '/generate', 'POST', {})
+      notice.value = '已提交声音生成；完成后可在此试听候选音频'
+    } else {
+      const result = await props.api('/drama/episodes/' + props.episodeId +
+        '/sound-plan/generate-batch', 'POST', { clip_ids: ids })
+      const data = result?.data ?? result
+      const skipped = data.skipped || []
+      notice.value = '已提交 ' + (data.accepted || 0) + ' 条，跳过 ' + skipped.length + ' 条'
+        + (skipped.length ? '：' + skipped[0].reason : '')
+    }
+    await load()
+  })
+}
+
+async function applyCandidate() {
+  if (!selected.value) return
+  await run(async () => {
+    const result = await props.api('/drama/episodes/' + props.episodeId +
+      '/sound-plan/clips/' + selected.value!.id + '/apply', 'POST', {})
+    plan.value = result?.data ?? result
+    const row = clips.value.find(item => item.id === selected.value!.id)
+    if (row) selectClip(row)
+    notice.value = '已采用候选音频'
   })
 }
 
 function chooseEligible() {
   checked.value = clips.value
-    .filter(clip => clip.category !== '画内同步事件声' && clip.status !== 'needs_check'
-      && clip.status !== 'adopted')
+    .filter(clip => ['配乐', '环境底声', '后配音效'].includes(clip.category)
+      && clip.status !== 'needs_check' && clip.status !== 'adopted'
+      && !['queued', 'generating'].includes(clip.generation_status))
     .map(clip => clip.id)
 }
 
@@ -202,7 +251,10 @@ onMounted(load)
       <span>总时长 {{ seconds(total / 1000) }}</span>
       <span>采用剪辑 {{ plan.timeline?.adopted || 0 }} 段</span>
       <span class="warn" v-if="plan.timeline_stale">剪辑依据已变化，受影响片段需核对旧秒数</span>
-      <span class="tag">声音生成：未接声音接口</span>
+      <span class="tag" :class="{ warn: !plan.generation?.connected }">
+        {{ plan.generation?.connected ? '音频工作流：' + plan.generation.workflow_name : '未登记音频工作流' }}
+      </span>
+      <span>单条上限 {{ plan.generation?.max_seconds || 150 }} 秒</span>
     </div>
 
     <div class="sound-timeline">
@@ -224,8 +276,10 @@ onMounted(load)
         <div class="sound-toolbar">
           <button class="primary" @click="addOpen = !addOpen">＋ 新增声音片段</button>
           <button @click="chooseEligible">选择可生成项</button>
-          <button :disabled="busy || !checked.length" @click="generate(checked)">一键生成所选（预览）</button>
-          <span class="muted">已选 {{ checked.length }} 条；同类声音可重叠，不自动覆盖</span>
+          <button :disabled="busy || !checked.length" @click="checkGeneration(checked)">检查可生成</button>
+          <button class="primary" :disabled="busy || !checked.length" @click="generate(checked)">生成所选</button>
+          <button :disabled="busy" @click="load">刷新状态</button>
+          <span class="muted">已选 {{ checked.length }} 条；同类声音可重叠，生成结果先作为候选音频</span>
         </div>
         <form v-if="addOpen" class="sound-add" @submit.prevent="addClip">
           <label>类别<select v-model="newClip.category">
@@ -255,7 +309,7 @@ onMounted(load)
                       @click="selectClip(row)" :title="row.name + ' ' + timeLabel(row.start_ms) + '–' + timeLabel(row.end_ms)">
                 <span>{{ row.name }}</span>
               </button>
-              <span class="sound-range">{{ timeLabel(row.start_ms) }}–{{ timeLabel(row.end_ms) }} · {{ statusLabel(row.status) }}</span>
+              <span class="sound-range">{{ timeLabel(row.start_ms) }}–{{ timeLabel(row.end_ms) }} · {{ statusLabel(row.status) }} · {{ generationLabel(row.generation_status) }}</span>
             </div>
             <div v-if="!group.rows.length" class="sound-empty">还没有声音片段</div>
           </div>
@@ -299,24 +353,38 @@ onMounted(load)
           </div>
           <label class="check"><input v-model="edit.loop" type="checkbox">允许循环铺满</label>
           <label>裁切/循环要求<input v-model="edit.trim" placeholder="例如 从 0:03 起循环"></label>
+          <div v-if="selected.audio_prompt" class="sound-audio">
+            <label>平台生成的音频提示词<textarea :value="selected.audio_prompt" rows="4" readonly></textarea></label>
+          </div>
+          <div v-if="selected.candidate_media_key || selected.adopted_media_key" class="sound-audio">
+            <h4>音频试听</h4>
+            <audio controls preload="none" :src="audioUrl(selected)"></audio>
+            <small class="muted">
+              生成状态 {{ generationLabel(selected.generation_status) }}
+              <template v-if="selected.adopted_duration_ms"> · 已采用 {{ (selected.adopted_duration_ms / 1000).toFixed(1) }} 秒</template>
+              <template v-else-if="selected.candidate_duration_ms"> · 候选 {{ (selected.candidate_duration_ms / 1000).toFixed(1) }} 秒</template>
+            </small>
+            <button v-if="selected.candidate_media_key" class="primary" :disabled="busy" @click="applyCandidate">采用候选音频</button>
+          </div>
+          <p v-if="selected.generation_error" class="error">{{ selected.generation_error }}</p>
           <div class="sound-actions">
             <button class="primary" :disabled="busy" @click="saveClip">保存本条</button>
-            <button :disabled="busy || edit.category === '画内同步事件声'" @click="generate([selected.id])">生成本条（预览）</button>
+            <button :disabled="busy || edit.category === '画内同步事件声'" @click="generate([selected.id])">生成本条</button>
             <button :disabled="busy" @click="removeClip">删除</button>
           </div>
-          <p class="muted">修改只影响本条，不覆盖其他声音或已采用音频。</p>
+          <p class="muted">修改只影响本条，不覆盖其他声音或已采用音频；生成结果先存为候选，手动采用后生效。</p>
         </template>
         <div v-else class="sound-empty">选择一条声音片段查看详情。</div>
 
         <div v-if="preview" class="sound-preview">
-          <h3>生成请求预览 <span class="tag">未接声音接口</span></h3>
+          <h3>生成检查 <span class="tag">{{ preview.connected ? '已接音频工作流' : '未登记音频工作流' }}</span></h3>
           <p class="muted">{{ preview.message }} · 可生成 {{ preview.eligible }} / {{ preview.total }} 条</p>
           <article v-for="item in preview.items" :key="item.clip_id">
             <b>{{ item.name }}</b>
-            <small :class="{ warn: !item.eligible }">{{ item.eligible ? '可请求' : item.reason }}</small>
+            <small :class="{ warn: !item.eligible }">{{ item.eligible ? '可生成' : item.reason }}</small>
             <pre v-if="item.request">{{ JSON.stringify(item.request, null, 2) }}</pre>
           </article>
-          <p class="muted">未创建任务、不计成功、不扣额度、不进入视频队列。</p>
+          <p class="muted">提交后进入声音队列；生成结果先作为候选音频，采用前不覆盖已采用音频。</p>
         </div>
       </aside>
     </div>
@@ -367,6 +435,9 @@ onMounted(load)
 .sound-preview { border-top: 1px solid #e6ebf1; padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
 .sound-preview article { border: 1px solid #eceff3; border-radius: 7px; padding: 8px; display: flex; flex-direction: column; gap: 4px; }
 .sound-preview pre { background: #f7f9fb; padding: 8px; border-radius: 6px; font-size: 11px; overflow: auto; max-height: 180px; }
+.sound-audio { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid #e6ebf1; padding-top: 10px; }
+.sound-audio h4 { margin: 0; }
+.sound-audio audio { width: 100%; }
 .error { color: #b42318; }
 .warn { color: #9a5b00; }
 .notice { color: #0b6b62; }

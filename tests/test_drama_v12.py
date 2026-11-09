@@ -1,4 +1,6 @@
 """v1.2：原文多文档、四阶段审核资料包、语言模型档案与整集声音方案。"""
+import copy
+
 from test_core import client  # noqa: F401  pytest 复用隔离客户端
 
 from backend.database import Entity
@@ -30,6 +32,43 @@ def project_episode(client):
 
 
 BODY = '\n'.join('第%03d行' % number for number in range(1, 301))
+
+
+def test_sound_clip_time_fields_from_mcp(client):
+    from backend.drama.mcp_api import DramaMcp
+    from backend.drama.mcp_stdio import WRITE_SCHEMA
+
+    for key in ('start_ms', 'end_ms', 'duration_ms', 'anchor', 'end_anchor', 'clip_id'):
+        assert key in WRITE_SCHEMA['properties']
+
+    project, episode = project_episode(client)
+    service = client.app.state.service
+    mcp = DramaMcp(service, client.app.state.drama_queue)
+
+    def create(payload):
+        with service.db.transaction() as db:
+            return mcp.write(db, {'action': 'create_sound_clip',
+                                  'episode_id': episode['id'], **payload})
+
+    result = create({'name': '时间窗测试一', 'category': '配乐', 'prompt': 'soft piano',
+                     'start_ms': 5000, 'end_ms': 9000,
+                     'anchor': {'segment_id': 's1', 'offset_ms': 0}})
+    clip = next(item for item in result['clips'] if item['name'] == '时间窗测试一')
+    assert (clip['start_ms'], clip['end_ms']) == (5000, 9000)
+    assert clip['anchor'] == {'segment_id': 's1', 'offset_ms': 0}
+
+    result = create({'name': '时间窗测试二', 'category': '环境底声', 'prompt': 'rain',
+                     'start_ms': 2000, 'duration_ms': 4000})
+    clip = next(item for item in result['clips'] if item['name'] == '时间窗测试二')
+    assert (clip['start_ms'], clip['end_ms']) == (2000, 6000)
+    assert clip['target_duration_ms'] == 4000
+
+    result = create({'name': '时间窗测试三', 'category': '后配音效', 'prompt': 'door',
+                     'clip': {'start_ms': 1000, 'end_ms': 3000,
+                              'anchor': '{"offset_ms": 1000}'}})
+    clip = next(item for item in result['clips'] if item['name'] == '时间窗测试三')
+    assert (clip['start_ms'], clip['end_ms']) == (1000, 3000)
+    assert clip['anchor'] == {'offset_ms': 1000}
 
 
 def test_source_documents_range_progress_and_invalidation(client):
@@ -163,11 +202,26 @@ def test_stage_review_package_quota_and_reuse(client):
 
     ok(client, 'PUT', '/documents/%s' % script['id'], {
         'revision': edited['revision'], 'content': '第一场再次修改。人物转身离开。'})
+    app.state.stage_reviews.reviewer = Reviewer([
+        {'segment': '第一场', 'location': '动作', 'severity': 'P0',
+         'problem': '范围缺失，整集只交了一场', 'fix': '补全整集'}])
     third = ok(client, 'POST', '/stage-reviews/submit', {
         'project_id': project['id'], 'episode_id': episode['id'],
         'stage': '写剧本', 'document_id': script['id']})
-    assert third['status'] == 'bypass' and third['bypass'] == 'attempts_limit'
-    assert '不是审核通过' in third['reason']
+    app.state.stage_reviews.run(third['id'])
+    assert ok(client, 'GET', '/stage-reviews/%s' % third['id'])['status'] == 'failed'
+
+    script_now = ok(client, 'GET', '/documents/%s' % script['id'])
+    ok(client, 'PUT', '/documents/%s' % script['id'], {
+        'revision': script_now['revision'], 'content': '第一场第四次修改。人物转身离开。'})
+    fourth = ok(client, 'POST', '/stage-reviews/submit', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'stage': '写剧本', 'document_id': script['id']})
+    app.state.stage_reviews.run(fourth['id'])
+    detail = ok(client, 'GET', '/stage-reviews/%s' % fourth['id'])
+    assert detail['status'] == 'bypass' and detail['bypass'] == 'attempts_limit'
+    assert '不是审核通过' in detail['reason']
+    assert detail['issues']
 
 
 def test_stage_review_only_includes_stage_rules(client):
@@ -248,6 +302,8 @@ def test_stage_review_three_p2_fails(client):
          'problem': '轻微问题二', 'fix': '微调二'},
         {'segment': '第一场', 'location': '空间', 'severity': 'P2',
          'problem': '轻微问题三', 'fix': '微调三'},
+        {'segment': '第一场', 'location': '节奏', 'severity': 'P2',
+         'problem': '轻微问题四', 'fix': '微调四'},
     ])
     submitted = ok(client, 'POST', '/stage-reviews/submit', {
         'project_id': project['id'], 'episode_id': episode['id'],
@@ -255,18 +311,19 @@ def test_stage_review_three_p2_fails(client):
     client.app.state.stage_reviews.run(submitted['id'])
     detail = ok(client, 'GET', '/stage-reviews/%s' % submitted['id'])
     assert detail['status'] == 'failed'
-    assert len(detail['issues']) == 3
+    assert len(detail['issues']) == 4
 
 
 def test_stage_review_capacity_and_missing_upstream(client):
     project, episode = _review_model(client)
-    # 把审核容量压到很小，资料包必须本地阻断且不创建记录。
+    # 输出预留跟随模型档案；把档案容量压到很小，资料包必须本地阻断且不创建记录。
     bindings = client.get('/api/llm/bindings').json()['data']
     review = next(item for item in bindings if item['scene'] == 'review')
+    client.put('/api/llm/models/%s' % review['model_id'], json={
+        'context_tokens': 1000, 'max_output_tokens': 900})
     client.put('/api/llm/bindings/review', json={
         'service_id': review['service_id'], 'model_id': review['model_id'],
-        'params': {'timeout_seconds': 60, 'max_output_tokens': 900,
-                   'context_tokens': 1000}})
+        'params': {'timeout_seconds': 60}})
     script = ok(client, 'POST', '/documents', {
         'project_id': project['id'], 'episode_id': episode['id'], 'type': 'script',
         'title': '长剧本', 'draft': '正文' * 3000})
@@ -283,11 +340,12 @@ def test_stage_review_capacity_and_missing_upstream(client):
     response = failed(client, 'POST', '/stage-reviews/prepare', {
         'project_id': project['id'], 'episode_id': episode['id'],
         'stage': '导演设计', 'document_id': director['id']})
-    # 容量检查发生在组包后；先把容量恢复正常，才能看到缺失上游。
+    # 容量检查发生在组包后；先把模型档案容量恢复，才能看到缺失上游。
+    client.put('/api/llm/models/%s' % review['model_id'], json={
+        'context_tokens': 100000, 'max_output_tokens': 8000})
     client.put('/api/llm/bindings/review', json={
         'service_id': review['service_id'], 'model_id': review['model_id'],
-        'params': {'timeout_seconds': 60, 'max_output_tokens': 8000,
-                   'context_tokens': 100000}})
+        'params': {'timeout_seconds': 60}})
     with client.service.db.transaction() as db:
         row = db.get(Entity, script['id'])
         client.service.db.change(row, {**row.data}, 'archived')
@@ -459,3 +517,113 @@ def test_sound_plan_overlap_validation_and_generation_preview(client):
     stale = ok(client, 'GET', '/episodes/%s/sound-plan' % episode['id'])
     assert stale['timeline_stale'] is True
     assert stale['issues']['blocking'] is True
+
+
+def test_sound_generation_queue_and_candidate_apply(client):
+    project, episode = project_episode(client)
+    # 测试环境默认关闭 ComfyUI；这里只验证入队与状态，不启动后台派发。
+    client.app.state.drama_queue.config['enabled'] = True
+    plan = ok(client, 'POST', '/episodes/%s/sound-plan/clips' % episode['id'], {
+        'category': '配乐', 'name': '主题音乐', 'start_ms': 1000, 'end_ms': 41000,
+        'prompt': '缓慢低弦乐，逐渐加入钢琴'})
+    clip = plan['clips'][0]
+    assert plan['generation']['connected'] is False
+
+    # 没登记音频工作流时直接拒绝，不创建任务。
+    response = failed(client, 'POST', '/episodes/%s/sound-plan/clips/%s/generate'
+                      % (episode['id'], clip['id']), {})
+    assert response['error']['code'] == 'AUDIO_WORKFLOW_MISSING'
+    assert ok(client, 'GET', '/queue')['queued'] == []
+
+    workflow = ok(client, 'POST', '/audio-workflows', {
+        'name': '纯音乐测试', 'workflow': {'source_path': 'fake-workflow.json'}})
+    assert workflow['name'] == '纯音乐测试'
+    plan = ok(client, 'GET', '/episodes/%s/sound-plan' % episode['id'])
+    assert plan['generation']['connected'] is True
+    assert plan['generation']['max_seconds'] == 150.0
+
+    preview = ok(client, 'POST', '/episodes/%s/sound-plan/generation-preview'
+                 % episode['id'], {'clip_ids': [clip['id']]})
+    assert preview['connected'] is True and preview['items'][0]['eligible'] is True
+
+    job = ok(client, 'POST', '/episodes/%s/sound-plan/clips/%s/generate'
+             % (episode['id'], clip['id']), {})
+    assert job['kind'] == 'sound' and job['clip_id'] == clip['id']
+    assert job['target_duration_ms'] == 40000 and job['seconds'] == 40.0
+    snapshot = ok(client, 'GET', '/queue')
+    sound_group = next(item for item in snapshot['groups'] if item['kind'] == 'sound')
+    assert sound_group['count'] == 1 and sound_group['job_ids'] == [job['id']]
+    plan = ok(client, 'GET', '/episodes/%s/sound-plan' % episode['id'])
+    assert plan['clips'][0]['generation_status'] == 'queued'
+
+    # 重复提交同一片段被拒绝。
+    response = failed(client, 'POST', '/episodes/%s/sound-plan/clips/%s/generate'
+                      % (episode['id'], clip['id']), {})
+    assert response['error']['code'] == 'DUPLICATE_JOB'
+
+    # 超过 150 秒的声音片段不能提交。
+    long_plan = ok(client, 'POST', '/episodes/%s/sound-plan/clips' % episode['id'], {
+        'category': '环境底声', 'name': '超长底声', 'start_ms': 0, 'end_ms': 160000,
+        'prompt': '持续低频环境声'})
+    long_clip = next(item for item in long_plan['clips'] if item['name'] == '超长底声')
+    response = failed(client, 'POST', '/episodes/%s/sound-plan/clips/%s/generate'
+                      % (episode['id'], long_clip['id']), {})
+    assert response['error']['code'] == 'SOUND_TOO_LONG'
+
+    # 候选音频先保存，确认采用后才成为已采用音频。
+    with client.service.db.transaction() as db:
+        row = db.get(Entity, 'sound-' + episode['id'])
+        data = copy.deepcopy(row.data)
+        target = next(item for item in data['clips'] if item['id'] == clip['id'])
+        target.update({'candidate_media_key': 'objects/candidate.flac',
+                       'candidate_mime': 'audio/flac', 'candidate_size': 1024,
+                       'candidate_filename': 'woai_00001_.flac',
+                       'candidate_duration_ms': 40100,
+                       'generation_status': 'generated'})
+        client.service.db.change(row, data, 'active')
+    applied = ok(client, 'POST', '/episodes/%s/sound-plan/clips/%s/apply'
+                 % (episode['id'], clip['id']))
+    adopted = next(item for item in applied['clips'] if item['id'] == clip['id'])
+    assert adopted['generation_status'] == 'adopted'
+    assert adopted['adopted_media_key'] == 'objects/candidate.flac'
+    assert adopted['adopted_duration_ms'] == 40100
+    assert adopted['candidate_media_key'] == 'objects/candidate.flac'
+
+
+def test_mcp_sound_generation_actions_route_independently(client):
+    project, episode = project_episode(client)
+    client.app.state.drama_queue.config['enabled'] = True
+    ok(client, 'POST', '/audio-workflows', {
+        'name': '音频工作流', 'workflow': {'source_path': 'audio.json'}})
+    created = mcp(client, 'write', {
+        'action': 'create_sound_clip', 'episode_id': episode['id'],
+        'category': '环境底声', 'name': '夜雨', 'start_ms': 0, 'end_ms': 5000,
+        'prompt': '窗外持续夜雨'})
+    assert created['ok'], created
+    clip = created['data']['clips'][0]
+
+    submitted = mcp(client, 'write', {
+        'action': 'submit_sound_generation', 'episode_id': episode['id'],
+        'clip_id': clip['id']})
+    assert submitted['ok'], submitted
+    assert submitted['data']['kind'] == 'sound' and submitted['data']['seconds'] == 5.0
+    cancelled = mcp(client, 'write', {
+        'action': 'cancel_sound_generation', 'episode_id': episode['id'],
+        'clip_id': clip['id']})
+    assert cancelled['ok'] and cancelled['data']['status'] == 'cancelled'
+
+    with client.service.db.transaction() as db:
+        row = db.get(Entity, 'sound-' + episode['id'])
+        data = copy.deepcopy(row.data)
+        target = next(item for item in data['clips'] if item['id'] == clip['id'])
+        target.update({'candidate_media_key': 'objects/mcp.flac',
+                       'candidate_mime': 'audio/flac',
+                       'candidate_duration_ms': 5100})
+        client.service.db.change(row, data, 'active')
+    applied = mcp(client, 'write', {
+        'action': 'apply_sound_candidate', 'episode_id': episode['id'],
+        'clip_id': clip['id']})
+    assert applied['ok'], applied
+    adopted = next(item for item in applied['data']['clips'] if item['id'] == clip['id'])
+    assert adopted['generation_status'] == 'adopted'
+    assert adopted['adopted_media_key'] == 'objects/mcp.flac'

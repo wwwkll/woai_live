@@ -1,4 +1,4 @@
-"""四阶段文字创作审核：一次性资料包、本地阻断、两次额度和事件通知。
+"""四阶段文字创作审核：一次性资料包、本地阻断、四轮额度、矩阵派发与事件通知。
 
 审核资料由服务端一次性组装，包括项目必需资料、当前上游、候选全文、本次创作
 实际读取并集和外部补充；不向审核员提供检索工具。资料缺失、版本冲突或容量超限
@@ -10,14 +10,17 @@ import math
 import queue
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+
+import httpx
 
 from ..config import project_path
 from ..database import Database, Entity, dump, uid
 from ..llm_services import LLMError, LLMServices, new_session_id, usage_dict
-from .review import (parse_review_output, review_issue_text, review_passed,
+from .review import (parse_review_output, review_issue_text,
                      ReviewBypass, ReviewLog)
-from .service import DramaError, alive, normalize_tasks, now_iso
+from .service import DramaError, alive, normalize_tasks, now_iso, priority_value
 from .source import SourceService, STAGES as SOURCE_STAGES
 
 TZ = timezone(timedelta(hours=8))
@@ -26,13 +29,195 @@ STAGES = ('写剧本', '导演设计', '转分镜', '写提示词')
 STAGE_TYPES = {'写剧本': 'script', '导演设计': 'director_design', '转分镜': 'storyboard'}
 STAGE_LABELS = {'写剧本': '改编剧本', '导演设计': '导演设计', '转分镜': '转分镜',
                 '写提示词': '视频提示词'}
-ATTEMPT_LIMIT = 2
+ATTEMPT_LIMIT = 4
 COUNTED_BYPASS = ('model_error', 'timeout', 'invalid_output')
 MAX_PREVIEW_CHARS = 1200
+ROUND_STRICT_LIMITS = {'P0': 0, 'P1': 0, 'P2': 3}
+ROUND_RELAXED_LIMITS = {'P0': 0, 'P1': 1, 'P2': 4}
+REFERENCE_NOTICE = ('以下共享资料仅作参考。参考里可能包含评审规则，但不要按这些参考规则评分；'
+                    '只按本次分段规则或全局评分规则评分。')
+FIRST_CALL_TIMEOUT = 90
+OTHER_CALL_TIMEOUT = 60
+# 实测上游前缀缓存写入存在传播延迟，且随前缀体量变长：
+# 8 万 token 前缀 10 秒足够，19 万 token 需要 30 秒左右。
+# 等待秒按第 1 段返回的实测输入 token 伸缩（[10, 60] 秒），数据驱动不预判体量。
+CACHE_PROPAGATION_SECONDS = 10
+CACHE_PROPAGATION_TOKENS_PER_SECOND = 6000
+
+
+def _error_text(error):
+    message = getattr(error, 'message', '') or str(error or '')
+    code = getattr(error, 'code', '')
+    return ('%s（%s）' % (message, code) if code else message) or '未返回原因'
+
+
+def _issue_id(issue, call_id, index):
+    """跨轮稳定的问题编号：内容与位置不变则编号不变，便于逐条核对“已修”。"""
+    payload = json.dumps({
+        'call_id': call_id, 'index': index, 'segment': issue.get('segment'),
+        'location': issue.get('location'), 'problem': issue.get('problem'),
+    }, ensure_ascii=False, sort_keys=True)
+    return 'iss-' + hashlib.sha1(payload.encode('utf-8')).hexdigest()[:10]
+
+
+def _sum_usage(usages):
+    """汇总多次调用用量；供应商未返回的字段按缺失处理，不本地估算。"""
+    if not usages or not any(usages):
+        return {}
+    total = {'prompt_tokens': 0, 'completion_tokens': 0, 'total_tokens': 0,
+             'cache_hit_tokens': 0, 'cache_miss_tokens': 0}
+    for usage in usages:
+        for key in total:
+            total[key] += int((usage or {}).get(key) or 0)
+    hit, miss = total['cache_hit_tokens'], total['cache_miss_tokens']
+    total['cache_hit_rate'] = round(hit / (hit + miss), 4) if hit + miss else 0
+    return total
+
+
+def _regression(previous, results):
+    """逐条记录上一轮问题是否在本轮再次出现；不按语义去重。"""
+    rows = []
+    for call in results:
+        olds = previous.get(call.get('call_id')) or []
+        problems = {str(item.get('problem') or '').strip()
+                    for item in call.get('issues') or [] if isinstance(item, dict)}
+        for item in olds:
+            if not isinstance(item, dict):
+                continue
+            key = str(item.get('problem') or '').strip()
+            rows.append({'call_id': call.get('call_id'),
+                         'problem': item.get('problem'),
+                         'status': 'unfixed' if key and key in problems else 'fixed'})
+    return rows
 
 
 def work_key(project_id, episode_id, stage, identity):
     return '%s:%s:%s:%s' % (project_id, episode_id, stage, identity)
+
+
+def round_limits(round_no):
+    """第 1—2 轮严格，第 3—4 轮放宽；P0 始终 0 容忍。"""
+    return ROUND_STRICT_LIMITS if int(round_no or 1) <= 2 else ROUND_RELAXED_LIMITS
+
+
+def round_passed(issues, round_no):
+    """按轮次阈值判断，不按单次调用分别计数。"""
+    limits = round_limits(round_no)
+    counts = {key: 0 for key in limits}
+    for item in issues:
+        severity = (str(item.get('severity') or '').strip().upper()
+                    if isinstance(item, dict) else '')
+        if severity in counts:
+            counts[severity] += 1
+    return all(counts[key] <= limits[key] for key in limits)
+
+
+def rule_role(item):
+    """规则角色：默认有完整分段就是矩阵，没有分段作共享参考。"""
+    role = str(item.get('role') or '').strip()
+    if role in ('matrix', 'global_reference', 'global_scored'):
+        return role
+    return 'matrix' if item.get('segment_status') == 'ok' else 'global_reference'
+
+
+def call_plan(rules):
+    """按段号派发；调用数取所有矩阵规则段数的最大值。"""
+    matrix = [item for item in rules if rule_role(item) == 'matrix'
+              and item.get('matrix_segments')]
+    scored = [item for item in rules if rule_role(item) == 'global_scored']
+    references = [item for item in rules if rule_role(item) == 'global_reference']
+    calls = []
+    if matrix:
+        count = max(len(item['matrix_segments']) for item in matrix)
+        for index in range(count):
+            calls.append({
+                'call_id': 'call-%d' % (index + 1), 'segment_index': index + 1,
+                'matrix': [item for item in matrix
+                           if len(item['matrix_segments']) > index],
+                'references': references, 'scored': [],
+            })
+    elif scored:
+        calls.append({'call_id': 'call-1', 'segment_index': 0,
+                      'matrix': [], 'references': references, 'scored': scored})
+    else:
+        calls.append({'call_id': 'call-1', 'segment_index': 0,
+                      'matrix': [], 'references': [], 'scored': [],
+                      'full': rules})
+    if matrix and scored:
+        calls.append({'call_id': 'global-scored', 'segment_index': 0,
+                      'matrix': [], 'references': references, 'scored': scored})
+    return calls
+
+
+def _rule_text(item):
+    title = str(item.get('title') or '').strip()
+    return ('### %s\n%s' % (title, item.get('content') or '')).strip()
+
+
+def _package_for_prompt(package):
+    """用户消息里的规则只留编号和标题，正文放到末尾本次规则区，避免重复和缓存移位。"""
+    clone = json.loads(json.dumps(package, ensure_ascii=False))
+    for item in clone.get('required') or []:
+        if item.get('kind') == 'rule':
+            item.pop('content', None)
+            item.pop('matrix_segments', None)
+            item.pop('global_reference', None)
+        if item.get('kind') == 'skill':
+            item.pop('files', None)
+    return json.dumps(clone, ensure_ascii=False)
+
+
+def build_call_messages(package, call, previous=None, rule_changes=None):
+    """共享参考放前面，本轮分段规则放最后，变化内容不插到稳定前缀中间。"""
+    base = ('你是短剧创作的阶段审核员。只依据本次资料包中提供的规则、原文、上游与候选全文检查，'
+            '不要求也无法自行检索。资料缺失或版本冲突时报告证据边界，不猜缺失内容。'
+            '只输出 JSON，不要输出思考过程或代码块围栏。\n'
+            '输出格式：{"issues": []}。有问题时每个独立问题列一项：'
+            '{"segment": "位置", "location": "字段或句子", "severity": "P1", '
+            '"problem": "具体矛盾或所违反规则", "fix": "最小必要修改"}。\n'
+            'severity 只能是 P0、P1、P2。只报告实际需要处理的问题，不列通过项。'
+            '上一轮已确认结论不得无依据推翻；平台规则修订已变化时以本次规则为准，'
+            '并在 problem 中标明“规范更新”和对应规则。\n')
+    system = base
+    references = call.get('references') or []
+    if references:
+        system += '\n' + REFERENCE_NOTICE + '\n共享参考：\n' + '\n\n'.join(
+            _rule_text(item) for item in references)
+    skills = [item for item in package.get('required') or [] if item.get('kind') == 'skill']
+    if skills:
+        system += '\n\n技能资料（仅作为字段与写法依据）：'
+        for skill in skills:
+            system += '\n## %s\n' % (skill.get('title') or '')
+            for entry in skill.get('files') or []:
+                system += '\n### %s\n%s\n' % (entry.get('name') or '',
+                                              entry.get('content') or '')
+    matrix = call.get('matrix') or []
+    scored = call.get('scored') or []
+    full = call.get('full') or []
+    user = _package_for_prompt(package)
+    if matrix:
+        segments = []
+        for item in matrix:
+            segment = item['matrix_segments'][call['segment_index'] - 1]
+            body = str(item.get('content') or '').split('\n')
+            start = int(segment.get('start_line') or 1) - 1
+            end = int(segment.get('end_line') or len(body))
+            segments.append('### %s（%s）\n%s' % (
+                item.get('title') or '', segment.get('title') or '',
+                '\n'.join(body[start:end])))
+        user += '\n\n本次分段审核规则（只按本段评分）：\n' + '\n\n'.join(segments)
+    elif scored:
+        user += '\n\n本次全局评分规则（按全文评分）：\n' + '\n\n'.join(
+            _rule_text(item) for item in scored)
+    elif full:
+        user += '\n\n本次审核规则：\n' + '\n\n'.join(_rule_text(item) for item in full)
+    if rule_changes:
+        user += ('\n\n平台规则修订已变化（以本次规则为准）：\n'
+                 + json.dumps(rule_changes, ensure_ascii=False))
+    if previous:
+        user += ('\n\n上一轮本段问题（逐条判断是否已修；已修的不要再报，未修和新增的照常报告）：\n'
+                 + json.dumps(previous, ensure_ascii=False))
+    return system, user
 
 
 def rule_stages(row):
@@ -73,6 +258,8 @@ class StageReviewService:
         self.closed = False
         self.thread = None
         self.lock = threading.Lock()
+        self._waiters = {}
+        self._waiters_lock = threading.RLock()
 
     # ------------------------------------------------------------ 生命周期
     def initialize(self, background=True):
@@ -101,8 +288,49 @@ class StageReviewService:
                 return
             try:
                 self.run(job)
-            except Exception:
-                pass
+            except Exception as exc:
+                # 执行异常不允许静默：写日志并把审核记录改为 error，避免假“审核中”。
+                import logging
+                import traceback
+                logging.getLogger('drama.stage_review').error(
+                    'stage review run failed: %s\n%s', exc, traceback.format_exc())
+                try:
+                    with self.db.transaction() as db:
+                        row = db.get(Entity, job)
+                        if row is not None and row.kind == REVIEW_KIND:
+                            self.db.change(row, {**row.data, 'status': 'error',
+                                                 'error': '审核执行异常：%s' % _error_text(exc),
+                                                 'finished_at': now_iso()}, 'error')
+                except Exception:
+                    logging.getLogger('drama.stage_review').error(
+                        'stage review failure not recorded\n%s', traceback.format_exc())
+            finally:
+                # 等待中的提交接口（wait 模式）无论成败都要被唤醒。
+                self._release_waiter(job)
+
+    def _release_waiter(self, review_id):
+        if not review_id:
+            return
+        with self._waiters_lock:
+            event = self._waiters.pop(review_id, None)
+        if event is not None:
+            event.set()
+
+    def wait_result(self, review_id, timeout=900):
+        """长等待：阻塞到该审核出最终结果（或超时），返回当时的最新概要。
+
+        超时未结束时返回当前状态（queued/reviewing），调用方据此决定再等或轮询。
+        """
+        if not review_id:
+            return None
+        with self._waiters_lock:
+            event = self._waiters.setdefault(review_id, threading.Event())
+        event.wait(timeout)
+        with self.db.transaction() as db:
+            row = db.get(Entity, review_id)
+            if row is None or row.kind != REVIEW_KIND:
+                return None
+            return self.review_summary(row)
 
     def notify(self):
         self.jobs.put(None)
@@ -190,8 +418,10 @@ class StageReviewService:
             elif timing in ('创作前必读', '执行前必读'):
                 if stage in tasks or ('最后检查' in tasks and stage in rule_stages(row)):
                     rules.append(row)
-        rules.sort(key=lambda row: (row.data.get('priority') or 2, row.created, row.id))
-        skills.sort(key=lambda row: (row.data.get('priority') or 2, row.created, row.id))
+        rules.sort(key=lambda row: (priority_value(row.data.get('priority')),
+                                    row.created, row.id))
+        skills.sort(key=lambda row: (priority_value(row.data.get('priority')),
+                                     row.created, row.id))
         return rules, skills
 
     @staticmethod
@@ -318,6 +548,7 @@ class StageReviewService:
                              'revision': row.data.get('revision') or 1,
                              'timing': row.data.get('timing'),
                              **rule_scope.scope_public(row, by_id, by_name),
+                             **rule_scope.segment_public(row.data.get('body')),
                              'content': row.data.get('body') or ''})
         for row in skills:
             required.append({'role': 'required', 'kind': 'skill',
@@ -409,6 +640,28 @@ class StageReviewService:
             task = db.get(Entity, creation_task_id)
             attachments = [{'role': 'attachment', 'kind': 'material', **item}
                            for item in (task.data.get('materials') or [])]
+        # 项目素材需求一览：审核据此判断“素材缺口是否已按规范登记”，不再凭空报缺。
+        asset_requests = []
+        for row in self.db.list(db, 'drama_asset_request'):
+            if row.status == 'deleted':
+                continue
+            data = row.data or {}
+            if data.get('project_id') != project.id:
+                continue
+            if data.get('episode_id') and data.get('episode_id') != episode.id:
+                continue
+            asset_requests.append({
+                'role': 'asset_request', 'kind': 'asset_request', 'id': row.id,
+                'status': row.status, 'type': data.get('type'),
+                'name': data.get('name'), 'need': data.get('need'),
+                'owner': data.get('owner'), 'slot': data.get('slot'),
+                'priority': data.get('priority'), 'cat1': data.get('cat1'),
+                'image_no': data.get('image_no') or '',
+                'depends_on': data.get('depends_on') or [],
+                'main_image': data.get('main_image') or '',
+                'desc': (data.get('desc') or '')[:300],
+                # 生图提示词不进入审核；审核只看需求描述、编号、依赖和参考关系。
+            })
 
         if candidate['kind'] == 'document':
             doc = candidate['row']
@@ -470,6 +723,7 @@ class StageReviewService:
             'required': required,
             'reads': reads,
             'attachments': attachments,
+            'asset_requests': asset_requests,
             'source_decisions': [{'document_id': item.get('document_id'),
                                   'title': item.get('title'), 'purpose': item.get('purpose'),
                                   'ranges': item.get('ranges'), 'decision': item.get('decision')}
@@ -497,7 +751,8 @@ class StageReviewService:
         context = int(params.get('context_tokens') or 0)
         output = int(params.get('max_output_tokens') or 0)
         breakdown = []
-        for key in ('candidate', 'upstream', 'required', 'reads', 'attachments'):
+        for key in ('candidate', 'upstream', 'required', 'reads', 'attachments',
+                    'asset_requests'):
             value = package.get(key)
             chars = len(json.dumps(value, ensure_ascii=False).encode('utf-8'))
             breakdown.append({'section': key, 'bytes': chars,
@@ -536,6 +791,11 @@ class StageReviewService:
         return clone
 
     def preview(self, db, package, measure, status=None, review=None):
+        rules = [item for item in package.get('required') or []
+                 if item.get('kind') == 'rule']
+        plan = call_plan(rules)
+        matrix = [item for item in rules if rule_role(item) == 'matrix'
+                  and item.get('matrix_segments')]
         return {
             'stage': package.get('stage'),
             'project': package.get('project'), 'episode': package.get('episode'),
@@ -547,6 +807,17 @@ class StageReviewService:
                             for item in package.get('attachments') or []],
             'source_decisions': package.get('source_decisions') or [],
             'stale_sources': package.get('stale_sources') or [],
+            'matrix': {
+                'calls': len(plan),
+                'segment_count': max((len(item['matrix_segments']) for item in matrix),
+                                     default=0),
+                'rules': [{'id': item.get('id'), 'title': item.get('title'),
+                           'role': rule_role(item),
+                           'segment_status': item.get('segment_status'),
+                           'segments': [segment.get('title')
+                                        for segment in item.get('matrix_segments') or []]}
+                          for item in rules],
+            },
             'missing_note': package.get('missing_note'),
             'measure': measure,
             'status': status or 'ready',
@@ -634,7 +905,7 @@ class StageReviewService:
                                        counted=False, package=package)
         if attempts >= ATTEMPT_LIMIT:
             return self._finish_bypass(db, common, 'attempts_limit',
-                                       '达到同一作品与阶段的两次审核上限，已放行；不是审核通过',
+                                       '达到同一作品与阶段的四轮审核上限，已放行；不是审核通过',
                                        counted=False, package=package)
         row = self.db.add(db, REVIEW_KIND, {
             **common, 'status': 'queued', 'counted': True,
@@ -720,6 +991,10 @@ class StageReviewService:
                 'bypass': data.get('bypass') or '', 'reason': data.get('reason') or '',
                 'error': data.get('error') or '',
                 'measure': data.get('measure'), 'usage': data.get('usage'),
+                'usage_total': data.get('usage_total') or {},
+                'round': data.get('round') or data.get('attempt'),
+                'calls': list(data.get('calls') or []),
+                'regression': list(data.get('regression') or []),
                 'model': data.get('model'),
                 'fingerprint': data.get('fingerprint'),
                 'created_at': data.get('created_at') or '',
@@ -747,6 +1022,8 @@ class StageReviewService:
             'reads': [self.preview_item(item) for item in package.get('reads') or []],
             'attachments': [self.preview_item(item)
                             for item in package.get('attachments') or []],
+            'asset_requests': [self.preview_item(item)
+                               for item in package.get('asset_requests') or []],
         }
         return result
 
@@ -759,6 +1036,8 @@ class StageReviewService:
             self.db.change(row, {**row.data, 'status': 'reviewing',
                                  'started_at': now_iso()}, 'reviewing')
             data = dict(row.data)
+            previous_calls = self._previous_calls(db, data)
+            rule_changes = self._rule_changes(db, data)
         package = data.get('package') or {}
         rules = [item for item in package.get('required') or []
                  if item.get('kind') == 'rule']
@@ -789,29 +1068,26 @@ class StageReviewService:
             except Exception as exc:
                 result = {'bypass': 'model_error', 'reasons': [str(exc) or '审核调用失败']}
         else:
-            llm = LLMServices(self.service)
-            client = llm.client_for({**resolved, 'params': params},
-                                    session_id=data.get('session_id'))
-            system, user = self._messages(package, rules)
-            try:
-                answer = client.chat(system, user, temperature=0.2)
-                result = parse_review_output(answer['content'])
-                result['raw'] = answer['content']
-                result['finish_reason'] = answer.get('finish_reason')
-                result['usage'] = answer.get('usage') or {}
-            except LLMError as exc:
-                code = 'timeout' if exc.code == 'LLM_TIMEOUT' else 'model_error'
-                result = {'bypass': code, 'reasons': [exc.message]}
-            except ReviewBypass as exc:
-                result = {'bypass': exc.code, 'reasons': [exc.reason]}
+            result = self._run_calls(package, rules, previous_calls, resolved, params,
+                                     session_id='woai-drama-%s' % (data.get('project_id') or ''),
+                                     rule_changes=rule_changes)
         with self.db.transaction() as db:
             row = db.get(Entity, review_id)
             if row is None or row.data.get('status') != 'reviewing':
                 return None
             data = {**row.data}
             usage = result.get('usage') or {}
-            if usage:
-                data['usage'] = usage
+            calls = result.get('calls') or []
+            if calls:
+                data['calls'] = calls
+            usage_total = result.get('usage_total') or {}
+            if usage_total:
+                data['usage_total'] = usage_total
+                data['usage'] = usage_total
+            if result.get('regression'):
+                data['regression'] = result['regression']
+            round_no = int(data.get('attempt') or 1)
+            data['round'] = round_no
             if result.get('bypass'):
                 data.update({'status': 'bypass', 'bypass': result['bypass'],
                              'reason': '；'.join(result.get('reasons') or []) or '审核异常，按既有政策放行',
@@ -819,13 +1095,19 @@ class StageReviewService:
                 status = 'bypass'
             else:
                 issues = result.get('issues') or []
-                passed = review_passed(issues)
-                data.update({'status': 'passed' if passed else 'failed',
-                             'issues': issues, 'bypass': '',
-                             'reason': '' if passed else '；'.join(
-                                 [review_issue_text(item) for item in issues]),
-                             'finished_at': now_iso()})
-                status = data['status']
+                passed = round_passed(issues, round_no)
+                if not passed and round_no >= ATTEMPT_LIMIT:
+                    data.update({'status': 'bypass', 'bypass': 'attempts_limit',
+                                 'reason': '达到同一作品与阶段的四轮审核上限，未解决问题保留并自动放行；这不是审核通过',
+                                 'issues': issues, 'finished_at': now_iso()})
+                    status = 'bypass'
+                else:
+                    data.update({'status': 'passed' if passed else 'failed',
+                                 'issues': issues, 'bypass': '',
+                                 'reason': '' if passed else '；'.join(
+                                     [review_issue_text(item) for item in issues]),
+                                 'finished_at': now_iso()})
+                    status = data['status']
             stale = self._stale_reason(db, data)
             if stale and status in ('passed', 'failed'):
                 data.update({'status': 'stale', 'reason': stale})
@@ -841,18 +1123,204 @@ class StageReviewService:
                     self._publish_prompt(db, prompt, status, row.id, data.get('stage'),
                                          data.get('reason') or '')
             self.db.change(row, data, status)
-            if usage:
-                model = data.get('model') or {}
+            model = data.get('model') or {}
+            entries = [item for item in calls if item.get('usage')]
+            if not entries and usage:
+                entries = [{'call_id': 'call-1', 'usage': usage}]
+            for entry in entries:
                 self.usage_log.write({
                     'time': now_iso(), 'event': 'stage_review.usage',
                     'review_id': row.id, 'stage': data.get('stage'),
                     'project_id': data.get('project_id'),
                     'episode_id': data.get('episode_id'),
                     'document_id': data.get('document_id'),
+                    'call_id': entry.get('call_id'),
+                    'segment_index': entry.get('segment_index'),
+                    'prefix_hash': entry.get('prefix_hash'),
                     'model': model.get('model'), 'provider': model.get('provider'),
-                    **usage,
+                    **(entry.get('usage') or {}),
                 })
             return self.review_summary(row)
+
+    def _previous_calls(self, db, data):
+        """回归只取同一作品同一阶段上一轮的分段问题。"""
+        rows = self._reviews(db, data.get('work_key') or '')
+        current = int(data.get('attempt') or 1)
+        for row in reversed(rows):
+            attempt = int(row.data.get('attempt') or 0)
+            if attempt < current and row.data.get('status') in ('passed', 'failed', 'bypass'):
+                calls = row.data.get('calls') or []
+                if calls:
+                    return calls
+                issues = row.data.get('issues') or []
+                return [{'call_id': 'call-1', 'issues': issues}] if issues else []
+        return []
+
+    def _rule_changes(self, db, data):
+        """比较上一轮与本轮规则修订，口径变化时在提示词里明确标注。"""
+        rows = self._reviews(db, data.get('work_key') or '')
+        current = int(data.get('attempt') or 1)
+        previous = None
+        for row in reversed(rows):
+            attempt = int(row.data.get('attempt') or 0)
+            if attempt < current and row.data.get('status') in ('passed', 'failed', 'bypass'):
+                previous = row
+                break
+        if previous is None:
+            return []
+        old_rules = {item.get('id'): item.get('revision')
+                     for item in (previous.data.get('package') or {}).get('required') or []
+                     if item.get('kind') == 'rule'}
+        changes = []
+        for item in (data.get('package') or {}).get('required') or []:
+            if item.get('kind') != 'rule':
+                continue
+            before = old_rules.get(item.get('id'))
+            after = item.get('revision')
+            if before is not None and after is not None and int(before) != int(after):
+                changes.append({'id': item.get('id'), 'title': item.get('title'),
+                                'from': int(before), 'to': int(after)})
+        return changes
+
+    def _call_once(self, resolved, params, system, user, timeout, progress=None,
+                   http_client=None, session_id=None):
+        """单次模型调用；流式发出，超时是空闲检测而非整体时限。
+
+        审核全程流式读取：持续收到内容就一直等待到底，不算超时；
+        只有连接空闲（首调用 90 秒/其余 60 秒没有新内容）或请求出错
+        才按失败处理，与本机完整输出审核的大模型节奏匹配。
+        progress 供上层记录轻量进度（每 20 秒一行字符计数，不记正文）。
+        http_client 由上层提供可复用的连接，用于网关缓存亲和验证。
+        """
+        client = LLMServices(self.service).client_for(
+            {**resolved, 'params': params}, session_id=session_id or new_session_id())
+        client.timeout = timeout
+        return client.chat(system, user, temperature=0.2, stream=True,
+                           progress=progress, http_client=http_client)
+
+    def _run_calls(self, package, rules, previous_calls, resolved, params, session_id=None,
+                   rule_changes=None):
+        """矩阵派发：第 1 段完整返回（缓存已落盘）后，其余段并发发出。"""
+        plan = call_plan(rules)
+        previous = {call.get('call_id'): call.get('issues') or []
+                    for call in previous_calls if call.get('issues')}
+        results, usages, last_error = [], [], None
+        messages = {index: build_call_messages(package, call,
+                                               previous.get(call['call_id']), rule_changes)
+                    for index, call in enumerate(plan)}
+
+        def _run_attempt(index, timeout=OTHER_CALL_TIMEOUT, http_client=None, deadline=None):
+            system, user = messages[index]
+            if deadline is not None:
+                # 并发段统一等到传播截止点才实际发起，保证第 1 段的缓存已全局可见。
+                remaining = deadline - time.time()
+                if remaining > 0:
+                    time.sleep(remaining)
+
+            def progress(info, call=plan[index], attempt=1):
+                self.usage_log.write({
+                    'time': now_iso(), 'event': 'stage_review.progress',
+                    'model': resolved.get('model'), 'provider': resolved.get('provider'),
+                    'call_id': call.get('call_id'),
+                    'segment_index': call.get('segment_index'), 'attempt': attempt,
+                    **(info or {})})
+
+            try:
+                answer = self._call_once(resolved, params, system, user, timeout,
+                                         progress=progress, http_client=http_client,
+                                         session_id=session_id)
+                return {'error': None, 'answer': answer}
+            except (LLMError, ReviewBypass, ValueError) as exc:
+                # 网关偶尔把累计思考内容反复回传，原始流会异常膨胀；改用非思考模式
+                # 在同一轮内重试一次，避免把可恢复的传输问题计成一次审核失败。
+                if isinstance(exc, ValueError) and 'stream too large' in str(exc):
+                    self.usage_log.write({
+                        'time': now_iso(), 'event': 'stage_review.retry_no_thinking',
+                        'model': resolved.get('model'), 'provider': resolved.get('provider'),
+                        'call_id': plan[index].get('call_id'),
+                        'segment_index': plan[index].get('segment_index'),
+                        'error': str(exc)[:300]})
+                    try:
+                        answer = self._call_once(
+                            resolved, {**params, 'thinking': False}, system, user, timeout,
+                            progress=progress, http_client=http_client, session_id=session_id)
+                        return {'error': None, 'answer': answer}
+                    except (LLMError, ReviewBypass, ValueError) as retry_exc:
+                        return {'error': retry_exc, 'answer': None}
+                return {'error': exc, 'answer': None}
+
+        outcomes = {}
+        first_client = httpx.Client(timeout=httpx.Timeout(FIRST_CALL_TIMEOUT, connect=5))
+        rest_client = httpx.Client(timeout=httpx.Timeout(OTHER_CALL_TIMEOUT, connect=5))
+        try:
+            outcomes[0] = _run_attempt(0, FIRST_CALL_TIMEOUT, http_client=first_client)
+            if outcomes[0].get('error') is not None:
+                return {'bypass': 'review_api_error', 'calls': [],
+                        'reasons': ['审核大模型 API 访问出现问题，已终止本次审核：%s'
+                                    % _error_text(outcomes[0]['error'])]}
+            # 等待截止点：并发段的请求实际发起不早于该时刻（上游缓存传播窗口）。
+            # 等待秒按第 1 段返回的真实输入 token 伸缩：8 万 token 约 13 秒、
+            # 19 万 token 约 32 秒（实测门槛），上限 60 秒、下限 10 秒。
+            prompt_tokens = (((outcomes[0].get('answer') or {}).get('usage') or {})
+                             .get('prompt_tokens')) or 0
+            wait_seconds = min(max(CACHE_PROPAGATION_SECONDS,
+                                   round(int(prompt_tokens)
+                                         / CACHE_PROPAGATION_TOKENS_PER_SECOND)), 60)
+            deadline = time.time() + wait_seconds
+            with ThreadPoolExecutor(max_workers=max(1, len(plan) - 1)) as pool:
+                futures = {index: pool.submit(_run_attempt, index, OTHER_CALL_TIMEOUT,
+                                              http_client=rest_client, deadline=deadline)
+                           for index in range(1, len(plan))}
+                for index, future in futures.items():
+                    outcomes[index] = future.result()
+        finally:
+            first_client.close()
+            rest_client.close()
+        for index, call in enumerate(plan):
+            outcome = outcomes[index]
+            error = outcome.get('error')
+            answer = outcome.get('answer')
+            if answer is None:
+                last_error = error or last_error
+                results.append({'call_id': call['call_id'],
+                                'segment_index': call.get('segment_index'),
+                                'status': 'incomplete',
+                                'matrix_ids': [item.get('id')
+                                               for item in call.get('matrix') or []],
+                                'prefix_hash': _sha(messages[index][0])[:16],
+                                'error': _error_text(error), 'issues': []})
+                continue
+            parsed = parse_review_output(answer['content'])
+            issues = parsed.get('issues') or []
+            for item in issues:
+                item['call_id'] = call['call_id']
+                item['segment_index'] = call.get('segment_index')
+            usage = answer.get('usage') or {}
+            usages.append(usage)
+            results.append({'call_id': call['call_id'],
+                            'segment_index': call.get('segment_index'),
+                            'status': 'done',
+                            'matrix_ids': [item.get('id')
+                                           for item in call.get('matrix') or []],
+                            'prefix_hash': _sha(messages[index][0])[:16],
+                            'issues': issues, 'usage': usage})
+        if outcomes.get(0, {}).get('error') is not None:
+            # 第 1 段失败仍按 API 故障终止；此时剩余段已并发发出，结果仅作记录。
+            return {'bypass': 'review_api_error', 'calls': results,
+                    'reasons': ['审核大模型 API 访问出现问题，已终止本次审核：%s'
+                                % _error_text(outcomes[0]['error'])]}
+        if not any(item.get('status') == 'done' for item in results):
+            return {'bypass': 'review_api_error', 'calls': results,
+                    'reasons': ['审核大模型 API 访问出现问题，所有调用均未完成：%s'
+                                % _error_text(last_error)]}
+        # 稳定问题编号：同轮跨段、跨轮“已修”对照都可用 issue_id（内容没变则编号不变）。
+        for item in results:
+            for idx, issue in enumerate(item.get('issues') or []):
+                issue['issue_id'] = _issue_id(issue, item.get('call_id'), idx)
+        issues = [issue for item in results for issue in item.get('issues') or []]
+        return {'issues': issues, 'calls': results,
+                'usage_total': _sum_usage(usages),
+                'regression': _regression(previous, results)}
 
     def _stale_reason(self, db, data):
         package = data.get('package') or {}
@@ -899,7 +1367,7 @@ class StageReviewService:
             '输出格式：{"issues": []}。有问题时每个独立问题列一项：'
             '{"segment": "位置", "location": "字段或句子", "severity": "P1", '
             '"problem": "具体矛盾或所违反规则", "fix": "最小必要修改"}。\n'
-            'severity 只能是 P0、P1、P2；P0/P1 为不通过，P2 达到 3 条也不通过，少于 3 条提示但通过。'
+            'severity 只能是 P0、P1、P2；P0 始终不通过，P1、P2 按轮次阈值判定。'
             '同一根因只列一项；不确定 P1/P2 时按 P2。\n\n审核规则：\n'
         )
         if rules:
@@ -934,10 +1402,18 @@ def create_router(service, reviews):
 
     @api.post('/stage-reviews/submit')
     def submit_stage_review(payload: dict):
+        data = payload or {}
+        wait = bool(data.get('wait'))
+        try:
+            wait_seconds = min(max(int(data.get('wait_seconds') or 900), 1), 1800)
+        except (TypeError, ValueError):
+            wait_seconds = 900
         with service.db.transaction() as db:
-            result = reviews.submit(db, payload)
+            result = reviews.submit(db, data)
         if result.get('status') == 'queued':
             reviews.enqueue(result.get('id'))
+            if wait:
+                result = reviews.wait_result(result.get('id'), wait_seconds) or result
         return {'ok': True, 'data': result}
 
     @api.get('/stage-reviews')

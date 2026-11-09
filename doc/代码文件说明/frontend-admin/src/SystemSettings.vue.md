@@ -13,8 +13,9 @@
 ## 入口与输入输出
 
 - 由 `App.vue` 以 `<SystemSettings :api="api" :tab="settingsTab" :avatars="avatars" :avatar-id="avatarId" />` 挂载，`tab` 通过 `@tab` 更新。
-- 五个分区：`services`（模型服务）、`prompts`（复用 `PromptManager`）、`runtime`（运行模式）、`mcp`（外部工具 MCP）、`storage`（存储与日志）。
-- 读取 `GET /api/model-services`、`GET /api/drama/mode`；保存模型服务调用 `PUT /api/model-services/{id}` 和 `/check`；切换模式调用 `PUT /api/drama/mode`。
+- 六个分区：`services`（模型服务）、`prompts`（复用 `PromptManager`）、`generation`（资源生成类型，v1.3 新增只读展示）、`runtime`（运行模式）、`mcp`（外部工具 MCP）、`storage`（存储与日志）。
+- 资源生成类型分区只读展示一采工作流、二采工作流、生图工作流和音频工作流；生图工作流注明包含文生图、图生图、参考生图三种模式，音频工作流服务配乐、环境底声和后配音效，不在本版提供配置。
+- 读取 `GET /api/model-services`、`GET /api/drama/mode`、`GET /api/drama/image-workflows`、`GET /api/drama/audio-workflows`；保存模型服务调用 `PUT /api/model-services/{id}` 和 `/check`；切换模式调用 `PUT /api/drama/mode`。
 
 ## 处理流程与依赖
 

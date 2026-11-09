@@ -456,12 +456,13 @@ def test_asset_request_can_be_project_level(client):
         'action': 'create_asset_request', 'project_id': project['id'],
         'slot': 'Picture 1', 'type': '人物参考',
         'cat1': '角色定妆', 'owner': role['name'],
-        'gen_prompt': '海边白衬衫男主半身正面，自然光',
+        'gen_prompt': '海边白衬衫男主半身正面，自然光', 'image_no': 'pic-m1',
         'need': '缺少男主海边定妆图', 'desc': '半身正面，白衬衫，自然光'})
     assert request['project_id'] == project['id'] and request['segment_ids'] == []
     assert request['parent'] == project['id']
     assert request['asset']['status'] == 'pending'
     assert request['gen_prompt'].startswith('海边白衬衫')
+    assert request['image_no'] == 'pic-m1'
     listed = ok(client, 'query', {'action': 'list', 'resource': 'asset_request',
                                   'project_id': project['id']})
     assert [item['id'] for item in listed] == [request['id']]
@@ -485,7 +486,7 @@ def test_asset_request_query_and_delete(client):
         'action': 'create_asset_request', 'rules_token': token,
         'project_id': project['id'], 'slot': 'Picture 1', 'type': '人物参考',
         'cat1': '角色定妆', 'owner': role['name'], 'gen_prompt': '测试定妆图',
-        'need': '缺定妆图', 'desc': '正面半身'})
+        'need': '缺定妆图', 'desc': '正面半身', 'image_no': 'pic-f'})
     pending = ok(client, 'query', {'action': 'list', 'resource': 'asset_request',
                                    'project_id': project['id'], 'status': 'pending'})
     assert [item['id'] for item in pending] == [request['id']]
@@ -535,13 +536,19 @@ def test_p0_role_refs_prompt_slots_and_request_update(client):
         'action': 'create_asset_request', 'project_id': project['id'],
         'slot': 'Picture 1', 'type': '人物参考', 'cat1': '角色定妆',
         'owner': role['name'], 'name': '旧名称', 'need': '缺图', 'desc': '旧说明',
-        'gen_prompt': '旧提示词'})
+        'gen_prompt': '旧提示词', 'image_no': 'pic-old'})
     changed = ok(client, 'write', {
         'action': 'update_asset_request', 'request_id': request['id'],
         'version': request['version'], 'gen_prompt': '新提示词', 'desc': '新说明',
         'priority': 'suggested', 'slot': 'Picture 2'})
     assert changed['gen_prompt'] == '新提示词' and changed['desc'] == '新说明'
     assert changed['priority'] == 'suggested' and changed['slot'] == 'Picture 2'
+    changed = ok(client, 'write', {
+        'action': 'update_asset_request', 'request_id': request['id'],
+        'version': changed['version'], 'image_no': 'pic-old2',
+        'depends_on': [{'image_no': 'pic-old', 'relation': '母版重绘'}]})
+    assert changed['image_no'] == 'pic-old2'
+    assert changed['depends_on'][0]['image_no'] == 'pic-old'
     listed = ok(client, 'query', {'action': 'list', 'resource': 'asset_request',
                                   'project_id': project['id']})
     assert listed[0]['asset']['gen_prompt'] == '新提示词'
@@ -549,7 +556,8 @@ def test_p0_role_refs_prompt_slots_and_request_update(client):
     bad = call(client, 'write', {
         'action': 'create_asset_request', 'project_id': project['id'],
         'slot': 'Picture 9', 'type': '人物参考', 'cat1': '角色定妆',
-        'owner': role['name'], 'need': '缺图', 'desc': '缺图', 'gen_prompt': '测试'})
+        'owner': role['name'], 'need': '缺图', 'desc': '缺图', 'gen_prompt': '测试',
+        'image_no': 'pic-x'})
     assert bad['error']['code'] == 'INVALID_ARGUMENT'
     assert 'unknown slot' in bad['error']['message'] and 'Picture 1–4' in bad['error']['message']
 
@@ -582,10 +590,12 @@ def test_p1_batch_document_body_audio_slot_and_replace(client, tmp_path):
     assert ok(client, 'query', {'action': 'detail', 'resource': 'document',
                                 'document_id': document['id']})['draft'] == '# 男主\n\n海边青年'
 
+    narrator = ok(client, 'write', {'action': 'create_role', 'project_id': project['id'],
+                                    'name': '旁白', 'desc': '声音测试'})
     audio = ok(client, 'write', {
         'action': 'create_asset_request', 'project_id': project['id'],
-        'slot': 'Audio 9', 'type': '声音', 'cat1': '其他声音',
-        'need': '缺蝉鸣', 'desc': '夏夜蝉鸣'})
+        'slot': 'Audio 9', 'type': '声音', 'cat1': '配音', 'owner': narrator['name'],
+        'need': '缺旁白', 'desc': '夏夜旁白', 'image_no': 'snd-c'})
     assert audio['slot'] == 'Audio 9'
     summary = ok(client, 'query', {
         'action': 'list', 'resource': 'asset_request', 'project_id': project['id'],
@@ -597,7 +607,7 @@ def test_p1_batch_document_body_audio_slot_and_replace(client, tmp_path):
     request = ok(client, 'write', {
         'action': 'create_asset_request', 'project_id': project['id'],
         'slot': 'Picture 1', 'type': '人物参考', 'cat1': '角色定妆', 'owner': '男主',
-        'need': '缺定妆', 'desc': '正面', 'gen_prompt': '正面定妆'})
+        'need': '缺定妆', 'desc': '正面', 'gen_prompt': '正面定妆', 'image_no': 'pic-up'})
     ok(client, 'write', {'action': 'edit_role', 'role_id': role['id'],
                          'version': role['version'], 'ref_images': []})
     buffer = BytesIO()
@@ -637,7 +647,7 @@ def test_prompt_segment_and_asset_request(client):
                                    'slot': 'Picture 4', 'type': '人物参考',
                                    'cat1': '角色定妆', 'owner': role['name'],
                                    'gen_prompt': '米小满正面半身定妆图',
-                                   'need': '缺定妆图', 'desc': '正面半身'})
+                                   'need': '缺定妆图', 'desc': '正面半身', 'image_no': 'pic-m'})
     bound = ok(client, 'write', {'action': 'bind_asset_to_request',
                                  'request_id': request['id'], 'asset_id': asset['id']})
     assert bound['status'] == 'uploaded'
@@ -669,7 +679,8 @@ def test_link_pending_asset_request_to_prompt(client):
                                    'project_id': project['id'],
                                    'type': '人物参考', 'cat1': '角色定妆',
                                    'owner': role['name'], 'need': '缺定妆图',
-                                   'desc': '正面半身', 'gen_prompt': '正面半身定妆图'})
+                                   'desc': '正面半身', 'gen_prompt': '正面半身定妆图',
+                                   'image_no': 'pic-lg'})
     assert request['slot'] == ''
     linked = ok(client, 'write', {'action': 'link_asset_request', 'rules_token': token,
                                   'request_id': request['id'], 'prompt_id': prompt['id'],
@@ -801,7 +812,7 @@ def test_upload_markdown_document_versions_and_limits(client, tmp_path):
         'expected_revision': uploaded['revision']})['error']['code'] == 'INVALID_ARGUMENT'
 
     big = tmp_path / '超长.md'
-    big.write_text('长' * 50001, encoding='utf-8')
+    big.write_text('长' * 200001, encoding='utf-8')
     assert call(client, 'write', {
         'action': 'upload_document', 'rules_token': token,
         'document_id': document['id'], 'file_path': str(big),
@@ -818,6 +829,15 @@ def test_upload_markdown_document_versions_and_limits(client, tmp_path):
     assert converted['encoding'] == 'gb18030' and converted['version_no'] == 2
     assert ok(client, 'query', {'action': 'detail', 'resource': 'document',
                                 'document_id': document['id']})['draft'] == '转码正文\n第二行'
+
+    medium = tmp_path / '中等.md'
+    medium.write_text('长' * 60000, encoding='utf-8')
+    accepted = ok(client, 'write', {
+        'action': 'upload_document', 'rules_token': token,
+        'document_id': document['id'], 'file_path': str(medium),
+        'expected_version': converted['version'],
+        'expected_revision': converted['revision']})
+    assert accepted['chars'] == 60000
 
     missing = call(client, 'write', {
         'action': 'upload_document', 'rules_token': token,
@@ -962,9 +982,9 @@ def test_mcp_segment_order_actions(client):
                                   'episode_id': episode['id']})
     assert [item['id'] for item in listed] == [ids[0], ids[2], ids[1]]
     inserted = ok(client, 'write', {
-        'action': 'create_segment', 'episode_id': episode['id'], 'no': 4,
+        'action': 'create_segment', 'episode_id': episode['id'],
         'intro': 'S04', 'position': {'after': ids[2]}})
-    assert inserted['order'] == 3
+    assert inserted['order'] == 3 and inserted['no'] == 3
 
     missing = call(client, 'write', {
         'action': 'reorder_segments', 'episode_id': episode['id'],
@@ -1092,15 +1112,13 @@ def test_p2_duration_dialogue_and_asset_warning(client):
         'duration': 5, 'dialogue': '旁白：海风吹过'})
     assert segment['duration'] == 5
 
-    mismatch = call(client, 'write', {
+    mismatch = ok(client, 'write', {
         'action': 'update_segment', 'segment_id': segment['id'],
         'version': segment['version'], 'dialogue': '米小满：今天好冷'})
-    assert mismatch['error']['code'] == 'VALIDATION_FAILED'
-    assert mismatch['error']['field'] == 'dialogue'
-    assert '米小满：今天好冷' in mismatch['error']['message']
+    assert mismatch['dialogue'] == '米小满：今天好冷'
     updated = ok(client, 'write', {
         'action': 'update_segment', 'segment_id': segment['id'],
-        'version': segment['version'], 'dialogue': '米小满：今天真热'})
+        'version': mismatch['version'], 'dialogue': '米小满：今天真热'})
     assert updated['dialogue'] == '米小满：今天真热'
 
     ok(client, 'write', {'action': 'create_role', 'project_id': project['id'],
@@ -1108,7 +1126,8 @@ def test_p2_duration_dialogue_and_asset_warning(client):
     request = ok(client, 'write', {
         'action': 'create_asset_request', 'project_id': project['id'],
         'slot': 'Picture 1', 'type': '人物参考', 'cat1': '角色定妆',
-        'owner': '米小满', 'need': '缺定妆', 'desc': '正面', 'gen_prompt': '正面定妆'})
+        'owner': '米小满', 'need': '缺定妆', 'desc': '正面', 'gen_prompt': '正面定妆',
+        'image_no': 'pic-w'})
     prompt = ok(client, 'write', {
         'action': 'create_prompt', 'rules_token': token, 'segment_id': segment['id'],
         'pid': 'A', 'prompt': '参考占位素材', 'refs': [request['asset']['id']]})
@@ -1122,3 +1141,186 @@ def test_p2_duration_dialogue_and_asset_warning(client):
     assert bad_slot['error']['code'] == 'INVALID_ARGUMENT'
     assert bad_slot['error']['field'] == 'slot'
     assert bad_slot['error']['allowed_values'][0] == 'Picture 1'
+
+
+def test_image_no_required_and_validation(client):
+    """图片类提需求必须带编号；编号与依赖按项目口径校验。"""
+    project = ok(client, 'write', {'action': 'create_project', 'name': '编号校验剧'})
+    episode = ok(client, 'write', {'action': 'create_episode', 'project_id': project['id'], 'no': 1})
+    segment = ok(client, 'write', {'action': 'create_segment', 'episode_id': episode['id'],
+                                   'no': 1, 'duration': 5, 'intro': '第一段'})
+    segment2 = ok(client, 'write', {'action': 'create_segment', 'episode_id': episode['id'],
+                                    'no': 2, 'duration': 5, 'intro': '第二段'})
+    role = ok(client, 'write', {'action': 'create_role', 'project_id': project['id'],
+                                'name': '米小满', 'desc': '测试'})
+
+    missing = call(client, 'write', {
+        'action': 'create_asset_request', 'segment_id': segment['id'],
+        'type': '人物参考', 'cat1': '角色定妆', 'owner': role['name'],
+        'need': '缺图', 'desc': '缺图', 'gen_prompt': '无图'})
+    assert missing['error']['field'] == 'image_no'
+
+    master = ok(client, 'write', {
+        'action': 'create_asset_request', 'segment_id': segment['id'],
+        'type': '场景', 'cat1': '场景', 'need': '房间母版', 'desc': '北面机位',
+        'gen_prompt': '房间北面机位空景', 'image_no': 'room-n'})
+    assert master['image_no'] == 'room-n'
+
+    duplicated = call(client, 'write', {
+        'action': 'create_asset_request', 'segment_id': segment['id'],
+        'type': '场景', 'cat1': '场景', 'need': '重复编号', 'desc': '重复',
+        'gen_prompt': '重复', 'image_no': 'room-n'})
+    assert duplicated['error']['code'] == 'DUPLICATE_IMAGE_NO'
+
+    # 同段编号重复被拒绝；其他段复用同编号合法，同段依赖优先命中本段。
+    ok(client, 'write', {
+        'action': 'create_asset_request', 'segment_id': segment2['id'],
+        'type': '场景', 'cat1': '场景', 'need': '另一段同编号', 'desc': 'x',
+        'gen_prompt': '另一段', 'image_no': 'room-n'})
+    variant = ok(client, 'write', {
+        'action': 'create_asset_request', 'segment_id': segment2['id'],
+        'type': '场景', 'cat1': '场景', 'need': '变体图', 'desc': '雨天',
+        'gen_prompt': '雨天变体', 'image_no': 'room-rain',
+        'depends_on': [{'image_no': 'room-n', 'relation': '同机位变体'}]})
+    assert variant['depends_on'][0]['image_no'] == 'room-n'
+
+    # 依赖指向不存在的编号直接拒绝。
+    ghost = call(client, 'write', {
+        'action': 'create_asset_request', 'segment_id': segment2['id'],
+        'type': '场景', 'cat1': '场景', 'need': '悬空依赖', 'desc': 'x',
+        'gen_prompt': '悬空', 'image_no': 'room-sun',
+        'depends_on': [{'image_no': 'none-x', 'relation': ''}]})
+    assert ghost['error']['code'] == 'DEPENDENCY_NOT_FOUND'
+
+    # 第三段没有自己的 room-n，项目里已有两段同编号，从第三段依赖会歧义拒绝。
+    segment3 = ok(client, 'write', {'action': 'create_segment', 'episode_id': episode['id'],
+                                    'no': 3, 'duration': 5, 'intro': '第三段'})
+    ambiguous = call(client, 'write', {
+        'action': 'create_asset_request', 'segment_id': segment3['id'],
+        'type': '场景', 'cat1': '场景', 'need': '跨段依赖', 'desc': 'x',
+        'gen_prompt': '跨段', 'image_no': 'room-t',
+        'depends_on': [{'image_no': 'room-n', 'relation': ''}]})
+    assert ambiguous['error']['code'] == 'AMBIGUOUS_IMAGE_NO'
+
+    # 自依赖拒绝；编号超过 20 字符拒绝。
+    self_dep = call(client, 'write', {
+        'action': 'create_asset_request', 'segment_id': segment3['id'],
+        'type': '场景', 'cat1': '场景', 'need': '自依赖', 'desc': 'x',
+        'gen_prompt': '自依赖', 'image_no': 'room-self',
+        'depends_on': ['room-self']})
+    assert self_dep['error']['code'] == 'INVALID_ARGUMENT'
+    too_long = call(client, 'write', {
+        'action': 'create_asset_request', 'segment_id': segment3['id'],
+        'type': '场景', 'cat1': '场景', 'need': '超长编号', 'desc': 'x',
+        'gen_prompt': '超长', 'image_no': 'x' * 21})
+    assert too_long['error']['field'] == 'image_no'
+
+    # 参考图收敛单张主参考：不能引用自己；不再接受参考列表；主参考指向声音编号拒绝。
+    self_ref = call(client, 'write', {
+        'action': 'create_asset_request', 'segment_id': segment3['id'],
+        'type': '场景', 'cat1': '场景', 'need': '自引用', 'desc': 'x',
+        'gen_prompt': '自引用', 'image_no': 'room-self2',
+        'ref_images': ['room-self2']})
+    assert self_ref['error']['code'] == 'INVALID_ARGUMENT'
+    ok(client, 'write', {'action': 'create_asset_request', 'segment_id': segment3['id'],
+                         'type': '声音', 'cat1': '配音', 'owner': role['name'],
+                         'need': '冒烟音色', 'desc': 'x',
+                         'gen_prompt': '冒烟音', 'image_no': 'voice-smk'})
+    sound_main = call(client, 'write', {
+        'action': 'create_asset_request', 'segment_id': segment3['id'],
+        'type': '场景', 'cat1': '场景', 'need': '参考声音', 'desc': 'x',
+        'gen_prompt': 'x', 'image_no': 'room-ref1',
+        'main_image': 'voice-smk'})
+    assert sound_main['error']['code'] == 'INVALID_ARGUMENT'
+    sound_dep = call(client, 'write', {
+        'action': 'create_asset_request', 'segment_id': segment3['id'],
+        'type': '场景', 'cat1': '场景', 'need': '依赖声音', 'desc': 'x',
+        'gen_prompt': 'x', 'image_no': 'room-ref2',
+        'depends_on': [{'image_no': 'voice-smk', 'relation': ''}]})
+    assert sound_dep['error']['code'] == 'INVALID_ARGUMENT'
+    sound_req = call(client, 'write', {
+        'action': 'create_asset_request', 'segment_id': segment3['id'],
+        'type': '声音', 'cat1': '配音', 'owner': role['name'],
+        'need': '声音带依赖', 'desc': 'x',
+        'gen_prompt': 'x', 'image_no': 'voice-smk2',
+        'main_image': 'room-n'})
+    assert sound_req['error']['message'] == '声音素材不设依赖与参考，只登记素材编号'
+
+    ok(client, 'write', {
+        'action': 'delete_asset_request', 'request_id': master['id']})
+
+
+def test_batch_asset_requests_allow_forward_dependencies(client):
+    """同一批提交：编号可前向依赖；同段同编号整批拒绝。"""
+    project = ok(client, 'write', {'action': 'create_project', 'name': '同批依赖剧'})
+    episode = ok(client, 'write', {'action': 'create_episode', 'project_id': project['id'], 'no': 1})
+    segment = ok(client, 'write', {'action': 'create_segment', 'episode_id': episode['id'],
+                                   'no': 1, 'duration': 5, 'intro': '第一段'})
+
+    batch = ok(client, 'write', {
+        'action': 'create_asset_request', 'segment_id': segment['id'],
+        'type': '场景', 'cat1': '场景', 'need': '批量',
+        'requests': [
+            {'type': '场景', 'cat1': '场景', 'need': '母版', 'desc': '北面',
+             'gen_prompt': '房间北面', 'image_no': 'bat-1'},
+            {'type': '场景', 'cat1': '场景', 'need': '南面', 'desc': '相依北面',
+             'gen_prompt': '房间南面', 'image_no': 'bat-2',
+             'depends_on': [{'image_no': 'bat-1', 'relation': '反向机位'}]},
+            {'type': '场景', 'cat1': '场景', 'need': '雨天', 'desc': '雨天',
+             'gen_prompt': '雨天', 'image_no': 'bat-3',
+             'depends_on': [{'image_no': 'bat-2', 'relation': '同机位变体'}]},
+        ]})
+    items = batch['requests']
+    assert [item['image_no'] for item in items] == ['bat-1', 'bat-2', 'bat-3']
+    assert items[2]['depends_on'][0]['image_no'] == 'bat-2'
+
+    refed = ok(client, 'write', {
+        'action': 'create_asset_request', 'segment_id': segment['id'],
+        'type': '场景', 'cat1': '场景', 'need': '带参考图', 'desc': 'x',
+        'gen_prompt': '用 [bat-1] 作模板? 不：模板用 depends_on；参考只列主图',
+        'image_no': 'bat-4',
+        'main_image': 'bat-1'})
+    assert refed['main_image'] == 'bat-1'
+    asset_detail = ok(client, 'query', {'action': 'detail', 'resource': 'asset',
+                                        'asset_id': refed['asset']['id']})
+    assert asset_detail['main_image'] == 'bat-1'
+    listed_assets = ok(client, 'query', {'action': 'list', 'resource': 'asset',
+                                         'project_id': project['id']})
+    assert next(a for a in listed_assets if a['id'] == refed['asset']['id'])['main_image'] \
+        == 'bat-1'
+
+    listed = ok(client, 'query', {'action': 'list', 'resource': 'asset_request',
+                                  'project_id': project['id'], 'status': 'pending'})
+    assert len(listed) == 4
+
+    duplicate = call(client, 'write', {
+        'action': 'create_asset_request', 'segment_id': segment['id'],
+        'requests': [
+            {'type': '场景', 'cat1': '场景', 'need': 'a', 'desc': 'a',
+             'gen_prompt': 'a', 'image_no': 'dup'},
+            {'type': '场景', 'cat1': '场景', 'need': 'b', 'desc': 'b',
+             'gen_prompt': 'b', 'image_no': 'dup'},
+        ]})
+    assert duplicate['error']['code'] == 'DUPLICATE_IMAGE_NO'
+
+
+def test_asset_detail_carries_image_no(client):
+    """素材详情和列表都带编号与依赖；需求响应入库时编号保留自己的。"""
+    project = ok(client, 'write', {'action': 'create_project', 'name': '素材编号剧'})
+    role = ok(client, 'write', {'action': 'create_role', 'project_id': project['id'],
+                                'name': '米小满', 'desc': '测试'})
+    created = ok(client, 'write', {
+        'action': 'create_asset', 'project_id': project['id'],
+        'type': '人物参考', 'name': '页面定妆', 'owner': role['name'],
+        'cat1': '角色定妆', 'desc': '正面'})
+    assert created['image_no'] == 'pic-1'
+    edited = ok(client, 'write', {
+        'action': 'edit_asset', 'asset_id': created['id'], 'version': created['version'],
+        'image_no': 'page-1', 'depends_on': [{'image_no': 'page-0', 'relation': '母版重绘'}]})
+    assert edited['image_no'] == 'page-1'
+    detail = ok(client, 'query', {'action': 'detail', 'resource': 'asset',
+                                  'asset_id': created['id']})
+    assert detail['depends_on'][0]['image_no'] == 'page-0'
+    listed = ok(client, 'query', {'action': 'list', 'resource': 'asset',
+                                  'project_id': project['id']})
+    assert listed[0]['image_no'] == 'page-1'

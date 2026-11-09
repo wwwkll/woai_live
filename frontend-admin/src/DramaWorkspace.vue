@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import type { Api, Row } from './api'
 import SoundDesign from './SoundDesign.vue'
-import DramaTimeline from './DramaTimeline.vue'
+import DramaEdit from './DramaEdit.vue'
 
 const props = withDefaults(defineProps<{ api: Api, view?: string }>(), { view: 'projects' })
 const emit = defineEmits<{ (e: 'view', value: string): void }>()
@@ -40,6 +40,16 @@ const respondOpen = ref(false)
 const respondingRequest = ref<Row | null>(null)
 const respondFile = ref<File | null>(null)
 const respondPreviewUrl = ref('')
+const respondGenMode = ref('')
+const respondNegativePrompt = ref('')
+const respondSourcePrompt = ref('')
+const respondError = ref('')
+const imageBatchBusy = ref(false)
+const GEN_MODE_OPTIONS = [
+  { value: 'text_to_image', label: '文生图' },
+  { value: 'image_to_image', label: '图生图' },
+  { value: 'reference_to_image', label: '参考生图' },
+]
 const pickerOpen = ref(false)
 const pickerProjectId = ref('')
 const pickerAssets = ref<Row[]>([])
@@ -66,6 +76,12 @@ const roleDesc = ref('')
 const assetType = ref('人物参考')
 const assetName = ref('')
 const assetDesc = ref('')
+const assetImageNo = ref('')
+const assetDepends = ref('')
+const assetMainRef = ref('')
+const assetEditNo = ref('')
+const assetEditDepends = ref('')
+const assetEditMainRef = ref('')
 const knowledgeTitle = ref('')
 const knowledgeBody = ref('')
 const editingDoc = ref<Row | null>(null)
@@ -97,6 +113,88 @@ const projectDocSearch = ref('')
 const editingKnowledge = ref<Row | null>(null)
 const knowledgeDraft = ref('')
 const knowledgeView = ref<'preview' | 'edit'>('preview')
+const knowledgeTextarea = ref<HTMLTextAreaElement | null>(null)
+const knowledgePreview = ref<HTMLElement | null>(null)
+
+const knowledgeSegments = computed(() => parseSegmentDraft(knowledgeDraft.value))
+
+function parseSegmentDraft(body: string) {
+  const found: Record<string, { starts: number[], ends: number[] }> = {}
+  ;(body || '').split('\n').forEach((line, index) => {
+    const pattern = /【([^】]{1,12})段(开始|结束)】/g
+    let match: RegExpExecArray | null
+    while ((match = pattern.exec(line)) !== null) {
+      const label = match[1].trim()
+      const item = found[label] || (found[label] = { starts: [], ends: [] })
+      ;(match[2] === '开始' ? item.starts : item.ends).push(index + 1)
+    }
+  })
+  const chips: Row[] = []
+  const issues: string[] = []
+  let global: Row | null = null
+  Object.keys(found).forEach(label => {
+    const { starts, ends } = found[label]
+    if (label === '全局说明') {
+      if (starts.length === 1 && ends.length === 1 && ends[0] > starts[0]) {
+        global = { label, title: '全局说明', startLine: starts[0], marker: '【全局说明开始】' }
+      } else issues.push('全局说明标记不完整')
+      return
+    }
+    if (!/^[A-Z]$/.test(label)) {
+      issues.push(`分段名 ${label} 不是单个大写字母`)
+      return
+    }
+    if (starts.length !== 1 || ends.length !== 1 || ends[0] <= starts[0]) {
+      issues.push(`${label} 段标记不完整`)
+      return
+    }
+    chips.push({ label, title: label + '段', startLine: starts[0], endLine: ends[0],
+                 marker: `【${label}段开始】` })
+  })
+  chips.sort((a, b) => a.startLine - b.startLine)
+  const ordered = chips.every((item, index) => index === 0
+    || chips[index - 1].endLine < item.startLine)
+  if (!ordered) issues.push('分段存在重叠或嵌套')
+  const list: Row[] = []
+  if (global) list.push(global)
+  list.push(...chips)
+  return { chips: list, issues,
+           status: issues.length ? 'invalid' : (chips.length ? 'ok' : 'none') }
+}
+
+async function jumpToSegment(chip: Row) {
+  const line = Number(chip.startLine) || 1
+  if (knowledgeView.value === 'edit') {
+    const area = knowledgeTextarea.value
+    if (!area) return
+    let offset = 0
+    for (let index = 1; index < line; index += 1) {
+      const next = knowledgeDraft.value.indexOf('\n', offset)
+      if (next < 0) break
+      offset = next + 1
+    }
+    area.focus()
+    area.setSelectionRange(offset, offset)
+    const lineHeight = parseFloat(getComputedStyle(area).lineHeight) || 20
+    area.scrollTop = Math.max(0, (line - 1) * lineHeight - area.clientHeight / 3)
+    return
+  }
+  const root = knowledgePreview.value
+  if (!root) return
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  let node = walker.nextNode()
+  while (node) {
+    const text = node.nodeValue || ''
+    const marker = String(chip.marker)
+    if (text.indexOf(marker) >= 0) {
+      const target = node.parentElement || root
+      target.scrollIntoView({ block: 'start' })
+      return
+    }
+    node = walker.nextNode()
+  }
+}
+
 const editingRole = ref<Row | null>(null)
 const roleEdit = ref<Row>({})
 const roleLinkedAvatarId = ref('')
@@ -213,7 +311,7 @@ const ASSET_CATEGORIES: Record<string, string[]> = {
   '人物参考': ['角色定妆'],
   '场景': [],
   '道具': ['角色道具', '剧情道具', '场景道具'],
-  '声音': ['角色声音', '其他声音'],
+  '声音': ['角色声音', '配音'],
 }
 const REF_STATUS: Record<string, string> = {
   queued: '排队中', running: '抓取中', completed: '成功', failed: '失败',
@@ -222,7 +320,7 @@ const REF_STATUS: Record<string, string> = {
   NETWORK: '网络失败',
 }
 const MODULE_TITLES: Record<string, string> = {
-  projects: '项目', knowledge: '知识库', roles: '角色与演员', assets: '短剧素材库', integration: '外部剪辑',
+  projects: '项目', knowledge: '知识库', roles: '角色与演员', assets: '短剧素材库', integration: '剧情剪辑',
 }
 
 const currentEpisode = computed(() => episodes.value.find(e => e.id === episodeId.value) || null)
@@ -321,8 +419,8 @@ const editingAssetFileUrl = computed(() => {
   return row && field(row, 'has_file') ? assetFileUrl(row.id) : ''
 })
 const assetRequiresRole = computed(() => ['人物参考', '道具'].includes(assetType.value)
-  || (assetType.value === '声音' && assetCat1.value === '角色声音'))
-const assetOwnerFreeText = computed(() => assetType.value === '声音' && assetCat1.value === '其他声音')
+  || (assetType.value === '声音' && ['角色声音', '配音'].includes(assetCat1.value)))
+const assetOwnerFreeText = computed(() => false)
 const assetFilterCats = computed(() => {
   const rows = assets.value.filter(row =>
     !assetFilterType.value || field(row, 'type') === assetFilterType.value)
@@ -483,16 +581,91 @@ function assetById(id: string) { return assets.value.find(item => item.id === id
 function promptRefs(row: Row) {
   return (field(row, 'refs') || []).map((id: string) => assetById(id)).filter(Boolean) as Row[]
 }
+function promptSlotAsset(row: Row, kind: 'image' | 'audio', no: string) {
+  const slots = field(row, 'slots') || {}
+  const id = slots['ref_' + kind + '_' + no]
+  return id ? assetById(id) : null
+}
+function promptPreviewHtml(text: string, row: Row | null) {
+  const source = escapeHtml(text || '')
+  // 没有槽位记录时无法判断编号指向哪个素材，保留原文，不显示空占位。
+  if (!row || !Object.keys(field(row, 'slots') || {}).length) return source
+  // 提示词里的 Picture/Audio 编号按槽位换成对应素材小图，便于核对引用是否指向正确资产。
+  const chips: string[] = []
+  const marked = source.replace(
+    /(?:&lt;|＜|〈|【)\s*(Picture|Audio)\s*(\d+)\s*(?:&gt;|＞|〉|】)|(Picture|Audio)\s*(\d+)/gi,
+    (match: string, wordA: string, noA: string, wordB: string, noB: string) => {
+      const word = wordA || wordB
+      const no = noA || noB
+      const kind = word.toLowerCase() === 'picture' ? 'image' : 'audio'
+      const label = (kind === 'image' ? 'Picture ' : 'Audio ') + no
+      const asset = promptSlotAsset(row, kind, no)
+      const name = escapeHtml(asset?.name || '')
+      let chip = `<span class="prompt-ref-chip empty">${label}</span>`
+      if (asset && kind === 'audio') {
+        chip = `<span class="prompt-ref-chip audio" title="${name}">♪ ${label}${asset.name ? ' · ' + name : ''}</span>`
+      } else if (asset && ['人物参考', '场景', '道具'].includes(field(asset, 'type'))) {
+        chip = `<span class="prompt-ref-chip" title="${name}"><img src="${assetFileUrl(asset.id)}" alt="${name}"><span>${label}</span></span>`
+      } else if (asset) {
+        chip = `<span class="prompt-ref-chip" title="${name}">${label}</span>`
+      }
+      chips.push(chip)
+      return `\u0000${chips.length - 1}\u0000`
+    })
+  return marked.replace(/\u0000(\d+)\u0000/g, (_: string, index: string) => chips[Number(index)])
+}
 function reviewLabel(row: Row) {
-  return ({
-    reviewing: '最后检查中', passed: '最后检查通过', failed: '最后检查不通过',
-    skipped: '已跳过最后检查', error: '最后检查异常',
+  const label = ({
+    none: '未审核', reviewing: '最后检查中', passed: '最后检查通过',
+    failed: '最后检查不通过', skipped: '已跳过最后检查', error: '最后检查异常',
   } as Record<string, string>)[field(row, 'review_status')] || ''
+  const count = Number(field(row, 'review_count') || 0)
+  return label ? (count ? label + ' · 已审' + count + '轮' : label) : ''
 }
 function assetFileUrl(id: string) {
   return '/api/drama/assets/' + id + '/file' + (assetFileVersion.value ? '?v=' + assetFileVersion.value : '')
 }
 function statusLabel(status: string) { return REF_STATUS[status] || status || '' }
+function parseDepends(text: string) {
+  // 每行一条："编号 关系说明"，编号必填、关系选填；最高 20 字符由后端校验。
+  return text.split('\n').map(line => line.trim()).filter(Boolean).map(line => {
+    const [no, ...rest] = line.split(/\s+/)
+    return { image_no: (no || '').trim(), relation: rest.join(' ').trim() }
+  }).filter(item => item.image_no)
+}
+function dependsText(row: Row) {
+  const deps = field(row, 'depends_on') || []
+  return (deps as Row[]).filter(d => d?.image_no)
+    .map(d => d.image_no + (d.relation ? ' ' + d.relation : '')).join('\n')
+}
+function genModeText(row: Row | null) {
+  const code = String(field(row, 'gen_mode') || '')
+  return GEN_MODE_OPTIONS.find(item => item.value === code)?.label || ''
+}
+function requestImageUrl(row: Row | null) {
+  const asset = row?.asset
+  return asset && asset.type !== '声音' && (asset.media_key || asset.media_id)
+    ? assetFileUrl(asset.id) : ''
+}
+function requestMainRefUrl(row: Row | null) {
+  const main = String(field(row, 'main_image') || '')
+  if (!main) return ''
+  const target = (assets.value as Row[]).find(item => field(item, 'image_no') === main)
+  return target && field(target, 'has_file') ? assetFileUrl(target.id) : ''
+}
+function imageNoLabel(row: Row) {
+  const no = String(field(row, 'image_no') || '')
+  const deps = (field(row, 'depends_on') || []) as { image_no?: string, relation?: string }[]
+  const depText = deps.filter(d => d?.image_no)
+    .map(d => d.image_no + (d.relation ? '（' + d.relation + '）' : '')).join('、')
+  const main = String(field(row, 'main_image') || '')
+  const parts = [no ? '编号 ' + no : '', depText ? '依赖 ' + depText : '',
+                 main ? '主参考 ' + main : ''].filter(Boolean)
+  return parts.join(' · ')
+}
+const imageRefOptions = computed(() => (assets.value as Row[])
+  .filter(a => a.type !== '声音' && field(a, 'image_no') && a.id !== field(editingAsset.value, 'id'))
+  .map(a => ({ no: field(a, 'image_no'), name: (a.name || '') + '（' + (a.type || '') + '）' }) as { no: string, name: string }))
 function readLabel(value: string) {
   return value === 'summary' ? '摘要' : value === 'chapters' ? '按章节读取' : '强制全文'
 }
@@ -1194,6 +1367,10 @@ function openRespond(row: Row) {
   clearRespondPreview()
   respondingRequest.value = row
   respondFile.value = null
+  respondError.value = ''
+  respondGenMode.value = String(field(row, 'gen_mode') || '')
+  respondNegativePrompt.value = String(field(row, 'negative_prompt') || '')
+  respondSourcePrompt.value = String(field(row, 'source_prompt') || '')
   respondOpen.value = true
 }
 
@@ -1219,6 +1396,82 @@ async function afterRequestResponded(requestId: string) {
   const updated = projectRequests.value.find(item => item.id === requestId)
   if (updated) respondingRequest.value = updated
   notice.value = '需求已响应'
+}
+
+async function saveRespondFields() {
+  const row = respondingRequest.value
+  if (!row) return false
+  const body: Row = {}
+  if (respondGenMode.value !== String(field(row, 'gen_mode') || '')) {
+    body.gen_mode = respondGenMode.value
+  }
+  if (respondNegativePrompt.value !== String(field(row, 'negative_prompt') || '')) {
+    body.negative_prompt = respondNegativePrompt.value
+  }
+  if (respondSourcePrompt.value !== String(field(row, 'source_prompt') || '')) {
+    body.source_prompt = respondSourcePrompt.value
+  }
+  if (!Object.keys(body).length) return true
+  if ((row.status || row.data?.status) !== 'pending') {
+    error.value = '需求已响应或已生成，不能再改生图字段'
+    return false
+  }
+  body.version = row.version
+  const result = await call('/asset-requests/' + row.id, 'PUT', body)
+  if (!result) return false
+  respondingRequest.value = result
+  await loadProjectRequests()
+  const updated = projectRequests.value.find(item => item.id === row.id)
+  if (updated) respondingRequest.value = updated
+  return true
+}
+
+async function submitRespondGeneration(rerun = false) {
+  const row = respondingRequest.value
+  if (!row) return
+  respondError.value = ''
+  if (!(await saveRespondFields())) {
+    respondError.value = error.value || '保存生图字段失败'
+    error.value = ''
+    return
+  }
+  const result = await call('/asset-requests/' + row.id + '/generate', 'POST',
+    rerun ? { rerun: true } : {})
+  if (!result) {
+    respondError.value = error.value || '提交生成失败'
+    error.value = ''
+    return
+  }
+  respondError.value = ''
+  notice.value = '已提交生图，可在生成队列查看进度'
+  await loadProjectRequests()
+  const updated = projectRequests.value.find(item => item.id === row.id)
+  if (updated) respondingRequest.value = updated
+}
+
+async function submitAllImageRequests() {
+  if (!project.value || imageBatchBusy.value) return
+  imageBatchBusy.value = true
+  try {
+    const result = await call('/asset-requests/generate-batch', 'POST',
+      { project_id: project.value.id })
+    if (!result) return
+    const skipped = (result.skipped || []) as Row[]
+    notice.value = `已提交 ${result.accepted || 0} 条` +
+      (skipped.length ? `，跳过 ${skipped.length} 条：` +
+        skipped.slice(0, 3).map((item: Row) => `${item.image_no || item.request_id} ${item.reason}`).join('；') : '')
+    await loadProjectRequests()
+  } finally {
+    imageBatchBusy.value = false
+  }
+}
+
+async function confirmGeneratedImage() {
+  const row = respondingRequest.value
+  if (!row) return
+  const result = await call('/asset-requests/' + row.id + '/apply', 'POST',
+    { version: row.version })
+  if (result) await afterRequestResponded(row.id)
 }
 
 async function uploadRespondFile() {
@@ -1487,13 +1740,23 @@ async function promoteRole(row: Row) {
 function openAsset(row: Row) {
   editingAsset.value = row
   assetDraft.value = field(row, 'desc') || ''
+  assetEditNo.value = field(row, 'image_no') || ''
+  assetEditDepends.value = dependsText(row)
+  assetEditMainRef.value = field(row, 'main_image') || ''
 }
 
 async function saveAsset() {
   const row = editingAsset.value
   if (!row) return
+  if (assetEditNo.value.trim().length > 20) { error.value = '素材编号不能超过 20 个字符'; return }
+  if (!editingAssetIsAudio.value && assetEditNo.value.trim() === assetEditMainRef.value.trim()) {
+    error.value = '主参考不能是本素材编号'; return
+  }
   const result = await call('/assets/' + row.id, 'PUT', {
     version: row.version, desc: assetDraft.value,
+    image_no: assetEditNo.value.trim(),
+    depends_on: editingAssetIsAudio.value ? [] : parseDepends(assetEditDepends.value),
+    main_image: editingAssetIsAudio.value ? '' : assetEditMainRef.value.trim(),
   })
   if (result) {
     editingAsset.value = null
@@ -1634,14 +1897,23 @@ async function createAssetFull() {
   if (!assetDesc.value.trim()) { error.value = '素材必须填写文字说明'; return }
   if (!category) { error.value = '请先选择素材分类'; return }
   if (assetRequiresRole.value && !assetOwner.value.trim()) { error.value = '请选择所属角色'; return }
+  const deps = assetType.value === '声音' ? [] : parseDepends(assetDepends.value)
+  if (assetImageNo.value.trim().length > 20) { error.value = '素材编号不能超过 20 个字符'; return }
+  if (assetType.value !== '声音' && assetImageNo.value.trim() === assetMainRef.value.trim()) {
+    error.value = '主参考不能是本素材编号'; return
+  }
   const owner = assetType.value === '场景' ? '' : assetOwner.value.trim()
   const row = await call('/projects/' + project.value.id + '/assets', 'POST', {
     type: assetType.value, name: assetName.value.trim(), desc: assetDesc.value,
     owner, cat1: category, use: assetUse.value,
+    image_no: assetImageNo.value.trim(),
+    depends_on: deps,
+    main_image: assetType.value === '声音' ? '' : assetMainRef.value.trim(),
   })
   if (row) {
     assetName.value = ''; assetDesc.value = ''; assetOwner.value = ''
-    assetCat1.value = ''; assetUse.value = ''
+    assetCat1.value = ''; assetUse.value = ''; assetImageNo.value = ''; assetDepends.value = ''
+    assetMainRef.value = ''
     assetCreateOpen.value = false
     assets.value = await call('/projects/' + project.value.id + '/assets') || []
     notice.value = '素材已创建'
@@ -2006,7 +2278,7 @@ watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
             <span class="stat"><b>{{ refSummaries.length }}</b><small>参考总结</small></span>
           </div>
           <div class="drama-grid" style="margin-top:14px">
-            <div class="readbox"><b>制作顺序</b><br>剧本定稿 → 分镜 → 提示词 → 一采 → 选集 → 二采 → 时间线 → 外部剪辑。</div>
+            <div class="readbox"><b>制作顺序</b><br>剧本定稿 → 分镜 → 提示词 → 一采 → 选集 → 二采 → 时间线 → 剧情剪辑。</div>
             <div class="readbox"><b>本项目角色</b><br>{{ roles.length ? roles.map(item => item.name).join(' · ') : '还没有角色' }}</div>
           </div>
           <section class="sound-entry" style="margin-top:14px">
@@ -2101,7 +2373,7 @@ watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
         <section v-if="segment" class="drama-panel segdetail">
           <div class="drama-cardhead">
             <div><h2>第{{ String(segment.order ?? segment.no).padStart(2, '0') }}段 · {{ segment.duration }} 秒</h2><span class="muted">{{ selectedPrompt ? '当前选中：提示词 ' + field(selectedPrompt, 'pid') + '（' + (field(selectedPrompt, 'video_status') || '未生成') + '）' : '还没有选中提示词' }}</span></div>
-            <div class="drama-actions"><button @click="prompts[0] && editPrompt(prompts[0])">查看引用素材</button><button class="primary" @click="promptCreateOpen=true">＋ 加一段提示词</button></div>
+            <div class="drama-actions"><button @click="(selectedPrompt || prompts[0]) && editPrompt(selectedPrompt || prompts[0])">查看引用素材</button><button class="primary" @click="promptCreateOpen=true">＋ 加一段提示词</button></div>
           </div>
           <div class="readbox" style="margin:10px 0"><b>分镜稿介绍</b><br>{{ field(segment, 'intro') || '还没有介绍' }}</div>
           <div class="readbox" style="margin-bottom:10px">
@@ -2154,7 +2426,7 @@ watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
             <h4>素材需求 {{ pendingRequests.length ? '· ' + pendingRequests.length + ' 条待处理' : '' }}</h4>
             <p class="muted">素材需求由 MCP Agent 在读到缺失素材时提出；点“响应”可以上传文件，或从已有素材里选一个。</p>
             <div v-for="r in pendingRequests" :key="r.id" class="drama-row">
-              <span><strong>{{ field(r, 'name') || field(r, 'need') }} · {{ field(r, 'slot') || '槽位待定' }} · {{ field(r, 'type') }}</strong><small>{{ field(r, 'desc') }}{{ field(r, 'gen_prompt') ? ' · 提示词：' + field(r, 'gen_prompt') : '' }}</small></span>
+              <span><strong>{{ field(r, 'name') || field(r, 'need') }} · {{ field(r, 'slot') || '槽位待定' }} · {{ field(r, 'type') }}</strong><small>{{ field(r, 'desc') }}{{ field(r, 'gen_prompt') ? ' · 提示词：' + field(r, 'gen_prompt') : '' }}{{ imageNoLabel(r) ? ' · ' + imageNoLabel(r) : '' }}</small><small>形式：{{ genModeText(r) || '未填' }}{{ field(r, 'main_image') ? ' · 主参考：' + field(r, 'main_image') : '' }}{{ field(r, 'negative_prompt') ? ' · 负面：' + field(r, 'negative_prompt') : '' }}</small></span>
               <span class="drama-actions"><button @click="openRespond(r)">响应</button></span>
             </div>
           </div>
@@ -2254,8 +2526,14 @@ watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
               <span class="drama-tag">{{ field(r, 'type') }}</span>
             </div>
             <div class="drama-meta"><span>{{ field(r, 'slot') || '槽位待定' }} · {{ field(r, 'cat1') || '未分类' }}</span><span>{{ field(r, 'owner') || '无归属' }}</span></div>
+            <div v-if="imageNoLabel(r)" class="drama-meta"><span>{{ imageNoLabel(r) }}</span></div>
+            <div class="drama-meta"><span>形式：{{ genModeText(r) || '未填' }}</span></div>
+            <div v-if="requestMainRefUrl(r)" class="drama-meta"><span>主参考：{{ field(r, 'main_image') }}</span></div>
             <div class="readbox" v-if="field(r, 'gen_prompt')">生成提示词：{{ field(r, 'gen_prompt') }}</div>
-            <div class="drama-actions" style="margin-top:10px"><button class="primary">响应需求</button></div>
+            <div class="readbox" v-if="field(r, 'negative_prompt')">负面提示词：{{ field(r, 'negative_prompt') }}</div>
+            <div class="readbox" v-if="field(r, 'source_prompt')">基准提示词：{{ field(r, 'source_prompt') }}</div>
+            <img v-if="requestImageUrl(r)" :src="requestImageUrl(r)" style="max-width:160px;max-height:110px;border-radius:8px;margin-top:8px">
+            <div class="drama-actions" style="margin-top:10px"><button class="primary" @click="openRespond(r)">响应需求</button></div>
           </article>
           <div v-if="!pendingProjectRequests.length" class="drama-empty">当前项目没有待响应需求。</div>
         </div>
@@ -2271,7 +2549,7 @@ watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
               <span class="drama-tag">{{ a.type }}</span>
             </div>
             <div class="drama-meta"><span>{{ a.type === '场景' ? '大类：' + (a.cat1 || '未分类') : '所属：' + (a.owner || '无') }}</span><span>{{ a.cat1 }}</span></div>
-            <div class="drama-meta"><span>{{ a.use || '未使用' }}</span></div>
+            <div class="drama-meta"><span>{{ a.use || '未使用' }}</span><span v-if="field(a, 'image_no')">编号 {{ field(a, 'image_no') }}</span></div>
           </article>
           <div v-if="!filteredAssets.length" class="drama-empty">没有匹配的素材。</div>
         </div>
@@ -2526,7 +2804,7 @@ watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
 
       <section v-if="module==='integration'" class="drama-panel">
         <div class="drama-heading">
-          <div><h1>外部剪辑</h1><p class="muted">剪辑在剪映或 Premiere 里完成；平台只做镜头级时间线、快速换素材和工程导出。</p></div>
+          <div><h1>剧情剪辑</h1><p class="muted">平台内完成粗剪定稿：初始化带入分镜视频与规划音频，占位与增量同步保留时间结构，导出剪映精修。</p></div>
           <div class="drama-actions">
             <select :value="episodeId" @change="onModuleEpisodeChange">
               <option value="">选择集</option>
@@ -2535,10 +2813,8 @@ watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
             <button v-if="project" :disabled="busy" @click="refreshAll">刷新</button>
           </div>
         </div>
-        <div class="readbox" style="margin-bottom:14px">这个页面不是剪辑器。转场、调色、配乐和渲染在外部软件完成；平台只维护镜头采用关系、候选视频和导出清单。</div>
-        <DramaTimeline v-if="episodeId" :api="api" :episode-id="episodeId" @second-pass="openBatch('second')" />
+        <DramaEdit v-if="episodeId" :api="api" :episode-id="episodeId" />
         <div v-else class="drama-empty">请先选择项目和集。</div>
-        <div class="readbox" style="margin-top:14px"><b>外部剪辑交接</b><br>导出剪映草稿或通用包后，在剪映/Premiere 中完成精剪。替换同名素材时保留入出点和已有剪辑点；平台不修改已编辑的外部工程。</div>
       </section>
 
     <div v-if="editingDoc" class="drama-modal">
@@ -2599,7 +2875,13 @@ watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
           </template>
         </div>
         <div class="drama-split">
-          <div><label>完整提示词<textarea v-model="promptDraft" rows="14"></textarea></label></div>
+          <div>
+            <label>完整提示词<textarea v-model="promptDraft" rows="14"></textarea></label>
+            <div v-if="promptDraft.trim()" class="prompt-ref-preview-box">
+              <small class="muted">引用位置预览</small>
+              <div class="prompt-ref-preview" v-html="promptPreviewHtml(promptDraft, editingPrompt)"></div>
+            </div>
+          </div>
           <div class="version-pane">
             <h4>历史版本</h4>
             <div v-for="v in promptVersions" :key="v.v" class="drama-row">
@@ -2652,14 +2934,20 @@ watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
             <span v-if="!categoryOptions.length" class="muted">先在项目设置填写风格与题材。</span>
           </template>
         </div>
+        <div v-if="knowledgeSegments.chips.length || knowledgeSegments.issues.length" class="drama-inline knowledge-segments">
+          <strong>分段</strong>
+          <button v-for="chip in knowledgeSegments.chips" :key="chip.label" class="quiet"
+            @click="jumpToSegment(chip)">{{ chip.title }}</button>
+          <span v-if="knowledgeSegments.issues.length" class="drama-error">{{ knowledgeSegments.issues.join('；') }}</span>
+        </div>
         <div class="drama-split">
           <div class="doc-pane">
             <div class="drama-tabs doc-tabs">
               <button :class="{active:knowledgeView==='preview'}" @click="knowledgeView='preview'">预览</button>
               <button :class="{active:knowledgeView==='edit'}" @click="knowledgeView='edit'">编辑</button>
             </div>
-            <div v-if="knowledgeView==='preview'" class="md-preview" v-html="renderMarkdown(knowledgeDraft)"></div>
-            <label v-else>{{ knowledgeEdit.type==='skill' ? '主文档（SKILL.md）' : '正文' }}<textarea v-model="knowledgeDraft" rows="14"></textarea></label>
+            <div v-if="knowledgeView==='preview'" ref="knowledgePreview" class="md-preview" v-html="renderMarkdown(knowledgeDraft)"></div>
+            <label v-else>{{ knowledgeEdit.type==='skill' ? '主文档（SKILL.md）' : '正文' }}<textarea v-model="knowledgeDraft" ref="knowledgeTextarea" rows="14"></textarea></label>
           </div>
           <div class="version-pane">
             <h4>历史版本</h4>
@@ -2761,6 +3049,16 @@ watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
                  hidden @change="replaceAssetFile">
         </div>
         <label>文字说明<textarea v-model="assetDraft" rows="10"></textarea></label>
+        <div class="drama-grid">
+          <label>图片编号<input v-model="assetEditNo" maxlength="20" placeholder="任意不超过 20 字符；留空不填"></label>
+        </div>
+        <label>生成依赖<textarea v-model="assetEditDepends" rows="3" placeholder="选填；每行一条「编号 关系」，如 pic-1 同机位变体"></textarea></label>
+        <div v-if="!editingAssetIsAudio" class="drama-grid">
+          <label>主参考图<select v-model="assetEditMainRef">
+            <option value="">不指定主参考图</option>
+            <option v-for="(o, i) in imageRefOptions" :key="'em-' + o.no + '-' + i" :value="o.no">{{ o.no }} · {{ o.name }}</option>
+          </select></label>
+        </div>
         <footer>
           <button class="danger" :disabled="busy" @click="deleteAsset">删除素材</button>
           <button @click="editingAsset=null">关闭</button>
@@ -2866,6 +3164,16 @@ watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
         <div class="drama-grid">
           <label>素材名<input v-model="assetName" placeholder="素材名"></label>
           <label>用途<input v-model="assetUse" placeholder="用途"></label>
+        </div>
+        <div class="drama-grid">
+          <label>图片编号<input v-model="assetImageNo" maxlength="20" placeholder="留空自动生成"></label>
+        </div>
+        <label>生成依赖<textarea v-model="assetDepends" rows="3" placeholder="选填；每行一条「编号 关系」，如 pic-1 同机位变体"></textarea></label>
+        <div class="drama-grid">
+          <label>主参考图<select v-model="assetMainRef">
+            <option value="">不指定主参考图</option>
+            <option v-for="(o, i) in imageRefOptions" :key="'main-' + o.no + '-' + i" :value="o.no">{{ o.no }} · {{ o.name }}</option>
+          </select></label>
         </div>
         <label>文字说明<textarea v-model="assetDesc" rows="6" placeholder="这是什么、能用来做什么"></textarea></label>
         <footer><button @click="assetCreateOpen=false">取消</button><button class="primary" :disabled="busy || !assetName.trim()" @click="createAssetFull">创建素材</button></footer>
@@ -3000,11 +3308,23 @@ watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
       <div class="drama-modal-card">
         <header><div><small>素材需求</small><h2>响应需求</h2></div><button @click="requestListOpen=false">✕</button></header>
         <div v-for="r in pendingProjectRequests" :key="r.id" class="drama-row">
-          <span><strong>{{ field(r, 'name') || field(r, 'need') }} · {{ field(r, 'slot') || '槽位待定' }} · {{ field(r, 'type') }}</strong><small>{{ field(r, 'desc') }}{{ field(r, 'gen_prompt') ? ' · 提示词：' + field(r, 'gen_prompt') : '' }}</small></span>
-          <span class="drama-actions"><button @click="openRespond(r)">响应</button></span>
+          <span>
+            <strong>{{ field(r, 'name') || field(r, 'need') }} · {{ field(r, 'slot') || '槽位待定' }} · {{ field(r, 'type') }}</strong>
+            <small>{{ field(r, 'desc') }}{{ field(r, 'gen_prompt') ? ' · 提示词：' + field(r, 'gen_prompt') : '' }}{{ imageNoLabel(r) ? ' · ' + imageNoLabel(r) : '' }}</small>
+            <small>形式：{{ genModeText(r) || '未填' }}{{ field(r, 'main_image') ? ' · 主参考：' + field(r, 'main_image') : '' }}</small>
+            <small v-if="field(r, 'negative_prompt')">负面提示词：{{ field(r, 'negative_prompt') }}</small>
+            <small v-if="field(r, 'source_prompt')">基准提示词：{{ field(r, 'source_prompt') }}</small>
+          </span>
+          <span class="drama-actions">
+            <img v-if="requestImageUrl(r)" :src="requestImageUrl(r)" style="max-width:96px;max-height:72px;border-radius:6px">
+            <button @click="openRespond(r)">响应</button>
+          </span>
         </div>
         <div v-if="!pendingProjectRequests.length" class="muted">当前项目没有待响应需求。</div>
-        <footer><button class="primary" @click="requestListOpen=false">关闭</button></footer>
+        <footer>
+          <button @click="requestListOpen=false">关闭</button>
+          <button :disabled="imageBatchBusy || !pendingProjectRequests.length" @click="submitAllImageRequests">提交全部符合条件的需求</button>
+        </footer>
       </div>
     </div>
 
@@ -3016,7 +3336,29 @@ watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
           <div class="muted">项目：{{ project?.name }} · 类型：{{ field(respondingRequest, 'type') }} · 分类：{{ field(respondingRequest, 'cat1') }}</div>
           <div class="muted">槽位：{{ field(respondingRequest, 'slot') }} · 所属：{{ field(respondingRequest, 'owner') || '无' }} · 状态：{{ field(respondingRequest, 'status') }}</div>
           <div>素材说明：{{ field(respondingRequest, 'desc') }}</div>
+          <div v-if="imageNoLabel(respondingRequest)" class="muted">{{ imageNoLabel(respondingRequest) }}</div>
           <div v-if="field(respondingRequest, 'gen_prompt')">生成提示词：{{ field(respondingRequest, 'gen_prompt') }}</div>
+          <label class="muted">生图形式
+            <select v-model="respondGenMode" :disabled="field(respondingRequest, 'status') !== 'pending'" @change="respondError = ''">
+              <option value="">未填</option>
+              <option v-for="item in GEN_MODE_OPTIONS" :key="item.value" :value="item.value">{{ item.label }}</option>
+            </select>
+          </label>
+          <label v-if="respondGenMode === 'reference_to_image'" class="muted">负面提示词
+            <textarea v-model="respondNegativePrompt" rows="2"
+                      :disabled="field(respondingRequest, 'status') !== 'pending'"></textarea>
+          </label>
+          <label class="muted">基准提示词
+            <textarea v-model="respondSourcePrompt" rows="2"
+                      :disabled="field(respondingRequest, 'status') !== 'pending'"></textarea>
+          </label>
+          <div v-if="respondGenMode === 'reference_to_image' && field(respondingRequest, 'negative_prompt')" class="muted">
+            已保存负面提示词：{{ field(respondingRequest, 'negative_prompt') }}
+          </div>
+        </div>
+        <div v-if="requestMainRefUrl(respondingRequest)" class="readbox" style="margin-top:12px">
+          <div class="muted">主参考图：{{ field(respondingRequest, 'main_image') }}</div>
+          <img :src="requestMainRefUrl(respondingRequest)" style="max-width:320px;max-height:240px;border-radius:8px">
         </div>
         <div v-if="respondPreviewUrl || respondAssetImageUrl || respondAssetAudioUrl" class="readbox" style="margin-top:12px">
           <div class="muted">素材预览</div>
@@ -3029,6 +3371,15 @@ watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
           <input type="file" accept=".png,.jpg,.jpeg,.wav,.mp3" @change="chooseRespondFile">
           <button :disabled="busy || !respondFile" @click="uploadRespondFile">上传并响应</button>
           <button @click="openPicker">从已有素材选择</button>
+        </div>
+        <p v-if="respondError" class="drama-error">{{ respondError }}</p>
+        <div class="drama-inline" style="margin-top:12px">
+          <button v-if="field(respondingRequest, 'status') === 'pending'" :disabled="busy"
+                  @click="submitRespondGeneration()">提交生成</button>
+          <button v-if="field(respondingRequest, 'status') === 'uploaded'" :disabled="busy"
+                  @click="confirmGeneratedImage">确认入库</button>
+          <button v-if="field(respondingRequest, 'status') === 'uploaded'" :disabled="busy"
+                  @click="submitRespondGeneration(true)">重新生成</button>
         </div>
         <p v-if="requestPending(respondingRequest)" class="muted">上传会生成正式素材并直接写入提示词槽位；选同项目已有素材只关联、不改原素材，跨项目会复制文件到当前项目。</p>
         <p v-else class="muted">该需求已响应完成，可以继续查看预览；关闭弹窗不会影响已保存的结果。</p>
@@ -3089,7 +3440,7 @@ watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
         </div>
         <label>正文<textarea v-model="sourceDraft.body" rows="16" placeholder="粘贴或输入 UTF-8 正文；行号按真实换行从 1 开始"></textarea></label>
         <p v-if="sourceFile" class="muted">已选择 {{ sourceFile.name }}；提交时按文件分块导入，正文文本域内容不会重复写入。</p>
-        <p class="muted">原文使用独立入口，不受短文档 200KB / 50000 字限制；具体上限由部署配置决定，超限会原子失败。</p>
+        <p class="muted">原文使用独立入口，不受短文档 1MB / 200000 字限制；具体上限由部署配置决定，超限会原子失败。</p>
         <footer><button @click="sourceCreateOpen=false">取消</button><button class="primary" :disabled="busy || !sourceDraft.title.trim()" @click="createSourceDoc">导入</button></footer>
       </div>
     </div>
@@ -3218,7 +3569,8 @@ watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
           </article>
         </div>
         <p v-if="reviewPackage?.status && !reviewPackage?.candidate" class="muted">
-          审核状态：{{ reviewTag(reviewPackage) }} · 第 {{ reviewPackage.attempt || 1 }} 次
+          审核状态：{{ reviewTag(reviewPackage) }} · 第 {{ reviewPackage.attempt || 1 }} / 4 轮
+          <span v-if="reviewPackage.calls?.length"> · {{ reviewPackage.calls.length }} 个分段调用</span>
           <span v-if="reviewPackage.reason"> · {{ reviewPackage.reason }}</span>
         </p>
         <footer>
@@ -3355,6 +3707,12 @@ watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
 .drama-modal-doc .drama-split>div:first-child{display:flex;flex-direction:column;min-height:0}
 .drama-modal-doc .version-pane{max-height:none;height:100%;overflow:auto}
 .drama-modal-doc textarea{flex:1;min-height:240px;height:100%;resize:none}
+.prompt-ref-preview-box{display:grid;gap:4px;margin-top:10px}
+.prompt-ref-preview{max-height:220px;overflow:auto;border:1px solid #e6edec;border-radius:9px;padding:10px 12px;background:#fbfcfc;white-space:pre-wrap;line-height:1.8;font-size:12px;color:#3c5257}
+.prompt-ref-chip{display:inline-flex;align-items:center;gap:6px;vertical-align:middle;margin:0 3px;padding:2px 8px 2px 2px;border:1px solid #cdd7e1;border-radius:14px;background:#f2f8f6;color:#246f5f;white-space:nowrap}
+.prompt-ref-chip img{width:26px;height:26px;object-fit:cover;border-radius:50%;background:#e9eef2}
+.prompt-ref-chip.audio{padding:2px 9px}
+.prompt-ref-chip.empty{border-style:dashed;opacity:.65}
 .skill-files{display:grid;gap:8px;border:1px solid #e6edec;border-radius:9px;padding:10px;background:#fbfcfc;margin-top:10px}
 .skill-files-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .skill-file-editor{display:grid;gap:8px;border-top:1px dashed #e0e8e8;padding-top:10px}

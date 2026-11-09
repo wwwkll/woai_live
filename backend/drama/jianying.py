@@ -164,3 +164,228 @@ def write_draft(folder, clips, name, width=1920, height=1080, fps=30.0):
         encoding='utf-8')
     return {'duration_us': draft['duration'], 'tracks': len(draft['tracks']),
             'clips': len(clips), 'fps': float(fps), 'width': width, 'height': height}
+
+
+# ---------------------------------------------------------------- 多轨草稿（v1.2 剧情剪辑）
+
+KEYFRAME_TYPES = {'x': 'KPPositionX', 'y': 'KPPositionY', 'scale': 'KPScale',
+                  'rotation': 'KPRotate', 'alpha': 'KPAlpha'}
+
+
+def _fades_material(fade_in, fade_out):
+    """音频淡入淡出材料；返回条目列表（可能为空）。视频淡入用透明度关键帧近似。"""
+    result = []
+    for kind, duration in (('fade_in', fade_in), ('fade_out', fade_out)):
+        if duration and float(duration) > 0:
+            result.append({'id': uuid.uuid4().hex, 'type': kind, 'name': str(kind),
+                           'fade_type': 'fade', 'duration': _us(duration),
+                           'parameter': 0.85})
+    return result
+
+
+def _common_keyframes(raw):
+    """把条目的 keyframes 写成剪映 common_keyframes；按属性分组，时间为条目内偏移。"""
+    grouped = {}
+    for entry in raw or []:
+        if entry.get('prop') not in KEYFRAME_TYPES:
+            continue
+        grouped.setdefault(entry['prop'], []).append({
+            'curveType': 'Line', 'id': uuid.uuid4().hex, 'is_override': False,
+            'left_control': {'x': 0.0, 'y': 0.0}, 'right_control': {'x': 0.0, 'y': 0.0},
+            'time_offset': _us(entry.get('time') or 0),
+            'values': [float(entry.get('value') or 0)],
+        })
+    result = []
+    for prop, rows in grouped.items():
+        if len(rows) > 1:  # 只有多点才算关键帧；单点直接写静态值即可
+            result.append({'id': uuid.uuid4().hex, 'keyframe_list': rows,
+                           'property_type': KEYFRAME_TYPES[prop]})
+    return result
+
+
+def _apply_attributes(seg, item):
+    """把音量、变速、变换与淡入淡出写进片段；缺省字段保持 _clip_json 默认值。
+
+    音频条目的淡入淡出写 audio_fades 材料；视频条目用透明度关键帧近似。
+    """
+    if item.get('volume') is not None:
+        seg['volume'] = float(item['volume'])
+        seg['last_nonzero_volume'] = float(item['volume'])
+    if item.get('muted'):
+        seg['volume'] = 0.0
+    if item.get('speed') is not None and float(item['speed']) != 1.0:
+        speed_id = uuid.uuid4().hex
+        seg['extra_material_refs'].append(speed_id)
+        seg['speed'] = float(item['speed'])
+        seg['_speed_entries'] = [({'curve_speed': None, 'id': speed_id, 'mode': 0,
+                                   'speed': float(item['speed']), 'type': 'speed'})]
+    transform = item.get('transform') or {}
+    if transform:
+        seg['clip']['alpha'] = float(transform.get('alpha', 1.0))
+        seg['clip']['rotation'] = float(transform.get('rotation', 0.0))
+        scale = float(transform.get('scale', 1.0))
+        seg['clip']['scale'] = {'x': scale, 'y': scale}
+        seg['clip']['transform'] = {'x': float(transform.get('x', 0.0)),
+                                    'y': float(transform.get('y', 0.0))}
+    keyframes = _common_keyframes(item.get('keyframes'))
+    fade_in, fade_out = item.get('fade_in') or 0, item.get('fade_out') or 0
+    if item.get('kind') == 'audio' and (fade_in or fade_out):
+        fades = _fades_material(fade_in, fade_out)
+        for material in fades:
+            seg['extra_material_refs'].append(material['id'])
+        seg['_fades_entries'] = fades
+    elif item.get('kind') == 'video' and fade_in:
+        keyframes.append({'id': uuid.uuid4().hex, 'property_type': 'KPAlpha',
+                          'keyframe_list': [
+                              {'curveType': 'Line', 'id': uuid.uuid4().hex,
+                               'is_override': False,
+                               'left_control': {'x': 0.0, 'y': 0.0},
+                               'right_control': {'x': 0.0, 'y': 0.0},
+                               'time_offset': 0, 'values': [0.0]},
+                              {'curveType': 'Line', 'id': uuid.uuid4().hex,
+                               'is_override': False,
+                               'left_control': {'x': 0.0, 'y': 0.0},
+                               'right_control': {'x': 0.0, 'y': 0.0},
+                               'time_offset': _us(fade_in), 'values': [1.0]}]})
+    if keyframes:
+        seg['common_keyframes'] = keyframes
+
+
+def _transition_material(name, duration_us):
+    """转场以名称与时长写入；资源文件由剪映客户端解析，平台不下载。"""
+    return {'id': uuid.uuid4().hex, 'name': str(name), 'duration': duration_us,
+            'category_id': '', 'category_name': '基础', 'effect_id': '',
+            'has_lut': False, 'polygon_path_wiping': False,
+            'recommend_id': '', 'type': 1}
+
+
+def build_tracks_draft(video_clips, audio_tracks, text_clips=None,
+                       width=1920, height=1080, fps=30.0):
+    """多轨草稿：视频轨、多条音频轨与字幕轨。
+
+    video_clips 每条字段：file、in、duration、可选 volume/speed/muted/transform
+    （x,y,scale,rotation,alpha）/fade_in/fade_out/keyframes/transition；
+    audio_tracks 为 [{'name': str, 'clips': [...]}]，文本轨 text_clips 每条含
+    file占位时可为空、text、duration、position。
+    """
+    draft = json.loads(json.dumps(TEMPLATE))
+    draft.update(canvas_config={'height': height, 'ratio': 'original', 'width': width},
+                 fps=float(fps), id=str(uuid.uuid4()).upper(),
+                 materials={key: [] for key in EMPTY_MATERIALS}, tracks=[])
+    draft['materials'].update(videos=[], audios=[], speeds=[], texts=[], transitions=[],
+                              audio_fades=[])
+    video_segments, text_segments = [], []
+
+    def register_segment(seg, item):
+        """把片段级属性挂到草稿：音量/变换进片段，变速与淡出进材料表。"""
+        _apply_attributes(seg, item)
+        for entry in seg.pop('_speed_entries', []):
+            draft['materials']['speeds'].append(entry)
+        for entry in seg.pop('_fades_entries', []):
+            draft['materials']['audio_fades'].append(entry)
+        return seg
+
+    duration_total = 0
+    for index, item in enumerate(video_clips):
+        duration = _us(item.get('duration'))
+        material_id = uuid.uuid4().hex
+        draft['materials']['videos'].append({
+            'audio_fade': None, 'category_id': '', 'category_name': 'local',
+            'check_flag': 63487,
+            'crop': {'upper_left_x': 0.0, 'upper_left_y': 0.0, 'upper_right_x': 1.0,
+                     'upper_right_y': 0.0, 'lower_left_x': 0.0, 'lower_left_y': 1.0,
+                     'lower_right_x': 1.0, 'lower_right_y': 1.0},
+            'crop_ratio': 'free', 'crop_scale': 1.0,
+            'duration': _us(item.get('source_duration') or item.get('duration')),
+            'height': int(item.get('height') or height),
+            'width': int(item.get('width') or width),
+            'file_path': '', 'id': material_id, 'local_material_id': '',
+            'material_id': material_id, 'material_name': Path(item['file']).name,
+            'media_path': '', 'path': str(Path(item['file']).resolve()).replace('\\', '/'),
+            'type': 'video'})
+        speed_id = uuid.uuid4().hex
+        draft['materials']['speeds'].append({'curve_speed': None, 'id': speed_id,
+                                             'mode': 0, 'speed': 1.0, 'type': 'speed'})
+        seg = _clip_json(material_id, _us(item.get('position') or 0), duration,
+                         _us(item.get('in') or 0), speed_id)
+        register_segment(seg, item)
+        video_segments.append(seg)
+        transition = item.get('transition')
+        if transition:
+            duration_us = _us(item.get('transition_duration') or 0.5)
+            material = _transition_material(transition, duration_us)
+            draft['materials']['transitions'].append(material)
+            seg['extra_material_refs'].append(material['id'])
+        duration_total = max(duration_total, _us(item.get('position') or 0) + duration)
+        if item.get('text'):
+            material = _text_material(item['text'])
+            draft['materials']['texts'].append(material)
+            segment = _clip_json(material['id'], _us(item.get('position') or 0),
+                                 duration, 0, speed_id)
+            segment['source_timerange'] = None
+            text_segments.append(segment)
+    duration_total = max([duration_total] + [_us(clip.get('position') or 0)
+                                             + _us(clip.get('duration'))
+                                             for track in audio_tracks
+                                             for clip in track['clips']])
+    if text_segments:
+        draft['tracks'].append({'attribute': 0, 'flag': 0, 'id': uuid.uuid4().hex,
+                                'is_default_name': True, 'name': '',
+                                'segments': text_segments, 'type': 'text'})
+    draft['tracks'].append({'attribute': 0, 'flag': 0, 'id': uuid.uuid4().hex,
+                            'is_default_name': True, 'name': '',
+                            'segments': video_segments, 'type': 'video'})
+    for track in audio_tracks or []:
+        audio_segments = []
+        for item in track['clips']:
+            material_id = uuid.uuid4().hex
+            draft['materials']['audios'].append({
+                'category_id': '', 'category_name': 'local', 'check_flag': 63486,
+                'duration': _us(item.get('source_duration') or item.get('duration')),
+                'file_path': str(Path(item['file']).resolve()).replace('\\', '/'),
+                'id': material_id, 'material_id': material_id,
+                'material_name': Path(item['file']).name, 'music_id': '',
+                'name': Path(item['file']).name, 'path': '', 'type': 'extractor'})
+            speed_id = uuid.uuid4().hex
+            draft['materials']['speeds'].append({'curve_speed': None, 'id': speed_id,
+                                                 'mode': 0, 'speed': 1.0, 'type': 'speed'})
+            seg = _clip_json(material_id, _us(item.get('position') or 0),
+                             _us(item.get('duration')), _us(item.get('in') or 0), speed_id)
+            register_segment(seg, item)
+            audio_segments.append(seg)
+        draft['tracks'].append({'attribute': 1, 'flag': 0, 'id': uuid.uuid4().hex,
+                                'is_default_name': False, 'name': track.get('name') or '音频轨',
+                                'segments': audio_segments, 'type': 'audio'})
+    text_segments = []
+    for item in text_clips or []:
+        material = _text_material(item.get('text') or '')
+        draft['materials']['texts'].append(material)
+        segment = _clip_json(material['id'], _us(item.get('position') or 0),
+                             _us(item.get('duration') or 0), 0, '')
+        segment['source_timerange'] = None
+        segment['extra_material_refs'] = []
+        text_segments.append(segment)
+    if text_segments:
+        draft['tracks'].append({'attribute': 0, 'flag': 0, 'id': uuid.uuid4().hex,
+                                'is_default_name': True, 'name': '',
+                                'segments': text_segments, 'type': 'text'})
+    draft['duration'] = max([duration_total] + [_us(item.get('position') or 0)
+                                                + _us(item.get('duration') or 0)
+                                                for item in text_clips or []])
+    return draft
+
+
+def write_tracks_draft(folder, video_clips, audio_tracks, text_clips=None, name='',
+                       width=1920, height=1080, fps=30.0):
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    draft = build_tracks_draft(video_clips, audio_tracks, text_clips, width, height, fps)
+    (folder / 'draft_content.json').write_text(
+        json.dumps(draft, ensure_ascii=False, indent=2), encoding='utf-8')
+    (folder / 'draft_meta_info.json').write_text(
+        json.dumps(build_meta(name, draft['duration'], folder), ensure_ascii=False, indent=2),
+        encoding='utf-8')
+    return {'duration_us': draft['duration'], 'tracks': len(draft['tracks']),
+            'clips': len(video_clips), 'fps': float(fps), 'width': width, 'height': height,
+            'status': '待剪映实测'}
+

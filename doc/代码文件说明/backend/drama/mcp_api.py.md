@@ -16,6 +16,10 @@
 
 依据：[v1.1 MCP 接口规划](../../../版本/v1.1/技术方案/MCP接口规划.md)。
 
+## v1.3 生图增量（2026-11-08）
+
+素材需求查询返回生图形式、负面提示词、基准提示词、候选图片预览和中文标签，支持按生图形式、缺生图形式、缺主参考过滤。新增写入动作 `submit_image_generations`（批量提交生图，逐条返回已提交和跳过原因）、`regenerate_image`（单条重跑）以及生图工作流档案的增删改查。确认入库复用 `apply_asset_request`，取消复用 `cancel_generation`。生图提示词不进入审核，MCP 不调用审核动作。
+
 ## 入口与输入输出
 
 入口 `create_router(service, queue=None, reference=None)`，返回前缀为 `/api/drama-mcp` 的 `APIRouter`：
@@ -34,21 +38,21 @@
 
 `grep` 按行搜索正文，返回命中行号和原文；支持 `keywords`/`q`、`mode=all|any`、`regex`、`case_sensitive`、`context_lines`、`limit`/`offset`，并可用 `resources`、`project_id`、`episode_id`、`segment_id`、`prompt_id`、`status`、`type`、`kind`、`archived`、`owner`、`cat1`、`cat2`、`tasks`、`title_contains` 混用筛选。默认资源包括项目、集、文档、分镜、提示词、角色、素材和知识条目；可显式加入 `document_revision` 和 `reference_episode`，后者返回字幕时间轴命中行。未显式指定 `status=deleted` 时跳过已删除的分镜段、提示词和知识条目。
 
-`write` 当前实现：项目、集、文档、分镜、提示词、角色、素材、知识条目、素材需求、参考总结、工作流档案和运行模式，包含 `set_prompt_slots`、`save_prompt_version`、`restore_prompt_revision`、`delete_prompt`、`delete_prompt_videos`（只删除提示词已生成的视频并保留提示词）、`delete_segment`、`delete_knowledge_item`、`edit_knowledge_item`、`restore_knowledge_revision`、`edit_role`、`edit_asset`、`create_workflow_profile`、`update_workflow_profile`、`delete_workflow_profile`、`unbind_knowledge_item`、`set_run_mode`、`upload_document`、`sync_storyboard`、`link_asset_request`。需要在独立事务执行的动作走 `managed`：`submit_generation`、`generate_prompt`、`second_pass`、`cancel_generation`、`pause_generation`、`export_episode`、`fetch_reference`、`compile_workflow`、`validate_workflow`。MCP 不提供批量生成；单条生成先交给审核服务。批量二采仍不写进工具描述。
+`write` 当前实现：项目、集、文档、分镜、提示词、角色、素材、知识条目、素材需求、参考总结、工作流档案和运行模式，包含 `set_prompt_slots`、`save_prompt_version`、`restore_prompt_revision`、`delete_prompt`、`delete_prompt_videos`（只删除提示词已生成的视频并保留提示词）、`delete_segment`、`delete_knowledge_item`、`edit_knowledge_item`、`restore_knowledge_revision`、`edit_role`、`edit_asset`、`create_workflow_profile`、`update_workflow_profile`、`delete_workflow_profile`、`unbind_knowledge_item`、`set_run_mode`、`upload_document`、`sync_storyboard`、`link_asset_request`。需要在独立事务执行的动作走 `managed`：`submit_generation`、`generate_prompt`、`submit_prompt_review`、`submit_prompt_reviews`、`submit_generations`、`second_pass`、`cancel_generation`、`pause_generation`、`export_episode`、`fetch_reference`、`compile_workflow`、`validate_workflow`、`submit_stage_review`。单条和批量生成都先交给审核服务；批量二采仍不写进工具描述。
 
 编辑、保存、归档或恢复文档时，`id` 可直接代替 `document_id`，方便调用方直接使用查询结果里的编号；两者都没有时返回 `INVALID_ARGUMENT`，错误字段指向 `document_id`，不再报对象不存在。`sync_storyboard` 同样支持 `id`，只接受分镜稿，要求 `content`、`version` 和 `revision`，整篇替换正文并把文档快照对齐当前分镜段；传入 `segment_snapshot` 时先核对，不一致返回 `STORYBOARD_SYNC_CONFLICT`，返回摘要附带对齐段数和快照是否变化。
 
-分镜顺序动作：`reorder_segments` 按 `ordered_ids` 全量重排，缺少、重复、跨集或已删除编号返回 `VALIDATION_FAILED`，并带 `missing`、`duplicated`、`foreign`；`move_segment` 按 `to_index` 单段移动；`create_segment` 支持 `position={after|before|index}`，缺省末尾。查询分镜列表返回 `order`，默认按 `order`，可用 `sort=no` 校对旧段号；删除分镜段会把剩余顺序压缩成连续值并返回 `renumbered`。
+分镜顺序动作：`reorder_segments` 按 `ordered_ids` 全量重排，缺少、重复、跨集或已删除编号返回 `VALIDATION_FAILED`，并带 `missing`、`duplicated`、`foreign`；`move_segment` 按 `to_index` 单段移动；`create_segment` 支持 `position={after|before|index}`，缺省末尾。`order` 是唯一顺序来源，`no` 由它派生并同步为 1..n：插入、重排、移动和删除后统一重编，重排和移动返回 `order_changed` 与 `no_changed`；单独传 `no` 定位或修改会返回 `INVALID_ARGUMENT`。查询分镜列表返回 `order`，默认按 `order`，可用 `sort=no` 校对旧段号；删除分镜段会把剩余顺序压缩成连续值并返回 `renumbered`。分镜稿快照按 `order` 生成，冲突时返回第一处不一致的 `mismatch`（index、期望值、实际值），不再塞整份双快照。
 
 批量新建的凭证放请求顶层：`create_segments` 不要求 `rules_token`，`create_prompts` 要求；`rule_tokens` 按项目对应任务的全部创作前必读规则决定是否必填。`create_segments` 的每项可带 `duration`、`intro`、`storyboard`、`dialogue`、`refs`、`position`；`create_prompts` 的每项可带 `pid`、`intro`、`prompt`、`refs`、`slots`，槽位素材自动补进引用。`delete_segment` 带 `force` 时软删除该段全部提示词、解除素材需求和时间线关联，再软删除分镜段；生成的视频素材和对象存储文件不删。不带 `force` 且仍有提示词或视频时返回 `REFERENCED`。
 
-`submit_generation` 和 `generate_prompt` 只接受单条提示词，MCP 不提供批量生成；调用先交给 `PromptReviewService` 做“最后检查”。需要审核时立即返回审核中编号，审核通过后自动入队，不通过返回原因；同一内容复用结果，同一提示词累计审核两次，第三次不同内容跳过审核。`query_drama` 的 `prompt_review` 资源按 `prompt_id` 列出审核历史，或按 `review_id` 读取单条；提示词摘要和详情带 `review` 状态、次数和原因。
+`submit_generation` / `generate_prompt` 和 `submit_prompt_review` 接受单条提示词；批量用 `submit_generations` / `submit_prompt_reviews`，顶层 `prompt_ids` 优先，未传时用 `segment_ids` 取各段当前选中提示词，一次最多 100 条。批量逐条调用同一 `PromptReviewService` 审核队列，由多个审核线程并行处理不同提示词（并发条数由 `models.llm.review_concurrency` 控制，默认 10），默认 `wait=false` 立即返回 `count`、`queued`、`reviewing`、`passed`、`failed`、`skipped`、`error` 和 `items`；`wait=true` 时整批共用 `wait_seconds` 预算依次等待。单条失败、编号不存在、分镜段没有选中提示词或已有视频只记入对应项，不影响整批。调用先交给审核服务做“最后检查”；需要审核时立即返回审核中编号，审核通过后自动入队，不通过返回原因；同一内容复用结果，同一提示词累计审核两次，第三次不同内容跳过审核。`query_drama` 的 `prompt_review` 资源按 `prompt_id` 列出审核历史，或按 `review_id` 读取单条；提示词摘要和详情带 `review` 状态、次数和原因。
 
-`upload_document` 按 `file_path` 只读本机 `.md`，整篇替换 `document_id`、`prompt_id` 或 `knowledge_id` 指向的正文，替换前内容写入历史版本。文件限制 200KB、解码后正文 50000 字；只接受 `.md`，拒绝空文件和二进制控制字符；按 BOM、UTF-8、GB18030 顺序自动解码，换行统一为 LF。必须带 `expected_version` 和 `expected_revision`；`dry_run` 只校验文件、版本和分镜稿一致性。知识条目按是否规则、是否带 `segments` 区分规则、参考总结和原始字幕；字幕正文变化时同步时间轴。返回只给摘要（编号、资源类型、修订号、版本、历史版本号、字数、行数、内容哈希、编码、字节数），不回传正文或历史正文。
+`upload_document` 按 `file_path` 只读本机 `.md`，整篇替换 `document_id`、`prompt_id` 或 `knowledge_id` 指向的正文，替换前内容写入历史版本。文件限制 1MB、解码后正文 200000 字；只接受 `.md`，拒绝空文件和二进制控制字符；按 BOM、UTF-8、GB18030 顺序自动解码，换行统一为 LF。必须带 `expected_version` 和 `expected_revision`；`dry_run` 只校验文件、版本和分镜稿一致性。知识条目按是否规则、是否带 `segments` 区分规则、参考总结和原始字幕；字幕正文变化时同步时间轴。返回只给摘要（编号、资源类型、修订号、版本、历史版本号、字数、行数、内容哈希、编码、字节数），不回传正文或历史正文。
 
 `create_asset_request` 可传 `segment_id` 挂到分镜段，也可只传 `project_id` 建项目级需求；必填 `slot`、`type`、`cat1`、`need`、`desc`，`name` 不传时用 `need`，`owner` 按素材类型填角色名；非声音素材必须填 `gen_prompt`，声音可选。写剧本、导演设计、转分镜可先登记需求，`slot` 可暂不填；写提示词时可传 `segment_id`、`prompt_ids` 和 `slot` 新建需求并直接挂到目标提示词，也可用 `link_asset_request` 把未响应需求链接到 `prompt_id` 并指定 `slot`。创建时会同时生成一条无文件的占位素材，响应后转为正式素材或合并到已有素材。`slot` 用 `Picture 1`～`4` / `Audio 1`～`9` 或 `ref_image_N` / `ref_audio_N`，非法值返回 `INVALID_ARGUMENT` 并提示允许范围；`update_asset_request` 可改说明、生成提示词、分类、所属和槽位并同步占位素材。`query_drama` 的 `asset_request` 支持按项目、分镜段、`status`、`slot`、`type`、`owner` 过滤，`summary=true` 返回汇总；`delete_asset_request` 硬删除需求和未响应的占位素材，已响应素材保留。`edit_role` 支持 `ref_images` 等角色字段，`edit_prompt` 支持 `refs` 和 `slots` 槽位回写。`create_segments` / `create_prompts` 支持 `segments` / `prompts` 数组批量新建，`replace_asset_file` 按本机文件路径替换素材文件且保留素材编号和引用。链接未响应需求会把占位素材写入槽位并返回 `ASSET_WITHOUT_FILE` 提示；已响应、已取消或已删除的需求不能再次链接。
 
-新建或修改提示词、设置槽位后，会检查引用和槽位里的素材是否已有文件；素材仍是占位状态或没有文件时，结果附带 `warnings`（`ASSET_WITHOUT_FILE`，含 `asset_id`、`field`、`reason`），写入不中断。分镜段时长和台词校验由服务层完成，失败时错误直接带 `field=duration` 或 `field=dialogue`。
+新建或修改提示词、设置槽位后，会检查引用和槽位里的素材是否已有文件；素材仍是占位状态或没有文件时，结果附带 `warnings`（`ASSET_WITHOUT_FILE`，含 `asset_id`、`field`、`reason`），写入不中断。分镜段时长校验由服务层完成，失败时错误带 `field=duration`；台词不再做剧本字面硬校验，由转分镜阶段审核核对。
 
 写剧本、转分镜、写提示词三类新增和修改动作在原有技能凭证之外，还要求提交该任务全部“创作前必读”规则的 `rule_tokens`。任务规则按项目题材分类、`tasks` 和 `timing` 匹配；技能类型、“按需参考”和其他任务规则不参与。缺规则凭证返回 `RULES_NOT_READ` 并列出缺少的规则标题；规则修订号或适用分类变化后旧凭证失效。删除分镜段和提示词不需要规则凭证。技能凭证绑定读取时的项目，写入其他项目时返回 `RULES_SCOPE_MISMATCH`，不能靠猜测技能编号或旧绑定绕过分类。
 
@@ -87,3 +91,35 @@
 查询新增原文列表/详情/版本、按版本范围读取、改编进度、来源引用、创作任务与读取记录、审核资料包预览、阶段审核、声音方案与版本；读取成功时若携带 `creation_task_id`，自动记录实际返回区间与版本，grep 只记录命中行。写入新增原文导入/追加、来源登记、任务开始/恢复/结束、附加材料、审核准备/提交和声音方案片段操作；`submit_stage_review` 走独立事务并在提交后入队。`skill` 详情也支持携带创作任务记录读取。相关说明见 `source.py`、`stage_review.py`、`sound.py`，专项测试覆盖读取记账和声音写入。
 
 规则按题材分类适用后，`skill`、`query_drama` 的规则列表/详情/历史/grep 和 `write_drama` 的凭证校验统一改用 `rules.py` 的适用范围判断，不再依赖 `drama_binding` 绕过。`skill` 增加 `project_id`；`query_drama` 增加 `category` 筛选条件和 `category_catalog` 资源；`write_drama` 的知识条目写入支持 `scope_mode` 和 `categories`。分类规则缺少项目返回 `PROJECT_REQUIRED`，不适用返回 `RULE_NOT_APPLICABLE`，技能凭证跨项目使用返回 `RULES_SCOPE_MISMATCH`。
+
+规则详情同时返回正文分段解析：完整字母段、全局说明段、分段状态、异常、标记哈希和重新校准提醒。分段只按正文标记计算，调用方不需要另查接口；整篇上传或行级编辑后标记缺失、重复、嵌套或不平衡时，返回结果带 `segments_stale` 和 `requires_recalibration`。
+
+## 2026-11-08 增量（声音生成）
+
+`write_drama` 新增 `generate_sound_prompt`、`submit_sound_generation`、`submit_sound_generations`、`apply_sound_candidate`、`cancel_sound_generation`：可只让平台把简短需求转成音频提示词，也可直接提交单条或批量声音任务；取消可按任务编号或片段编号定位。查询 `sound_plan` 返回片段的生成状态、候选音频、已采用音频和平台生成的提示词；`audio_workflow` 资源返回工作流及系统提示词。声音片段的 `start_ms`、`end_ms`、`duration_ms`、`anchor`、`end_anchor` 与 `clip` 对象展开由 `sound.py` 和 `mcp_stdio.py` 共同保证。
+
+## 2026-11-07 增量（单独提交审核）
+
+`write_drama` 新增 `submit_prompt_review` 动作：独立事务由审核服务处理，只审核不生成。走与 `submit_generation` 相同的提示词定位（`prompt_id` 可反推分镜段，`segment_id` 补全）和 `wait`/`wait_seconds` 等待参数；通过、不通过、审核中复用已有结果时不入队生成。动作加入独立事务清单，`write()` 内同名动作仍按未实现拒绝占位。提示词审核状态展示（未审核/审核中/第几轮/通过与否）沿用提示词摘要与详情的 `review` 摘要，代理提示词列表标签补齐。
+
+## 2026-11-07 增量（素材图片编号与依赖）
+
+`create_asset_request` 增加图片编号与依赖字段及 requests 批量；`update_asset_request` 同步接受。素材 `asset` 列表摘要补 `image_no`/`depends_on`，详情经 dump 自动带出；`asset_request` 列表与详情由服务层 dump 带出。校验语义与素材同步详见 `service.py.md` 的同日增量。
+
+2026-11-07 补充：`submit_stage_review` 动作与 `submit_generation`/`submit_prompt_review` 一致，`wait` 默认 true、`wait_seconds`（默认 900、上限 1800）：入队后阻塞到审核出最终结果（passed/failed/bypass/error）或超时再返回；不传 `wait` 也阻塞，只有显式传 `wait: false` 才立即返回排队状态。等待由审核服务的事件唤醒实现，不轮询数据库。网页 REST `/stage-reviews/submit` 保持显式 opt-in（不传不阻塞），避免后台页面提交被长时间挂住。
+
+2026-11-07 补充（等待窗口对齐）：`submit_prompt_review` 与 `submit_generation`/`generate_prompt` 的 MCP 提交路径在调用方未传 `wait_seconds` 时按 900 秒默认等待（等待上限由 `review.py` 的 600 秒放宽到 1800 秒），`wait` 默认仍为 true；超时才返回审核中并带 `wait_timed_out`。旧 `write()` 分发里的 `submit_stage_review` 分支已删除（该动作固定走 `managed()` 独立事务路径，原分支不可达且缺少入队）。
+
+## 2026-11-07 增量（工具体验与批量提交）
+
+- 分镜段 `order` 作为唯一顺序，`no` 由顺序派生并在插入、重排、移动、删除后统一重编；`reorder_segments` / `move_segment` 返回 `no_changed`，单独修改 `no` 被拒绝并提示改用顺序动作。
+- 分镜稿快照按 `order` 生成；`save_document`、`upload_document`、`sync_storyboard` 的 `STORYBOARD_SYNC_CONFLICT` 只返回第一处 `mismatch`（index、期望值、实际值），不再附带整份双快照。
+- `upload_document` 上限提升到 1MB / 200000 字，超限仍返回 `PAYLOAD_TOO_LARGE`。
+- 新增 `submit_prompt_reviews`（只审不生成）和 `submit_generations`（生成）批量动作，按 `prompt_ids` 或 `segment_ids` 逐条提交，默认不等待，返回逐项结果和状态汇总；单条失败不阻断整批。
+- 素材 `type`、`cat1` 的错误响应补 `allowed_values`，工具说明同步列出允许值。
+
+## 2026-11-08 增量（内部错误留痕与规则列表过滤）
+
+- `/query`、`/write` 和独立事务动作的内部异常不再静默：服务端把异常与完整堆栈写入本地日志（logger `woai_live.drama_mcp`），返回给调用方仍是脱敏的 `INTERNAL_ERROR`，不返回堆栈或路径。此前只返回通用内部错误，无法定位审核提交故障。
+- 知识条目列表补齐过滤：`kind`、`type`、`status`、`title_contains` 以及 `keywords`/`q`（可配 `mode`、`regex`、`case_sensitive`，匹配标题与正文）均生效，不再恒返回全量；`filters` 对象内的同名字段同样可用。
+- 四阶段内容的写入自动触发真实阶段审核：新建带正文、保存版本、同步分镜稿、整篇上传文档或提示词默认提交对应阶段（写剧本、导演设计、转分镜、写提示词）；逐行编辑默认不提交，但传 `review=true` 可以强制提交，传 `review=false` 表示本次只保存。提交后按 `wait`/`wait_seconds` 决定是否挂起等待结论，默认等待（上限 1800 秒），完成后把 `stage_review`（编号、状态、问题项、原因、是否复用、是否等待超时）附加在写入结果里。审核未配置、缺少上游或已有审核进行中时只在 `stage_review.error` 中说明，不回滚已保存的正文。

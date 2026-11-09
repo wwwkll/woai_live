@@ -1,8 +1,9 @@
-"""整集声音方案：多音轨片段、两步时间编排与生成请求预留。
+"""整集声音方案：多音轨片段、两步时间编排与音频生成。
 
 第一步在导演/分镜阶段记录声音意图与预计位置；第二步采用剪辑后按真实时长编排。
-方案保存在集级单份记录中，允许同类声音重叠；真实生成、试听、混音与音轨导出
-仍后置，未接接口时只返回请求预览，不创建任务、不写假音频。
+方案保存在集级单份记录中，允许同类声音重叠。配乐、环境底声和后配音效可提交
+平台音频工作流，结果先存为候选音频，确认采用前不覆盖已有音频；后配对白、旁白
+不走该工作流，混音与音轨导出仍后置。
 """
 import copy
 import hashlib
@@ -24,6 +25,18 @@ CATEGORY_ALIASES = {
 }
 VOICE_CATEGORIES = ('后配对白', '旁白')
 PROMPT_CATEGORIES = ('配乐', '环境底声', '后配音效')
+# 当前音频工作流只处理这三类；对白与旁白不进入纯音乐工作流。
+GENERATABLE = PROMPT_CATEGORIES
+MAX_AUDIO_SECONDS = 150.0
+# 生成与采用状态按片段保存，重新编辑时间或提示词时不能丢失已生成音频。
+GENERATION_FIELDS = (
+    'audio_prompt', 'audio_prompt_json', 'audio_prompt_at', 'audio_prompt_model',
+    'audio_prompt_workflow', 'generation_status', 'generation_job_id', 'generation_error',
+    'candidate_media_key', 'candidate_mime', 'candidate_size', 'candidate_filename',
+    'candidate_checksum', 'candidate_duration_ms', 'generated_at',
+    'adopted_media_key', 'adopted_mime', 'adopted_size', 'adopted_filename',
+    'adopted_checksum', 'adopted_duration_ms', 'adopted_at',
+)
 TIME_BASES = ('estimate', 'timeline')
 PLAN_STATUS = ('not_started', 'intent_draft', 'needs_timing', 'arranged', 'needs_check')
 GENERATION_STATUS = ('not_connected', 'planned', 'needs_check', 'pending_generation',
@@ -61,6 +74,21 @@ def _text(value, field, limit=4000, required=False):
     if required and not text:
         raise DramaError('INVALID_ARGUMENT', field + ' 不能为空', field=field)
     return text
+
+
+def _dict(value, field):
+    """锚点等字段允许对象或 JSON 字符串；拒绝其他类型。"""
+    if value in (None, ''):
+        return {}
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            raise DramaError('INVALID_ARGUMENT', field + ' 必须是对象或 JSON 字符串',
+                             field=field) from None
+    if not isinstance(value, dict):
+        raise DramaError('INVALID_ARGUMENT', field + ' 必须是对象', field=field)
+    return value
 
 
 def _fingerprint(clips):
@@ -130,6 +158,11 @@ class SoundService:
             row = None
         return row
 
+    def _audio_workflow(self, db):
+        """当前启用的音频工作流；没有登记时返回 None，由调用方给出可读提示。"""
+        return next((row for row in self.service.db.list(db, 'drama_audio_workflow')
+                     if row.status != 'deleted'), None)
+
     def _empty(self, episode, view):
         return {
             'id': plan_id(episode.id), 'episode_id': episode.id,
@@ -171,9 +204,16 @@ class SoundService:
                 clip['status'] = 'needs_check'
                 clip.setdefault('stale_reason', '剪辑采用版本已变化，请核对起止秒数与镜头锚点')
         result['status'] = self._plan_status(result)
+        workflow = self._audio_workflow(db)
         result['generation'] = {
-            'connected': False,
-            'message': '未接声音接口；可保存方案与请求预览，不会创建生成任务或音频',
+            'connected': workflow is not None,
+            'workflow_id': workflow.id if workflow is not None else '',
+            'workflow_name': (workflow.data.get('name') or '') if workflow is not None else '',
+            'categories': list(GENERATABLE),
+            'max_seconds': MAX_AUDIO_SECONDS,
+            'message': '可提交配乐、环境底声和后配音效生成；对白与旁白不走当前音频工作流'
+                       if workflow is not None
+                       else '没有启用音频工作流；请先在资源生成类型里登记纯音乐工作流',
         }
         result['timeline'] = {
             'adopted': view.get('adopted') or 0,
@@ -331,10 +371,23 @@ class SoundService:
         if track is None:
             track = self._track_for(data, category)
             track_id = track['id']
-        start = _int_ms(payload.get('start_ms', (existing or {}).get('start_ms')),
-                        'start_ms', 0)
-        end = _int_ms(payload.get('end_ms', (existing or {}).get('end_ms')), 'end_ms',
-                      start + 1000)
+        start_value = payload.get('start_ms')
+        if start_value in (None, '') and payload.get('start') not in (None, ''):
+            start_value = _seconds(payload.get('start')) * 1000
+        if start_value in (None, ''):
+            start_value = (existing or {}).get('start_ms')
+        start = _int_ms(start_value, 'start_ms', 0)
+        duration_value = payload.get('duration_ms')
+        if duration_value in (None, '') and payload.get('duration') not in (None, ''):
+            duration_value = _seconds(payload.get('duration')) * 1000
+        end_value = payload.get('end_ms')
+        if end_value in (None, '') and payload.get('end') not in (None, ''):
+            end_value = _seconds(payload.get('end')) * 1000
+        if end_value in (None, '') and duration_value not in (None, ''):
+            end_value = start + _int_ms(duration_value, 'duration_ms', 0)
+        if end_value in (None, ''):
+            end_value = (existing or {}).get('end_ms')
+        end = _int_ms(end_value, 'end_ms', start + 1000)
         if end <= start:
             raise DramaError('INVALID_ARGUMENT', '结束必须晚于开始', field='end_ms')
         fade_in = _int_ms(payload.get('fade_in_ms', (existing or {}).get('fade_in_ms')),
@@ -363,14 +416,17 @@ class SoundService:
                                     or (existing or {}).get('story_function'),
                                     'story_function', 1000),
             'start_ms': start, 'end_ms': end,
-            'anchor': payload.get('anchor', (existing or {}).get('anchor')) or {},
-            'end_anchor': payload.get('end_anchor', (existing or {}).get('end_anchor')) or {},
+            'anchor': _dict(payload.get('anchor', (existing or {}).get('anchor')), 'anchor'),
+            'end_anchor': _dict(payload.get('end_anchor',
+                                           (existing or {}).get('end_anchor')), 'end_anchor'),
             'segment_id': str(payload.get('segment_id')
                               or (existing or {}).get('segment_id') or ''),
             'prompt': _text(payload.get('prompt', (existing or {}).get('prompt')),
                             'prompt', 4000),
-            'target_duration_ms': _int_ms(payload.get(
-                'target_duration_ms', (existing or {}).get('target_duration_ms')),
+            'target_duration_ms': _int_ms(
+                payload.get('target_duration_ms') if payload.get('target_duration_ms')
+                not in (None, '') else (duration_value if duration_value not in (None, '')
+                                        else (existing or {}).get('target_duration_ms')),
                 'target_duration_ms', end - start),
             'loop': bool(payload.get('loop', (existing or {}).get('loop', False))),
             'trim': _text(payload.get('trim', (existing or {}).get('trim')), 'trim', 500),
@@ -394,6 +450,20 @@ class SoundService:
             'previous': (existing or {}).get('previous'),
             'updated_at': now_iso(),
         }
+        # 候选音频、已采用音频和平台内部生成的提示词随片段保存；编辑时间或文案时不丢失。
+        for key in GENERATION_FIELDS:
+            value = payload.get(key, (existing or {}).get(key))
+            if value is not None:
+                clip[key] = copy.deepcopy(value)
+        clip['generation_status'] = clip.get('generation_status') or 'planned'
+        for key in ('audio_prompt', 'generation_error', 'candidate_media_key', 'candidate_mime',
+                    'candidate_filename', 'candidate_checksum', 'generated_at',
+                    'adopted_media_key', 'adopted_mime', 'adopted_filename',
+                    'adopted_checksum', 'adopted_at'):
+            clip[key] = clip.get(key) or ''
+        for key in ('candidate_size', 'candidate_duration_ms',
+                    'adopted_size', 'adopted_duration_ms'):
+            clip[key] = int(clip.get(key) or 0)
         if clip['status'] not in GENERATION_STATUS:
             clip['status'] = 'planned'
         if category in VOICE_CATEGORIES:
@@ -517,9 +587,31 @@ class SoundService:
                                                 'timeline_fingerprint', 'note')}
                 for item in (row.data.get('versions') or [])]
 
-    # ------------------------------------------------------------ 生成预留
+    # ------------------------------------------------------------ 生成
+    @staticmethod
+    def _generation_block(clip, workflow):
+        """返回不可生成原因；空字符串表示可以提交音频工作流。"""
+        category = clip.get('category')
+        if category == '画内同步事件声':
+            return '画内同步事件声保留视频原声，不派发独立生成'
+        if category not in GENERATABLE:
+            return '该类别不走当前音频工作流；对白与旁白请用配音流程'
+        if workflow is None:
+            return '未登记音频工作流，请先在资源生成类型里登记纯音乐工作流'
+        if clip.get('status') == 'needs_check':
+            return '时间待核对，先完成剪辑后校时'
+        if clip.get('status') == 'adopted':
+            return '已采用声音默认不重新生成；需要时手动重跑'
+        target = int(clip.get('target_duration_ms') or 0)
+        if target <= 0:
+            return '目标时长必须大于 0'
+        if target > MAX_AUDIO_SECONDS * 1000:
+            return '目标时长超过 %d 秒上限' % MAX_AUDIO_SECONDS
+        return ''
+
     def generation_preview(self, db, episode_id, clip_ids=None):
         plan = self.get_plan(db, episode_id)
+        workflow = self._audio_workflow(db)
         clips = plan.get('clips') or []
         if clip_ids:
             selected = [clip for clip in clips if clip.get('id') in set(clip_ids)]
@@ -531,44 +623,81 @@ class SoundService:
             selected = clips
         allowed, blocked = [], []
         for clip in selected:
-            reason = ''
-            if clip.get('category') == '画内同步事件声':
-                reason = '画内同步事件声保留视频原声，不派发独立生成'
-            elif clip.get('status') == 'needs_check':
-                reason = '时间待核对，先完成剪辑后校时'
-            elif clip.get('status') == 'adopted':
-                reason = '已采用声音默认不重新生成'
-            elif clip.get('category') in VOICE_CATEGORIES and not clip.get('dialogue'):
-                reason = '缺少逐字台词'
-            elif clip.get('category') in PROMPT_CATEGORIES and not clip.get('prompt'):
-                reason = '缺少生成提示词'
+            reason = self._generation_block(clip, workflow)
             item = {
                 'clip_id': clip.get('id'), 'name': clip.get('name'),
                 'category': clip.get('category'), 'eligible': not reason,
                 'reason': reason,
+                'target_duration_ms': int(clip.get('target_duration_ms') or 0),
+                'audio_prompt': clip.get('audio_prompt') or '',
+                'generation_status': clip.get('generation_status') or 'planned',
+                'has_candidate': bool(clip.get('candidate_media_key')),
                 'request': None if reason else {
                     'kind': 'sound_generation', 'clip_id': clip.get('id'),
                     'category': clip.get('category'),
                     'prompt': clip.get('prompt') or '',
-                    'dialogue': clip.get('dialogue') or '',
-                    'performance': clip.get('performance') or '',
-                    'voice_ref': clip.get('voice_ref') or '',
+                    'audio_prompt': clip.get('audio_prompt') or '',
                     'target_duration_ms': clip.get('target_duration_ms'),
                     'fade_in_ms': clip.get('fade_in_ms'),
                     'fade_out_ms': clip.get('fade_out_ms'),
                     'volume': clip.get('volume'),
+                    'loop': bool(clip.get('loop')),
                     'source_version': {'plan_revision': plan.get('revision'),
                                        'timeline_fingerprint': plan.get('timeline_fingerprint')},
                 },
             }
             (allowed if not reason else blocked).append(item)
         return {
-            'connected': False, 'message': '未接声音接口；以下仅为请求预览',
+            'connected': workflow is not None,
+            'workflow_id': workflow.id if workflow is not None else '',
+            'max_seconds': MAX_AUDIO_SECONDS,
+            'message': '可提交音频生成' if workflow is not None else '没有启用音频工作流',
             'total': len(selected), 'eligible': len(allowed), 'blocked': len(blocked),
             'items': allowed + blocked, 'task_created': False,
             'will_overwrite_audio': False,
-            'note': '未接入供应商时不创建任务、不计成功、不扣额度、不进入视频队列。',
+            'note': '提交后进入声音队列；生成结果作为候选音频，确认采用前不覆盖已采用音频。',
         }
+
+    def apply_candidate(self, db, episode_id, clip_id):
+        """把候选音频标记为已采用；保留候选字段，便于回退或再次试听。"""
+        row = self._plan(db, episode_id)
+        if row is None:
+            raise DramaError('NOT_FOUND', '声音方案不存在', 404)
+        data = copy.deepcopy(row.data)
+        clip = next((item for item in data.get('clips') or []
+                     if item.get('id') == clip_id), None)
+        if clip is None:
+            raise DramaError('NOT_FOUND', '声音片段不存在', 404)
+        if not clip.get('candidate_media_key'):
+            raise DramaError('NO_CANDIDATE_AUDIO', '该片段还没有可采用的候选音频', 409)
+        clip['adopted_media_key'] = clip['candidate_media_key']
+        clip['adopted_mime'] = clip.get('candidate_mime') or ''
+        clip['adopted_size'] = int(clip.get('candidate_size') or 0)
+        clip['adopted_filename'] = clip.get('candidate_filename') or ''
+        clip['adopted_checksum'] = clip.get('candidate_checksum') or ''
+        clip['adopted_duration_ms'] = int(clip.get('candidate_duration_ms') or 0)
+        clip['adopted_at'] = now_iso()
+        clip['generation_status'] = 'adopted'
+        clip['status'] = 'adopted'
+        clip['generation_error'] = ''
+        clip['stale_reason'] = ''
+        self._persist(db, episode_id, data, row)
+        return clip
+
+    def audio_source(self, db, episode_id, clip_id):
+        """返回片段可试听的音频对象键与 MIME；优先已采用，其次候选。"""
+        row = self._plan(db, episode_id)
+        if row is None:
+            raise DramaError('NOT_FOUND', '声音方案不存在', 404)
+        clip = next((item for item in row.data.get('clips') or []
+                     if item.get('id') == clip_id), None)
+        if clip is None:
+            raise DramaError('NOT_FOUND', '声音片段不存在', 404)
+        key = clip.get('adopted_media_key') or clip.get('candidate_media_key')
+        if not key:
+            raise DramaError('NOT_FOUND', '该片段还没有音频', 404)
+        mime = clip.get('adopted_mime') or clip.get('candidate_mime') or 'audio/flac'
+        return key, mime
 
 
 def create_router(service):
@@ -620,5 +749,22 @@ def create_router(service):
         with service.db.transaction() as db:
             return {'ok': True, 'data': sound.generation_preview(
                 db, episode_id, (payload or {}).get('clip_ids'))}
+
+    @api.post('/episodes/{episode_id}/sound-plan/clips/{clip_id}/apply')
+    def apply_sound_candidate(episode_id: str, clip_id: str):
+        with service.db.transaction() as db:
+            sound.apply_candidate(db, episode_id, clip_id)
+            return {'ok': True, 'data': sound.get_plan(db, episode_id)}
+
+    @api.get('/episodes/{episode_id}/sound-plan/clips/{clip_id}/audio')
+    def sound_clip_audio(episode_id: str, clip_id: str):
+        from fastapi.responses import FileResponse
+        with service.db.transaction() as db:
+            key, mime = sound.audio_source(db, episode_id, clip_id)
+        try:
+            path = service.store.path(key)
+        except Exception:
+            raise DramaError('NOT_FOUND', '音频文件不可读', 404) from None
+        return FileResponse(path, media_type=mime)
 
     return api

@@ -1,5 +1,9 @@
 # main.py - 注册后端路由、本机校验与WebSocket事件补同步
 
+## 注入合并调度裁决器（2026-11-07）
+
+创建直播 `ComfyQueue` 与短剧 `DramaQueue` 后，建立 `GenerationArbiter` 并登记两个来源，再把同一实例注入两边。两边队列线程在派发前通过它按队首提交时间裁决，唤醒对方也经它转发；未注入时队列仍可单独运行，隔离测试不受影响。
+
 ## 空闲主循环不再空转查库（2026-10-31）
 
 控制循环空闲时改用 `polling_interval(..., idle=30)` 并无限等待 `Service.wake`；只有新会话、弹幕或播放确认才唤醒，不再定时访问 MySQL。有活动会话时仍按 0.1/0.5 秒推进。`Service.wake_all()` 通过 `wake_hooks` 通知订阅的后台队列；直播与短剧队列注册的是 `notify_change`，会置位 `session_dirty` 要求下一轮完整刷新，而不是只做远端对账。工作台状态计时仍使用默认 1 秒，不受影响。
@@ -221,6 +225,10 @@ GET /api/assets/update-queue新增request_key查询持久回执；POST /api/asse
 ## 删除视频联动正反成员（2026-11-01）
 
 `DELETE /api/assets/{id}`改为调用`Service.reverse_pair`和`remove_assets`，同一事务内移除该视频及其正向/反向成员，返回`removed_ids`；同组其他视频保留。活动会话未结束或移除后兜底回路不成立时整次拒绝，不写删除事件。
+
+## v1.2 剧情剪辑路由（2026-11-07）
+
+注册 `backend.drama.edit.create_router`（`GET/PUT /api/drama/episodes/{id}/edit-timeline` 与 initialize/sync）和 `backend.drama.edit_export.create_router`（`POST .../edit-export`、`GET /api/drama/exports/{name}`）。两者沿用现有 DramaError 处理器与本机安全中间件，不新增端口或鉴权，也没有新增定时查询。依据 [v1.2 剧情剪辑需求](../../版本/v1.2/业务需求/剧情剪辑需求.md)，专项测试 `tests/test_drama_edit.py`，路由覆盖见 `tests/test_drama_api_full.py`。
 
 ## v1.2 语言模型与创作审核路由（2026-11-04）
 

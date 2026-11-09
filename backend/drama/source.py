@@ -130,7 +130,7 @@ class SourceService:
         return self.summary(row)
 
     def create_from_upload(self, db, project_id, title, stream, filename=''):
-        """原文专用文件导入：分块读取并在超限时中止，不沿用短文档 200KB 上限。"""
+        """原文专用文件导入：分块读取并在超限时中止，不沿用短文档 1MB 上限。"""
         _project(self.service, db, project_id)
         chunks = []
         total = 0

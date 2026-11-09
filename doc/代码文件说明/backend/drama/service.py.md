@@ -1,8 +1,8 @@
 # service.py - 实现短剧实体、版本控制、分镜排序、素材校验与软删除
 
 代码路径：`backend/drama/service.py`。
-适用业务版本：v1.1。
-状态：已实现（项目、场、文档版本、分镜与连续顺序、提示词槽位与版本、软删除、素材归属与分类校验、角色提升为数字人、知识库、工作流档案与运行模式）。
+适用业务版本：v1.1，v1.3 增加生图字段与生图工作流档案。
+状态：已实现（项目、场、文档版本、分镜与连续顺序、提示词槽位与版本、软删除、素材归属与分类校验、角色提升为数字人、知识库、工作流档案、生图工作流与运行模式）。
 
 ## 职责与需求依据
 
@@ -26,11 +26,11 @@
 - 项目：`list_projects`、`create_project`、`update_project`、`project_detail`；校验名称 1～60 字、简介 2000 字、横屏/竖屏；`list_projects` 额外返回 `episode_count` 和 `segment_count`
 - 集与场：`list_episodes`、`create_episode`、`update_episode`、`list_scenes`、`create_scene`、`update_scene`
 - 文档：`list_documents`、`create_document`、`update_document`、`save_document`、`upload_document`、`document_revisions`、`restore_document`、`archive_document`；`create_document` 支持直接传 `body` 落正文，文档类型包含 `setting` 和 `character`；分镜稿保存时可传 `segment_snapshot`，与结构化分镜段不一致时返回 `STORYBOARD_SYNC_CONFLICT`；`upload_document` 整篇替换当前草稿并把替换前草稿追加为历史版本，分镜稿同样检查一致性
-- 分镜：`segment_rows`、`list_segments`、`create_segment`、`create_segments`、`reorder_segments`、`move_segment`、`update_segment`、`delete_segment`、`set_segment_refs`；分镜段用连续 `order` 表示顺序，`no` 只作可选展示名。`create_segment` 支持 `position={after|before|index}` 插到指定位置，缺省末尾；`reorder_segments` 用 `ordered_ids` 全量重排并返回 `missing`/`duplicated`/`foreign` 差异；`move_segment` 按 `to_index` 单段移动；删除后自动压缩顺序并返回 `renumbered`。`create_segments` 一次提交数组批量新建，任一条失败整批回滚；支持场归属、台词、分镜描述和工作流档案；删除默认拒绝有提示词或视频的段，带 `force` 才级联软删除
+- 分镜：`segment_rows`、`list_segments`、`create_segment`、`create_segments`、`reorder_segments`、`move_segment`、`update_segment`、`delete_segment`、`set_segment_refs`；分镜段用连续 `order` 表示顺序，`no` 由 `order` 派生并同步为 1..n。`create_segment` 支持 `position={after|before|index}` 插到指定位置，缺省末尾；插入后后方段的 `order` 和 `no` 一起顺延。`reorder_segments` 用 `ordered_ids` 全量重排并返回 `missing`/`duplicated`/`foreign` 差异，同时返回 `no_changed`；`move_segment` 按 `to_index` 单段移动并同样返回 `no_changed`；删除后自动压缩顺序并返回 `renumbered`。`update_segment` 不再接受单独修改 `no`。`create_segments` 一次提交数组批量新建，任一条失败整批回滚；支持场归属、台词、分镜描述和工作流档案；删除默认拒绝有提示词或视频的段，带 `force` 才级联软删除
 - 提示词：`list_prompts`、`create_prompt`、`create_prompts`、`update_prompt`、`upload_prompt`、`set_prompt_slots`、`save_prompt_version`、`prompt_revisions`、`restore_prompt`、`delete_prompt`、`delete_prompt_videos`、`select_prompt`；`create_prompts` 一次提交数组批量新建；槽位只写 `ref_image_N`/`ref_audio_N`，换槽位时把旧状态追加到 `versions`；`upload_prompt` 整篇替换正文，替换前正文、引用和槽位进历史版本；`delete_prompt_videos` 只软删该提示词已生成的视频素材，清空提示词的结果、选中与重跑标记，并在该视频被分镜段采用时解除采用，提示词本身保留；`select_prompt` 可用提示词对象编号 `prompt_id` 或提示词编号 `pid` 选择，两者同时传时必须一致
-- 素材需求：`list_asset_requests`、`create_asset_request`、`link_asset_request`、`update_asset_request`、`delete_asset_request`、`bind_asset`、`apply_asset_request`、`replace_asset_request`、`cancel_asset_request`；需求未响应时可改说明、生成提示词、分类、所属、槽位等并同步占位素材，已响应后只允许改说明和优先级；取消是软状态，删除是物理删除需求和未响应的占位素材。写剧本、导演设计、转分镜可先登记项目级或分镜段级需求，槽位允许暂不填；写提示词时可用 `link_asset_request` 把未响应需求链接到一条提示词并指定槽位，占位素材立即写入该槽位，需求响应后替换为正式素材。新建需求时带 `prompt_ids` 且槽位已填会直接挂到目标提示词；未响应占位素材仍提示没有文件，不伪造参考图。
+- 素材需求：`list_asset_requests`、`create_asset_request`、`link_asset_request`、`update_asset_request`、`delete_asset_request`、`bind_asset`、`apply_asset_request`、`replace_asset_request`、`cancel_asset_request`；需求未响应时可改说明、生成提示词、分类、所属、槽位等并同步占位素材，已响应后只允许改说明和优先级；取消是软状态，删除是物理删除需求和未响应的占位素材。写剧本、导演设计、转分镜可先登记项目级或分镜段级需求，槽位允许暂不填；写提示词时可用 `link_asset_request` 把未响应需求链接到一条提示词并指定槽位，占位素材立即写入该槽位，需求响应后替换为正式素材。新建需求时带 `prompt_ids` 且槽位已填会直接挂到目标提示词；未响应占位素材仍提示没有文件，不伪造参考图。图片类需求必须带 `image_no`（不超过 20 字符，同一分镜段内唯一，不同段可重复），声音类选填；`depends_on` 声明依赖图片编号与关系，支持 `requests` 数组一批提交且同批内允许前向依赖（详见 2026-11-07 增量）。
 - 角色、素材、场景大类：`list_roles`、`create_role`、`update_role`、`promote_role`、`list_assets`、`create_asset`、`update_asset`、`replace_asset_file`、`delete_asset`、`list_scene_categories`、`create_scene_category`、`update_scene_category`、`delete_scene_category`；角色返回参考图缩略信息和声音素材引用，`edit_role` 可写 `ref_images` 并校验素材归属；素材返回被哪些集/段/提示词引用、`file_url` / `preview_url`，`asset_media_info` 读取图片宽高或音频时长、采样率、声道；`replace_asset_file` 只改素材当前文件、校验记录和 MIME，保留素材编号及引用；`promote_role` 新建数字人并回写角色关联，数字人档案记录来源角色、来源项目和来源角色名
-- 知识库：`list_knowledge`、`create_knowledge`、`update_knowledge`、`upload_knowledge`、`restore_knowledge`、`knowledge_revisions`、`delete_knowledge`、`bind_knowledge`、`unbind_knowledge`、`knowledge_bindings`；支持规则类型、适用任务、读取时机、适用题材分类、优先级和项目/分类过滤；规则类型只能是 skill 或其他规则，skill 必须带唯一技能编号；保存版本时快照标题、正文、范围、任务、时机、读取方式和优先级，恢复时整条回退并生成新的修订；`upload_knowledge` 整篇替换规则、参考资料、参考总结或字幕正文，替换前内容写入历史版本，字幕同时同步时间轴；规则写入支持 `scope_mode=general|categories` 与 `categories`，返回适用标签和迁移问题
+- 知识库：`list_knowledge`、`create_knowledge`、`update_knowledge`、`upload_knowledge`、`restore_knowledge`、`knowledge_revisions`、`delete_knowledge`、`bind_knowledge`、`unbind_knowledge`、`knowledge_bindings`；支持规则类型、适用任务、读取时机、适用题材分类、优先级和项目/分类过滤；规则类型只能是 skill 或其他规则，skill 必须带唯一技能编号；保存版本时快照标题、正文、范围、任务、时机、读取方式和优先级，恢复时整条回退并生成新的修订；`upload_knowledge` 整篇替换规则、参考资料、参考总结或字幕正文，替换前内容写入历史版本，字幕同时同步时间轴；规则写入支持 `scope_mode=general|categories` 与 `categories`，返回适用标签和迁移问题；规则的列表、详情、新建和更新结果同时返回正文分段解析（完整字母段、全局说明段、异常和重新校准提醒）
 - 工作流档案：`list_workflow_profiles`、`create_workflow_profile`、`update_workflow_profile`、`delete_workflow_profile`
 - 运行模式：`get_mode`、`set_mode`；`DRAMA` 模式在直播活动时拒绝
 
@@ -41,8 +41,8 @@
 - 写操作在调用方的事务中执行；服务不自行提交事务。
 - 更新带 `version` 校验，文本编辑带 `revision` 校验。
 - 删除统一用软删除；分镜段、提示词、知识条目和素材的列表和详情过滤已删除记录。删除分镜段按需级联提示词、素材需求关联和时间线片段；删除素材时若仍被提示词或角色引用则拒绝，需先解除引用。
-- 文档保存把当前草稿追加到 `versions`，旧版本只读；恢复历史版本生成新的草稿修订。整篇上传把替换前草稿追加为历史版本，再以新内容作为当前草稿；分镜稿上传同样先检查与结构化分镜段是否一致。`sync_storyboard` 只用于分镜稿：在结构化分镜段已经改动后整篇替换正文，并把文档快照对齐当前段号和时长；传入 `segment_snapshot` 时先与当前段核对，不一致返回 `STORYBOARD_SYNC_CONFLICT`，不会用同步掩盖真实冲突。
-- 分镜段顺序独立于段号：读取、新建和删除时把旧数据缺失或带空洞的 `order` 压成连续 1..n；`reorder_segments` 全量校验缺少、重复、跨集和已删除编号，`move_segment` 单段移动其余顺延；重排只改 `order`，不碰 `no`、提示词父级、视频、时间线采用关系和生成任务的分镜段编号。
+- 文档保存把当前草稿追加到 `versions`，旧版本只读；恢复历史版本生成新的草稿修订。整篇上传把替换前草稿追加为历史版本，再以新内容作为当前草稿；分镜稿上传同样先检查与结构化分镜段是否一致。`sync_storyboard` 只用于分镜稿：在结构化分镜段已经改动后整篇替换正文，并把文档快照对齐当前段号和时长；传入 `segment_snapshot` 时先与当前段核对，不一致返回 `STORYBOARD_SYNC_CONFLICT`，不会用同步掩盖真实冲突。冲突统一由 `_snapshot_mismatch` 定位第一处不一致并放在错误 `mismatch` 中，不再返回整份快照。
+- 分镜段顺序与编号单一来源：读取、新建和删除时把旧数据缺失或带空洞的 `order` 压成连续 1..n，并同步 `no`；`reorder_segments` 全量校验缺少、重复、跨集和已删除编号，`move_segment` 单段移动其余顺延，两者都重编 `no` 并返回 `no_changed`；`create_segment` 的 `no` 由插入位置决定，传入不一致的 `no` 会被拒绝。重排不碰提示词父级、视频、时间线采用关系和生成任务的分镜段编号。
 - 提示词正文、介绍、引用或槽位任一变化前，自动把旧正文、引用和槽位追加到 `versions`；保存版本和恢复历史版本都递增修订号；整篇上传按同一规则先快照旧内容。
 - 行级编辑由 `apply_line_edit()` 处理，支持替换整行、行内替换、插入、删除、追加和显式整篇替换。
 - 素材需求创建时生成一条无文件的占位素材，字段包括项目、类型、一级分类、所属角色、名称、说明和生成提示词；非声音素材必须有生成提示词。需求可挂在分镜段，也可只给项目编号建项目级需求。响应时：上传一个文件可把占位素材转为正式素材；同项目选已有素材只关联、不改原素材并隐藏占位素材；跨项目选已有素材会把源文件复制到占位素材，名称、分类、所属和说明仍用需求字段。响应后自动把素材写入目标提示词槽位，没有目标提示词的只标记完成。占位和已合并素材不进入正式素材列表。目标提示词已有视频时只写入 `rerun_suggested` 等标记，不自动替换视频。
@@ -51,7 +51,7 @@
 - 提升为数字人时拒绝直播运行中、重名和重复提升；数字人校验失败时不写角色关联。
 - 槽位统一存 `ref_image_N` / `ref_audio_N`；写入前把 `Picture N` / `Audio N` 转成机器名。`validate_slot()` 只允许 `Picture 1`～`4` 和 `Audio 1`～`9`，非法名称或超范围返回 `INVALID_ARGUMENT`，信息带 `unknown slot` 和允许范围。图片槽位只接受人物参考、场景、道具、姿态，声音槽位只接受声音素材。
 - 分镜段时长只接受 1～10 的整数秒，默认 5；非整数或越界返回 `INVALID_ARGUMENT`，带 `field=duration` 和 1～10 的允许值。
-- 分镜段台词逐句校验：每句话都必须出现在本集最新剧本的当前正文中；本集没有剧本或正文为空时跳过，不一致返回 `VALIDATION_FAILED` 并带 `field=dialogue`。
+- 分镜段台词不做剧本字面硬校验：新建、批量新建和修改台词都直接保存，不再因“剧本里找不到这句”拒绝；台词与剧本的逐句一致性由转分镜阶段审核核对。
 - 换槽位时只从当前 `refs` 移除不再被任何槽位使用的旧素材，旧值保留在历史版本里。
 - 知识条目用 `kind=rule|reference` 区分，规则再用 `type=skill|其他规则` 区分。规则的适用范围按项目“风格与题材”分类判断，统一交给 `rules.py`：通用规则匹配全部项目，指定分类规则匹配同分类项目，分类规则不再逐项目绑定；待迁移确认的旧规则只保留原项目临时读取范围。迁移前的通用规则仍绑定全部现有项目，仅作为兼容视图，不能绕过分类判断。项目设置、规则保存/恢复和新建项目时按新口径同步派生绑定。参考资料和项目自己的必读资料仍按项目显式绑定，删除已绑定参考资料返回 `REFERENCED` 并列出项目。
 - skill 规则保存 `skill_id` 作为 MCP 调用标识，编号只允许字母、数字、短横线和下划线且全局唯一；切换为其他规则时移除技能编号，skill 不参与项目绑定同步。
@@ -70,7 +70,7 @@
 
 ## 验证与限制
 
-`tests/test_drama.py` 覆盖文档保存/恢复、修订冲突、提示词行级编辑与选中、素材需求多段共享和应用、角色/素材/知识库绑定，以及分镜段顺序压缩、全量重排、单段移动、按位置新建和缺失/重复/跨集校验；`tests/test_drama_api_full.py` 覆盖提示词正文变化自动写入历史并恢复、提示词槽位改绑、文档/知识条目历史版本保存与恢复、提示词与分镜段软删除、知识条目整条快照和删除保护、素材归属/分类校验、素材更新后的建议重跑标记、素材图片/音频文件替换与类型拒绝，以及角色提升；文档用例另覆盖类型别名、版本冲突附带当前值、分镜段变化后的旧快照拒绝和分镜稿同步对齐。`tests/test_drama_mcp.py` 覆盖同一批动作的 MCP 入口、素材写入校验，以及文档/提示词/知识条目/参考总结/字幕的整篇上传、历史版本和字幕时间轴同步，并覆盖时长、台词一致性、结构化错误字段、未上传素材提示和分镜排序动作。
+`tests/test_drama.py` 覆盖文档保存/恢复、修订冲突、提示词行级编辑与选中、素材需求多段共享和应用、角色/素材/知识库绑定，以及分镜段顺序压缩、全量重排、单段移动、按位置新建和缺失/重复/跨集校验；`tests/test_drama_api_full.py` 覆盖提示词正文变化自动写入历史并恢复、提示词槽位改绑、文档/知识条目历史版本保存与恢复、提示词与分镜段软删除、知识条目整条快照和删除保护、素材归属/分类校验、素材更新后的建议重跑标记、素材图片/音频文件替换与类型拒绝，以及角色提升；文档用例另覆盖类型别名、版本冲突附带当前值、分镜段变化后的旧快照拒绝和分镜稿同步对齐。`tests/test_drama_mcp.py` 覆盖同一批动作的 MCP 入口、素材写入校验，以及文档/提示词/知识条目/参考总结/字幕的整篇上传、历史版本和字幕时间轴同步，并覆盖时长、台词写入、结构化错误字段、未上传素材提示和分镜排序动作。
 
 尚未实现：新建素材时直接上传文件、批量导入素材、旧视频自动清理和特定第三方剪辑工程写入。
 
@@ -80,4 +80,35 @@
 
 规则的适用范围改为按项目“风格与题材”分类，由 `rules.py` 统一解析；项目和规则写入时分类只去首尾空白，规则不再逐项目选择。`list_knowledge` 支持分类筛选并返回适用标签；旧 `scope` 参数转换后返回升级提示，恢复旧历史版本同样转换。旧规则的迁移预览和执行由 `rules.py` 提供，启动时幂等补迁移。
 
+规则正文分段由 `rules.py` 解析：列表、详情、新建、更新、整篇上传和恢复都会返回完整字母段、全局说明段、分段状态、异常和 `segments_stale`/`requires_recalibration` 提醒。解析只读正文，不新增字段落库、不轮询数据库；只改某一行时标记仍在，分段随读取自动重算。
+
 素材需求支持跨阶段使用：写剧本、导演设计、转分镜可先建项目级或分镜段级需求，槽位允许暂不填；写提示词时新建需求带 `prompt_ids` 会直接把占位素材写入目标提示词，`link_asset_request` 可把未响应需求链接到指定提示词槽位。需求响应后沿用既有应用流程把正式素材写回槽位；已响应、取消或删除的需求不再允许链接。分镜稿新增 `sync_storyboard`，在结构化段改动后整篇更新正文并对齐段号/时长。
+
+## 2026-11-07 增量（图片编号与生图依赖）
+
+图片/场景/道具/声音类素材需求全部携带 `image_no`（必填，任意格式不超过 20 字符，同一分镜段内唯一，不同段可重复；页面建素材留空时自动生成 `pic-N`）和 `depends_on`（`[{image_no, relation}]`，声明母版重绘、同机位变体、反向机位、参考音色等依赖关系）。
+
+校验：`_image_pool` 汇总项目内带编号的需求与独立素材（需求自己的占位素材不入池，避免需求与占位互撞）；同段重复返回 `DUPLICATE_IMAGE_NO`；依赖解析同段优先，本段没有时要求全项目唯一，否则 `AMBIGUOUS_IMAGE_NO`；编号不存在返回 `DEPENDENCY_NOT_FOUND`；自依赖、超 20 字符直接拒绝。`create_asset_request` 支持 `requests` 数组一批提交，同批内依赖允许前向引用（`_check_depends` 以批内编号集合豁免未落库的父图），同段同编号整批拒绝。
+
+素材同步：页面手动建素材（`create_asset`）缺省自动生成项目内可用编号（`_next_image_no` 取 `pic-N`，声音类同样）且可改，素材详情可编辑编号与依赖；需求响应转正（`_finish_asset_request`）时占位素材已随需求带编号，合并到已有素材时保留该素材自己的编号。链接需求到分镜段时补一次同段编号查重。旧数据没有编号继续兼容，只在新的写入时校验。依赖链是后续按序生成（生图与声线）的编排数据基础，生成管线本身本期不实现。
+
+同日增量（生成参考，晚间返工口径）：需求与素材只保留 `main_image` 主参考编号（1 张，可空，不能是本图或声音素材编号）；副参考列表 `ref_images` 已取消，需求/素材写入即拒绝。声音类需求/素材不设依赖与参考，写入依赖或参考字段直接拒绝，也不能被依赖或参考（编号解析器拒绝指向声音的目标）。每个编号经 `_resolve_image_no` 按依赖同款规则解析（同段优先、跨段须全项目唯一、缺失 `DEPENDENCY_NOT_FOUND`、歧义 `AMBIGUOUS_IMAGE_NO`、同批豁免）。生成用提示词可写“中括号＋编号”（如 `[room-n]`）引用其他图，平台后续把中括号替换为实际投喂生图工作流的图片输入，当前版本只做约定不替换。
+
+## 2026-11-07 增量（分镜编号单一来源与快照诊断）
+
+分镜段 `order` 是唯一顺序来源，`no` 不再独立维护：`ordered_segment_rows(..., renumber=True)` 同时写入连续 `order` 和 `no`，读取列表、生成快照、插入、重排、移动和删除后都会对齐。`create_segment` 的 `no` 取插入位置，传入不一致值返回 `INVALID_ARGUMENT`；`update_segment` 拒绝单独修改 `no`。`reorder_segments` / `move_segment` 返回 `order_changed` 和 `no_changed`，不再出现只改 order 的静默成功。
+
+## 2026-11-08 增量（生图字段与生图工作流）
+
+素材需求增加 `gen_mode`（`text_to_image` / `image_to_image` / `reference_to_image`，也接受中文标签）、`negative_prompt`（仅参考生图使用）和 `source_prompt`（基准提示词快照）。三者随创建、修改、查询和响应同步；声音类强制清空。存量需求允许为空，由写作 agent 通过 MCP 补齐；提交生成时才强制校验。`list_asset_requests` 支持按生图形式和“缺生图形式/缺主参考”过滤，并返回中文标签。
+
+新增 `drama_image_workflow` 实体：按生图形式登记启用的工作流文件（对象存储键或来源路径）、名称、模型覆盖、备注和修订号。模型覆盖按节点类型替换 `unet_name`、`clip_name`、`vae_name` 等，用于同一画布在不同机器上适配已安装模型。`list_image_workflows`、`create_image_workflow`、`update_image_workflow`、`delete_image_workflow` 提供 REST 和 MCP 管理入口；本版不做可视化配置页。
+
+分镜稿快照按 `order` 生成，`_snapshot_mismatch` 返回第一处不一致的 index、期望值与实际值；保存、整篇上传和 `sync_storyboard` 冲突时错误只带 `mismatch`，不再附带整份快照。素材类型和一级分类校验补 `field` 与 `allowed_values`，便于调用方直接修正。
+
+知识条目的 `priority` 在新建和修改时统一规范为整数（兼容 `1`、`P2` 等历史写法）；审核、四阶段资料包和规则列表排序共用 `priority_value`，不再因字符串与整数混排抛异常。
+
+## 2026-11-08 增量（行级编辑参数兼容）
+
+- `replace_text` 的 `line_no` 改为可选：不传时在全文定位 `old_text`，多处匹配要求指定 `occurrence`，返回实际变化的行号；传 `line_no` 时仍用 `expected_line` 防错位。
+- `replace_line` 接受 `text` 作为 `content` 的兼容写法；行号同时接受 `line`（仅整数）作为 `line_no` 的兼容写法。文档、提示词和知识条目的行级编辑共用该入口。

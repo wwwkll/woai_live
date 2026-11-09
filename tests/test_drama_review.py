@@ -5,9 +5,11 @@ from pathlib import Path
 
 from test_core import client  # noqa: F401
 
+from backend.database import Entity
 from backend.drama.mcp_stdio import TOOLS
-from backend.drama.review import (ReviewBypass, build_review_messages, parse_review_output,
-                                  review_passed)
+from backend.drama.review import (PlatformReviewer, PromptReviewService, ReviewBypass,
+                                  build_review_messages, parse_review_output,
+                                  review_passed, snapshot_hash)
 
 
 def call(client, method, path, payload=None):
@@ -423,3 +425,287 @@ def test_review_submit_wait_timeout_returns_reviewing(client):
     assert result['data']['status'] == 'reviewing'
     assert result['data']['wait_timed_out'] is True
     assert result['data']['review_id']
+
+
+def test_review_only_submit_passes_without_generation(client):
+    """单独提交审核只审不生成：通过后不给生成队列排队，提示词进入已审核状态。"""
+    _, _, _, prompt, review = setup(client)
+    review.reviewer = FakeReviewer([{'issues': []}])
+    worker = threading.Thread(target=review.process_one, args=(True,), daemon=True)
+    worker.start()
+    result = mcp(client, {'action': 'submit_prompt_review', 'prompt_id': prompt['id'],
+                          'wait': True, 'wait_seconds': 5})
+    worker.join(timeout=5)
+    assert result['data']['status'] == 'passed'
+    assert result['data'].get('generation_job_id') in ('', None)
+    assert review.generation.jobs == []
+    detail = ok(client, 'GET', '/prompts/%s' % prompt['id'])
+    assert detail['review_status'] == 'passed'
+    assert detail['review_count'] == 1
+
+
+def test_review_submit_tolerates_text_priorities(client):
+    """技能优先级写成 1、P2 等文本时，审核组包不能因排序比较崩溃。"""
+    project, _, _, prompt, review = setup(client)
+    created = []
+    for skill_id, priority in (('priority-one', '1'), ('priority-p2', 'P2')):
+        created.append(ok(client, 'POST', '/knowledge', {
+            'kind': 'rule', 'type': 'skill', 'skill_id': skill_id,
+            'title': '优先级技能-' + skill_id, 'body': '技能正文-' + skill_id,
+            'scope': [project['id']], 'tasks': ['写提示词'],
+            'read': 'full', 'priority': priority}))
+    # 新建时文本优先级已经转成整数。
+    assert [item['priority'] for item in created] == [1, 2]
+    # 模拟历史数据里残留的文本优先级，审核仍应正常组包。
+    with client.service.db.transaction() as db:
+        row = db.get(Entity, created[1]['id'])
+        client.service.db.change(row, {**row.data, 'priority': "'P1'"}, row.status)
+    review.reviewer = FakeReviewer([{'issues': []}])
+    worker = threading.Thread(target=review.process_one, args=(True,), daemon=True)
+    worker.start()
+    result = mcp(client, {'action': 'submit_prompt_review', 'prompt_id': prompt['id'],
+                          'wait': True, 'wait_seconds': 5})
+    worker.join(timeout=5)
+    assert not result.get('isError'), result
+    assert result['data']['status'] == 'passed'
+    assert result['data']['review_status'] == 'passed'
+
+
+def test_review_only_submit_failed_returns_issues(client):
+    _, _, _, prompt, review = setup(client)
+    review.reviewer = FakeReviewer([{'issues': [issue('P0', '阻断问题')]}])
+    worker = threading.Thread(target=review.process_one, args=(True,), daemon=True)
+    worker.start()
+    result = mcp(client, {'action': 'submit_prompt_review', 'prompt_id': prompt['id'],
+                          'wait': True, 'wait_seconds': 5})
+    worker.join(timeout=5)
+    assert result['data']['status'] == 'failed'
+    assert result['data']['review_status'] == 'failed'
+    assert result['data']['issues'][0]['severity'] == 'P0'
+    assert review.generation.jobs == []
+
+
+def test_review_only_pass_reuses_passed_result_in_generation(client):
+    """单独审核通过且内容未变后，提交生成直接复用通过结果入队，不再审核。"""
+    _, _, _, prompt, review = setup(client)
+    review.reviewer = FakeReviewer([{'issues': []}])
+    worker = threading.Thread(target=review.process_one, args=(True,), daemon=True)
+    worker.start()
+    result = mcp(client, {'action': 'submit_prompt_review', 'prompt_id': prompt['id'],
+                          'wait': True, 'wait_seconds': 5})
+    worker.join(timeout=5)
+    assert result['data']['status'] == 'passed'
+
+    result = mcp(client, {'action': 'submit_generation', 'prompt_id': prompt['id']})
+    assert result['data']['status'] == 'queued'
+    assert result['data']['review']['kind'] == 'queued'
+    assert result['data']['review']['review_status'] == 'passed'
+    assert len(review.reviewer.calls) == 1
+    assert len(review.generation.jobs) == 1
+
+
+def test_review_only_submit_skips_generation_via_segment(client):
+    """单独提交审核支持传 segment_id + prompt_id，只审不生成。"""
+    _, _, _, prompt, review = setup(client)
+    review.reviewer = FakeReviewer([{'passed': True, 'issues': [], 'bypass': 'simulation'}])
+    worker = threading.Thread(target=review.process_one, args=(True,), daemon=True)
+    worker.start()
+    result = mcp(client, {'action': 'submit_prompt_review',
+                          'segment_id': prompt['parent'], 'prompt_id': prompt['id'],
+                          'wait': True, 'wait_seconds': 5})
+    worker.join(timeout=5)
+    assert result['data']['status'] == 'passed'
+    assert review.generation.jobs == []
+    detail = ok(client, 'GET', '/prompts/%s' % prompt['id'])
+    assert detail['review_status'] == 'passed'
+
+
+def test_mcp_review_only_action_in_schema():
+    write = next(item for item in TOOLS if item['name'] == 'write_drama')
+    actions = write['inputSchema']['properties']['action']['enum']
+    assert 'submit_prompt_review' in actions
+    assert 'submit_prompt_reviews' in actions and 'submit_generations' in actions
+    assert 'batch_generation' not in actions
+
+
+def test_segmented_last_check_runs_matrix(client, monkeypatch):
+    """最后检查规则有完整分段时按段派发，不再整份单次发送。"""
+    import backend.drama.review as review_module
+    monkeypatch.setattr(review_module, 'CACHE_WARMUP_MIN_SECONDS', 0)
+    monkeypatch.setattr(review_module, 'CACHE_TOKENS_PER_SECOND', 10 ** 9)
+    project, _, _, prompt, review = setup(client, with_rule=False)
+    ok(client, 'POST', '/knowledge', {
+        'kind': 'rule', 'type': '其他规则', 'title': '最后检查规则',
+        'body': '【A段开始】检查人物一致\n【A段结束】\n【B段开始】检查台词一致\n【B段结束】',
+        'scope': [project['id']], 'tasks': ['最后检查'], 'timing': '交付前检查',
+        'read': 'full', 'priority': 1})
+
+    class SegmentReviewer:
+        def __init__(self):
+            self.segments = []
+            self.lock = threading.Lock()
+
+        def review(self, snapshot, thinking=True, segment_index=None):
+            with self.lock:
+                self.segments.append(segment_index)
+            return {'issues': [], 'reasons': [], 'usage': {
+                'prompt_tokens': 100, 'completion_tokens': 1, 'total_tokens': 101,
+                'cache_hit_tokens': 0, 'cache_miss_tokens': 100, 'cache_hit_rate': 0.0}}
+
+    reviewer = SegmentReviewer()
+    review.reviewer = reviewer
+    worker = threading.Thread(target=review.process_one, args=(True,), daemon=True)
+    worker.start()
+    result = mcp(client, {'action': 'submit_prompt_review', 'prompt_id': prompt['id'],
+                          'wait': True, 'wait_seconds': 5})
+    worker.join(timeout=5)
+    assert result['data']['status'] == 'passed'
+    assert sorted(reviewer.segments) == [1, 2]
+    assert review.generation.jobs == []
+
+
+def test_review_anchor_carries_previous_issues_and_rule_revisions(client):
+    """重提时把上一轮结论和规则修订变化放进审核上下文，避免无依据改口。"""
+    project, _, _, prompt, review = setup(client)
+    reviewer = FakeReviewer([
+        {'issues': [issue('P0', '时长应为4秒')]},
+        {'issues': []},
+    ])
+    review.reviewer = reviewer
+    mcp(client, {'action': 'submit_generation', 'wait': False,
+                 'prompt_id': prompt['id']})
+    review.process_one()
+
+    rule = next(item for item in ok(client, 'GET', '/knowledge')
+                if item['title'] == '最后检查规则')
+    ok(client, 'PUT', '/knowledge/%s' % rule['id'], {
+        'version': rule['version'], 'revision': rule['revision'],
+        'body': '检查人物、动作和台词是否一致。新增时长规范。'})
+    edit_prompt(client, prompt['id'], '第二版提示词')
+    mcp(client, {'action': 'submit_generation', 'wait': False,
+                 'prompt_id': prompt['id']})
+    review.process_one()
+
+    snapshot = reviewer.calls[1]
+    context = snapshot['review_context']
+    assert context['status'] == 'failed'
+    assert context['issues'][0]['problem'] == '时长应为4秒'
+    assert context['rule_changes'][0]['from'] == 1
+    assert context['rule_changes'][0]['to'] == 2
+    system, user = build_review_messages(snapshot)
+    assert '上一轮审核锚点' in user
+    assert '时长应为4秒' in user and '修订 1→2' in user
+    assert '规范更新' in system
+    assert snapshot_hash(snapshot) == snapshot_hash(
+        {key: value for key, value in snapshot.items() if key != 'review_context'})
+
+
+def test_batch_generation_and_review_actions(client):
+    """批量生成和批量审核逐条进入同一审核队列，返回汇总和逐条结果。"""
+    _, _, segment, prompt, review = setup(client, with_rule=False)
+    second = ok(client, 'POST', '/segments/%s/prompts' % segment['id'],
+                {'pid': 'B', 'prompt': '第二条提示词'})
+    generated = mcp(client, {'action': 'submit_generations',
+                             'prompt_ids': [prompt['id'], second['id']]})
+    data = generated['data']
+    assert data['count'] == 2 and data['queued'] == 2
+    assert len(review.generation.jobs) == 2
+
+    _, _, segment2, prompt2, review2 = setup(client)
+    second2 = ok(client, 'POST', '/segments/%s/prompts' % segment2['id'],
+                 {'pid': 'B', 'prompt': '第二条待审提示词'})
+    review2.reviewer = FakeReviewer([{'issues': []}, {'issues': []}])
+    reviewed = mcp(client, {'action': 'submit_prompt_reviews',
+                            'prompt_ids': [prompt2['id'], second2['id']]})
+    data = reviewed['data']
+    assert data['count'] == 2 and data['reviewing'] == 2
+    review2.process_one()
+    review2.process_one()
+    assert review2.generation.jobs == []
+    for prompt_id in (prompt2['id'], second2['id']):
+        detail = ok(client, 'GET', '/prompts/%s' % prompt_id)
+        assert detail['review_status'] == 'passed'
+
+    partial = mcp(client, {'action': 'submit_prompt_reviews',
+                           'prompt_ids': [prompt2['id'], 'missing-prompt']})['data']
+    assert partial['count'] == 2 and partial['error'] == 1
+    assert partial['items'][1]['error']['code'] == 'NOT_FOUND'
+
+
+def test_issue_ids_are_stable_per_prompt_and_problem():
+    from backend.drama.review import issue_id, stamp_issue_ids
+    first = {'segment': '第3段', 'location': 'summary', 'problem': '时长不同数', 'fix': '改'}
+    second = dict(first, problem='另一处矛盾')
+    assert issue_id('p1', first) == issue_id('p1', first)
+    assert issue_id('p1', first) != issue_id('p2', first)
+    assert issue_id('p1', first) != issue_id('p1', second)
+    stamped = stamp_issue_ids('p1', [first, second])
+    assert stamped[0]['issue_id'].startswith('iss-')
+    assert stamped[0]['issue_id'] != stamped[1]['issue_id']
+
+
+class BarrierReviewer(PlatformReviewer):
+    """用屏障确认两条审核确实同时在跑，而不是先后执行。"""
+
+    def __init__(self, service, gate, stats):
+        super().__init__(service)
+        self.gate = gate
+        self.stats = stats
+
+    def review(self, snapshot, thinking=True, segment_index=None):
+        with self.stats['lock']:
+            self.stats['active'] += 1
+            self.stats['max'] = max(self.stats['max'], self.stats['active'])
+        try:
+            self.gate.wait(timeout=10)
+        except threading.BrokenBarrierError:
+            pass
+        finally:
+            with self.stats['lock']:
+                self.stats['active'] -= 1
+        return {'issues': []}
+
+
+def test_batch_reviews_run_in_parallel(client):
+    """并发条数为 2 时，两条批量审核同时进入模型调用。"""
+    _, _, segment, prompt, _ = setup(client)
+    second = ok(client, 'POST', '/segments/%s/prompts' % segment['id'],
+                {'pid': 'B', 'prompt': '第二条待审提示词'})
+    service = client.service
+    service.config['models']['llm']['review_concurrency'] = 2
+    gate = threading.Barrier(2)
+    stats = {'active': 0, 'max': 0, 'lock': threading.Lock()}
+    review = PromptReviewService(service, FakeQueue(),
+                                 reviewer=BarrierReviewer(service, gate, stats))
+    review._new_platform_reviewer = lambda: BarrierReviewer(service, gate, stats)
+    review.initialize(background=True)
+    try:
+        first = review.submit({'segment_id': segment['id'], 'prompt_id': prompt['id'],
+                               'review_only': True, 'wait': False})
+        other = review.submit({'segment_id': segment['id'], 'prompt_id': second['id'],
+                               'review_only': True, 'wait': False})
+        assert first['status'] == 'reviewing' and other['status'] == 'reviewing'
+        first_result = review.wait_review(first['review_id'], 20)
+        other_result = review.wait_review(other['review_id'], 20)
+    finally:
+        review.shutdown()
+    assert stats['max'] >= 2
+    assert first_result['status'] == 'passed' and other_result['status'] == 'passed'
+
+
+def test_precheck_blocks_duration_and_missing_beat():
+    from backend.drama.precheck import check_prompt
+    snapshot = {
+        'segment': {'duration': 8},
+        'prompt': {'prompt': 'summary:\n[reference generation] 9 seconds, landscape 16:9. B7'},
+        'upstream_documents': [{'type': 'director_design', 'content': 'B1｜拍一\nB3｜拍三'}],
+    }
+    issues = check_prompt(snapshot)
+    assert [item['location'] for item in issues] == [
+        'summary / 段长', 'detailed_description / 节拍引用']
+    ok_snapshot = {
+        'segment': {'duration': 8},
+        'prompt': {'prompt': '[reference generation] 8 seconds, landscape 16:9. B3'},
+        'upstream_documents': [{'type': 'director_design', 'content': 'B3｜拍三'}],
+    }
+    assert check_prompt(ok_snapshot) == []

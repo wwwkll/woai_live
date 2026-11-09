@@ -2,7 +2,9 @@
 
 代码路径：`backend/drama/api.py`。
 适用业务版本：v1.1。
-状态：已实现（项目、集、场、文档、分镜与排序、提示词、素材需求、角色、角色提升、素材、场景大类、知识库、工作流档案、集时间线、运行模式）。
+状态：已实现（项目、集、场、文档、分镜与排序、提示词、素材需求、角色、角色提升、素材、场景大类、知识库、工作流档案、生图工作流、集时间线、运行模式）。
+
+v1.3 新增 `GET/POST /image-workflows` 和 `PUT/DELETE /image-workflows/{id}`；生图提交和批量提交在队列路由中：`POST /asset-requests/{id}/generate`、`POST /asset-requests/generate-batch`。
 
 ## 职责与需求依据
 

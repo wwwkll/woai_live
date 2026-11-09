@@ -92,7 +92,7 @@ def test_asset_request_shared_by_segments(client):
     first = ok(client, 'POST', '/episodes/%s/segments' % episode['id'],
                {'no': 1, 'duration': 5, 'intro': '第一段'})
     second = ok(client, 'POST', '/episodes/%s/segments' % episode['id'],
-                {'no': 3, 'duration': 5, 'intro': '第三段'})
+                {'no': 2, 'duration': 5, 'intro': '第三段'})
     prompt_a = ok(client, 'POST', '/segments/%s/prompts' % first['id'],
                   {'pid': 'A', 'intro': '第一段 A', 'prompt': '第一段提示词'})
     prompt_c = ok(client, 'POST', '/segments/%s/prompts' % second['id'],
@@ -108,7 +108,7 @@ def test_asset_request_shared_by_segments(client):
         'slot': 'Picture 4', 'type': '人物参考', 'cat1': '角色定妆', 'owner': '米小满',
         'gen_prompt': '米小满正面半身定妆，仓鼠耳，算盘围裙',
         'need': '缺一张米小满定妆图', 'desc': '正面半身，仓鼠耳，算盘围裙',
-        'priority': 'must'})
+        'priority': 'must', 'image_no': 'pic-ham2'})
     assert request['status'] == 'pending'
     assert set(request['segment_ids']) == {first['id'], second['id']}
 
@@ -202,22 +202,23 @@ def test_segment_order_reorder_move_and_position(client):
         removed = ok(client, 'DELETE', '/segments/%s' % segment['id'], {'force': True})
     assert removed['renumbered']
     remaining = ok(client, 'GET', '/episodes/%s/segments' % episode['id'])
-    assert [(item['order'], item['no']) for item in remaining] == [(1, 4), (2, 5), (3, 6)]
+    assert [(item['order'], item['no']) for item in remaining] == [(1, 1), (2, 2), (3, 3)]
 
     appended = ok(client, 'POST', '/episodes/%s/segments' % episode['id'],
-                  {'no': 7, 'intro': 'S07'})
-    assert appended['order'] == 4
+                  {'intro': 'S07'})
+    assert appended['order'] == 4 and appended['no'] == 4
     inserted = ok(client, 'POST', '/episodes/%s/segments' % episode['id'],
-                  {'no': 8, 'intro': 'S08', 'position': {'before': segments[4]['id']}})
-    assert inserted['order'] == 2
+                  {'intro': 'S08', 'position': {'before': segments[4]['id']}})
+    assert inserted['order'] == 2 and inserted['no'] == 2
     listed = ok(client, 'GET', '/episodes/%s/segments' % episode['id'])
-    assert [item['no'] for item in listed] == [4, 8, 5, 6, 7]
+    assert [item['no'] for item in listed] == [1, 2, 3, 4, 5]
     assert [item['order'] for item in listed] == [1, 2, 3, 4, 5]
 
     moved = ok(client, 'POST', '/segments/%s/move' % appended['id'], {'to_index': 1})
     assert moved['order_changed']
+    assert [item['new_no'] for item in moved['no_changed']] == [1, 2, 3, 4, 5]
     listed = ok(client, 'GET', '/episodes/%s/segments' % episode['id'])
-    assert [item['no'] for item in listed] == [7, 4, 8, 5, 6]
+    assert [item['no'] for item in listed] == [1, 2, 3, 4, 5]
 
     target = inserted['id']
     prompt = ok(client, 'POST', '/segments/%s/prompts' % target,
