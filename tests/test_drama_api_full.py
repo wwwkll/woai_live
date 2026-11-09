@@ -1168,6 +1168,32 @@ def test_drama_edit_routes(client):
     assert blocked['code'] == 'CONFIRM_REQUIRED'
 
 
+def test_issue_routes(client):
+    """审核问题库路由在本文件登记覆盖；状态机细节在 tests/test_drama_issues.py。"""
+    project, episode, _, _, _ = base(client)
+    issues = client.app.state.issues
+    with client.service.db.transaction() as db:
+        first = issues.create(db, {'project_id': project['id'], 'episode_id': episode['id'],
+                                   'stage': '写剧本', 'type': '文本与可读性',
+                                   'severity': 'P2', 'problem': '动作行出现乱码',
+                                   'location': '场一', 'round': 1})
+        second = issues.create(db, {'project_id': project['id'], 'episode_id': episode['id'],
+                                    'stage': '写剧本', 'type': '文本与可读性',
+                                    'severity': 'P2', 'problem': '标题行残字', 'round': 1})
+    rows = ok(client, 'GET', '/issues',
+              params={'project_id': project['id'], 'open_only': True})
+    assert [row['code'] for row in rows] == [second['code'], first['code']]
+    assert ok(client, 'GET', '/issues/%s' % first['code'])['status'] == 'open'
+    assert ok(client, 'POST', '/issues/%s/submit' % first['code'],
+              {'note': '已改'})['status'] == 'submitted'
+    requested = ok(client, 'POST', '/issues/%s/merge-request' % first['code'],
+                   {'into': second['code'], 'reason': '同一处乱码'})
+    assert requested['merge_requests'][0]['decision'] == 'pending'
+    decided = ok(client, 'POST', '/issues/%s/merge-decision' % first['code'],
+                 {'into': second['code'], 'approved': True, 'reason': '确为同一处'})
+    assert decided['status'] == 'merged'
+
+
 def test_every_drama_route_is_exercised(client):
     routes = [route for route in client.app.routes if route.path.startswith('/api/drama')]
     missing = [(sorted(route.methods)[0], route.path) for route in routes

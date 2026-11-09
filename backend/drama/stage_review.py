@@ -18,13 +18,16 @@ import httpx
 from ..config import project_path
 from ..database import Database, Entity, dump, uid
 from ..llm_services import LLMError, LLMServices, new_session_id, usage_dict
-from .review import (parse_review_output, review_issue_text,
-                     ReviewBypass, ReviewLog)
+from .review import (parse_review_output, parse_review_output_tolerant,
+                     review_issue_text, ReviewBypass, ReviewLog)
+from .issues import ISSUE_TYPES
 from .service import DramaError, alive, normalize_tasks, now_iso, priority_value
 from .source import SourceService, STAGES as SOURCE_STAGES
 
 TZ = timezone(timedelta(hours=8))
 REVIEW_KIND = 'drama_stage_review'
+# 回归确认的逐条结论：只有 fixed 与 not_applicable 能关闭问题。
+REGRESSION_CONCLUSIONS = ('fixed', 'present', 'not_applicable', 'uncertain')
 STAGES = ('写剧本', '导演设计', '转分镜', '写提示词')
 STAGE_TYPES = {'写剧本': 'script', '导演设计': 'director_design', '转分镜': 'storyboard'}
 STAGE_LABELS = {'写剧本': '改编剧本', '导演设计': '导演设计', '转分镜': '转分镜',
@@ -75,19 +78,24 @@ def _sum_usage(usages):
 
 
 def _regression(previous, results):
-    """逐条记录上一轮问题是否在本轮再次出现；不按语义去重。"""
+    """逐条记录上一轮问题是否在本轮再次出现；不按语义去重。
+
+    本轮该调用没有产出可用结论时记为 unknown，不能因为"没提到"就当作已修。
+    """
     rows = []
     for call in results:
         olds = previous.get(call.get('call_id')) or []
         problems = {str(item.get('problem') or '').strip()
                     for item in call.get('issues') or [] if isinstance(item, dict)}
+        missing = call.get('status') in ('unparsed', 'incomplete')
         for item in olds:
             if not isinstance(item, dict):
                 continue
             key = str(item.get('problem') or '').strip()
+            status = 'unknown' if missing else ('unfixed' if key and key in problems else 'fixed')
             rows.append({'call_id': call.get('call_id'),
                          'problem': item.get('problem'),
-                         'status': 'unfixed' if key and key in problems else 'fixed'})
+                         'status': status})
     return rows
 
 
@@ -167,19 +175,20 @@ def _package_for_prompt(package):
     return json.dumps(clone, ensure_ascii=False)
 
 
-def build_call_messages(package, call, previous=None, rule_changes=None):
-    """共享参考放前面，本轮分段规则放最后，变化内容不插到稳定前缀中间。"""
+def _system_prompt(package, references):
+    """系统前缀：身份、输出格式、共享参考与技能；矩阵段与回归确认共用同一份。"""
+    types = '、'.join(ISSUE_TYPES)
     base = ('你是短剧创作的阶段审核员。只依据本次资料包中提供的规则、原文、上游与候选全文检查，'
             '不要求也无法自行检索。资料缺失或版本冲突时报告证据边界，不猜缺失内容。'
             '只输出 JSON，不要输出思考过程或代码块围栏。\n'
             '输出格式：{"issues": []}。有问题时每个独立问题列一项：'
             '{"segment": "位置", "location": "字段或句子", "severity": "P1", '
-            '"problem": "具体矛盾或所违反规则", "fix": "最小必要修改"}。\n'
+            '"type": "问题类型", "problem": "具体矛盾或所违反规则", "fix": "最小必要修改"}。\n'
+            'type 必须从名单中选一个：%s。名单之外不要自创。\n'
             'severity 只能是 P0、P1、P2。只报告实际需要处理的问题，不列通过项。'
             '上一轮已确认结论不得无依据推翻；平台规则修订已变化时以本次规则为准，'
-            '并在 problem 中标明“规范更新”和对应规则。\n')
+            '并在 problem 中标明“规范更新”和对应规则。\n') % types
     system = base
-    references = call.get('references') or []
     if references:
         system += '\n' + REFERENCE_NOTICE + '\n共享参考：\n' + '\n\n'.join(
             _rule_text(item) for item in references)
@@ -191,6 +200,43 @@ def build_call_messages(package, call, previous=None, rule_changes=None):
             for entry in skill.get('files') or []:
                 system += '\n### %s\n%s\n' % (entry.get('name') or '',
                                               entry.get('content') or '')
+    return system
+
+
+def call_source_keys(call):
+    """本段归属键：规则标题＋段序；跨轮稳定，不依赖当轮调用编号。"""
+    index = int(call.get('segment_index') or 0)
+    return {'%s#%d' % (str(item.get('title') or '').strip(), index)
+            for item in call.get('matrix') or []}
+
+
+def _issue_line(item):
+    return '- %s [%s][%s] %s（位置：%s）' % (
+        item.get('code') or item.get('issue_id') or '', item.get('severity') or '',
+        item.get('type') or '', item.get('problem') or '', item.get('location') or '-')
+
+
+def render_open_issues(open_issues, mine_keys=None):
+    """问题清单只放编号、类型、一句话事实、位置；不带证据与建议。"""
+    if not open_issues:
+        return ''
+    if mine_keys is None:
+        return '\n'.join(_issue_line(item) for item in open_issues)
+    mine = [item for item in open_issues if item.get('source_key') in mine_keys]
+    others = [item for item in open_issues if item.get('source_key') not in mine_keys]
+    parts = []
+    if mine:
+        parts.append('【本段历史提过】同一事实不要重复提出；确认已修的不必再报：\n'
+                     + '\n'.join(_issue_line(item) for item in mine))
+    if others:
+        parts.append('【其他审核方提过】只读，同一位置的同一事实不要重复提出：\n'
+                     + '\n'.join(_issue_line(item) for item in others))
+    return '\n\n'.join(parts)
+
+
+def build_call_messages(package, call, previous=None, rule_changes=None, open_issues=None):
+    """共享参考放前面，本轮分段规则放最后，变化内容不插到稳定前缀中间。"""
+    system = _system_prompt(package, call.get('references') or [])
     matrix = call.get('matrix') or []
     scored = call.get('scored') or []
     full = call.get('full') or []
@@ -211,6 +257,9 @@ def build_call_messages(package, call, previous=None, rule_changes=None):
             _rule_text(item) for item in scored)
     elif full:
         user += '\n\n本次审核规则：\n' + '\n\n'.join(_rule_text(item) for item in full)
+    if open_issues:
+        user += ('\n\n问题库未关闭清单（本轮变化，仅用于避免重复上报）：\n'
+                 + render_open_issues(open_issues, call_source_keys(call)))
     if rule_changes:
         user += ('\n\n平台规则修订已变化（以本次规则为准）：\n'
                  + json.dumps(rule_changes, ensure_ascii=False))
@@ -218,6 +267,74 @@ def build_call_messages(package, call, previous=None, rule_changes=None):
         user += ('\n\n上一轮本段问题（逐条判断是否已修；已修的不要再报，未修和新增的照常报告）：\n'
                  + json.dumps(previous, ensure_ascii=False))
     return system, user
+
+
+REGRESSION_TASK = (
+    '本次任务不是发现新问题，而是对上面"未关闭问题"逐条验收。issues 保持空数组。\n'
+    '在 rulings 中逐条给出结论：fixed 表示已看到明确修改证据（原文已改、字段已补、对应位置已删）；'
+    'present 表示问题仍在；not_applicable 表示内容整体变化导致原问题不再适用；'
+    'uncertain 表示资料不足无法确认。没有看到证据不等于已修，一律 uncertain。\n'
+    'merge_requests 中每条给出 approved 与 reason；没有申请就输出空数组。\n'
+    '输出格式：{"issues": [], "rulings": [{"issue_id": "ISS-000001", "conclusion": "fixed", '
+    '"evidence": "一句话证据"}], "merges": [{"issue_id": "ISS-000002", "into": "ISS-000001", '
+    '"approved": true, "reason": "一句话理由"}]}')
+
+
+def build_regression_messages(package, open_issues, references=None):
+    """回归确认：前 5 段与矩阵完全一致，第 6 段换成问题清单，最后是回归任务。"""
+    system = _system_prompt(package, references or [])
+    user = _package_for_prompt(package)
+    user += '\n\n未关闭问题清单：\n' + render_open_issues(open_issues)
+    pending = []
+    for item in open_issues:
+        for request in item.get('merge_requests') or []:
+            if request.get('decision') == 'pending':
+                pending.append({'issue_id': item.get('code'), 'into': request.get('into_code'),
+                                'reason': request.get('reason')})
+    if pending:
+        user += ('\n\n待裁决合并申请：\n' + json.dumps(pending, ensure_ascii=False))
+    user += '\n\n' + REGRESSION_TASK
+    return system, user
+
+
+def parse_regression_output(text):
+    """解析回归输出：rulings 与 merges；坏条目跳过并计数，不整批丢弃。"""
+    value = (text or '').strip()
+    start, end = value.find('{'), value.rfind('}')
+    if start < 0 or end <= start:
+        return {'rulings': [], 'merges': [], 'ok': False, 'error': '回归输出无法解析'}
+    try:
+        parsed = json.loads(value[start:end + 1])
+    except ValueError:
+        return {'rulings': [], 'merges': [], 'ok': False, 'error': '回归输出不是合法 JSON'}
+    if not isinstance(parsed, dict):
+        return {'rulings': [], 'merges': [], 'ok': False, 'error': '回归输出不是对象'}
+    rulings, merges, skipped = [], [], 0
+    for item in parsed.get('rulings') or []:
+        if not isinstance(item, dict):
+            skipped += 1
+            continue
+        issue_id = str(item.get('issue_id') or '').strip()
+        conclusion = str(item.get('conclusion') or '').strip()
+        if not issue_id or conclusion not in REGRESSION_CONCLUSIONS:
+            skipped += 1
+            continue
+        rulings.append({'issue_id': issue_id, 'conclusion': conclusion,
+                        'evidence': str(item.get('evidence') or '').strip()})
+    for item in parsed.get('merges') or []:
+        if not isinstance(item, dict):
+            skipped += 1
+            continue
+        issue_id = str(item.get('issue_id') or '').strip()
+        into = str(item.get('into') or '').strip()
+        if not issue_id or not into or not isinstance(item.get('approved'), bool):
+            skipped += 1
+            continue
+        merges.append({'issue_id': issue_id, 'into': into,
+                       'approved': bool(item.get('approved')),
+                       'reason': str(item.get('reason') or '').strip()})
+    return {'rulings': rulings, 'merges': merges, 'ok': bool(rulings or merges),
+            'skipped': skipped, 'error': '' if (rulings or merges) else '回归输出没有可用条目'}
 
 
 def rule_stages(row):
@@ -247,13 +364,17 @@ def _tokens_for(text):
 
 
 class StageReviewService:
-    def __init__(self, service, reviewer=None):
+    def __init__(self, service, reviewer=None, issues=None):
         self.service = service
         self.db = service.db
         self.sources = SourceService(service)
         self.reviewer = reviewer
+        # 问题库：回归确认的结论从这里读、也写回这里；未注入时审核照常运行，不落库。
+        self.issues = issues
         root = service.config.get('logging', {}).get('root') or './logs'
         self.usage_log = ReviewLog(project_path(root) / 'stage_review_usage.jsonl')
+        # 模型原文只写本地、不入库：结构化结果坏了也能回溯原始输出。
+        self.raw_log = ReviewLog(project_path(root) / 'stage_review_raw.jsonl')
         self.jobs = queue.Queue()
         self.closed = False
         self.thread = None
@@ -904,6 +1025,39 @@ class StageReviewService:
                                        '未配置该阶段检查规则，独立放行，不是审核通过',
                                        counted=False, package=package)
         if attempts >= ATTEMPT_LIMIT:
+            # 问题库阻断：该集该阶段仍有未关闭 P0 时不放行，即使到轮次上限。
+            blocked = []
+            if self.issues is not None:
+                rows = self.issues.list(db, {'project_id': project.id,
+                                             'episode_id': episode.id, 'stage': stage})
+                blocked = [row for row in rows
+                           if row['status'] in self.issues.OPEN_STATES
+                           and row['severity'] == 'P0']
+            if blocked:
+                reason = '；'.join('P0 未解决：%s' % row['problem'] for row in blocked)
+                data = {**common, 'status': 'failed', 'counted': False,
+                        'bypass': '', 'reason': reason,
+                        'issues': [{'severity': 'P0', 'problem': row['problem'],
+                                    'location': row.get('location') or '',
+                                    'segment': row.get('stage') or ''} for row in blocked],
+                        'created_at': now_iso(), 'finished_at': now_iso()}
+                row = self.db.add(db, REVIEW_KIND, data, 'failed',
+                                  parent=common.get('identity'))
+                candidate_row = candidate['row']
+                stage_data = {**candidate_row.data, 'stage_review': {
+                    'review_id': row.id, 'stage': stage, 'status': 'failed',
+                    'fingerprint': fingerprint, 'attempt': data['attempt'],
+                    'updated_at': now_iso()}}
+                self.db.change(candidate_row, stage_data, candidate_row.status)
+                if common.get('document_id'):
+                    doc = db.get(Entity, common['document_id'])
+                    if doc is not None:
+                        self._publish_text(db, doc, 'failed', row.id, stage, reason)
+                elif common.get('prompt_id'):
+                    prompt = db.get(Entity, common['prompt_id'])
+                    if prompt is not None:
+                        self._publish_prompt(db, prompt, 'failed', row.id, stage, reason)
+                return self.review_summary(row)
             return self._finish_bypass(db, common, 'attempts_limit',
                                        '达到同一作品与阶段的四轮审核上限，已放行；不是审核通过',
                                        counted=False, package=package)
@@ -1070,7 +1224,8 @@ class StageReviewService:
         else:
             result = self._run_calls(package, rules, previous_calls, resolved, params,
                                      session_id='woai-drama-%s' % (data.get('project_id') or ''),
-                                     rule_changes=rule_changes)
+                                     rule_changes=rule_changes, review_id=review_id,
+                                     round_no=int(data.get('attempt') or 1))
         with self.db.transaction() as db:
             row = db.get(Entity, review_id)
             if row is None or row.data.get('status') != 'reviewing':
@@ -1086,6 +1241,8 @@ class StageReviewService:
                 data['usage'] = usage_total
             if result.get('regression'):
                 data['regression'] = result['regression']
+            if result.get('regression_legacy'):
+                data['regression_legacy'] = result['regression_legacy']
             round_no = int(data.get('attempt') or 1)
             data['round'] = round_no
             if result.get('bypass'):
@@ -1096,11 +1253,32 @@ class StageReviewService:
             else:
                 issues = result.get('issues') or []
                 passed = round_passed(issues, round_no)
+                # 问题库阻断：本轮 P0 或库中未关闭 P0 都不放行，即使达到轮次上限。
+                blocked = [item for item in issues if item.get('severity') == 'P0']
+                if not passed and round_no >= ATTEMPT_LIMIT and self.issues is not None:
+                    rows = self.issues.list(db, {'project_id': data.get('project_id'),
+                                                 'episode_id': data.get('episode_id'),
+                                                 'stage': data.get('stage')})
+                    known = {str(item.get('problem') or '').strip() for item in blocked}
+                    for record in rows:
+                        problem = str(record.get('problem') or '').strip()
+                        if (record['status'] in self.issues.OPEN_STATES
+                                and record['severity'] == 'P0' and problem not in known):
+                            blocked.append({'severity': 'P0', 'problem': record['problem'],
+                                            'location': record.get('location') or ''})
+                            known.add(problem)
                 if not passed and round_no >= ATTEMPT_LIMIT:
-                    data.update({'status': 'bypass', 'bypass': 'attempts_limit',
-                                 'reason': '达到同一作品与阶段的四轮审核上限，未解决问题保留并自动放行；这不是审核通过',
-                                 'issues': issues, 'finished_at': now_iso()})
-                    status = 'bypass'
+                    if blocked:
+                        data.update({'status': 'failed',
+                                     'bypass': '',
+                                     'reason': '；'.join([review_issue_text(item) for item in blocked]),
+                                     'issues': issues, 'finished_at': now_iso()})
+                        status = 'failed'
+                    else:
+                        data.update({'status': 'bypass', 'bypass': 'attempts_limit',
+                                     'reason': '达到同一作品与阶段的四轮审核上限，未解决问题保留并自动放行；这不是审核通过',
+                                     'issues': issues, 'finished_at': now_iso()})
+                        status = 'bypass'
                 else:
                     data.update({'status': 'passed' if passed else 'failed',
                                  'issues': issues, 'bypass': '',
@@ -1123,6 +1301,8 @@ class StageReviewService:
                     self._publish_prompt(db, prompt, status, row.id, data.get('stage'),
                                          data.get('reason') or '')
             self.db.change(row, data, status)
+            self._record_issues(db, row.id, data, calls,
+                                int(data.get('attempt') or 1), status)
             model = data.get('model') or {}
             entries = [item for item in calls if item.get('usage')]
             if not entries and usage:
@@ -1141,6 +1321,41 @@ class StageReviewService:
                     **(entry.get('usage') or {}),
                 })
             return self.review_summary(row)
+
+    def _record_issues(self, db, review_id, data, calls, round_no, status):
+        """矩阵新发现入库；只在审核有结论时记录，技术失败不污染问题库。"""
+        if not self.issues or status not in ('passed', 'failed', 'bypass'):
+            return
+        if status == 'bypass' and data.get('bypass') != 'attempts_limit':
+            return
+        payload_common = {
+            'project_id': data.get('project_id'), 'episode_id': data.get('episode_id'),
+            'stage': data.get('stage'), 'round': round_no,
+            'doc_version': data.get('doc_revision') or data.get('document_revision') or '',
+            'rule_version': data.get('rule_version') or '',
+        }
+        # 来源键按调用推断；替身或聚合结果没有调用映射时来源留空，仍可入库。
+        source_by_call = {}
+        for call in calls:
+            ids = call.get('matrix_ids') or []
+            items = [db.get(Entity, entity_id) for entity_id in ids
+                     if db.get(Entity, entity_id) is not None]
+            keys = call_source_keys({'matrix': items,
+                                     'segment_index': call.get('segment_index')})
+            if keys:
+                source_by_call[call.get('call_id')] = next(iter(keys), '')
+        for issue in data.get('issues') or []:
+            try:
+                self.issues.create(db, {**payload_common,
+                                        **{key: issue.get(key) for key in
+                                           ('type', 'severity', 'location', 'problem',
+                                            'fix', 'evidence')},
+                                        'source_type': 'matrix',
+                                        'source_key': source_by_call.get(issue.get('call_id'), '')})
+            except ValueError as exc:
+                self.usage_log.write({
+                    'time': now_iso(), 'event': 'issue.record_rejected',
+                    'review_id': review_id, 'error': str(exc)})
 
     def _previous_calls(self, db, data):
         """回归只取同一作品同一阶段上一轮的分段问题。"""
@@ -1198,15 +1413,93 @@ class StageReviewService:
         return client.chat(system, user, temperature=0.2, stream=True,
                            progress=progress, http_client=http_client)
 
+    def _log_raw(self, review_id, call, answer, params):
+        """原文先落本地日志，再做结构化解析；解析坏了也能回溯。"""
+        content = str((answer or {}).get('content') or '')
+        self.raw_log.write({
+            'time': now_iso(), 'event': 'stage_review.raw', 'review_id': review_id,
+            'call_id': call.get('call_id'), 'segment_index': call.get('segment_index'),
+            'thinking': (params or {}).get('thinking'),
+            'content_chars': len(content), 'finish_reason': (answer or {}).get('finish_reason'),
+            'content': content[:200000],
+        })
+
+    def _open_issues(self, package):
+        """读取本项目本集本阶段的未关闭问题；未接入问题库或库为空时返回空列表。"""
+        if not self.issues:
+            return []
+        project_id = (package.get('project') or {}).get('id') or ''
+        episode_id = (package.get('episode') or {}).get('id') or ''
+        stage = package.get('stage') or ''
+        if not (project_id and episode_id and stage):
+            return []
+        with self.db.transaction() as db:
+            return self.issues.open_list(db, project_id, episode_id, stage)
+
+    def _run_regression(self, package, opened, plan, resolved, params, session_id,
+                        review_id, round_no):
+        """回归确认：先验历史欠账，结论写回问题库；失败时不改任何状态。"""
+        references = plan[0].get('references') if plan else []
+        system, user = build_regression_messages(package, opened, references)
+        try:
+            answer = self._call_once(resolved, params, system, user, FIRST_CALL_TIMEOUT,
+                                     session_id=session_id)
+        except (LLMError, ReviewBypass, ValueError) as exc:
+            self.usage_log.write({
+                'time': now_iso(), 'event': 'stage_review.regression_failed',
+                'review_id': review_id, 'error': str(exc)[:300]})
+            return {'status': 'error', 'error': _error_text(exc),
+                    'rulings': [], 'merges': []}
+        self._log_raw(review_id, {'call_id': 'regression', 'segment_index': 0}, answer, params)
+        parsed = parse_regression_output((answer or {}).get('content'))
+        if not parsed.get('ok'):
+            self.usage_log.write({
+                'time': now_iso(), 'event': 'stage_review.regression_unparsed',
+                'review_id': review_id, 'error': parsed.get('error')})
+            return {'status': 'unparsed', 'error': parsed.get('error'),
+                    'rulings': [], 'merges': [], 'usage': (answer or {}).get('usage')}
+        applied, rejected = [], []
+        with self.db.transaction() as db:
+            for item in parsed['rulings']:
+                try:
+                    row = self.issues.ruling(db, item['issue_id'], item['conclusion'],
+                                             item['evidence'], round_no)
+                    applied.append({'issue_id': item['issue_id'],
+                                    'conclusion': item['conclusion'], 'status': row['status']})
+                except ValueError as exc:
+                    rejected.append({'issue_id': item['issue_id'], 'error': str(exc)})
+            for item in parsed['merges']:
+                try:
+                    self.issues.decide_merge(db, item['issue_id'], item['into'],
+                                             item['approved'], item['reason'], round_no)
+                except ValueError as exc:
+                    rejected.append({'issue_id': item['issue_id'], 'error': str(exc)})
+        self.usage_log.write({
+            'time': now_iso(), 'event': 'stage_review.regression_done',
+            'review_id': review_id, 'rulings': len(applied), 'merges': len(parsed['merges']),
+            'skipped': parsed.get('skipped') or 0})
+        return {'status': 'done', 'rulings': applied, 'merges': parsed['merges'],
+                'rejected': rejected, 'usage': (answer or {}).get('usage')}
+
     def _run_calls(self, package, rules, previous_calls, resolved, params, session_id=None,
-                   rule_changes=None):
-        """矩阵派发：第 1 段完整返回（缓存已落盘）后，其余段并发发出。"""
+                   rule_changes=None, review_id=None, round_no=None):
+        """回归确认先跑；随后矩阵派发：第 1 段完整返回后其余段并发发出。"""
         plan = call_plan(rules)
         previous = {call.get('call_id'): call.get('issues') or []
                     for call in previous_calls if call.get('issues')}
         results, usages, last_error = [], [], None
-        messages = {index: build_call_messages(package, call,
-                                               previous.get(call['call_id']), rule_changes)
+        # 库为空（首次审核）不跑回归，矩阵行为与原来完全一致。
+        opened = self._open_issues(package)
+        regression = None
+        if opened:
+            regression = self._run_regression(package, opened, plan, resolved, params,
+                                              session_id, review_id, round_no)
+            if regression.get('status') == 'done':
+                usages.append(regression.get('usage') or {})
+                # 回归可能已关闭部分问题，重新读取再注入，矩阵看到的是最新清单。
+                opened = self._open_issues(package)
+        messages = {index: build_call_messages(package, call, previous.get(call['call_id']),
+                                               rule_changes, open_issues=opened)
                     for index, call in enumerate(plan)}
 
         def _run_attempt(index, timeout=OTHER_CALL_TIMEOUT, http_client=None, deadline=None):
@@ -1229,6 +1522,7 @@ class StageReviewService:
                 answer = self._call_once(resolved, params, system, user, timeout,
                                          progress=progress, http_client=http_client,
                                          session_id=session_id)
+                self._log_raw(review_id, plan[index], answer, params)
                 return {'error': None, 'answer': answer}
             except (LLMError, ReviewBypass, ValueError) as exc:
                 # 网关偶尔把累计思考内容反复回传，原始流会异常膨胀；改用非思考模式
@@ -1244,6 +1538,7 @@ class StageReviewService:
                         answer = self._call_once(
                             resolved, {**params, 'thinking': False}, system, user, timeout,
                             progress=progress, http_client=http_client, session_id=session_id)
+                        self._log_raw(review_id, plan[index], answer, {**params, 'thinking': False})
                         return {'error': None, 'answer': answer}
                     except (LLMError, ReviewBypass, ValueError) as retry_exc:
                         return {'error': retry_exc, 'answer': None}
@@ -1290,27 +1585,46 @@ class StageReviewService:
                                 'prefix_hash': _sha(messages[index][0])[:16],
                                 'error': _error_text(error), 'issues': []})
                 continue
-            parsed = parse_review_output(answer['content'])
-            issues = parsed.get('issues') or []
+            parsed = parse_review_output_tolerant(answer['content'])
+            issues = parsed['issues']
+            usage = answer.get('usage') or {}
+            usages.append(usage)
+            parse_meta = {key: parsed[key] for key in ('level', 'parsed', 'skipped', 'raw_chars')}
+            if not issues:
+                # 完全没有可用条目：该调用视为未产出结论，不并入"没有发现问题"。
+                results.append({'call_id': call['call_id'],
+                                'segment_index': call.get('segment_index'),
+                                'status': 'unparsed',
+                                'matrix_ids': [item.get('id')
+                                               for item in call.get('matrix') or []],
+                                'prefix_hash': _sha(messages[index][0])[:16],
+                                'error': parsed['error'], 'parse': parse_meta,
+                                'issues': [], 'usage': usage})
+                continue
             for item in issues:
                 item['call_id'] = call['call_id']
                 item['segment_index'] = call.get('segment_index')
-            usage = answer.get('usage') or {}
-            usages.append(usage)
             results.append({'call_id': call['call_id'],
                             'segment_index': call.get('segment_index'),
                             'status': 'done',
                             'matrix_ids': [item.get('id')
                                            for item in call.get('matrix') or []],
                             'prefix_hash': _sha(messages[index][0])[:16],
-                            'issues': issues, 'usage': usage})
+                            'issues': issues, 'parse': parse_meta, 'usage': usage})
         if outcomes.get(0, {}).get('error') is not None:
             # 第 1 段失败仍按 API 故障终止；此时剩余段已并发发出，结果仅作记录。
             return {'bypass': 'review_api_error', 'calls': results,
+                    'regression': regression,
                     'reasons': ['审核大模型 API 访问出现问题，已终止本次审核：%s'
                                 % _error_text(outcomes[0]['error'])]}
         if not any(item.get('status') == 'done' for item in results):
+            unparsed = any(item.get('status') == 'unparsed' for item in results)
+            if unparsed:
+                return {'bypass': 'invalid_output', 'calls': results,
+                        'regression': regression,
+                        'reasons': ['审核输出无法解析，本轮未产出结论']}
             return {'bypass': 'review_api_error', 'calls': results,
+                    'regression': regression,
                     'reasons': ['审核大模型 API 访问出现问题，所有调用均未完成：%s'
                                 % _error_text(last_error)]}
         # 稳定问题编号：同轮跨段、跨轮“已修”对照都可用 issue_id（内容没变则编号不变）。
@@ -1318,9 +1632,9 @@ class StageReviewService:
             for idx, issue in enumerate(item.get('issues') or []):
                 issue['issue_id'] = _issue_id(issue, item.get('call_id'), idx)
         issues = [issue for item in results for issue in item.get('issues') or []]
-        return {'issues': issues, 'calls': results,
+        return {'issues': issues, 'calls': results, 'regression': regression,
                 'usage_total': _sum_usage(usages),
-                'regression': _regression(previous, results)}
+                'regression_legacy': _regression(previous, results)}
 
     def _stale_reason(self, db, data):
         package = data.get('package') or {}

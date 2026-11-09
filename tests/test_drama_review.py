@@ -9,11 +9,47 @@ from backend.database import Entity
 from backend.drama.mcp_stdio import TOOLS
 from backend.drama.review import (PlatformReviewer, PromptReviewService, ReviewBypass,
                                   build_review_messages, parse_review_output,
+                                  parse_review_output_tolerant,
                                   review_passed, snapshot_hash)
 
 
 def call(client, method, path, payload=None):
     return client.request(method, '/api/drama' + path, json=payload)
+
+
+def test_tolerant_parse_keeps_complete_items_when_truncated():
+    text = ('{"issues": ['
+            '{"segment": "S1", "location": "a", "severity": "P1", "problem": "甲", "fix": "改甲"},'
+            '{"segment": "S2", "location": "b", "severity": "P1", "problem": "乙"')
+    parsed = parse_review_output_tolerant(text)
+    assert [item['problem'] for item in parsed['issues']] == ['甲']
+    assert parsed['level'] == 3
+
+
+def test_tolerant_parse_skips_invalid_items_without_dropping_batch():
+    text = ('{"issues": [{"problem": "缺等级"},'
+            '{"severity": "P9", "problem": "等级非法"},'
+            '{"severity": "p2", "problem": "正常", "location": "x"}]}')
+    parsed = parse_review_output_tolerant(text)
+    assert len(parsed['issues']) == 1
+    assert parsed['issues'][0]['severity'] == 'P2'
+    assert parsed['skipped'] == 2
+
+
+def test_tolerant_parse_reports_empty_output():
+    parsed = parse_review_output_tolerant('')
+    assert parsed['issues'] == []
+    assert parsed['level'] == 0
+    assert parsed['error'] == '审核输出为空'
+
+
+def test_tolerant_parse_falls_back_to_field_extraction():
+    text = ('前置说明\n{"segment": "S1", "location": "a", "severity": "P1", '
+            '"problem": "甲", "fix": "改甲"}\n中间说明\n'
+            '{"segment": "S2", "location": "b", "severity": "P2", "problem": "乙"}')
+    parsed = parse_review_output_tolerant(text)
+    assert len(parsed['issues']) == 2
+    assert parsed['level'] == 3
 
 
 def ok(client, method, path, payload=None):

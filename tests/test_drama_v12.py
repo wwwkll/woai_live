@@ -214,6 +214,12 @@ def test_stage_review_package_quota_and_reuse(client):
     script_now = ok(client, 'GET', '/documents/%s' % script['id'])
     ok(client, 'PUT', '/documents/%s' % script['id'], {
         'revision': script_now['revision'], 'content': '第一场第四次修改。人物转身离开。'})
+    # 两条 P1 问题（放宽阈值 P1≤1 仍不通过，且非 P0）：达到上限按既有政策放行。
+    app.state.stage_reviews.reviewer = Reviewer([
+        {'segment': '第一场', 'location': '动作', 'severity': 'P1',
+         'problem': '动作链断裂', 'fix': '补交接'},
+        {'segment': '第一场', 'location': '台词', 'severity': 'P1',
+         'problem': '台词与正文不符', 'fix': '逐字对齐'}])
     fourth = ok(client, 'POST', '/stage-reviews/submit', {
         'project_id': project['id'], 'episode_id': episode['id'],
         'stage': '写剧本', 'document_id': script['id']})
@@ -222,6 +228,65 @@ def test_stage_review_package_quota_and_reuse(client):
     assert detail['status'] == 'bypass' and detail['bypass'] == 'attempts_limit'
     assert '不是审核通过' in detail['reason']
     assert detail['issues']
+
+
+def test_stage_review_p0_blocks_at_attempt_limit(client):
+    project, episode = _review_model(client)
+    _rule(client, {'kind': 'rule', 'title': '写剧本检查', 'type': '其他规则',
+                   'timing': '交付前检查', 'tasks': ['最后检查'],
+                   'review_stages': ['写剧本'], 'scope': ['通用'],
+                   'body': '核对来源范围与人物因果。'})
+    script = ok(client, 'POST', '/documents', {
+        'project_id': project['id'], 'episode_id': episode['id'], 'type': 'script',
+        'title': '第01集剧本', 'draft': '第一场。人物在城门口停下。'})
+    app = client.app
+    app.state.stage_reviews.reviewer = Reviewer([
+        {'segment': '第一场', 'location': '动作', 'severity': 'P1', 'type': '体例与边界',
+         'problem': '人物行为与因果不符', 'fix': '补足停下原因'},
+        {'segment': '第一场', 'location': '台词', 'severity': 'P1', 'type': '台词与声音',
+         'problem': '台词与正文不一致', 'fix': '逐字对齐'}])
+    for index in range(3):
+        current = ok(client, 'GET', '/documents/%s' % script['id'])
+        ok(client, 'PUT', '/documents/%s' % script['id'], {
+            'revision': current['revision'],
+            'content': '第一场。人物在城门口停下（第%d次修改）。' % (index + 2)})
+        submitted = ok(client, 'POST', '/stage-reviews/submit', {
+            'project_id': project['id'], 'episode_id': episode['id'],
+            'stage': '写剧本', 'document_id': script['id']})
+        app.state.stage_reviews.run(submitted['id'])
+        got = ok(client, 'GET', '/stage-reviews/%s' % submitted['id'])
+        assert got['status'] == 'failed'
+    # 第 4 轮轮次已到上限且问题为 P0：不放行，按失败处理。
+    app.state.stage_reviews.reviewer = Reviewer([
+        {'segment': '第一场', 'location': '动作', 'severity': 'P0', 'type': '交付与自检',
+         'problem': '范围缺失，整集只交了一场', 'fix': '补全整集'}])
+    current = ok(client, 'GET', '/documents/%s' % script['id'])
+    ok(client, 'PUT', '/documents/%s' % script['id'], {
+        'revision': current['revision'], 'content': '第一场。人物转身离开（第5次修改）。'})
+    fourth = ok(client, 'POST', '/stage-reviews/submit', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'stage': '写剧本', 'document_id': script['id']})
+    app.state.stage_reviews.run(fourth['id'])
+    fourth_detail = ok(client, 'GET', '/stage-reviews/%s' % fourth['id'])
+    assert fourth_detail['status'] == 'failed' and fourth_detail['bypass'] == ''
+    with client.service.db.transaction() as db:
+        lib = client.app.state.issues.list(db, {'project_id': project['id']})
+    assert any(row['severity'] == 'P0' and row['status'] in ('open', 'uncertain')
+               for row in lib), lib
+    # 之后任何提交都不再放行：提交层直接按 P0 未解决失败，且不消耗额度。
+    current = ok(client, 'GET', '/documents/%s' % script['id'])
+    ok(client, 'PUT', '/documents/%s' % script['id'], {
+        'revision': current['revision'], 'content': '第一场。人物离开（第6次修改）。'})
+    app.state.stage_reviews.reviewer = Reviewer([
+        {'segment': '第一场', 'location': '动作', 'severity': 'P2', 'type': '文本与可读性',
+         'problem': '叙述含糊', 'fix': '写具体动作'}])
+    fifth = ok(client, 'POST', '/stage-reviews/submit', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'stage': '写剧本', 'document_id': script['id']})
+    fifth_detail = ok(client, 'GET', '/stage-reviews/%s' % fifth['id'])
+    assert fifth_detail['status'] == 'failed'
+    assert fifth_detail['counted'] is False
+    assert 'P0' in fifth_detail['reason'] and '未解决' in fifth_detail['reason']
 
 
 def test_stage_review_only_includes_stage_rules(client):

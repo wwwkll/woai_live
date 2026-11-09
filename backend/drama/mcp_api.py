@@ -324,7 +324,7 @@ def _merged(payload):
 
 class DramaMcp:
     def __init__(self, service, queue=None, reference=None, reviews=None,
-                 stage_reviews=None):
+                 stage_reviews=None, issues=None):
         self.service = service
         self.db = service.db
         self.drama = DramaService(service)
@@ -332,6 +332,8 @@ class DramaMcp:
         self.reference = reference
         self.reviews = reviews
         self.stage_reviews = stage_reviews
+        self.issues = issues
+        self.open_states = {'open', 'submitted', 'reopened', 'uncertain'}
         self.sources = SourceService(service)
         self.sound = SoundService(service)
 
@@ -2290,6 +2292,12 @@ class DramaMcp:
                     wait_seconds = min(max(wait_seconds, 1), 1800)
                     result = self.stage_reviews.wait_result(result.get('id'), wait_seconds) or result
             return result
+        if action == 'issues_query':
+            return self.issues_query(value)
+        if action == 'issue_submit':
+            return self.issue_submit(value)
+        if action == 'issue_merge_request':
+            return self.issue_merge_request(value)
         raise DramaError('INVALID_ARGUMENT', '不支持的写入动作：' + str(action))
 
     def validate_workflow(self, value):
@@ -2388,6 +2396,45 @@ class DramaMcp:
                 'code': 'INTERNAL_ERROR', 'message': '自动审核未提交，正文已保存'}}
         return result
 
+    def issues_query(self, value):
+        """查询未关闭问题；供修复方提交前知道要改什么。"""
+        if self.issues is None:
+            raise DramaError('NOT_IMPLEMENTED', '问题库未启用')
+        with self.db.transaction() as db:
+            rows = self.issues.list(db, {'project_id': value.get('project_id'),
+                                         'episode_id': value.get('episode_id'),
+                                         'stage': value.get('stage'),
+                                         'type': value.get('type'),
+                                         'severity': value.get('severity')})
+            if value.get('open_only', True):
+                rows = [row for row in rows if row['status'] in self.open_states]
+            for row in rows:
+                row.pop('merge_requests', None)
+            return {'issues': rows, 'count': len(rows)}
+
+    def issue_submit(self, value):
+        """修复方声明已提交修改；只是主张，关闭由回归确认裁决。"""
+        if self.issues is None:
+            raise DramaError('NOT_IMPLEMENTED', '问题库未启用')
+        issue_id = value.get('issue_id') or ''
+        with self.db.transaction() as db:
+            row = self.issues.mark_submitted(db, issue_id, value.get('note') or '')
+            return {'issue': row}
+
+    def issue_merge_request(self, value):
+        """修复方提出合并申请；状态不变，等回归确认裁决。"""
+        if self.issues is None:
+            raise DramaError('NOT_IMPLEMENTED', '问题库未启用')
+        if not value.get('into'):
+            raise DramaError('INVALID_ARGUMENT', '缺少合并目标 into')
+        with self.db.transaction() as db:
+            row = self.issues.request_merge(db, value.get('issue_id') or '',
+                                            value.get('into'),
+                                            value.get('reason') or '', 'mcp')
+            requests = [item for item in row.get('merge_requests') or []
+                        if item.get('decision') == 'pending']
+            return {'issue': row.get('code'), 'merge_requests': requests}
+
 
 MANAGED_ACTIONS = {'submit_generation', 'generate_prompt', 'submit_prompt_review',
                    'submit_prompt_reviews', 'submit_generations',
@@ -2396,7 +2443,7 @@ MANAGED_ACTIONS = {'submit_generation', 'generate_prompt', 'submit_prompt_review
                    'submit_sound_generations', 'cancel_sound_generation',
                    'second_pass', 'cancel_generation', 'pause_generation', 'export_episode',
                    'fetch_reference', 'compile_workflow', 'validate_workflow',
-                   'submit_stage_review'}
+                   'submit_stage_review', 'issues_query', 'issue_submit', 'issue_merge_request'}
 # 四阶段内容写入后的审核决策：整篇写入默认审核，逐行编辑默认不审；
 # 两者都可用 review=true/false 显式指定。
 AUTO_REVIEW_ACTIONS = {'create_document', 'edit_document', 'save_document',
@@ -2405,9 +2452,13 @@ STAGE_BY_DOCUMENT = {'script': '写剧本', 'director_design': '导演设计',
                      'storyboard': '转分镜'}
 
 
-def create_router(service, queue=None, reference=None, reviews=None, stage_reviews=None):
+def create_router(service, queue=None, reference=None, reviews=None, stage_reviews=None,
+                  issues=None):
     api = APIRouter(prefix='/api/drama-mcp')
-    mcp = DramaMcp(service, queue, reference, reviews, stage_reviews)
+    mcp = DramaMcp(service, queue, reference, reviews, stage_reviews, issues)
+    # 未关闭状态集合以问题库定义为准，避免两处维护。
+    if issues is not None:
+        mcp.open_states = set(issues.OPEN_STATES)
 
     def failed(fn, payload):
         try:

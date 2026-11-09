@@ -39,6 +39,7 @@ from .drama.queue import DramaQueue, create_router as drama_queue_router
 from .drama.reference import ReferenceWorker, create_router as drama_reference_router
 from .drama.review import PromptReviewService
 from .drama.stage_review import StageReviewService, create_router as drama_stage_review_router
+from .drama.issues import IssueService, create_router as drama_issue_router
 from .drama.sound import create_router as drama_sound_router
 from .drama import rules as drama_rules
 from .drama.export import create_router as drama_export_router
@@ -63,7 +64,8 @@ def create_app(config=None, background=True):
     drama_queue.arbiter = arbiter
     drama_reference = ReferenceWorker(service)
     prompt_review = PromptReviewService(service, drama_queue)
-    stage_reviews = StageReviewService(service)
+    issues = IssueService(service)
+    stage_reviews = StageReviewService(service, issues=issues)
     llm_services = LLMServices(service)
     service.llm = llm_services
     drama_queue.llm = llm_services
@@ -195,6 +197,7 @@ def create_app(config=None, background=True):
     app.state.drama_queue = drama_queue
     app.state.prompt_review = prompt_review
     app.state.stage_reviews = stage_reviews
+    app.state.issues = issues
     app.state.drama_reference = drama_reference
     app.include_router(comfy_router(comfy_queue))
     app.include_router(drama_router(service))
@@ -203,11 +206,12 @@ def create_app(config=None, background=True):
     app.include_router(drama_reference_router(drama_reference, service))
     app.include_router(drama_export_router(service))
     app.include_router(drama_stage_review_router(service, stage_reviews))
+    app.include_router(drama_issue_router(service, issues))
     app.include_router(drama_sound_router(service))
     app.include_router(drama_edit_router(service))
     app.include_router(drama_edit_export_router(service))
     app.include_router(drama_mcp_router(service, drama_queue, drama_reference, prompt_review,
-                                        stage_reviews))
+                                        stage_reviews, issues))
     from .mcp_api import create_mcp_router
     app.include_router(create_mcp_router(service, planning, comfy_queue))
 

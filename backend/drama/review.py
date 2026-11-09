@@ -8,6 +8,7 @@
 import hashlib
 import json
 import queue
+import re
 import threading
 import time
 import traceback
@@ -494,10 +495,125 @@ def parse_review_output(text):
             'segment': str(item.get('segment') or '').strip(),
             'location': str(item.get('location') or '').strip(),
             'severity': severity,
+            'type': str(item.get('type') or '').strip(),
             'problem': problem,
             'fix': str(item.get('fix') or '').strip(),
         })
     return {'issues': issues, 'reasons': [review_issue_text(item) for item in issues]}
+
+
+def _strip_fence(text):
+    value = (text or '').strip().lstrip('\ufeff').strip()
+    if value.startswith('```'):
+        value = re.sub(r'^```(?:json)?\s*', '', value)
+        value = re.sub(r'\s*```$', '', value)
+    return value.strip()
+
+
+def _split_objects(text):
+    """按花括号配平切顶层对象，跳过字符串内的括号，容忍尾部截断。"""
+    chunks, depth, start, in_string, escaped = [], 0, None, False, False
+    for index, char in enumerate(text):
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == '\\':
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+        elif char == '{':
+            if depth == 0:
+                start = index
+            depth += 1
+        elif char == '}':
+            depth -= 1
+            if depth == 0 and start is not None:
+                chunks.append(text[start:index + 1])
+                start = None
+    return chunks
+
+
+def _normalize_issues(items):
+    """逐条校验；不合格的跳过并计数，不因一条坏掉整批。"""
+    good, skipped = [], 0
+    for item in items or []:
+        if not isinstance(item, dict):
+            skipped += 1
+            continue
+        severity = str(item.get('severity') or '').strip().upper()
+        problem = str(item.get('problem') or '').strip()
+        if severity not in SEVERITIES or not problem:
+            skipped += 1
+            continue
+        good.append({
+            'segment': str(item.get('segment') or '').strip(),
+            'location': str(item.get('location') or '').strip(),
+            'severity': severity,
+            'type': str(item.get('type') or '').strip(),
+            'problem': problem,
+            'fix': str(item.get('fix') or '').strip(),
+        })
+    return good, skipped
+
+
+def parse_review_output_tolerant(text):
+    """容错解析审核输出：分级尝试，能救多少救多少。
+
+    level 表示成功层级：1 整体解析；2 截取首尾括号；3 按对象逐个切分；4 按字段名提取；
+    0 表示没有任何可用条目。调用方据此决定是否视为"本轮未产出结论"，不得当作通过。
+    """
+    raw = text or ''
+    value = _strip_fence(raw)
+    level, items = 0, []
+    if value:
+        try:
+            parsed = json.loads(value)
+            if isinstance(parsed, dict) and isinstance(parsed.get('issues'), list):
+                level, items = 1, parsed['issues']
+        except ValueError:
+            pass
+    if not items:
+        start, end = value.find('{'), value.rfind('}')
+        if 0 <= start < end:
+            try:
+                parsed = json.loads(value[start:end + 1])
+                if isinstance(parsed, dict) and isinstance(parsed.get('issues'), list):
+                    level, items = 2, parsed['issues']
+            except ValueError:
+                pass
+    if not items:
+        index = value.find('"issues"')
+        body = value[index:] if index >= 0 else value
+        for chunk in _split_objects(body):
+            try:
+                parsed = json.loads(chunk)
+            except ValueError:
+                continue
+            if isinstance(parsed, dict) and (parsed.get('problem') or parsed.get('severity')):
+                items.append(parsed)
+        if items:
+            level = 3
+    if not items:
+        for match in re.finditer(r'\{[^{}]*\}', value):
+            found = {}
+            for key in ('segment', 'location', 'severity', 'problem', 'fix'):
+                hit = re.search(r'"%s"\s*:\s*"((?:[^"\\]|\\.)*)"' % key, match.group(0))
+                if hit:
+                    try:
+                        found[key] = json.loads('"%s"' % hit.group(1))
+                    except ValueError:
+                        found[key] = hit.group(1)
+            if found.get('problem'):
+                items.append(found)
+        if items:
+            level = 4
+    issues, skipped = _normalize_issues(items)
+    return {'issues': issues, 'level': level if issues else 0, 'parsed': len(items),
+            'skipped': skipped, 'raw_chars': len(raw),
+            'error': '' if issues else ('审核输出为空' if not value else '审核输出无法解析')}
 
 
 class PlatformReviewer:

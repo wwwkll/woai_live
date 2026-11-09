@@ -16,6 +16,16 @@
 
 依据：[v1.1 MCP 接口规划](../../../版本/v1.1/技术方案/MCP接口规划.md)。
 
+## v1.3 问题库增量（2026-11-09）
+
+接入 [issues.py](backend/drama/issues.py.md) 的问题库，写入工具新增三个独立事务动作（问题库实例由 [main.py](backend/main.py.md) 注入，未启用时返回 `NOT_IMPLEMENTED`）：
+
+- `issues_query`：按项目、集、阶段、类型、等级查询问题，默认只返回未关闭状态（open、submitted、reopened、uncertain），供修复方提交修改前知道要改什么；不返回合并请求明细。
+- `issue_submit`：修复方声明已提交修改，只改状态为“已主张修改”，不关闭问题——关闭只能由回归确认裁决。
+- `issue_merge_request`：修复方对疑似同一事实的问题提出合并申请（带上目标问题编号与理由），状态不变，等回归确认裁决；缺目标编号返回 `INVALID_ARGUMENT`。
+
+MCP 不能关闭问题、不能裁决合并；裁决入口只在后台 REST `/api/drama/issues*`（由 issues.py 注册）。
+
 ## v1.3 生图增量（2026-11-08）
 
 素材需求查询返回生图形式、负面提示词、基准提示词、候选图片预览和中文标签，支持按生图形式、缺生图形式、缺主参考过滤。新增写入动作 `submit_image_generations`（批量提交生图，逐条返回已提交和跳过原因）、`regenerate_image`（单条重跑）以及生图工作流档案的增删改查。确认入库复用 `apply_asset_request`，取消复用 `cancel_generation`。生图提示词不进入审核，MCP 不调用审核动作。

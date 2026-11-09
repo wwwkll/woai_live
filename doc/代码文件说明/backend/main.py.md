@@ -234,4 +234,8 @@ GET /api/assets/update-queue新增request_key查询持久回执；POST /api/asse
 
 启动时在 `Service.initialize()` 后执行一次语言模型配置迁移，注册 `/api/llm`、四阶段审核、声音方案路由，并把同一个 `StageReviewService` 实例同时交给 REST 与短剧 MCP，保证审核队列一致。关闭时停止审核线程。新增路由不影响直播原有路由和启动顺序。
 
+## v1.3 审核问题库路由（2026-11-09）
+
+启动时创建 `IssueService` 并同时交给 `StageReviewService`（回归确认写回、矩阵新发现落库、未关闭清单注入）和短剧 MCP（问题查询、提交修改声明、合并申请动作），注册 `/api/drama/issues*` 后台 REST 入口。问题复用 `entities` 表不建新表；关闭与合并裁决只在后台 REST，MCP 不能关闭问题。专项测试 `tests/test_drama_issues.py`。
+
 同一启动阶段在语言模型迁移后执行一次规则题材分类迁移：旧项目范围按迁移时点项目分类去重转换，异常关联整条标为待迁移确认，已保存新分类的规则跳过。该迁移幂等，只在启动时读取一次，不新增定时查库。
