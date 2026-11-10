@@ -1,5 +1,8 @@
 """短剧 MCP：技能、查询、写入、规则凭证和素材需求。"""
-from test_core import client  # noqa: F401  pytest 复用隔离客户端
+import json
+import time
+
+from test_core import client, eventually  # noqa: F401  pytest 复用隔离客户端
 
 
 def call(client, tool, payload):
@@ -1324,3 +1327,123 @@ def test_asset_detail_carries_image_no(client):
     listed = ok(client, 'query', {'action': 'list', 'resource': 'asset',
                                   'project_id': project['id']})
     assert listed[0]['image_no'] == 'page-1'
+
+
+def test_upload_reports_all_independent_argument_errors(client, tmp_path):
+    """上传参数一次报全：可独立确定的问题一起列出，且不产生任何写入。"""
+    token = rules_token(client)
+    project = ok(client, 'write', {'action': 'create_project', 'name': '参数汇总剧'})
+    episode = ok(client, 'write', {'action': 'create_episode',
+                                   'project_id': project['id'], 'no': 1})
+    document = ok(client, 'write', {'action': 'create_document', 'rules_token': token,
+                                    'project_id': project['id'], 'episode_id': episode['id'],
+                                    'type': 'script', 'title': '第01集 · 剧本',
+                                    'draft': '原正文'})
+    text_file = tmp_path / '说明.txt'
+    text_file.write_text('不是 markdown', encoding='utf-8')
+
+    failed = call(client, 'write', {
+        'action': 'upload_document', 'rules_token': token,
+        'document_id': document['id'], 'file_path': str(text_file)})
+    assert failed['error']['code'] == 'INVALID_ARGUMENT'
+    issues = failed['error']['errors']
+    assert [item['field'] for item in issues] == [
+        'file_path', 'expected_version', 'expected_revision']
+    assert all(item['reason'] for item in issues)
+    detail = ok(client, 'query', {'action': 'detail', 'resource': 'document',
+                                  'document_id': document['id']})
+    assert detail['draft'] == '原正文' and detail['revision'] == document['revision']
+
+    knowledge = ok(client, 'write', {
+        'action': 'create_knowledge_item', 'rules_token': token,
+        'kind': 'rule', 'type': 'skill', 'skill_id': 'upload-target-dup',
+        'title': '上传重复目标', 'body': '规则正文', 'scope': [], 'tasks': []})
+    good_file = tmp_path / '正文.md'
+    good_file.write_text('新正文', encoding='utf-8')
+    duplicated = call(client, 'write', {
+        'action': 'upload_document', 'rules_token': token,
+        'document_id': document['id'], 'knowledge_id': knowledge['id'],
+        'file_path': str(good_file), 'expected_version': document['version'],
+        'expected_revision': document['revision']})
+    assert duplicated['error']['code'] == 'INVALID_ARGUMENT'
+    assert [item['field'] for item in duplicated['error']['errors']] == ['document_id']
+    assert duplicated['error']['field'] == 'document_id'
+
+    fixed = ok(client, 'write', {
+        'action': 'upload_document', 'rules_token': token,
+        'document_id': document['id'], 'file_path': str(good_file),
+        'expected_version': document['version'],
+        'expected_revision': document['revision']})
+    assert fixed['resource'] == 'document' and fixed['chars'] == len('新正文')
+
+
+def test_mcp_calls_log_timing_without_content(client, tmp_path):
+    """技能、查询和写入都留下可关联的开始与完成记录；不写正文和绝对路径。"""
+    token = rules_token(client)
+    ok(client, 'query', {'action': 'list', 'resource': 'project'})
+    call(client, 'write', {'action': 'upload_document', 'rules_token': token})
+    log = tmp_path / 'logs' / 'control.jsonl'
+
+    def read_rows():
+        if not log.exists():
+            return []
+        rows = []
+        for line in log.read_text(encoding='utf-8').splitlines():
+            try:
+                rows.append(json.loads(line))
+            except ValueError:
+                continue
+        return rows
+
+    def finished():
+        return [item for item in read_rows()
+                if item.get('event_type') == 'drama_mcp.call_finished'
+                and item.get('tool') in ('query_drama', 'write_drama')]
+
+    rows = eventually(finished)
+    queried = next(item for item in rows
+                   if item['tool'] == 'query_drama' and item['status'] == 'ok')
+    failed = next(item for item in rows
+                  if item['tool'] == 'write_drama' and item['status'] == 'error')
+    assert queried['response_bytes'] > 0 and queried['duration_ms'] >= 0
+    assert failed['error_code'] == 'INVALID_ARGUMENT'
+    assert failed['action'] == 'upload_document'
+    assert 'wait_ms' not in failed
+    starts = [item for item in read_rows() if item.get('event_type') == 'drama_mcp.call_started']
+    traces = {item['trace_id'] for item in starts}
+    assert {queried['trace_id'], failed['trace_id']} <= traces
+    text = json.dumps(read_rows(), ensure_ascii=False)
+    assert '原正文' not in text and str(tmp_path) not in text
+
+
+def test_mcp_review_wait_logged_only_when_wait_happens(tmp_path):
+    """真实审核等待才写等待耗时和审核编号，保存与审核结果分别保留。"""
+    from backend.diagnostics import Diagnostics
+    from backend.drama import mcp_api
+
+    diagnostics = Diagnostics(tmp_path / 'logs', {
+        'queue_capacity': 100, 'rotate_mb': 1, 'file_total_limit_mb': 2,
+        'spool_limit_mb': 1, 'file_retention_days': 1})
+
+    def with_wait(payload):
+        started = time.monotonic()
+        time.sleep(0.02)
+        mcp_api.note_review_wait(started, 'rv-1')
+        return {'ok': True, 'data': {'status': 'passed', 'review_id': 'rv-1'}}
+
+    def without_wait(payload):
+        return {'ok': True, 'data': {'id': 'doc-1'}}
+
+    try:
+        mcp_api._call(diagnostics, 'write_drama', {'action': 'submit_prompt_review'}, with_wait)
+        mcp_api._call(diagnostics, 'write_drama', {'action': 'save_document'}, without_wait)
+    finally:
+        diagnostics.close()
+    rows = [json.loads(line) for line in
+            (tmp_path / 'logs' / 'control.jsonl').read_text(encoding='utf-8').splitlines()]
+    finished = [item for item in rows if item['event_type'] == 'drama_mcp.call_finished']
+    waited = next(item for item in finished if item.get('review_id') == 'rv-1')
+    plain = next(item for item in finished if not item.get('review_id'))
+    assert waited['wait_ms'] >= 10 and waited['review_result'] == 'passed'
+    assert plain['save_result'] == 'ok' and 'wait_ms' not in plain
+

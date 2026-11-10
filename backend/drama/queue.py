@@ -31,6 +31,7 @@ from .sound import SoundService, plan_id as sound_plan_id
 from .sound_prompt import SoundPromptService
 from .workflow import (FIRST_PASS_MEGAPIXELS, WorkflowError, chunk_count, compile_template,
                        load_workflow, profile_for, reference_inputs, render, validate)
+from .h3_audio import POLICY_KEY, short_reference
 from .image_workflow import (IMAGE_ASPECT, IMAGE_MEGAPIXELS, ImageWorkflowError,
                              compile_image, inject, load_workflow as load_image_file,
                              randomize_seeds)
@@ -1414,7 +1415,8 @@ class DramaQueue:
                     raise WorkflowError('二采缺少一采保存的 latent，请重新生成一采')
                 attempt = int(job.get('attempt') or 1)
             template = compile_template(workflow, self.remote)
-            refs = self.upload_refs(refs, assets)
+            refs = self.upload_refs(refs, assets,
+                                    reference_seconds=(template.get(POLICY_KEY) or {}).get('reference_seconds'))
             validate(template, job['prompt_text'], job['duration'], refs)
             with self.service.lock, self.service.db.transaction() as db:
                 row = db.get(Entity, job['id'])
@@ -1447,7 +1449,7 @@ class DramaQueue:
         except Exception:
             self.fail(job['id'], '准备失败，请检查工作流、参考素材和ComfyUI连接')
 
-    def upload_refs(self, refs, assets):
+    def upload_refs(self, refs, assets, reference_seconds=None):
         """把提示词引用的参考文件送进ComfyUI输入目录，图中改用实际上传文件名。
 
         ComfyUI按文件名读取参考图/音频；平台素材只存在受管存储里，不能假定
@@ -1463,7 +1465,16 @@ class DramaQueue:
             suffix = Path(ref.get('input_name') or '').suffix or '.png'
             name = (data.get('checksum') or hashlib.sha256(key.encode()).hexdigest())[:16] + suffix
             with self.service.store.get(key) as source:
-                uploaded = self.remote.upload(source, name)
+                if reference_seconds is not None and ref['slot'].startswith('ref_audio_'):
+                    name = name.rsplit('.', 1)[0] + '_h3ref05.wav'
+                    try:
+                        with short_reference(source, reference_seconds) as excerpt:
+                            uploaded = self.remote.upload(excerpt, name)
+                    except ValueError as exc:
+                        raise WorkflowError(str(exc)) from None
+                    ref['reference_seconds'] = reference_seconds
+                else:
+                    uploaded = self.remote.upload(source, name)
             ref['input_name'] = uploaded.split('/')[-1]
         return refs
 

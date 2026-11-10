@@ -95,5 +95,5 @@
 
 ## 2026-11-09 增量（容错解析与问题类型）
 
-- 新增 `parse_review_output_tolerant`：审核输出不再只在整体 JSON 合法时可用，4 级降级依次尝试——整体解析 → 截取首个至最后一个括号再解析 → 按“问题对象”边界切分逐个解析 → 按字段名（problem/fix 等）提取残片；结果带所处解析级别和成功/跳过状态，同级内部分失败时保留已解析字段并标 `unparsed` 项，失败不按“没有问题”通过。供 stage_review 的矩阵和 [issues.py](backend/drama/issues.py.md) 落库共用；`parse_review_output` 输出补 `type` 字段（问题类型，来自 13 类冻结名单）。
+- 新增 `parse_review_output_tolerant`：审核输出不再只在整体 JSON 合法时可用，4 级降级依次尝试——整体解析 → 截取首个至最后一个括号再解析 → 按“问题对象”边界切分逐个解析 → 按字段名（problem/fix 等）提取残片；结果带所处解析级别和成功/跳过状态，同级内部分失败时保留已解析字段并标 `unparsed` 项，失败不按“没有问题”通过。供 stage_review 的矩阵和 [issues.py](issues.py.md) 落库共用；`parse_review_output` 输出补 `type` 字段（问题类型，来自 13 类冻结名单）。
 - `tests/test_drama_review.py` 增加四级降级与 `type` 字段用例。

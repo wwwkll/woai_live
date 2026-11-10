@@ -20,6 +20,12 @@
 
 依据 [v1.1 短剧技术方案](../../版本/v1.1/技术方案/技术方案.md)。专项测试 `tests/test_drama.py`。
 
+## 短剧 MCP 调用日志注入（2026-11-10）
+
+注册短剧 MCP 路由时传入一个零参取值函数，在请求发生时读取启动期创建的诊断实例（`app.state.diagnostics`），交给 `backend.drama.mcp_api` 记录每次技能读取、查询和写入的开始、完成与审核等待。路由注册时诊断实例尚未创建，因此使用惰性取值而不是直接传对象；诊断未创建时跳过日志，不影响工具调用。日志字段仍由诊断白名单过滤，不写 MySQL、不新增定时查询。
+
+依据 [短剧MCP调用纠错与交付诊断需求](../../版本/v1.5/需求说明/MCP调用优化/业务需求/短剧MCP调用纠错与交付诊断需求.md)。验证见 `tests/test_drama_mcp.py`。
+
 ## 待机呼吸用途（2026-10-31）
 
 导入批次创建接受`purpose=idle_breath`；批次更新或导入时未人工覆盖`allow_speech`的素材按`SILENT_PURPOSES`自动关闭允许说话。其他路由、校验与鉴权不变。
@@ -234,7 +240,7 @@ GET /api/assets/update-queue新增request_key查询持久回执；POST /api/asse
 
 启动时在 `Service.initialize()` 后执行一次语言模型配置迁移，注册 `/api/llm`、四阶段审核、声音方案路由，并把同一个 `StageReviewService` 实例同时交给 REST 与短剧 MCP，保证审核队列一致。关闭时停止审核线程。新增路由不影响直播原有路由和启动顺序。
 
-## v1.3 审核问题库路由（2026-11-09）
+## v1.4 审核问题库路由（2026-11-09）
 
 启动时创建 `IssueService` 并同时交给 `StageReviewService`（回归确认写回、矩阵新发现落库、未关闭清单注入）和短剧 MCP（问题查询、提交修改声明、合并申请动作），注册 `/api/drama/issues*` 后台 REST 入口。问题复用 `entities` 表不建新表；关闭与合并裁决只在后台 REST，MCP 不能关闭问题。专项测试 `tests/test_drama_issues.py`。
 

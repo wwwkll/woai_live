@@ -1,0 +1,35 @@
+[
+  {
+    "emotion": "兴奋高兴",
+    "path": "C:\\woai_live\\草稿\\H3声音实验_同声线情绪_兴奋高兴.wav",
+    "output_seconds": 10.125,
+    "sample_rate": 32000,
+    "channels": 2,
+    "peak": 0.576263427734375,
+    "exact_decoded_samples": true,
+    "chinese_delivery": "开口时眼睛睁亮、眉梢抬起，笑容自然展开；声音明亮、有弹性，像终于找到想见的人，忍不住想和他讲话。解释时边说边稍向前倾，逗号处短暂换气，再更雀跃地说出邀请，重音和节奏有起伏，不额外加笑声或台词。",
+    "sha256": "38572f56ae2c72509e2b1cf19773195836b5a2204cf600a9ad8167747f24f8c9"
+  },
+  {
+    "emotion": "难过委屈",
+    "path": "C:\\woai_live\\草稿\\H3声音实验_同声线情绪_难过委屈.wav",
+    "output_seconds": 10.125,
+    "sample_rate": 32000,
+    "channels": 2,
+    "peak": 0.365966796875,
+    "exact_decoded_samples": true,
+    "chinese_delivery": "开口时目光短暂垂下，抿住嘴后再说，眉心轻收、嘴角压低；声音放轻、有一点哽住，努力保持平稳，问句像是在试探对方是否愿意理她。解释时肩膀略落、压住眼泪，逗号处轻轻换气，邀请部分更迟疑，句尾微颤、收轻，不新增抽泣声或台词。",
+    "sha256": "366ee3af181d277f40795c90da45b9b8081dbf99c83a9955c3c24e6d57644320"
+  },
+  {
+    "emotion": "生气质问",
+    "path": "C:\\woai_live\\草稿\\H3声音实验_同声线情绪_生气质问.wav",
+    "output_seconds": 10.125,
+    "sample_rate": 32000,
+    "channels": 2,
+    "peak": 0.464080810546875,
+    "exact_decoded_samples": true,
+    "chinese_delivery": "开口时眉压低、下颌绷紧、目光不躲开；字头短而清楚，名字上落重音，语气克制却明显不耐烦，像在要求一个回答。解释时目光仍盯着他，话说得利落、有锋芒，逗号处短暂换气，后半句带不满和更强重音，句尾收短收实，不变成尖叫，也不新增话语。",
+    "sha256": "488beab10ff2ce3ae7e5acfd9476e441ec513445d6abd0534afb70b32e6ae34e"
+  }
+]

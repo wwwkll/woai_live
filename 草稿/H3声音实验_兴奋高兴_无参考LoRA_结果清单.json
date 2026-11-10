@@ -1,0 +1,31 @@
+{
+  "status": "technical_checks_passed_listening_pending",
+  "prompt_id": "921b7f2b-1cdd-4950-a3bb-7f232d420435",
+  "audio": "C:\\woai_live\\草稿\\H3声音实验_兴奋高兴_无参考LoRA.wav",
+  "duration": 10.125,
+  "sample_rate": 32000,
+  "channels": 2,
+  "peak": 0.662017822265625,
+  "decoded_samples_preserved": true,
+  "different_from_baseline": true,
+  "sha256": "50f4fbe8e2546b07f79f70122e0615c86202d5dff3da24f954b43acc6ad89674",
+  "references": [
+    {
+      "node": "910",
+      "filename": "h3_ref_length_20261110_05s_910.wav",
+      "actual_seconds": 0.5
+    },
+    {
+      "node": "911",
+      "filename": "h3_new_female_20261110_A.wav",
+      "actual_seconds": 0.5
+    }
+  ],
+  "video_first_pass_steps": 8,
+  "audio_refine_steps": 20,
+  "reference_lora": false,
+  "video_acceleration_lora": true,
+  "quality_gate_report": "C:\\woai_live\\work\\experiments\\h3_excited_no_ref_lora_audit.json",
+  "listening_passed": null,
+  "background_sound_passed": null
+}

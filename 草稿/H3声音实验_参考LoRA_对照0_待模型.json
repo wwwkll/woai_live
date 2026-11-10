@@ -1,0 +1,276 @@
+{
+  "9": {
+    "class_type": "RandomNoise",
+    "inputs": {
+      "noise_seed": 2026110902
+    }
+  },
+  "242": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    }
+  },
+  "185": {
+    "class_type": "MiniMaxH3ReferenceToVideo",
+    "inputs": {
+      "clip": [
+        "900",
+        0
+      ],
+      "vae": [
+        "901",
+        0
+      ],
+      "audio_vae": [
+        "902",
+        0
+      ],
+      "prompt": "subject_definitions:\n<Subject 1> is Xia Hai, the SAME persistent teenage boy throughout. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: seated low at the base of the thick tree, back against the trunk, the open book still on his knees, right hand on the page. He stays seated in this segment. Voice timbre from <Audio 1>; the sample's own words are not target dialogue. (S2)\n<Subject 2> is Wei Qing, the SAME persistent teenage girl. FACE, HAIR, OUTFIT strictly from <Picture 2>. CURRENT POSITION: standing one step in front of him, body facing him, no step back. Voice timbre from <Audio 2>; the sample's own words are not target dialogue. (S1)\n<Subject 3> is the woodland location from <Picture 3>: the interior of a southern coastal broadleaf wood in mid afternoon, dry leaf litter and short grass, warm dappled sunlight falling through the canopy; clear and dry. No additional people.\n<Audio 1> is the voice-timbre reference for <Subject 1> (S2), Xia Hai.\n<Audio 2> is the voice-timbre reference for <Subject 2> (S1), Wei Qing.\n\nsummary:\n[reference generation] Group G02, 10 seconds total, landscape 16:9. Camera fixed on her side of the axis. Shots: S03 00:00-00:05 (level, slightly oblique two-shot, both faces readable), S04 00:05-00:10 (tightened frontal slight three-quarter on her; only a small soft-focus shoulder of S2 remains at the frame-left edge); internal cut at 00:05 without changing camera side. CAST LOCKED: S2 and S1 are the only two people. S2: seated at the thick tree, open book on his knees, right hand on the page. S1: standing one step in front of him. 00:00-00:05: the scripted exchange runs in order, one line from S1, one guarded beat, one line from S2; his gaze is already on her from the start (dialogue only in the d fields). 00:05-00:10: S1 delivers her explanation, the eye-smile carried over from the previous shot. <Audio 1> supplies timbre only for Xia Hai; <Audio 2> supplies timbre only for Wei Qing. No background music throughout.\nretention_analysis:\n<Audio 1>: reference - only Xia Hai's voice timbre is used for the new scripted dialogue; delivery follows the scene.\n<Audio 2>: reference - only Wei Qing's voice timbre is used for the new scripted dialogue; delivery follows the scene.\n<Subject 1> (both shots; in Shot 2 he is present only as a small soft-focus shoulder at the frame-left edge, his head and face fully outside the image): identity and seated position preserved; his gaze stays on her from the segment start; Shot 1 actions: one guarded freeze and his reply with the right hand staying on the page.\n<Subject 2> (both shots): standing position preserved; visible attributes from the bound reference preserved; actions: opening question, then the carried-over smile and explanation, no retreating.\n<Subject 3>: the same woodland throughout; per-shot backgrounds are written inside each Shot line.\ndetailed_description:\nRealistic live-action cinematic image, warm mid-afternoon daylight, real skin and fabric texture, gentle film grain, horizontal 16:9, no stylised grade.\nIDENTITY: S2 and S1 are the SAME persistent people; all visible attributes strictly from their bound Picture references. The two face each other across the axis.\n[Shot 1] At 00:00.000, duration 5 seconds. Fixed camera on her side of the axis, level, slightly oblique two-shot: S2 seated at the trunk in half body at frame left, S1 standing at frame right one step in front of him; exactly two visible faces, one for S2 and one for S1, their gazes crossing. Behind the pair the wood opens into depth: the bare-earth path blurred at the right back, the thick trunk at the left back, dappled light continuing on them. S2 starts already looking up at her, right hand on the open page. A soft eye-smile begins on S1 as she opens her line. S1 asks between 00:00.000 and 00:02.200, with spontaneous bright curiosity, a quick eager onset and a clearly rising question: <d>[Chinese]你就是夏海吗？</d> S2 holds a guarded freeze from 00:02.200 to 00:03.200, his gaze stays on her face, then, still seated, he asks around 00:03.200, briefly taken aback at a stranger knowing his name, genuinely wanting to find out who she is; his voice is tentative and guarded, with a natural short questioning finish rather than anger or a stretched recitation: <d>[Chinese]你是谁？</d> He finishes the short question naturally before the cut, closes his lips and listens quietly. The book stays open on his knees.\n[Shot 2] At 00:05.000, duration 5 seconds. Same camera side, tightened to her frontal slight three-quarter medium close: she occupies the centre-right of the frame; at the frame-left edge ONLY a small soft-focus shoulder of the SAME S2 remains in the foreground, his head and face fully outside the image. Background behind her: blurred thick branches at the left back, dark green leaf clusters at the right back, light still entering from the right through the canopy and along the path. Her eye-smile carries over from Shot 1 and is not newly flashed; her body stays angled toward him and her gaze rests toward his offscreen face just above the soft-focus shoulder while she explains between 00:05.000 and 00:09.700 with warm eagerness to be accepted, the first clause explanatory and the invitation lighter and more animated, with a natural brief breath between them, the smile not fully settled through 00:10: <d>[Chinese]你妈妈给了我地址，让我来找你一起玩。</d> She does not step back.\noverall_soundscape:\nThe only spoken content is the three Chinese dialogue fields above, delivered in this order: S1 first, then S2, then S1 again, both on camera. NO BACKGROUND MUSIC, NO MUSICAL SCORE, NO INSTRUMENTAL AUDIO from 00:00.000 to 00:10.000.\nOnly clean, close-miked Mandarin dialogue and natural breath within speech are audible. The woodland is a visual background only and is acoustically silent: no wind, leaf rustle, birds, insects, footsteps, fabric sounds, other environmental sounds or sound effects. Between the scripted lines and during the final hold until the video ends, the soundtrack is silent.\nnon_diegetic_music:\nN/A",
+      "width": 64,
+      "height": 32,
+      "length": 243,
+      "ref_image_size": "match",
+      "ref_audios.ref_audio_0": [
+        "910",
+        0
+      ],
+      "ref_audios.ref_audio_1": [
+        "911",
+        0
+      ],
+      "ref_images.ref_image_0": [
+        "912",
+        0
+      ],
+      "ref_images.ref_image_1": [
+        "913",
+        0
+      ],
+      "ref_images.ref_image_2": [
+        "914",
+        0
+      ]
+    }
+  },
+  "243": {
+    "class_type": "LoraLoaderBypassModelOnly",
+    "inputs": {
+      "lora_name": "minimax_h3_dmad_full_dareties_v4_step600_comfy_fro.safetensors",
+      "strength_model": 0.9,
+      "model": [
+        "930",
+        0
+      ]
+    }
+  },
+  "275": {
+    "class_type": "LoraLoaderModelOnly",
+    "inputs": {
+      "lora_name": "MysticXXX_MMH3-V1.safetensors",
+      "strength_model": 0.45000000000000007,
+      "model": [
+        "243",
+        0
+      ]
+    }
+  },
+  "280": {
+    "class_type": "LoraLoaderModelOnly",
+    "inputs": {
+      "lora_name": "minimax_h3_lms_v1.0_r64.safetensors",
+      "strength_model": 1,
+      "model": [
+        "275",
+        0
+      ]
+    }
+  },
+  "17": {
+    "class_type": "MiniMaxH3MemoryEfficientSageAttentionPatch",
+    "inputs": {
+      "model": [
+        "280",
+        0
+      ]
+    }
+  },
+  "265": {
+    "class_type": "MiniMaxChunkFeedForward",
+    "inputs": {
+      "chunks": 4,
+      "seq_threshold": 2048,
+      "model": [
+        "17",
+        0
+      ]
+    }
+  },
+  "126": {
+    "class_type": "MiniMaxH3DualClockT8GH",
+    "inputs": {
+      "steps": 8,
+      "shift_video": 7,
+      "shift_audio": 3,
+      "sampler_name": "dual_clock_euler",
+      "scheduler": "native_flow",
+      "model": [
+        "265",
+        0
+      ],
+      "av_latent": [
+        "185",
+        1
+      ]
+    }
+  },
+  "8": {
+    "class_type": "BasicGuider",
+    "inputs": {
+      "model": [
+        "126",
+        0
+      ],
+      "conditioning": [
+        "185",
+        0
+      ]
+    }
+  },
+  "10": {
+    "class_type": "SamplerCustomAdvanced",
+    "inputs": {
+      "noise": [
+        "9",
+        0
+      ],
+      "guider": [
+        "8",
+        0
+      ],
+      "sampler": [
+        "126",
+        1
+      ],
+      "sigmas": [
+        "126",
+        2
+      ],
+      "latent_image": [
+        "185",
+        1
+      ]
+    }
+  },
+  "127": {
+    "class_type": "MiniMaxH3AVDecodeT8GH",
+    "inputs": {
+      "av_latent": [
+        "10",
+        1
+      ],
+      "video_vae": [
+        "901",
+        0
+      ],
+      "audio_vae": [
+        "902",
+        0
+      ]
+    }
+  },
+  "12": {
+    "class_type": "VHS_VideoCombine",
+    "inputs": {
+      "frame_rate": 24,
+      "loop_count": 0,
+      "filename_prefix": "h3_voice_ref_lora_pending/0.0/G02",
+      "format": "video/h264-mp4",
+      "pingpong": false,
+      "save_output": true,
+      "images": [
+        "127",
+        0
+      ],
+      "audio": [
+        "127",
+        1
+      ],
+      "pix_fmt": "yuv420p",
+      "crf": 19,
+      "save_metadata": false,
+      "trim_to_audio": false
+    }
+  },
+  "900": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+      "type": "minimax"
+    }
+  },
+  "901": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "minimax_h3_video_vae_int8_convrot.safetensors"
+    }
+  },
+  "902": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "minimax_h3_audio_vae_fp32.safetensors"
+    }
+  },
+  "910": {
+    "class_type": "LoadAudio",
+    "inputs": {
+      "audio": "h3_voice_20261109_a72e82a483ba.wav"
+    }
+  },
+  "911": {
+    "class_type": "LoadAudio",
+    "inputs": {
+      "audio": "h3_voice_20261109_63ab1d78d240.wav"
+    }
+  },
+  "912": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "h3_voice_20261109_03195cb51d1e.png"
+    }
+  },
+  "913": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "h3_voice_20261109_861396f3dd73.png"
+    }
+  },
+  "914": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "h3_voice_20261109_909985376422.png"
+    }
+  },
+  "920": {
+    "class_type": "SaveAudio",
+    "inputs": {
+      "audio": [
+        "127",
+        1
+      ],
+      "filename_prefix": "h3_voice_ref_lora_pending/0.0/G02_voice"
+    }
+  },
+  "930": {
+    "class_type": "LoraLoaderModelOnly",
+    "inputs": {
+      "model": [
+        "242",
+        0
+      ],
+      "lora_name": "minimax_h3_ref_lora_rank_256_bf16.safetensors",
+      "strength_model": 0.0
+    }
+  }
+}

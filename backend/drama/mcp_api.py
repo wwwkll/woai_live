@@ -4,8 +4,10 @@
 查询和写入复用 DramaService；除整篇上传只读取本机 .md 外，MCP 不写文件、不执行脚本。
 """
 import codecs
+import contextvars
 import hashlib
 import io
+import json
 import logging
 import re
 import secrets
@@ -41,6 +43,8 @@ RULE_ACTIONS = {'create_document', 'edit_document', 'save_document', 'upload_doc
                 'create_knowledge_item', 'restore_knowledge_revision'}
 DOCUMENT_ACTIONS = {'edit_document', 'save_document', 'archive_document',
                     'restore_document_revision', 'sync_storyboard'}
+SAVE_ACTIONS = {'create_document', 'edit_document', 'save_document', 'sync_storyboard',
+                'upload_document'}
 TASK_LABELS = {'script': '写剧本', 'storyboard': '转分镜', 'prompt': '写提示词'}
 
 
@@ -62,6 +66,126 @@ def internal_error(scope, exc):
     """内部错误只在本地留完整堆栈，返回给调用方的仍是脱敏信息。"""
     LOG.error('短剧 MCP %s 内部错误：%r\n%s', scope, exc, traceback.format_exc())
     return error_response('INTERNAL_ERROR', '内部错误，未返回堆栈或路径', True)
+
+
+class _CallTrace:
+    """一次短剧 MCP 调用的关联信息，只保存可脱敏的计时与结果字段。"""
+
+    def __init__(self, tool, action):
+        self.trace_id = 'mcp_' + secrets.token_hex(8)
+        self.tool = tool
+        self.action = action or ''
+        self.started_at = now()
+        self.started = time.monotonic()
+        self.wait_ms = 0
+        self.waited = False
+        self.review_id = ''
+
+    def wait(self, started, review_id=None):
+        """实际进入审核等待后累计耗时；未等待的调用不写等待字段。"""
+        self.waited = True
+        self.wait_ms += max(0, int((time.monotonic() - started) * 1000))
+        if review_id:
+            self.review_id = str(review_id)
+
+
+_CALL_TRACE = contextvars.ContextVar('drama_mcp_call_trace', default=None)
+
+
+def note_review_wait(started, review_id=None):
+    """把一次真实审核等待关联回当前请求。"""
+    trace = _CALL_TRACE.get()
+    if trace is not None:
+        trace.wait(started, review_id)
+
+
+def _diagnostics(source):
+    if source is None:
+        return None
+    try:
+        return source() if callable(source) else source
+    except Exception:
+        return None
+
+
+def _emit(source, kind, **fields):
+    """日志失败只提示本地日志异常，不改写业务成功或失败事实。"""
+    target = _diagnostics(source)
+    if target is None:
+        return
+    try:
+        target.emit(kind, **fields)
+    except Exception:
+        LOG.warning('短剧 MCP 调用日志写入失败：%s', kind)
+
+
+def _result_outcome(action, result):
+    """从写入结果提取保存与审核两项独立结果，避免送审失败掩盖已保存。"""
+    data = result.get('data') if isinstance(result, dict) else None
+    if not isinstance(data, dict):
+        return None, None, None
+    saved = 'ok' if (action in SAVE_ACTIONS and result.get('ok')) else None
+    review = data.get('stage_review')
+    if isinstance(review, dict):
+        if review.get('error'):
+            code = (review.get('error') or {}).get('code') or 'error'
+            return saved, 'error:' + str(code), review.get('review_id')
+        status = 'skipped' if review.get('skipped') else review.get('status')
+        return saved, status, review.get('review_id')
+    if data.get('review_id'):
+        return saved, data.get('status') or 'reviewing', data.get('review_id')
+    return saved, None, None
+
+
+def _finish_call(source, trace, result, failure):
+    fields = {'trace_id': trace.trace_id, 'tool': trace.tool, 'action': trace.action,
+              'started_at': trace.started_at, 'finished_at': now(),
+              'duration_ms': int((time.monotonic() - trace.started) * 1000)}
+    if failure:
+        fields.update(status='error', error_code=failure)
+    else:
+        error = result.get('error') if isinstance(result, dict) else None
+        failed = isinstance(result, dict) and bool(result.get('isError'))
+        fields['status'] = 'error' if failed else 'ok'
+        if isinstance(error, dict) and error.get('code'):
+            fields['error_code'] = str(error['code'])
+        fields['response_bytes'] = (len(json.dumps(result, ensure_ascii=False).encode('utf-8'))
+                                    if result is not None else 0)
+        saved, review, review_id = _result_outcome(trace.action, result)
+        if saved:
+            fields['save_result'] = saved
+        if review:
+            fields['review_result'] = review
+        if review_id:
+            fields['review_id'] = str(review_id)
+    if trace.waited:
+        fields['wait_ms'] = trace.wait_ms
+    if trace.review_id:
+        fields['review_id'] = trace.review_id
+    _emit(source, 'drama_mcp.call_finished', **fields)
+
+
+def _call(source, tool, payload, handler):
+    """包装一个 MCP 工具调用，记录开始、完成、耗时、结果与真实审核等待。"""
+    action = payload.get('action') if tool == 'write_drama' else (
+        payload.get('resource') or payload.get('action') or '')
+    if tool == 'skill':
+        action = 'skill'
+    trace = _CallTrace(tool, action)
+    token = _CALL_TRACE.set(trace)
+    _emit(source, 'drama_mcp.call_started', trace_id=trace.trace_id, tool=trace.tool,
+          action=trace.action, started_at=trace.started_at)
+    result, failure = None, ''
+    try:
+        result = handler(payload)
+        return result
+    except BaseException as exc:
+        failure = str(getattr(exc, 'code', '') or 'INTERNAL_ERROR')
+        raise
+    finally:
+        _CALL_TRACE.reset(token)
+        _finish_call(source, trace, result, failure)
+
 
 
 def _decode_markdown(raw):
@@ -111,6 +235,54 @@ def read_markdown_file(file_path):
     if len(text) > MAX_UPLOAD_CHARS:
         raise DramaError('PAYLOAD_TOO_LARGE', '正文不能超过 200000 字，请拆分后重试')
     return {'text': text, 'encoding': encoding, 'bytes': len(raw), 'name': path.name}
+
+
+UPLOAD_TARGETS = ('document_id', 'prompt_id', 'knowledge_id')
+
+
+def upload_argument_issues(value):
+    """上传前只做无副作用的参数检查，一次返回本次可独立确定的问题。
+
+    依赖有效目标、文件内容或数据库现状的校验（版本冲突、分镜稿一致性等）
+    留在后续步骤，不在这里给出结论。
+    """
+    issues = []
+
+    def add(field, reason, allowed=None):
+        issues.append({'code': 'INVALID_ARGUMENT', 'field': field, 'reason': reason,
+                       'allowed_values': list(allowed or [])})
+
+    targets = [key for key in UPLOAD_TARGETS if value.get(key)]
+    if len(targets) != 1:
+        add('document_id', 'upload_document 需要且只能指定 document_id、prompt_id 或 knowledge_id 之一',
+            UPLOAD_TARGETS)
+    path_text = str(value.get('file_path') or '').strip()
+    if not path_text:
+        add('file_path', 'file_path 不能为空')
+    elif '\x00' in path_text:
+        add('file_path', 'file_path 不合法')
+    else:
+        path = Path(path_text).expanduser()
+        if path.suffix.lower() != '.md':
+            add('file_path', '只支持 .md 文件')
+        else:
+            try:
+                exists = path.is_file()
+            except OSError:
+                exists = False
+            if not exists:
+                add('file_path', '文件不存在或不是普通文件')
+    version = value.get('version')
+    if version is None:
+        version = value.get('expected_version')
+    if version is None:
+        add('expected_version', 'upload_document 需要 expected_version，避免覆盖他人修改')
+    revision = value.get('revision')
+    if revision is None:
+        revision = value.get('expected_revision')
+    if revision is None:
+        add('expected_revision', 'upload_document 需要 expected_revision，避免覆盖他人修改')
+    return issues
 
 
 MEDIA_SUFFIXES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
@@ -1712,21 +1884,23 @@ class DramaMcp:
 
     def _upload(self, db, payload, value, task, project_id):
         """读取本机 .md 整篇替换文档、提示词或知识条目，旧内容进历史版本。"""
-        targets = [key for key in ('document_id', 'prompt_id', 'knowledge_id')
-                   if value.get(key)]
-        if len(targets) != 1:
-            raise DramaError('INVALID_ARGUMENT',
-                             'upload_document 需要且只能指定 document_id、prompt_id 或 knowledge_id 之一')
+        issues = upload_argument_issues(value)
+        if issues:
+            first = issues[0]
+            message = first['reason'] if len(issues) == 1 else (
+                '上传参数有 %d 处需要修正：' % len(issues)
+                + '；'.join(item['reason'] for item in issues))
+            raise DramaError('INVALID_ARGUMENT', message, field=first['field'],
+                             reason=first['reason'], extra={'errors': issues})
+        targets = [key for key in UPLOAD_TARGETS if value.get(key)]
         meta = read_markdown_file(value.get('file_path'))
         text = meta['text']
-        version = value.get('version', value.get('expected_version'))
-        revision = value.get('revision', value.get('expected_revision'))
+        version = value.get('version')
         if version is None:
-            raise DramaError('INVALID_ARGUMENT',
-                             'upload_document 需要 expected_version，避免覆盖他人修改')
+            version = value.get('expected_version')
+        revision = value.get('revision')
         if revision is None:
-            raise DramaError('INVALID_ARGUMENT',
-                             'upload_document 需要 expected_revision，避免覆盖他人修改')
+            revision = value.get('expected_revision')
         normalized = {**value, 'version': version, 'revision': revision}
         dry = bool(payload.get('dry_run'))
         target = targets[0]
@@ -2181,7 +2355,9 @@ class DramaMcp:
                     item['wait_timed_out'] = True
                     item['reason'] = '批量等待总预算已用完，请用 review_id 查询结果'
                     continue
+                wait_started = time.monotonic()
                 waited = self.reviews.wait_review(item['review_id'], remaining)
+                note_review_wait(wait_started, item['review_id'])
                 item.update({key: val for key, val in waited.items()
                              if key not in ('prompt_id', 'segment_id')})
         return self._batch_summary(items)
@@ -2244,15 +2420,23 @@ class DramaMcp:
             with self.db.transaction() as db:
                 value = self._prompt_segment(db, value)
             # 与四阶段审核一致：MCP 提交默认阻塞到审核出结论（默认 900 秒）。
-            return self.reviews.submit({
+            wait_started = time.monotonic()
+            result = self.reviews.submit({
                 **value, 'review_only': True,
                 'wait_seconds': value.get('wait_seconds') or 900})
+            if 'wait_seconds' in result:
+                note_review_wait(wait_started, result.get('review_id'))
+            return result
         if action in ('submit_generation', 'generate_prompt'):
             with self.db.transaction() as db:
                 value = self._prompt_segment(db, value)
             if self.reviews is not None:
-                return self.reviews.submit({
+                wait_started = time.monotonic()
+                result = self.reviews.submit({
                     **value, 'wait_seconds': value.get('wait_seconds') or 900})
+                if 'wait_seconds' in result:
+                    note_review_wait(wait_started, result.get('review_id'))
+                return result
             if self.queue is None:
                 raise DramaError('NOT_IMPLEMENTED', '生成队列未启用')
             return self.queue.enqueue(value.get('segment_id'), value)
@@ -2290,7 +2474,9 @@ class DramaMcp:
                 if value.get('wait', True):
                     wait_seconds = int(value.get('wait_seconds') or 900)
                     wait_seconds = min(max(wait_seconds, 1), 1800)
+                    wait_started = time.monotonic()
                     result = self.stage_reviews.wait_result(result.get('id'), wait_seconds) or result
+                    note_review_wait(wait_started, result.get('id'))
             return result
         if action == 'issues_query':
             return self.issues_query(value)
@@ -2379,7 +2565,9 @@ class DramaMcp:
             if review.get('status') == 'queued':
                 self.stage_reviews.enqueue(review.get('id'))
                 if wait:
+                    wait_started = time.monotonic()
                     waited = self.stage_reviews.wait_result(review.get('id'), wait_seconds)
+                    note_review_wait(wait_started, review.get('id'))
                     if waited:
                         review = waited
             result['stage_review'] = {
@@ -2453,7 +2641,7 @@ STAGE_BY_DOCUMENT = {'script': '写剧本', 'director_design': '导演设计',
 
 
 def create_router(service, queue=None, reference=None, reviews=None, stage_reviews=None,
-                  issues=None):
+                  issues=None, diagnostics=None):
     api = APIRouter(prefix='/api/drama-mcp')
     mcp = DramaMcp(service, queue, reference, reviews, stage_reviews, issues)
     # 未关闭状态集合以问题库定义为准，避免两处维护。
@@ -2471,8 +2659,7 @@ def create_router(service, queue=None, reference=None, reviews=None, stage_revie
             return internal_error('write/managed' if payload.get('action') in MANAGED_ACTIONS
                                   else 'write', exc)
 
-    @api.post('/skill')
-    def skill(payload: dict | None = None):
+    def _skill(payload):
         payload = payload or {}
         try:
             with service.db.transaction() as db:
@@ -2498,9 +2685,9 @@ def create_router(service, queue=None, reference=None, reviews=None, stage_revie
         except DramaError as exc:
             return error_response(exc.code, exc.message, details=exc)
 
-    @api.post('/query')
-    def query(payload: dict):
-        return _query(payload)
+    @api.post('/skill')
+    def skill(payload: dict | None = None):
+        return _call(diagnostics, 'skill', payload or {}, _skill)
 
     def _query(payload):
         try:
@@ -2513,8 +2700,11 @@ def create_router(service, queue=None, reference=None, reviews=None, stage_revie
         except Exception as exc:
             return internal_error('query', exc)
 
-    @api.post('/write')
-    def write(payload: dict):
+    @api.post('/query')
+    def query(payload: dict):
+        return _call(diagnostics, 'query_drama', payload, _query)
+
+    def _write(payload):
         if payload.get('action') in MANAGED_ACTIONS:
             return failed(lambda value: mcp.managed(value), payload)
         try:
@@ -2528,4 +2718,9 @@ def create_router(service, queue=None, reference=None, reviews=None, stage_revie
         except Exception as exc:
             return internal_error('write', exc)
 
+    @api.post('/write')
+    def write(payload: dict):
+        return _call(diagnostics, 'write_drama', payload, _write)
+
     return api
+

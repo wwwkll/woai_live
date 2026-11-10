@@ -211,7 +211,8 @@ def create_app(config=None, background=True):
     app.include_router(drama_edit_router(service))
     app.include_router(drama_edit_export_router(service))
     app.include_router(drama_mcp_router(service, drama_queue, drama_reference, prompt_review,
-                                        stage_reviews, issues))
+                                        stage_reviews, issues,
+                                        diagnostics=lambda: getattr(app.state, 'diagnostics', None)))
     from .mcp_api import create_mcp_router
     app.include_router(create_mcp_router(service, planning, comfy_queue))
 

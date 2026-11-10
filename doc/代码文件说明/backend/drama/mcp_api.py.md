@@ -16,9 +16,20 @@
 
 依据：[v1.1 MCP 接口规划](../../../版本/v1.1/技术方案/MCP接口规划.md)。
 
-## v1.3 问题库增量（2026-11-09）
+## 2026-11-10 增量（上传参数一次报全与调用耗时日志）
 
-接入 [issues.py](backend/drama/issues.py.md) 的问题库，写入工具新增三个独立事务动作（问题库实例由 [main.py](backend/main.py.md) 注入，未启用时返回 `NOT_IMPLEMENTED`）：
+对应[短剧MCP调用纠错与交付诊断需求](../../../版本/v1.5/需求说明/MCP调用优化/业务需求/短剧MCP调用纠错与交付诊断需求.md)及[技术方案](../../../版本/v1.5/需求说明/MCP调用优化/技术方案/短剧MCP调用纠错与交付诊断方案.md)。
+
+- 上传预检：`upload_argument_issues` 在读取文件和写库前，对目标选择（`document_id`/`prompt_id`/`knowledge_id` 必须且只能一个）、文件路径（非空、无控制字符、`.md` 后缀、存在且为普通文件）、`expected_version`/`version` 与 `expected_revision`/`revision` 做无副作用检查，一次汇总全部问题。错误外层仍为 `INVALID_ARGUMENT`，`error.errors` 逐项给出 `field`、`reason` 和 `allowed_values`，顶层保留第一项的 `field`/`reason`；单项错误文案与原行为一致。依赖有效目标、文件内容或数据库现状的校验（版本冲突、分镜稿一致性、文件内容上限等）仍按原顺序在后续步骤执行，不提前下结论。
+- 预检失败发生在正文保存、历史版本和审核之前，不产生写入或审核副作用。补齐参数后重新执行完整校验。
+- 调用日志：`create_router` 新增可选 `diagnostics` 参数（可传对象或零参取值函数），`skill`、`query_drama`、`write_drama` 三个路由都经 `_call` 包装，写 `drama_mcp.call_started` 与 `drama_mcp.call_finished` 两类本地 JSONL 事件。字段仅含关联编号、工具、动作类别、开始/完成时间、总耗时、业务成功或错误码、响应字节数；写入动作另记保存结果、审核结果和审核编号，送审失败不会掩盖已保存。
+- 审核等待：批量等待、单条审核提交、阶段审核等待在实际阻塞调用前后计时，经 `note_review_wait` 关联回原请求，仅在真实进入等待时写 `wait_ms`；未等待的调用不写该字段。等待计时覆盖提交到出结论的阻塞段，不推断模型思考时间。
+- 日志经 `backend/diagnostics.py` 的白名单与轮转写入，不记录正文、完整请求响应、凭据、密钥、绝对路径或堆栈，不写 MySQL，不新增定时查询，也不输出到 MCP stdio 标准输出。日志写入失败只提示本地日志异常，不改写业务结果。
+- 验证：`tests/test_drama_mcp.py` 覆盖多项参数一次返回、重复目标、无写入副作用、补齐后上传成功、调用开始/完成关联、错误码与响应大小、等待字段只在实际等待时出现、日志不含正文和路径。
+
+## v1.4 问题库增量（2026-11-09）
+
+接入 [issues.py](issues.py.md) 的问题库，写入工具新增三个独立事务动作（问题库实例由 [main.py](../main.py.md) 注入，未启用时返回 `NOT_IMPLEMENTED`）：
 
 - `issues_query`：按项目、集、阶段、类型、等级查询问题，默认只返回未关闭状态（open、submitted、reopened、uncertain），供修复方提交修改前知道要改什么；不返回合并请求明细。
 - `issue_submit`：修复方声明已提交修改，只改状态为“已主张修改”，不关闭问题——关闭只能由回归确认裁决。

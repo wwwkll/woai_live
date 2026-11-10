@@ -1,0 +1,10 @@
+{
+  "reference_seconds": 0.5,
+  "path": "C:\\woai_live\\草稿\\H3声音实验_参考长度_0点5秒.wav",
+  "output_seconds": 10.125,
+  "sample_rate": 32000,
+  "channels": 2,
+  "peak": 0.38397216796875,
+  "exact_decoded_samples": true,
+  "sha256": "9be6f6d05187c7f41701402190defcf207855a494226ba46027cbfc4c94e222e"
+}

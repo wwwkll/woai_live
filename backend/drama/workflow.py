@@ -1,7 +1,7 @@
 """短剧工作流编译：把 v4 H3 画布转成 ComfyUI API 图并注入提示词与参考。
 
-只负责短剧业务字段（提示词、时长、参考图/声音、分块和缩放），不修改节点图结构。
-ComfyUI 本身仍由用户管理；平台只提交已经核对过的画布。
+注入短剧业务字段，并按显式档案策略装配已核对的声音重采与阶段交接支路。
+只修改本次编译副本，不覆盖用户源画布；ComfyUI 本身仍由用户管理。
 """
 import copy
 import hashlib
@@ -12,6 +12,7 @@ from pathlib import Path
 
 from ..comfy_workflow import compile_workflow
 from .service import SLOT_PATTERN, normalize_slot
+from .h3_audio import POLICY_KEY, configure_graph, output_dependencies
 
 
 class WorkflowError(ValueError):
@@ -80,6 +81,13 @@ def load_workflow(segment, store, source_root='', profile=None):
         workflow = json.loads(raw.decode('utf-8-sig'))
     except ValueError:
         raise WorkflowError('工作流不是合法 JSON') from None
+    if profile is not None:
+        policy = (profile.data.get('shared_params') or {}).get(POLICY_KEY)
+        if policy:
+            if policy != {'version': 1, 'reference_seconds': 0.5, 'audio_steps': 20}:
+                raise WorkflowError('H3声音档案参数未核对，拒绝静默采用')
+            workflow = copy.deepcopy(workflow)
+            workflow.setdefault('extra', {})[POLICY_KEY] = policy
     return workflow, hashlib.sha256(raw).hexdigest()
 
 
@@ -87,7 +95,15 @@ def compile_template(workflow, client):
     """短剧画布不需要武打 LoRA 组，其余节点仍按直播同一套结构检查。"""
     info = client.request('GET', '/object_info')
     try:
-        return compile_workflow(workflow, info, require_combat=False)
+        template = compile_workflow(workflow, info, require_combat=False)
+        if (workflow.get('extra') or {}).get(POLICY_KEY):
+            for kind in ('H3AudioRefineSampler', 'MiniMaxH3DualClockSamplerT8',
+                         'MiniMaxH3AVDecodeT8', 'ConditioningZeroOut', 'VAEDecodeAudio'):
+                if kind not in info:
+                    raise ValueError('ComfyUI缺少声音接入节点：' + kind)
+            template['graph'] = configure_graph(template['graph'])
+            template[POLICY_KEY] = copy.deepcopy(workflow['extra'][POLICY_KEY])
+        return template
     except ValueError as exc:
         raise WorkflowError(str(exc)) from None
 
@@ -147,6 +163,14 @@ def apply_stage(graph, stage, output_prefix, latents=None):
         if not upscaler:
             raise WorkflowError('工作流缺少二采放大节点')
         upscaler['inputs']['av_latent'] = [LATENT_CONCAT_NODE, 0]
+        if '951' in graph:
+            # 成片音轨只解码已保存的声音，不采用二采重新采样出的音频。
+            graph['279'] = {'class_type': 'VAEDecodeAudio', 'inputs': {
+                'samples': [LATENT_AUDIO_NODE, 0],
+                'vae': copy.deepcopy(graph[DECODE_NODE]['inputs']['audio_vae'])}}
+            graph[PASS2_OUTPUT]['inputs']['audio'] = ['279', 0]
+        elif graph.get(DECODE_NODE, {}).get('inputs', {}).get('av_latent'):
+            graph[DECODE_NODE]['inputs']['av_latent'] = [LATENT_CONCAT_NODE, 0]
         return graph
     return graph
 
@@ -203,7 +227,14 @@ def render(template, prompt_text, duration, refs, output_prefix, megapixels=None
     for value in graph.values():
         if value['class_type'] == 'RandomNoise':
             value['inputs']['noise_seed'] = secrets.randbits(64)
-    return apply_stage(graph, stage, output_prefix, latents)
+            if '951' in graph:
+                graph['951']['inputs']['seed'] = value['inputs']['noise_seed']
+    if template.get(POLICY_KEY):
+        entry.update(audio_mode='reference_only', drive_audio_ordinal=0)
+    graph = apply_stage(graph, stage, output_prefix, latents)
+    if template.get(POLICY_KEY):
+        graph = output_dependencies(graph)
+    return graph
 
 
 def validate(template, prompt_text, duration, refs):

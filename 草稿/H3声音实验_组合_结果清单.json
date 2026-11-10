@@ -1,0 +1,24 @@
+[
+  {
+    "candidate": "A",
+    "label": "二十步声音重采＋短参考",
+    "path": "C:\\woai_live\\草稿\\H3声音实验_组合_A.wav",
+    "seconds": 10.125,
+    "sample_rate": 32000,
+    "channels": 2,
+    "peak": 0.41253662109375,
+    "exact_decoded_samples": true,
+    "sha256": "07a1c8ac533091e80fdb1e4d4625f5bfb9c11901f6573c8d75e1bb29e77612d5"
+  },
+  {
+    "candidate": "B",
+    "label": "Kijai参考LoRA＋1",
+    "path": "C:\\woai_live\\草稿\\H3声音实验_组合_B.wav",
+    "seconds": 10.125,
+    "sample_rate": 32000,
+    "channels": 2,
+    "peak": 0.51373291015625,
+    "exact_decoded_samples": true,
+    "sha256": "0cac6eccb47fff4132953b1a0e55735258bfd6e33e8e0a6ba5d3e0e24e6524b0"
+  }
+]
