@@ -230,6 +230,27 @@ def test_suggestion_regression_confirms_after_response(client):
     assert detail['status'] == '已确认'
 
 
+def test_record_issues_handles_rule_entities(client):
+    project, episode = _review_model(client)
+    rule = _rule(client, {'kind': 'rule', 'title': '写剧本检查', 'type': '其他规则',
+                          'timing': '交付前检查', 'tasks': ['最后检查'],
+                          'review_stages': ['写剧本'], 'scope': ['通用'],
+                          'body': '核对来源范围与人物因果。'})
+    stage = client.app.state.stage_reviews
+    data = {'project_id': project['id'], 'episode_id': episode['id'],
+            'stage': '写剧本', 'bypass': '',
+            'issues': [{'call_id': 'call-1', 'segment': '第一场',
+                        'location': '动作', 'severity': 'P2',
+                        'type': '文本与可读性', 'problem': '动作不够具体',
+                        'fix': '补可见动作'}]}
+    calls = [{'call_id': 'call-1', 'segment_index': 1, 'matrix_ids': [rule['id']]}]
+    with client.service.db.transaction() as db:
+        stage._record_issues(db, 'review-acceptance', data, calls, 1, 'failed')
+        rows = client.app.state.issues.list(db, {'project_id': project['id']})
+        detail = client.app.state.issues.detail(db, rows[0]['code'])
+    assert rows and detail['events'][0]['source_key'] == '写剧本检查#1'
+
+
 def test_two_round_limits_and_regression_gate(client):
     from backend.drama.stage_review import (MATRIX_LIMIT, round_limits, work_key,
                                             StageReviewService)

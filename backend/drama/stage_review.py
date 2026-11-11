@@ -1484,7 +1484,7 @@ class StageReviewService:
                 'usage_total': data.get('usage_total') or {},
                 'round': data.get('round') or data.get('attempt'),
                 'calls': list(data.get('calls') or []),
-                'regression': list(data.get('regression') or []),
+                'regression': data.get('regression') or [],
                 'model': data.get('model'),
                 'fingerprint': data.get('fingerprint'),
                 'created_at': data.get('created_at') or '',
@@ -1775,8 +1775,9 @@ class StageReviewService:
         source_by_call = {}
         for call in calls:
             ids = call.get('matrix_ids') or []
-            items = [db.get(Entity, entity_id) for entity_id in ids
-                     if db.get(Entity, entity_id) is not None]
+            items = [dump(row) for row in
+                     (db.get(Entity, entity_id) for entity_id in ids)
+                     if row is not None]
             keys = call_source_keys({'matrix': items,
                                      'segment_index': call.get('segment_index')})
             if keys:

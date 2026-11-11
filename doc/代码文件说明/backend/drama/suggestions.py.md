@@ -45,7 +45,7 @@
 
 ## v1.5 阶段 2 增量（2026-11-11，建议线与回归）
 
-- 新增 `SUGGESTION_PROTOCOL`、`SUGGESTION_PHRASES` 与 `PROTOCOL_VERSION=suggestion-v1`，由阶段审核追加到建议线系统提示词；每条建议记录协议版本。
+- 新增 `SUGGESTION_PROTOCOL`、`SUGGESTION_PHRASES` 与 `PROTOCOL_VERSION=suggestion-v1`，由阶段审核追加到建议线系统提示词；每条建议记录协议版本。协议明确 `stage_fields` 按阶段填写：写剧本场景号、节拍起止、人物与是否触及台词；导演设计场景号、节拍起止、设计单元与戏剧意图；转分镜镜头、分镜段、组范围与切点。
 - 新增 `parse_suggestions_tolerant()`：整体 JSON、截取括号、逐对象切分三级容错；缺字段的建议仍返回，入库时标记不完整。兼容模型用 `problem`/`fix` 表达当前表现与可选修改。
 - 建建议时 `severity` 允许为空（缺项进 `missing_fields`），非空时仍只接受 P0/P1/P2；`range_type` 为空时按阶段取默认（转分镜 shot，其余 beat），便于不完整输出入库。
 - 事件增加 `seq`，与创建时间一起排序，避免同一秒内发现、响应、确认顺序漂移。

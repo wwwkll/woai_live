@@ -36,7 +36,8 @@
 - **采用清单**：候选文档或提示词的 `used_skills` 随资料包进入 `package.used_skills`，并按 `skill_id + revision` 取历史正文；采用项标记 `usage=used`，参考项标记 `usage=reference`。旧数据没有该字段按未使用处理。
 - **按段参考 Skill**：规则 `data.segments[]` 的 `skill_ids` 转成“段标签→技能编号”；分段调用只装入本段配置的技能。没有配置任何分段技能时沿用该线全部适用技能。
 - **容量裁剪**：资料包超过字节上限或模型上下文不足时，从后往前先裁 `usage=reference` 的技能，保留必读规则与采用清单；裁完仍超限由 `measure` 阻断。预览返回 `used_skills` 与 `trimmed_skills`。
-- **两轮矩阵**：`MATRIX_LIMIT=2`；第 1 轮严格、第 2 轮放宽。矩阵计数与提交次数分开：回归不通过不进入第二次矩阵；矩阵第二次后提交只跑回归，不消耗矩阵轮次。矩阵结果 `released` 为 false，回归通过后才标记 `released=true`；`matrix_ran`、`regression_only`、`matrix_round`、`matrix_count`、`line`、`suggestion_summary` 进入审核摘要。旧数据没有 `matrix_ran` 时按已消耗矩阵处理，避免历史四轮记录重新开矩阵。
+- **两轮矩阵**：`MATRIX_LIMIT=2`；第 1 轮严格、第 2 轮放宽。矩阵计数与提交次数分开：回归不通过不进入第二次矩阵；矩阵第二次后提交只跑回归，不消耗矩阵轮次。矩阵上限后的放行口径为 `release_passed`：P0/P1 未关闭阻断，P2 只列清单不阻断。矩阵结果 `released` 为 false，回归通过后才标记 `released=true`；`matrix_ran`、`regression_only`、`matrix_round`、`matrix_count`、`line`、`suggestion_summary` 进入审核摘要，`regression` 保持对象（含 status、rulings、usage），不再转成键名数组。旧数据没有 `matrix_ran` 时按已消耗矩阵处理，避免历史四轮记录重新开矩阵。
+- **问题入库来源键**：把调用引用的规则实体先 `dump` 成字典再计算“规则标题＋段序”，避免真实审核产出问题时因实体对象没有 `get` 而中断整轮；专题测试覆盖该路径。
 - **验证**：`tests/test_drama_dual_line.py` 覆盖审核线隔离、建议入库与 P0 阻断、建议回归确认、Skill 父子与组合迭代、采用清单、按段技能、容量裁剪和两轮闸门；`tests/test_drama_v12.py` 已按两轮语义更新。
 
 ## 入口与输入输出
