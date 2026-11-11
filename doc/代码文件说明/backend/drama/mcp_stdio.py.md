@@ -6,7 +6,7 @@
 
 ## 职责与需求依据
 
-标准 MCP stdio 服务，把 `skill`、`query_drama`、`write_drama` 三个工具调用转发到本机控制服务的 `/api/drama-mcp`。只负责 JSON-RPC、工具描述和传输，不实现业务。
+标准 MCP stdio 服务，把 `skill`、`query_drama`、`write_drama`、`suggestion` 四个工具调用转发到本机控制服务的 `/api/drama-mcp`。只负责 JSON-RPC、工具描述和传输，不实现业务。
 
 依据：[v1.1 MCP 接口规划](../../../版本/v1.1/技术方案/MCP接口规划.md)。
 
@@ -15,6 +15,12 @@ v1.3 工具 schema 增加生图形式、负面提示词、基准提示词、批�
 ## v1.4 增量（2026-11-09，问题库动作）
 
 `write_drama` 动作枚举与工具说明加入问题库三动作：`issues_query`（按项目、集、阶段、类型、等级过滤未关闭问题，返回编号、状态、位置和描述）、`issue_submit`（声明已提交修改，只是主张不关闭）、`issue_merge_request`（带目标编号与理由提出合并申请，状态不变，等回归确认裁决）。工具说明明确两个写动作都不能直接关闭问题，关闭只能由回归确认产生。
+
+## v1.5 增量（2026-11-11，阶段 1—5）
+
+新增第四个工具 `suggestion`，schema 只接受 `query`、`respond`、`confirm` 三个动作：`query` 可按项目、集、阶段、状态、等级、目标对象与轮次过滤，或传 `code` 读详情与事件；`respond` 用 `decision=adopt|reject`，不采纳必须写 `note`；`confirm` 用 `result=confirmed|rejected`。`stage` 枚举只含写剧本、导演设计、转分镜，不声明写提示词。工具说明写明 P0 未确认不得放行、建议不进入问题库统计。桥接新增 `POST /api/drama-mcp/suggestion` 分派；schema 与业务处理分支由 `tests/test_drama_suggestions.py` 校验。
+
+`skill` schema 增加 `action=list|detail|upload|versions`、`parent_skill_id`、`name`、`description`、`body`、`files`、`keywords`、`stage_scope`、`line`、`skill_status`、`status`、`stage`、`category`、`knowledge_id` 等字段，工具说明同步父子技能、组合迭代与按状态/阶段/关键词过滤。`write_drama` schema 增加 `line`（阶段审核线）与 `used_skills`（文档/提示词采用清单）。
 
 ## 2026-11-10 增量（上传参数返回约定）
 
@@ -36,7 +42,7 @@ python -m backend.drama.mcp_stdio [--config 配置路径]
 - `ping`
 - `notifications/initialized`、`notifications/cancelled`
 
-工具调用通过 `POST /api/drama-mcp/skill|query|write` 完成；控制服务未运行时返回 `BACKEND_UNAVAILABLE`。
+工具调用通过 `POST /api/drama-mcp/skill|query|write|suggestion` 完成；控制服务未运行时返回 `BACKEND_UNAVAILABLE`。
 
 ## 处理流程与依赖
 

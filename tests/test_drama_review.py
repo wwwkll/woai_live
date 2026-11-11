@@ -191,7 +191,7 @@ def test_review_fail_twice_then_skip(client):
 
     first = mcp(client, {'action': 'submit_generation', 'wait': False, 'segment_id': prompt['parent'],
                          'prompt_id': prompt['id']})
-    assert first['data']['status'] == 'reviewing'
+    assert first['data']['status'] == 'queued'
     assert first['data']['review_id']
     review.process_one()
     detail = query(client, {'action': 'detail', 'resource': 'prompt',
@@ -209,7 +209,7 @@ def test_review_fail_twice_then_skip(client):
     edit_prompt(client, prompt['id'], '第二版提示词')
     second = mcp(client, {'action': 'submit_generation', 'wait': False, 'segment_id': prompt['parent'],
                           'prompt_id': prompt['id']})
-    assert second['data']['status'] == 'reviewing'
+    assert second['data']['status'] == 'queued'
     review.process_one()
     detail = query(client, {'action': 'detail', 'resource': 'prompt',
                             'prompt_id': prompt['id']})['data']
@@ -253,7 +253,7 @@ def test_review_pass_and_unconfigured_bypass(client):
     review.reviewer = FakeReviewer([{'reasons': [], 'issues': []}])
     result = mcp(client, {'action': 'submit_generation', 'wait': False, 'segment_id': prompt['parent'],
                           'prompt_id': prompt['id']})
-    assert result['data']['status'] == 'reviewing'
+    assert result['data']['status'] == 'queued'
     review.process_one()
     detail = query(client, {'action': 'detail', 'resource': 'prompt',
                             'prompt_id': prompt['id']})['data']
@@ -600,6 +600,88 @@ def test_segmented_last_check_runs_matrix(client, monkeypatch):
     assert review.generation.jobs == []
 
 
+def segmented_rule(client, project, count):
+    body = '\n'.join('【%s段开始】检查第%s段\n【%s段结束】' % (
+        chr(65 + index), index + 1, chr(65 + index)) for index in range(count))
+    ok(client, 'POST', '/knowledge', {
+        'kind': 'rule', 'type': '其他规则', 'title': '分段规则',
+        'body': body, 'scope': [project['id']], 'tasks': ['最后检查'],
+        'timing': '交付前检查', 'read': 'full', 'priority': 1})
+
+
+class PartialReviewer:
+    def __init__(self, failed):
+        self.failed = set(failed)
+        self.calls = []
+        self.lock = threading.Lock()
+
+    def review(self, snapshot, thinking=True, segment_index=None):
+        with self.lock:
+            self.calls.append(segment_index)
+        if segment_index in self.failed:
+            raise ReviewBypass('model_error', '接口故障')
+        return {'issues': [], 'reasons': [], 'usage': {}}
+
+
+def test_matrix_failure_over_30_percent_does_not_count(client, monkeypatch):
+    import backend.drama.review as review_module
+    monkeypatch.setattr(review_module, 'CACHE_WARMUP_MIN_SECONDS', 0)
+    monkeypatch.setattr(review_module, 'CACHE_TOKENS_PER_SECOND', 10 ** 9)
+    project, _, _, prompt, review = setup(client, with_rule=False)
+    segmented_rule(client, project, 2)
+    reviewer = PartialReviewer({2})
+    review.reviewer = reviewer
+    worker = threading.Thread(target=review.process_one, args=(True,), daemon=True)
+    worker.start()
+    result = mcp(client, {'action': 'submit_prompt_review', 'prompt_id': prompt['id'],
+                          'wait': True, 'wait_seconds': 5})
+    worker.join(timeout=5)
+    assert sorted(reviewer.calls) == [1, 2]
+    assert result['data']['status'] == 'failed'
+    assert result['data']['bypass'] == 'partial_api_failure'
+    detail = query(client, {'action': 'detail', 'resource': 'prompt',
+                            'prompt_id': prompt['id']})['data']
+    assert detail['review']['count'] == 0
+
+
+def test_matrix_failure_within_30_percent_is_partial_pass(client, monkeypatch):
+    import backend.drama.review as review_module
+    monkeypatch.setattr(review_module, 'CACHE_WARMUP_MIN_SECONDS', 0)
+    monkeypatch.setattr(review_module, 'CACHE_TOKENS_PER_SECOND', 10 ** 9)
+    project, _, _, prompt, review = setup(client, with_rule=False)
+    segmented_rule(client, project, 4)
+    review.reviewer = PartialReviewer({4})
+    worker = threading.Thread(target=review.process_one, args=(True,), daemon=True)
+    worker.start()
+    result = mcp(client, {'action': 'submit_prompt_review', 'prompt_id': prompt['id'],
+                          'wait': True, 'wait_seconds': 5})
+    worker.join(timeout=5)
+    assert result['data']['status'] == 'passed'
+    assert result['data']['partial'] is True
+    assert result['data']['covered_calls'] == [1, 2, 3]
+    detail = query(client, {'action': 'detail', 'resource': 'prompt',
+                            'prompt_id': prompt['id']})['data']
+    assert detail['review']['count'] == 1
+    assert detail['review']['partial'] is True
+
+
+def test_queued_prompt_review_resumes_after_restart(client):
+    _, _, _, prompt, review = setup(client)
+    result = mcp(client, {'action': 'submit_prompt_review', 'prompt_id': prompt['id'],
+                          'wait': False})
+    review_id = result['data']['review_id']
+    assert result['data']['status'] == 'queued'
+    while True:
+        try:
+            review.jobs.get_nowait()
+        except Exception:
+            break
+    review.initialize(background=False)
+    assert review.jobs.get_nowait() == review_id
+
+
+
+
 def test_review_anchor_carries_previous_issues_and_rule_revisions(client):
     """重提时把上一轮结论和规则修订变化放进审核上下文，避免无依据改口。"""
     project, _, _, prompt, review = setup(client)
@@ -654,7 +736,7 @@ def test_batch_generation_and_review_actions(client):
     reviewed = mcp(client, {'action': 'submit_prompt_reviews',
                             'prompt_ids': [prompt2['id'], second2['id']]})
     data = reviewed['data']
-    assert data['count'] == 2 and data['reviewing'] == 2
+    assert data['count'] == 2 and data['queued'] == 2
     review2.process_one()
     review2.process_one()
     assert review2.generation.jobs == []
@@ -720,7 +802,7 @@ def test_batch_reviews_run_in_parallel(client):
                                'review_only': True, 'wait': False})
         other = review.submit({'segment_id': segment['id'], 'prompt_id': second['id'],
                                'review_only': True, 'wait': False})
-        assert first['status'] == 'reviewing' and other['status'] == 'reviewing'
+        assert first['status'] == 'queued' and other['status'] == 'queued'
         first_result = review.wait_review(first['review_id'], 20)
         other_result = review.wait_review(other['review_id'], 20)
     finally:

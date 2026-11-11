@@ -196,6 +196,8 @@ def _error_code(status):
         return 'LLM_UNPROCESSABLE'
     if status == 429:
         return 'LLM_RATE_LIMIT'
+    if 500 <= status < 600:
+        return 'LLM_SERVER_ERROR'
     return 'LLM_HTTP_ERROR'
 
 
@@ -206,6 +208,7 @@ def _message(status):
         'LLM_NOT_FOUND': '服务不支持该目录或调用地址',
         'LLM_UNPROCESSABLE': '服务无法处理该请求，请检查模型能力或请求参数',
         'LLM_RATE_LIMIT': '服务限流，请稍后重试',
+        'LLM_SERVER_ERROR': '模型服务暂时不可用，请稍后重试',
     }.get(_error_code(status), '服务返回 HTTP %d' % status)
 
 

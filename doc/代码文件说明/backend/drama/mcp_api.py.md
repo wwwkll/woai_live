@@ -1,4 +1,4 @@
-# mcp_api.py - 实现短剧 MCP 的技能、查询和写入工具
+# mcp_api.py - 实现短剧 MCP 的技能、查询、写入与建议工具
 
 代码路径：`backend/drama/mcp_api.py`。
 适用业务版本：v1.1。
@@ -6,15 +6,20 @@
 
 ## 职责与需求依据
 
-短剧 MCP 的业务实现，向本机 MCP 桥提供三个工具：
+短剧 MCP 的业务实现，向本机 MCP 桥提供四个工具：
 
 - `skill`：从规则库读取当前项目题材分类适用的 `type=skill` 知识条目，返回技能主体和子文件，签发 40 分钟 `rules_token`，有效期内可重复使用；分类技能必须携带 `project_id`；
 - `query_drama`：查询项目、集、文档、分镜、提示词、素材需求、角色、素材、知识条目和工作流档案；
-- `write_drama`：新建、修改、行级编辑、选中提示词、素材需求回填、知识绑定、工作流档案、运行模式和整篇 `.md` 上传。
+- `write_drama`：新建、修改、行级编辑、选中提示词、素材需求回填、知识绑定、工作流档案、运行模式和整篇 `.md` 上传；
+- `suggestion`：审核建议线的查询、响应与确认，与缺陷问题库分开。
 
 除 `upload_document` 只读本机 `.md` 外，不接收文件、不写文件、不执行脚本，不修改直播 MCP 的工具面。
 
 依据：[v1.1 MCP 接口规划](../../../版本/v1.1/技术方案/MCP接口规划.md)。
+
+## 2026-11-11 增量（审核排队状态）
+
+提示词审核提交后先返回 `status=queued` 和 `queue_position`，不再把尚未开始的审核显示成“审核中”；批量审核的未开始项计入 `queued`，批量等待同时覆盖排队中和审核中的项。阶段审核摘要同样带 `queued` 和 `queue_position`。矩阵部分通过时，审核结果额外返回 `partial`、`failed_calls`、`covered_calls` 和 `total_calls`，调用方可区分完全通过与部分通过。
 
 ## 2026-11-10 增量（上传参数一次报全与调用耗时日志）
 
@@ -37,6 +42,14 @@
 
 MCP 不能关闭问题、不能裁决合并；裁决入口只在后台 REST `/api/drama/issues*`（由 issues.py 注册）。
 
+## v1.5 增量（2026-11-11，阶段 1—5）
+
+接入 [suggestions.py](suggestions.py.md) 的建议库，新增独立工具 `suggestion`（不由 `query_drama`/`write_drama` 承载，与“提交方式分开”一致）：`query` 按项目、集、阶段、状态、等级、目标对象与轮次过滤，返回按阶段和状态分组的建议、总数与放行统计；`respond` 由修改方采纳（adopt）或不采纳（reject，必须写理由）；`confirm` 由回归审核确认（confirmed）或退回修改（rejected）。建议库实例由 [main.py](../main.py.md) 注入，未启用时返回 `NOT_IMPLEMENTED`。建议与问题分开统计，`issues_query` 不会返回建议；P0 未确认时统计标记放行受阻。建议线提示词、建议回归与两轮矩阵已接入阶段审核；confirm 的调用方身份仍未做凭据校验，只记录 operator。
+
+`skill` 工具增加 `list`、`detail`、`upload`、`versions` 四个动作（不传 action 时保持旧行为）：清单支持阶段、题材分类、关键词与状态过滤，默认只返回 enabled，并返回 `roots`/`children` 父子摘要；详情返回父级、子技能、关键词、适用阶段、审核线、状态、条目历史版本与组合快照；`upload` 新建或更新技能，支持 `parent_skill_id`、`keywords`、`stage_scope`、`line`、`skill_status`，主或子任意编辑触发组合迭代；`versions` 返回条目修订与组合快照。技能编号不允许通过上传改名。
+
+`write_drama` 的文档/提示词保存动作新增 `used_skills`：每项 `skill_id`、`group_iteration`、`revision`、`range`、`purpose`，保存后写入文档或提示词，供审核装配按采用清单取版本；旧客户端不传按未使用处理。`submit_stage_review` 支持 `line=rule|suggestion`，建议线不含写提示词，审核摘要返回 `suggestion_summary`、`matrix_ran`、`regression_only`、`released` 与两轮矩阵计数。矩阵最多两次，回归不通过不进入第二次矩阵，达上限后只跑回归。
+
 ## v1.3 生图增量（2026-11-08）
 
 素材需求查询返回生图形式、负面提示词、基准提示词、候选图片预览和中文标签，支持按生图形式、缺生图形式、缺主参考过滤。新增写入动作 `submit_image_generations`（批量提交生图，逐条返回已提交和跳过原因）、`regenerate_image`（单条重跑）以及生图工作流档案的增删改查。确认入库复用 `apply_asset_request`，取消复用 `cancel_generation`。生图提示词不进入审核，MCP 不调用审核动作。
@@ -48,6 +61,7 @@ MCP 不能关闭问题、不能裁决合并；裁决入口只在后台 REST `/ap
 - `POST /api/drama-mcp/skill`
 - `POST /api/drama-mcp/query`
 - `POST /api/drama-mcp/write`
+- `POST /api/drama-mcp/suggestion`
 
 成功返回 `{ok:true,data:...}`；业务错误返回 `{isError:true,error:{code,message,retryable,...}}`，HTTP 仍为 200，便于 stdio 桥统一处理。错误按情况附带 `field`、`reason` 和 `allowed_values`，让调用方直接知道要改哪个入参和允许值。
 

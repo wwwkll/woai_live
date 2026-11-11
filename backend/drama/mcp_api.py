@@ -341,19 +341,57 @@ def _skill_entries(row):
     return entries
 
 
-def skill_catalog(database, db, project=None):
+def _skill_status(row):
+    return str(row.data.get('skill_status') or 'enabled')
+
+
+def skill_catalog(database, db, project=None, stage=None, keywords=None, status='enabled',
+                  category=None):
     by_id, by_name = rule_scope.project_maps(database, db)
+    statuses = [status] if isinstance(status, str) else list(status or [])
+    statuses = [item for item in statuses if item] or ['enabled']
+    wanted = [str(item or '').strip() for item in (keywords or [])
+              if str(item or '').strip()] if isinstance(keywords, list) else [
+                  str(keywords or '').strip()] if keywords else []
     skills = []
     for row in _skill_rows(database, db):
+        if _skill_status(row) not in statuses:
+            continue
         if project is not None and not rule_scope.applies(row, project, by_id, by_name):
+            continue
+        scope = rule_scope.resolve_scope(row, by_id, by_name)
+        if category is not None:
+            key = rule_scope.category_key(category)
+            if (scope['mode'] != rule_scope.MODE_GENERAL
+                    and key not in scope['categories']):
+                continue
+        stage_scope = [item for item in row.data.get('stage_scope') or [] if item]
+        if stage and stage_scope and stage not in stage_scope:
+            continue
+        terms = [str(row.data.get('title') or '')] + list(row.data.get('keywords') or [])
+        text = '\n'.join(terms + [str(row.data.get('body') or '')])
+        if wanted and not all(term.lower() in text.lower() for term in wanted):
             continue
         entries = _skill_entries(row)
         skills.append({'skill_id': row.data.get('skill_id') or row.id,
                        'name': row.data.get('title') or row.id,
+                       'parent_skill_id': row.data.get('parent_skill_id') or '',
+                       'group_iteration': row.data.get('group_iteration') or 1,
+                       'keywords': list(row.data.get('keywords') or []),
+                       'stage_scope': stage_scope,
+                       'line': row.data.get('line') or 'both',
+                       'status': _skill_status(row),
                        'main_file': SKILL_MAIN,
                        'files': [item['name'] for item in entries]})
+    roots = {item['skill_id']: item for item in skills
+             if not item.get('parent_skill_id')}
+    for item in skills:
+        parent = roots.get(item.get('parent_skill_id'))
+        if parent is not None:
+            parent.setdefault('children', []).append(item)
     content = '# 短剧技能库\n\n按任务读取对应技能；写剧本、分镜、提示词或规则前必须先读取技能详情。'
-    return {'content': content, 'skills': skills}
+    return {'content': content, 'skills': skills,
+            'roots': [item for item in skills if not item.get('parent_skill_id')]}
 
 
 def skill_detail(database, db, skill_id, project=None):
@@ -381,7 +419,39 @@ def skill_detail(database, db, skill_id, project=None):
                       'project_id': project.id if project is not None else '',
                       'category': rule_scope.project_category(project)
                       if project is not None else ''}
+    children = []
+    for item in _skill_rows(database, db):
+        if (item.data.get('parent_skill_id') or '') != name:
+            continue
+        children.append({'skill_id': item.data.get('skill_id') or item.id,
+                         'name': item.data.get('title') or item.id,
+                         'revision': item.data.get('revision') or 1,
+                         'status': _skill_status(item)})
+    versions = [{'v': item.get('v'), 'time': item.get('time'),
+                 'revision': item.get('revision'), 'title': item.get('title'),
+                 'reason': item.get('reason')}
+                for item in row.data.get('versions') or []]
+    group_id = row.data.get('skill_group_id') or name
+    snapshots = []
+    from .service import SKILL_SNAPSHOT_KIND
+    for item in database.list(db, SKILL_SNAPSHOT_KIND):
+        if item.status == 'deleted' or item.data.get('group_id') != group_id:
+            continue
+        snapshots.append({'group_iteration': item.data.get('group_iteration'),
+                          'items': item.data.get('items') or [],
+                          'created_at': item.data.get('created_at')})
+    snapshots.sort(key=lambda item: int(item.get('group_iteration') or 0))
     return {'skill_id': name, 'name': row.data.get('title') or row.id,
+            'parent_skill_id': row.data.get('parent_skill_id') or '',
+            'children': children,
+            'group_id': group_id,
+            'group_iteration': row.data.get('group_iteration') or 1,
+            'keywords': list(row.data.get('keywords') or []),
+            'stage_scope': list(row.data.get('stage_scope') or []),
+            'line': row.data.get('line') or 'both',
+            'status': _skill_status(row),
+            'revision': row.data.get('revision') or 1,
+            'versions': versions, 'snapshots': snapshots,
             'main_file': SKILL_MAIN, 'content': content, 'files': entries,
             'digest': digest, 'rules_token': token,
             'expires_at': time.strftime('%Y-%m-%dT%H:%M:%S+08:00', time.localtime(expires))}
@@ -496,7 +566,7 @@ def _merged(payload):
 
 class DramaMcp:
     def __init__(self, service, queue=None, reference=None, reviews=None,
-                 stage_reviews=None, issues=None):
+                 stage_reviews=None, issues=None, suggestions=None):
         self.service = service
         self.db = service.db
         self.drama = DramaService(service)
@@ -505,6 +575,7 @@ class DramaMcp:
         self.reviews = reviews
         self.stage_reviews = stage_reviews
         self.issues = issues
+        self.suggestions = suggestions
         self.open_states = {'open', 'submitted', 'reopened', 'uncertain'}
         self.sources = SourceService(service)
         self.sound = SoundService(service)
@@ -2348,7 +2419,8 @@ class DramaMcp:
         if wait:
             deadline = time.time() + wait_seconds
             for item in items:
-                if item.get('status') != 'reviewing' or not item.get('review_id'):
+                if item.get('status') not in ('queued', 'reviewing') \
+                        or not item.get('review_id'):
                     continue
                 remaining = int(deadline - time.time())
                 if remaining <= 0:
@@ -2361,6 +2433,17 @@ class DramaMcp:
                 item.update({key: val for key, val in waited.items()
                              if key not in ('prompt_id', 'segment_id')})
         return self._batch_summary(items)
+
+    def _review_backlogged(self):
+        """审核调用已排队或打满时，未显式要求等待的提交直接返回排队状态。"""
+        scheduler = getattr(self.reviews, 'scheduler', None)
+        if scheduler is None:
+            scheduler = getattr(getattr(self, 'stage_reviews', None), 'scheduler', None)
+        if scheduler is None:
+            return False
+        snapshot = scheduler.snapshot()
+        return bool(snapshot.get('queued_calls')
+                    or snapshot.get('active', 0) >= snapshot.get('limit', 1))
 
     def managed(self, payload):
         """需要独立事务或外部服务的动作，不放在查询事务里执行。"""
@@ -2419,6 +2502,8 @@ class DramaMcp:
                 raise DramaError('NOT_IMPLEMENTED', '审核服务未启用')
             with self.db.transaction() as db:
                 value = self._prompt_segment(db, value)
+            if value.get('wait') is None and self._review_backlogged():
+                value = {**value, 'wait': False}
             # 与四阶段审核一致：MCP 提交默认阻塞到审核出结论（默认 900 秒）。
             wait_started = time.monotonic()
             result = self.reviews.submit({
@@ -2431,6 +2516,8 @@ class DramaMcp:
             with self.db.transaction() as db:
                 value = self._prompt_segment(db, value)
             if self.reviews is not None:
+                if value.get('wait') is None and self._review_backlogged():
+                    value = {**value, 'wait': False}
                 wait_started = time.monotonic()
                 result = self.reviews.submit({
                     **value, 'wait_seconds': value.get('wait_seconds') or 900})
@@ -2464,6 +2551,8 @@ class DramaMcp:
         if action == 'submit_stage_review':
             if self.stage_reviews is None:
                 raise DramaError('NOT_IMPLEMENTED', '阶段审核未启用')
+            if value.get('wait') is None and self._review_backlogged():
+                value = {**value, 'wait': False}
             with self.db.transaction() as db:
                 task, project_id = self._task_for(db, action, value)
                 self._require_task_rules(db, payload, task, project_id)
@@ -2623,6 +2712,162 @@ class DramaMcp:
                         if item.get('decision') == 'pending']
             return {'issue': row.get('code'), 'merge_requests': requests}
 
+    def skill_upload(self, db, value, project=None):
+        """新建或更新技能条目；主/子任一编辑触发组合迭代与快照。"""
+        existing = None
+        if value.get('knowledge_id'):
+            existing = self.drama._row(db, value['knowledge_id'], 'drama_knowledge_item')
+        elif value.get('skill_id'):
+            existing = self.drama._skill_row(db, value.get('skill_id'))
+        if existing is not None and existing.data.get('type') != 'skill':
+            raise DramaError('INVALID_ARGUMENT', '目标知识条目不是 skill')
+        if existing is not None and value.get('skill_id'):
+            old_id = existing.data.get('skill_id') or existing.id
+            if str(value.get('skill_id')).strip() not in ('', old_id):
+                raise DramaError('INVALID_ARGUMENT',
+                                 '技能编号不能通过上传改名；请新建子技能',
+                                 field='skill_id')
+        body = value.get('body')
+        if body is None:
+            body = value.get('description')
+        payload = {'kind': 'rule', 'type': 'skill'}
+        name = value.get('name') or value.get('title')
+        if name or existing is None:
+            payload['title'] = name
+        if body is not None:
+            payload['body'] = body
+        if 'files' in value:
+            payload['files'] = value.get('files') or []
+        if 'line' in value:
+            payload['line'] = value.get('line') or 'both'
+        if 'skill_status' in value or 'status_field' in value or existing is None:
+            payload['skill_status'] = (value.get('skill_status')
+                                       or value.get('status_field') or 'enabled')
+        if 'keywords' in value or existing is None:
+            payload['keywords'] = value.get('keywords') or []
+        if 'stage_scope' in value or existing is None:
+            payload['stage_scope'] = value.get('stage_scope') or []
+        if 'parent_skill_id' in value or existing is None:
+            payload['parent_skill_id'] = value.get('parent_skill_id') or ''
+        if 'tasks' in value or existing is None:
+            payload['tasks'] = value.get('tasks') or []
+        if 'scope_mode' in value or existing is None:
+            payload['scope_mode'] = value.get('scope_mode') or 'general'
+            payload['categories'] = value.get('categories') or []
+        if existing is None:
+            payload['skill_id'] = str(value.get('skill_id') or '').strip()
+            created = self.drama.create_knowledge(db, payload)
+            row = db.get(Entity, created['id'])
+        else:
+            payload.update({'version': existing.version,
+                            'revision': existing.data.get('revision') or 1,
+                            'save': True})
+            self.drama.update_knowledge(db, existing.id, payload)
+            row = db.get(Entity, existing.id)
+        return skill_detail(self.service.db, db, row.data.get('skill_id') or row.id,
+                            project)
+
+    def attach_used_skills(self, db, payload, result):
+        """把采用清单写回文档或提示词；旧客户端不传时保持未使用。"""
+        values = payload.get('used_skills')
+        if not isinstance(values, list):
+            return result
+        used = []
+        for item in values:
+            if not isinstance(item, dict):
+                continue
+            skill_id = str(item.get('skill_id') or '').strip()
+            if not skill_id:
+                continue
+            used.append({'skill_id': skill_id,
+                         'group_iteration': item.get('group_iteration'),
+                         'revision': item.get('revision'),
+                         'range': str(item.get('range') or '').strip(),
+                         'purpose': str(item.get('purpose') or '').strip()})
+        if not used:
+            return result
+        row = None
+        if payload.get('prompt_id'):
+            row = db.get(Entity, payload.get('prompt_id'))
+        elif payload.get('document_id'):
+            row = db.get(Entity, payload.get('document_id'))
+        elif isinstance(result, dict) and result.get('resource') == 'prompt':
+            row = db.get(Entity, result.get('id'))
+        elif isinstance(result, dict) and result.get('id'):
+            candidate = db.get(Entity, result.get('id'))
+            if candidate is not None and candidate.kind == 'drama_document':
+                row = candidate
+        if row is None or row.kind not in ('drama_document', 'drama_prompt'):
+            return result
+        self.db.change(row, {**row.data, 'used_skills': used,
+                             'used_skills_updated_at': time.strftime(
+                                 '%Y-%m-%dT%H:%M:%S+08:00', time.localtime())},
+                       row.status)
+        if isinstance(result, dict):
+            result['used_skills'] = used
+        return result
+
+    # ------------------------------------------------------------ suggestion
+
+    def suggestion(self, value):
+        """建议线独立工具：查询、响应与确认，不与问题库混用。"""
+        if self.suggestions is None:
+            raise DramaError('NOT_IMPLEMENTED', '建议库未启用')
+        action = str(value.get('action') or '').strip()
+        if action == 'query':
+            return self.suggestion_query(value)
+        if action == 'respond':
+            return self.suggestion_respond(value)
+        if action == 'confirm':
+            return self.suggestion_confirm(value)
+        raise DramaError('INVALID_ARGUMENT', '不支持的建议动作：' + (action or '空'))
+
+    def suggestion_query(self, value):
+        """按项目、集、阶段、状态、等级、目标与轮次查询，按阶段和状态分组。"""
+        if not value.get('code'):
+            with self.db.transaction() as db:
+                rows = self.suggestions.list(db, {
+                    'project_id': value.get('project_id'),
+                    'episode_id': value.get('episode_id'),
+                    'stage': value.get('stage'),
+                    'status': value.get('status'),
+                    'severity': value.get('severity'),
+                    'target_type': value.get('target_type'),
+                    'target_id': value.get('target_id'),
+                    'round_no': value.get('round'),
+                })
+                groups = {}
+                for row in rows:
+                    stage = row.get('stage') or '未标注'
+                    status = row.get('status') or '未标注'
+                    groups.setdefault(stage, {})
+                    groups[stage][status] = groups[stage].get(status, 0) + 1
+                return {'suggestions': rows, 'count': len(rows), 'groups': groups,
+                        'summary': self.suggestions.summary_counts(rows)}
+        with self.db.transaction() as db:
+            return self.suggestions.detail(db, value['code'])
+
+    def suggestion_respond(self, value):
+        """修改方响应建议：采纳进入待修改，不采纳必须写理由。"""
+        if not value.get('code'):
+            raise DramaError('INVALID_ARGUMENT', '缺少建议编号 code')
+        with self.db.transaction() as db:
+            row = self.suggestions.respond(
+                db, value['code'], value.get('decision'),
+                value.get('note') or '', value.get('change_note') or '',
+                value.get('operator') or 'creator')
+            return {'suggestion': row}
+
+    def suggestion_confirm(self, value):
+        """回归审核确认；确认后才可放行，退回则继续修改。"""
+        if not value.get('code'):
+            raise DramaError('INVALID_ARGUMENT', '缺少建议编号 code')
+        with self.db.transaction() as db:
+            row = self.suggestions.confirm(
+                db, value['code'], value.get('result'),
+                value.get('note') or '', value.get('operator') or 'regression')
+            return {'suggestion': row}
+
 
 MANAGED_ACTIONS = {'submit_generation', 'generate_prompt', 'submit_prompt_review',
                    'submit_prompt_reviews', 'submit_generations',
@@ -2641,9 +2886,9 @@ STAGE_BY_DOCUMENT = {'script': '写剧本', 'director_design': '导演设计',
 
 
 def create_router(service, queue=None, reference=None, reviews=None, stage_reviews=None,
-                  issues=None, diagnostics=None):
+                  issues=None, suggestions=None, diagnostics=None):
     api = APIRouter(prefix='/api/drama-mcp')
-    mcp = DramaMcp(service, queue, reference, reviews, stage_reviews, issues)
+    mcp = DramaMcp(service, queue, reference, reviews, stage_reviews, issues, suggestions)
     # 未关闭状态集合以问题库定义为准，避免两处维护。
     if issues is not None:
         mcp.open_states = set(issues.OPEN_STATES)
@@ -2670,7 +2915,15 @@ def create_router(service, queue=None, reference=None, reviews=None, stage_revie
                     project_id = task.data.get('project_id') if task is not None else None
                 if project_id:
                     project = mcp._project(db, project_id)
-                if payload.get('skill_id'):
+                action = payload.get('action') or (
+                    'detail' if payload.get('skill_id') else 'list')
+                if action == 'upload':
+                    data = mcp.skill_upload(db, payload, project)
+                    return {'ok': True, 'data': data}
+                if action == 'detail':
+                    if not payload.get('skill_id'):
+                        raise DramaError('INVALID_ARGUMENT', '技能详情需要 skill_id',
+                                         field='skill_id')
                     data = skill_detail(service.db, db, payload['skill_id'], project)
                     if payload.get('creation_task_id'):
                         body = '\n'.join(entry.get('content') or ''
@@ -2681,9 +2934,29 @@ def create_router(service, queue=None, reference=None, reviews=None, stage_revie
                             [{'start': 1, 'end': max(1, len(body.split('\n')))}],
                             'read', body, data.get('name') or data.get('skill_id'))
                     return {'ok': True, 'data': data}
-                return {'ok': True, 'data': skill_catalog(service.db, db, project)}
+                if action == 'versions':
+                    if not payload.get('skill_id'):
+                        raise DramaError('INVALID_ARGUMENT', '技能版本需要 skill_id',
+                                         field='skill_id')
+                    data = skill_detail(service.db, db, payload['skill_id'], project)
+                    return {'ok': True, 'data': {
+                        'skill_id': data.get('skill_id'), 'revision': data.get('revision'),
+                        'versions': data.get('versions') or [],
+                        'snapshots': data.get('snapshots') or []}}
+                if action != 'list':
+                    raise DramaError('INVALID_ARGUMENT', '技能动作只能是 list、detail、upload 或 versions',
+                                     field='action')
+                status = payload.get('status') or 'enabled'
+                if status == 'all':
+                    status = ['draft', 'enabled', 'disabled']
+                return {'ok': True, 'data': skill_catalog(
+                    service.db, db, project, stage=payload.get('stage'),
+                    keywords=payload.get('keywords'), status=status,
+                    category=payload.get('category'))}
         except DramaError as exc:
             return error_response(exc.code, exc.message, details=exc)
+        except ValueError as exc:
+            return error_response('INVALID_ARGUMENT', str(exc))
 
     @api.post('/skill')
     def skill(payload: dict | None = None):
@@ -2710,6 +2983,7 @@ def create_router(service, queue=None, reference=None, reviews=None, stage_revie
         try:
             with service.db.transaction() as db:
                 data = mcp.write(db, payload)
+                data = mcp.attach_used_skills(db, payload, data)
             return {'ok': True, 'data': mcp.auto_stage_review(payload, data)}
         except DramaError as exc:
             return error_response(exc.code, exc.message, details=exc)
@@ -2721,6 +2995,21 @@ def create_router(service, queue=None, reference=None, reviews=None, stage_revie
     @api.post('/write')
     def write(payload: dict):
         return _call(diagnostics, 'write_drama', payload, _write)
+
+    def _suggestion(payload):
+        payload = payload or {}
+        try:
+            return {'ok': True, 'data': mcp.suggestion(payload)}
+        except DramaError as exc:
+            return error_response(exc.code, exc.message, details=exc)
+        except ValueError as exc:
+            return error_response('INVALID_ARGUMENT', str(exc))
+        except Exception as exc:
+            return internal_error('suggestion', exc)
+
+    @api.post('/suggestion')
+    def suggestion(payload: dict | None = None):
+        return _call(diagnostics, 'suggestion', payload or {}, _suggestion)
 
     return api
 

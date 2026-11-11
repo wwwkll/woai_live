@@ -22,8 +22,33 @@ SKILL_SCHEMA = {
     'type': 'object',
     'additionalProperties': False,
     'properties': {
+        'action': {'type': 'string', 'enum': ['list', 'detail', 'upload', 'versions'],
+                   'description': '不传时，带 skill_id 返回详情，不带返回清单'},
         'skill_id': {'type': 'string',
-                     'description': '不传返回规则库中的短剧技能清单；传技能编号返回主体和子文件，并签发 40 分钟 rules_token'},
+                     'description': '技能编号；不传返回规则库中的短剧技能清单；传技能编号返回主体和子文件，并签发 40 分钟 rules_token'},
+        'knowledge_id': {'type': 'string', 'description': '技能条目实体编号；上传更新时可用'},
+        'parent_skill_id': {'type': 'string',
+                            'description': '父级 Skill 编号；新建子技能时使用，只支持一层'},
+        'name': {'type': 'string', 'description': '技能名称；上传时使用'},
+        'description': {'type': 'string', 'description': '技能说明；正文为空时作为正文'},
+        'body': {'type': 'string', 'description': '技能主文档正文'},
+        'files': {'type': 'array', 'items': {'type': 'object'},
+                  'description': '技能附属文件；每项 name + content'},
+        'keywords': {'type': 'array', 'items': {'type': 'string'},
+                     'description': '技能关键词，用于清单过滤'},
+        'stage_scope': {'type': 'array', 'items': {'type': 'string'},
+                        'description': '适用阶段：写剧本、导演设计、转分镜、写提示词'},
+        'line': {'type': 'string', 'enum': ['rule', 'suggestion', 'both'],
+                 'description': '技能可用于哪条审核线'},
+        'skill_status': {'type': 'string', 'enum': ['draft', 'enabled', 'disabled'],
+                         'description': '技能状态；只有 enabled 进入清单'},
+        'status': {'type': 'string',
+                   'description': '清单过滤状态；可为 enabled、draft、disabled 或 all'},
+        'stage': {'type': 'string', 'enum': ['写剧本', '导演设计', '转分镜', '写提示词']},
+        'category': {'type': 'string', 'description': '按题材分类筛选技能'},
+        'tasks': {'type': 'array', 'items': {'type': 'string'}},
+        'scope_mode': {'type': 'string', 'enum': ['general', 'categories']},
+        'categories': {'type': 'array', 'items': {'type': 'string'}},
         'creation_task_id': {'type': 'string',
                              'description': '携带时记录本次实际返回的技能全文与版本'},
         'project_id': {'type': 'string',
@@ -222,6 +247,10 @@ WRITE_SCHEMA = {
         'ordered_ids': {'type': 'array', 'items': {'type': 'string'},
                         'description': 'reorder_segments 用：本集全部分镜段编号的新顺序'},
         'creation_task_id': {'type': 'string'},
+        'line': {'type': 'string', 'enum': ['rule', 'suggestion'],
+                 'description': '阶段审核线：rule 规则线（默认），suggestion 建议线；建议线不含写提示词'},
+        'used_skills': {'type': 'array', 'items': {'type': 'object'},
+                        'description': '文档或提示词采用的 Skill 清单；每项 skill_id、group_iteration、revision、range、purpose，随保存写入'},
         'stage': {'type': 'string', 'enum': ['写剧本', '导演设计', '转分镜', '写提示词']},
         'ranges': {'type': 'array', 'items': {'type': 'object'},
                    'description': '原文来源范围；每项 start、end，均为 1 基闭区间'},
@@ -382,16 +411,48 @@ WRITE_SCHEMA = {
     },
 }
 
+SUGGESTION_SCHEMA = {
+    'type': 'object',
+    'additionalProperties': False,
+    'required': ['action'],
+    'properties': {
+        'action': {'type': 'string', 'enum': ['query', 'respond', 'confirm']},
+        'code': {'type': 'string',
+                 'description': '建议编号 SUG-000001；query 传编号时返回详情与事件'},
+        'project_id': {'type': 'string'},
+        'episode_id': {'type': 'string'},
+        'stage': {'type': 'string', 'enum': ['写剧本', '导演设计', '转分镜'],
+                  'description': '建议线只覆盖前三个阶段，写提示词不建建议'},
+        'status': {'type': ['string', 'array'], 'items': {'type': 'string'},
+                   'description': '待响应、已采纳待修改、已修改待比较、已确认、保留原案、'
+                                  '已响应不采纳、目标已变更'},
+        'severity': {'type': 'string', 'enum': ['P0', 'P1', 'P2']},
+        'target_type': {'type': 'string', 'enum': ['document', 'prompt']},
+        'target_id': {'type': 'string'},
+        'round': {'type': 'integer', 'minimum': 1},
+        'decision': {'type': 'string', 'enum': ['adopt', 'reject'],
+                     'description': 'respond 用：采纳或不采纳；不采纳必须写 note'},
+        'note': {'type': 'string', 'description': '响应理由或确认说明'},
+        'change_note': {'type': 'string', 'description': '采纳后的改动说明'},
+        'result': {'type': 'string', 'enum': ['confirmed', 'rejected'],
+                   'description': 'confirm 用：确认通过或退回修改'},
+        'operator': {'type': 'string', 'description': '操作者标记，用于事件追溯'},
+    },
+}
+
 TOOLS = [
     {'name': 'skill',
-     'description': '读取规则库里的 skill 类型条目。不传 skill_id 返回技能清单；传 skill_id 返回主体和子文件，并签发 40 分钟 rules_token，有效期内可重复使用。',
-     'inputSchema': SKILL_SCHEMA, 'annotations': {'readOnlyHint': True}},
+     'description': '读取和维护规则库里的 skill 类型条目。action 不传时：不带 skill_id 返回技能清单（默认只含 enabled），带 skill_id 返回主体、子技能和历史版本，并签发 40 分钟 rules_token。action=list 可按阶段、题材分类、关键词和状态过滤；detail 读详情；upload 新建或更新技能，子技能用 parent_skill_id 指定父级，主或子任意编辑都会让组合迭代 +1 并保存快照；versions 列出条目修订与组合迭代快照。',
+     'inputSchema': SKILL_SCHEMA, 'annotations': {'readOnlyHint': False}},
     {'name': 'query_drama',
      'description': '查询短剧项目、集、文档、分镜、提示词、素材需求、角色、素材、知识库、参考库、生成队列和剪辑映射；支持文档、提示词和知识条目的历史版本。分镜列表可用 episode_id 读一集，或只用 project_id 跨该项目全部集读取；提示词列表可用 segment_id、episode_id 或 project_id 过滤；摘要会带上项目、集和分镜段归属。提示词摘要和详情带 review（最后检查状态、次数、原因、审核记录编号）；resource=prompt_review 按 prompt_id 列出审核历史，或按 review_id/id 读取单条。`resource=asset_request` 可查已有素材需求，按项目、分镜段和 status（pending/applied/resolved/ignored/deleted）过滤，详情返回占位或已关联素材。读取普通规则详情会额外返回只对该规则当前修订有效的 rule_token，写剧本、转分镜或写提示词时要提交这些规则的凭证。resource=workflow_status 按 project_id 返回原文、剧本、导演设计、分镜、提示词、素材和审核状态及 next_actions；resource=required_credentials 按 project_id 和 stage 返回该阶段需读取的规则清单、凭证获取方式和放置位置，不签发凭证。action=grep 可按关键词和多个条件按行搜索正文；返回命中行号和原文。',
      'inputSchema': QUERY_SCHEMA, 'annotations': {'readOnlyHint': True}},
     {'name': 'write_drama',
      'description': '写入短剧项目、文档、分镜、提示词、角色、素材、知识库和素材需求；可保存和恢复文档、提示词、知识条目的历史版本。写剧本、分镜稿、提示词或规则前须先读取 skill 获取 rules_token；写剧本、转分镜、写提示词还须提交该任务全部创作前必读规则的 rule_tokens，缺一条会被拒绝。分镜段顺序用 order 表示，从 1 连续编号；no 是 order 的展示名，始终同步为同一数字，不再单独维护：create_segment 可用 position={after|before|index} 插到指定位置，插入后后方段的 order 和 no 一起顺延；reorder_segments 用 ordered_ids 全量重排，move_segment 用 to_index 单段移动，两者都返回 order_changed 和 no_changed；删除段后自动压缩 order 和 no。create_segment 不要传 no 作为定位手段，传 position；update_segment 不接受单独修改 no。create_segments / create_prompts 可一次提交 segments / prompts 数组批量新建，任一条失败整批回滚。批量最小形态：create_segments 顶层传 episode_id、segments、可选 rule_tokens；每项传 duration（1～10 整数秒）、intro、storyboard、dialogue、refs、position；no 可省略，refs 是段级素材编号，参考槽位属于提示词。create_segments 不要求 rules_token，rule_tokens 只在项目有转分镜创作前必读规则时必填。create_prompts 顶层传 segment_id、rules_token、可选 rule_tokens 和 prompts；每项传 pid、intro、prompt、refs、slots；slots 写 {"Picture 1": "素材编号"} 或 {"Audio 1": "素材编号"}，槽位素材自动补进 refs；rules_token 必有，rule_tokens 按写提示词创作前必读规则是否必填。create_segments / create_prompts 都把凭证放顶层，不放进数组项。最小示例：create_segments={"action":"create_segments","episode_id":"<episode_id>","rule_tokens":["<rule_token>"],"segments":[{"duration":5,"intro":"S01","storyboard":"正文","refs":[]}]}；create_prompts={"action":"create_prompts","rules_token":"<rules_token>","rule_tokens":["<rule_token>"],"segment_id":"<segment_id>","prompts":[{"pid":"A","prompt":"正文","slots":{"Picture 1":"<asset_id>"}}]}。delete_segment 不带 force 且仍有提示词或视频时返回 REFERENCED；带 force 会软删除该段全部提示词、解除素材需求和时间线关联，再软删除分镜段，生成的视频素材和对象存储文件不删除；删除分镜段和提示词不需要 rules_token 或 rule_tokens。批量删除用 delete_segments（segment_ids）、delete_prompts（prompt_ids）和 delete_prompt_videos（prompt_ids），一次最多 100 条，force 统一作用于整批；逐条执行，返回 deleted、skipped、failed 和 count，单条失败不影响其他项；批量能力覆盖新建、删除、审核和生成；单条修改仍逐条调用。select_prompt 用 segment_id 加 prompt_id 或 pid 选择当前提示词，二者同时传时必须一致。问题库：issues_query 按项目、集、阶段、类型和等级过滤未关闭问题，返回编号、状态、位置和描述，修复前先用它核对要改什么；issue_submit 传 issue_id 和 note 声明已提交修改，只是主张不关闭，是否关闭由回归确认裁决；issue_merge_request 传 issue_id、into 和 reason 提出合并申请，状态不变，由回归确认在下一轮裁决，批准后原编号保留并指向被并入的问题；两个动作都不能直接关闭问题。submit_generation / generate_prompt 传单条 prompt_id 即可，segment_id 可省略并由提示词归属自动定位；只传 segment_id 时使用该段当前选中提示词；默认等待审核结论（wait_seconds 默认 900 秒、上限 1800 秒），审核不通过直接返回问题项，超时或 wait=false 时返回 reviewing 和 review_id，用 query_drama 的 prompt_review 资源或提示词 review 字段查询结果。批量用 submit_generations（生成）或 submit_prompt_reviews（只审不生成）：顶层传 prompt_ids 数组（最多 100 条，建议优先用它），或传 segment_ids 数组按各段当前选中提示词提交；默认 wait=false，只提交到审核队列并立即返回 count、queued、reviewing、passed、failed、error、skipped 和 items 汇总；审核队列由多个线程并行处理不同提示词；传 wait=true 时按 wait_seconds 总预算依次等待，单条失败或已有视频只记入对应 items，不影响整批。批量提交不改变单条的两次审核额度、第三次跳过审核和同内容复用规则。审核通过自动入队；不通过返回原因，修改后重提；同一提示词累计审核两次，第三次不同内容直接生成；同一内容重复提交复用上次结果。submit_prompt_review 单独提交审核，只审不生成：传 prompt_id（或 segment_id + 提示词），语义和等待参数与 submit_generation 相同；已通过且内容未变则直接复用通过结果，审核通过只返回通过状态和第几轮，不进生成队列，不通过返回问题项。submit_generation 提交生成前会先核对审核状态，未审核过的内容自动先提交一次审核，审核通过才入队；单独审核通过且内容未变的提示词直接入队生成。返回里带 prompt_version，修改提示词时用最新 version。提素材需求用 create_asset_request：写剧本、导演设计、转分镜都可先登记需求，可传 segment_id 挂到分镜段，也可只传 project_id 建项目级需求；早期阶段 slot 可暂不填，到写提示词时再链接。写提示词时可传 segment_id + prompt_ids + slot 新建需求，占位素材会直接写入目标提示词槽位；也可用 link_asset_request 把未响应需求链接到 prompt_id 并指定 slot。slot 用 Picture 1～4 或 Audio 1～9，另需 type、cat1、need、desc；type 只能是人物参考、场景、道具、声音；cat1 随 type 固定：人物参考=角色定妆，道具=角色道具/剧情道具/场景道具，声音=角色声音/其他声音，场景不限定固定值（常用“场景”）；写错会返回 INVALID_ARGUMENT 并带 allowed_values；name 选填（默认 need），owner 按素材类型填角色名（人物参考、道具、角色声音必须有；场景不填）；图片类必须填 gen_prompt，声音可选。需求创建后会先生成一条无文件占位素材，等用户上传文件或关联已有素材；未响应时提示词引用的是占位素材，生成前会提示素材没有文件，不要编造参考图。已有需求可用 update_asset_request 改说明、cancel_asset_request 取消、delete_asset_request 硬删除；写提示词前可先按 project_id 和 status=pending 查询未响应需求。每条素材需求（含声音类）必须带 image_no（不超过 20 字符，格式任意；同一分镜段内唯一，不同段可重复）；图片类生成该图依赖其他图时填 depends_on=[{"image_no":"<编号>","relation":"<母版重绘/同机位变体/反向机位等短说明>"}]——依赖指向项目内不存在的编号、命中多个分段重复编号、指向声音素材或自依赖都会被拒绝，同一批提交（requests 数组）内的相互依赖允许前向引用；依赖链供后续自动生图按序生成；声音素材不设依赖。编号会随素材入库：需求响应后素材实体也带 image_no 和 depends_on。图片生成参考只认一张主参考 main_image（可空，不能是本图编号或声音素材编号），生成时一起投喂生图模型；已取消副参考列表。素材生成提示词 gen_prompt 里引用其他图时用中括号加编号的写法（例如 [room-n]），平台后续会把中括号替换为实际投喂给生图工作流的图片输入。upload_document 按本机 .md 文件路径整篇替换文档、提示词或知识条目，旧内容自动存成历史版本；只支持 .md，文件不超过 1MB、正文不超过 200000 字，自动识别 UTF-8/GB18030；参数检查会一次列出本次可独立确定的目标、文件、版本和修订问题，错误列表在 error.errors，逐项给出字段、原因和填写要求，补齐后重新上传。四阶段内容写入（新建带正文、保存版本、同步分镜稿、整篇上传文档或提示词）默认提交该阶段真实审核；逐行编辑默认不提交；两者都可用 review=true/false 显式指定。提交后按 wait/wait_seconds 决定是否挂起等结论，默认等待，返回 stage_review。分镜段改动后要同步分镜稿正文时用 sync_storyboard，传 document_id、content、version、revision，整篇替换正文并把文档快照对齐当前分镜段；传入 segment_snapshot 会先核对，不一致返回 STORYBOARD_SYNC_CONFLICT。replace_asset_file 按本机 png/jpg/wav/mp3 路径替换素材文件，素材编号和现有引用不变。edit_document 支持行级编辑：传 operation=replace_line/replace_text/insert_lines/delete_lines（带 expected_line/expected_anchor 防错位，replace_text 用 old_text/new_text 只改行内片段，返回 changed_lines），改几个字不需要整篇 content 重传。文档写操作只返回成功摘要，保存版本时可能附带交付前检查文档。',
      'inputSchema': WRITE_SCHEMA, 'annotations': {'readOnlyHint': False}},
+    {'name': 'suggestion',
+     'description': '审核建议线的建议库，与缺陷问题库分开。query 按项目、集、阶段、状态、等级、目标对象与轮次查询，返回按阶段和状态分组的建议及放行统计；respond 由修改方响应，decision=adopt 进入已采纳待修改，decision=reject 必须写 note，进入已响应不采纳；confirm 由回归审核确认，result=confirmed 时进入已确认（不采纳的确认进入保留原案），result=rejected 退回修改。P0 建议未确认前不得放行；建议不进入问题库统计。',
+     'inputSchema': SUGGESTION_SCHEMA, 'annotations': {'readOnlyHint': False}},
 ]
 
 
@@ -441,6 +502,8 @@ class Bridge:
             return self.call_backend('/api/drama-mcp/query', arguments)
         if name == 'write_drama':
             return self.call_backend('/api/drama-mcp/write', arguments)
+        if name == 'suggestion':
+            return self.call_backend('/api/drama-mcp/suggestion', arguments)
         return {'isError': True, 'error': {'code': 'INVALID_ARGUMENT', 'message': '未知工具',
                                            'retryable': False}}
 

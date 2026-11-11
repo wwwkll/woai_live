@@ -112,7 +112,10 @@ class IssueService:
         source_type = str(payload.get('source_type') or payload.get('source') or 'matrix').strip()
         if source_type not in SOURCE_TYPES:
             raise ValueError('来源类型无效：%s' % source_type)
+        seq = max([int((row.data or {}).get('seq') or 0)
+                   for row in self.db.list(db, EVENT_KIND, issue_id)] or [0]) + 1
         row = self.db.add(db, EVENT_KIND, {
+            'seq': seq,
             'issue_id': issue_id,
             'round': payload.get('round'),
             'record_type': record_type,
@@ -135,7 +138,7 @@ class IssueService:
 
     def events(self, db, issue_id):
         rows = [row for row in self.db.list(db, EVENT_KIND, issue_id) if row.status != 'deleted']
-        rows.sort(key=lambda row: row.created)
+        rows.sort(key=lambda row: (row.created, int((row.data or {}).get('seq') or 0)))
         return [dump(row) for row in rows]
 
     # ---------- 查询 ----------

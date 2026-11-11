@@ -225,6 +225,11 @@ const assetSearch = ref('')
 const knowledgeKind = ref('rule')
 const knowledgeType = ref('其他规则')
 const knowledgeSkillId = ref('')
+const knowledgeParentSkillId = ref('')
+const knowledgeSkillStatus = ref('enabled')
+const knowledgeStageScope = ref<string[]>([])
+const knowledgeLine = ref('both')
+const knowledgeKeywords = ref('')
 const knowledgeTaskSelection = ref<string[]>(['写剧本'])
 const knowledgeReviewStages = ref<string[]>(['写提示词'])
 const knowledgeTiming = ref('创作前必读')
@@ -277,6 +282,7 @@ const reviewStage = ref('写剧本')
 const reviewTarget = ref<Row | null>(null)
 const reviewPackage = ref<Row | null>(null)
 const reviewError = ref('')
+const reviewScheduler = ref<Row | null>(null)
 const stageReviews = ref<Row[]>([])
 const soundView = ref(false)
 const soundPlan = ref<Row | null>(null)
@@ -388,6 +394,9 @@ const requestPending = (row: Row) => !REQUEST_DONE.includes(row.status || row.da
 const pendingRequests = computed(() => requests.value.filter(requestPending))
 const moduleTitle = computed(() => MODULE_TITLES[module.value] || '项目')
 const ruleKnowledge = computed(() => knowledge.value.filter(row => field(row, 'kind') === 'rule'))
+const skillParentOptions = computed(() => ruleKnowledge.value.filter(row =>
+  field(row, 'type') === 'skill' && !field(row, 'parent_skill_id')
+  && row.id !== editingKnowledge.value?.id))
 const pendingProjectRequests = computed(() => projectRequests.value.filter(requestPending))
 const pickerCats = computed(() => {
   const rows = pickerAssets.value.filter(row => !pickerType.value || field(row, 'type') === pickerType.value)
@@ -615,12 +624,28 @@ function promptPreviewHtml(text: string, row: Row | null) {
   return marked.replace(/\u0000(\d+)\u0000/g, (_: string, index: string) => chips[Number(index)])
 }
 function reviewLabel(row: Row) {
-  const label = ({
+  const status = String(field(row, 'review_status') || '')
+  const bypass = String(field(row, 'review_bypassed') || '')
+  let label = ({
     none: '未审核', reviewing: '最后检查中', passed: '最后检查通过',
     failed: '最后检查不通过', skipped: '已跳过最后检查', error: '最后检查异常',
-  } as Record<string, string>)[field(row, 'review_status')] || ''
+  } as Record<string, string>)[status] || ''
+  if (status === 'passed' && field(row, 'review_partial')) label = '最后检查部分通过'
+  else if (status === 'passed' && bypass) label = bypassLabel(bypass)
   const count = Number(field(row, 'review_count') || 0)
   return label ? (count ? label + ' · 已审' + count + '轮' : label) : ''
+}
+
+function bypassLabel(code: string) {
+  return ({
+    unconfigured: '未配置规则，已放行',
+    limit: '次数上限，已放行',
+    attempts_limit: '次数上限，已放行',
+    partial_api_failure: '接口故障，未通过',
+    model_error: '接口故障，已放行',
+    timeout: '接口故障，已放行',
+    simulation: '模拟运行，已放行',
+  } as Record<string, string>)[code] || ('已放行：' + code)
 }
 function assetFileUrl(id: string) {
   return '/api/drama/assets/' + id + '/file' + (assetFileVersion.value ? '?v=' + assetFileVersion.value : '')
@@ -1156,7 +1181,17 @@ async function openReview(stage: string, row: Row | null) {
   reviewPackage.value = null
   reviewError.value = ''
   reviewOpen.value = true
+  await loadScheduler()
   await previewReview()
+}
+
+async function loadScheduler() {
+  try {
+    const data = await props.api('/drama/review-scheduler')
+    reviewScheduler.value = data?.data ?? data
+  } catch {
+    reviewScheduler.value = null
+  }
 }
 
 async function previewReview() {
@@ -1183,8 +1218,11 @@ async function submitReview() {
     reviewPackage.value = result
     await loadStageReviews()
     await reloadDocs()
+    await loadScheduler()
     notice.value = result.status === 'queued' ? '审核已提交，等待模型返回'
-      : result.status === 'bypass' ? ('审核未执行：' + (result.reason || '按策略放行'))
+      : result.status === 'passed' && result.partial ? '部分通过：仍有分段未成功审核'
+      : result.status === 'bypass' ? ('审核未执行：' + bypassLabel(String(result.bypass || ''))
+        + (result.reason ? ' · ' + result.reason : ''))
       : result.status === 'passed' ? '审核通过' : '审核不通过，请查看问题'
   } catch (e) {
     reviewError.value = e instanceof Error ? e.message : String(e)
@@ -1199,6 +1237,8 @@ function docReview(stage: string) {
 
 function reviewTag(row: Row | null) {
   if (!row) return ''
+  if (row.status === 'passed' && row.partial) return '部分通过'
+  if (row.status === 'bypass') return bypassLabel(String(row.bypass || ''))
   return ({ passed: '通过', failed: '不通过', reviewing: '审核中', queued: '排队中',
     bypass: '放行', stale: '需重查', error: '异常' } as Record<string, string>)[row.status] || row.status
 }
@@ -1515,6 +1555,12 @@ async function openKnowledge(row: Row) {
     title: field(row, 'title') || '',
     type: field(row, 'type') || '其他规则',
     skill_id: field(row, 'skill_id') || '',
+    parent_skill_id: field(row, 'parent_skill_id') || '',
+    skill_status: field(row, 'skill_status') || 'enabled',
+    stage_scope: [...(field(row, 'stage_scope') || [])],
+    line: field(row, 'line') || (field(row, 'type') === 'skill' ? 'both' : 'rule'),
+    keywords: [...(field(row, 'keywords') || [])].join('、'),
+    group_iteration: field(row, 'group_iteration') || 1,
     tasks: [...(field(row, 'tasks') || [])],
     timing: field(row, 'timing') || '创作前必读',
     review_stages: [...(field(row, 'review_stages') || [])],
@@ -1574,9 +1620,16 @@ async function saveKnowledge() {
     priority: Number(knowledgeEdit.value.priority || 2),
     type: knowledgeEdit.value.type || '其他规则',
     skill_id: knowledgeEdit.value.type === 'skill' ? (knowledgeEdit.value.skill_id || '') : '',
+    line: knowledgeEdit.value.line || (knowledgeEdit.value.type === 'skill' ? 'both' : 'rule'),
     save: true,
   }
-  if (knowledgeEdit.value.type === 'skill') payload.files = knowledgeFiles.value
+  if (knowledgeEdit.value.type === 'skill') {
+    payload.skill_status = knowledgeEdit.value.skill_status || 'enabled'
+    payload.stage_scope = [...(knowledgeEdit.value.stage_scope || [])]
+    payload.keywords = String(knowledgeEdit.value.keywords || '')
+      .split(/[、,，\s]+/).map(item => item.trim()).filter(Boolean)
+    payload.files = knowledgeFiles.value
+  }
   const result = await call('/knowledge/' + row.id, 'PUT', payload)
   if (result) {
     knowledge.value = await call('/knowledge') || []
@@ -1942,8 +1995,14 @@ async function createKnowledgeFull() {
   }
   if (knowledgeKind.value === 'rule') {
     payload.type = knowledgeType.value
+    payload.line = knowledgeType.value === 'skill' ? knowledgeLine.value : 'rule'
     if (knowledgeType.value === 'skill') {
       if (knowledgeSkillId.value.trim()) payload.skill_id = knowledgeSkillId.value.trim()
+      if (knowledgeParentSkillId.value) payload.parent_skill_id = knowledgeParentSkillId.value
+      payload.skill_status = knowledgeSkillStatus.value
+      payload.stage_scope = [...knowledgeStageScope.value]
+      payload.keywords = String(knowledgeKeywords.value || '')
+        .split(/[、,，\s]+/).map(item => item.trim()).filter(Boolean)
       payload.files = knowledgeFiles.value
     }
   }
@@ -1951,6 +2010,8 @@ async function createKnowledgeFull() {
   if (row) {
     knowledgeTitle.value = ''; knowledgeBody.value = ''; ruleCreateOpen.value = false
     knowledgeType.value = '其他规则'; knowledgeSkillId.value = ''
+    knowledgeParentSkillId.value = ''; knowledgeSkillStatus.value = 'enabled'
+    knowledgeStageScope.value = []; knowledgeLine.value = 'both'; knowledgeKeywords.value = ''
     resetKnowledgeFiles()
     knowledge.value = await call('/knowledge') || []
     notice.value = '知识条目已创建'
@@ -2416,8 +2477,11 @@ watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
               <div v-if="field(p, 'review_status') === 'failed' && field(p, 'review_reason')" class="drama-error" style="margin-top:8px">
                 最后检查不通过：{{ field(p, 'review_reason') }}
               </div>
-              <div v-else-if="field(p, 'review_bypassed') === 'unconfigured'" class="muted" style="margin-top:8px">
-                未配置最后检查规则，已直接放行。
+              <div v-else-if="field(p, 'review_partial')" class="muted" style="margin-top:8px">
+                部分通过：仍有 {{ (field(p, 'review_failed_calls') || []).length }} 个分段未成功审核，下一轮继续。
+              </div>
+              <div v-else-if="field(p, 'review_bypassed')" class="muted" style="margin-top:8px">
+                {{ bypassLabel(String(field(p, 'review_bypassed'))) }}
               </div>
             </article>
             <div v-if="!prompts.length" class="drama-empty">这一段还没有提示词。</div>
@@ -2592,7 +2656,7 @@ watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
               <thead><tr><th>规则</th><th>类型</th><th>适用题材分类</th><th>适用任务</th><th>读取时机</th><th>读取方式</th><th>版本</th><th></th></tr></thead>
               <tbody>
                 <tr v-for="k in filteredRuleKnowledge" :key="k.id" class="row" @click="openKnowledge(k)">
-                  <td><strong>{{ k.title }}</strong><br><span class="muted">{{ short(field(k, 'body'), 60) }}</span></td>
+                  <td><strong>{{ k.title }}</strong><span v-if="field(k,'parent_skill_id')" class="muted"> · 子技能</span><br><span class="muted">{{ short(field(k, 'body'), 60) }}</span></td>
                   <td>{{ field(k, 'type') || '其他规则' }}</td>
                   <td :class="{ 'error-text': field(k, 'migration_pending') }">{{ ruleScopeLabel(k) }}</td>
                   <td>{{ (field(k, 'tasks') || []).join('、') || '未指定' }}</td>
@@ -2611,6 +2675,10 @@ watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
             <input v-model="knowledgeTitle" placeholder="规则标题">
             <select v-model="knowledgeType"><option value="其他规则">其他规则</option><option value="skill">skill</option></select>
             <input v-if="knowledgeType==='skill'" v-model="knowledgeSkillId" placeholder="技能编号（留空自动生成）">
+            <select v-if="knowledgeType==='skill'" v-model="knowledgeParentSkillId"><option value="">无父级（主 Skill）</option><option v-for="item in skillParentOptions" :key="item.id" :value="field(item,'skill_id')">{{ item.title }}</option></select>
+            <select v-if="knowledgeType==='skill'" v-model="knowledgeSkillStatus"><option value="enabled">启用</option><option value="draft">草稿</option><option value="disabled">停用</option></select>
+            <select v-if="knowledgeType==='skill'" v-model="knowledgeLine"><option value="rule">规则线</option><option value="suggestion">建议线</option><option value="both">两线</option></select>
+            <input v-if="knowledgeType==='skill'" v-model="knowledgeKeywords" placeholder="关键词（顿号或逗号分隔）">
             <select v-model="knowledgeTiming"><option>创作前必读</option><option>执行前必读</option><option>按需参考</option><option>交付前检查</option></select>
             <span class="info-tip" tabindex="0" aria-label="读取时机说明">
               <span class="info-mark">i</span>
@@ -2625,6 +2693,12 @@ watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
           <div class="drama-inline">
             <strong>适用任务</strong>
             <label v-for="task in TASK_OPTIONS" :key="task" class="check muted"><input type="checkbox" :value="task" v-model="knowledgeTaskSelection"> {{ task }}</label>
+          </div>
+          <div v-if="knowledgeType==='skill'" class="drama-inline">
+            <strong>适用阶段</strong>
+            <label v-for="stage in ['写剧本', '导演设计', '转分镜', '写提示词']" :key="stage" class="check muted">
+              <input type="checkbox" :value="stage" v-model="knowledgeStageScope"> {{ stage }}
+            </label>
           </div>
           <div class="drama-inline">
             <strong>适用题材分类</strong>
@@ -2904,10 +2978,21 @@ watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
           <label>标题<input v-model="knowledgeEdit.title"></label>
           <label>类型<select v-model="knowledgeEdit.type"><option value="其他规则">其他规则</option><option value="skill">skill</option></select></label>
           <label v-if="knowledgeEdit.type==='skill'">技能编号<input v-model="knowledgeEdit.skill_id" placeholder="例如 short-drama-h3-prompt"></label>
+          <label v-if="knowledgeEdit.type==='skill'">父级 Skill<select v-model="knowledgeEdit.parent_skill_id"><option value="">无（主 Skill）</option><option v-for="item in skillParentOptions" :key="item.id" :value="field(item,'skill_id')">{{ item.title }}</option></select></label>
+          <label v-if="knowledgeEdit.type==='skill'">状态<select v-model="knowledgeEdit.skill_status"><option value="enabled">启用</option><option value="draft">草稿</option><option value="disabled">停用</option></select></label>
+          <label v-if="knowledgeEdit.type==='skill'">适用线<select v-model="knowledgeEdit.line"><option value="rule">规则线</option><option value="suggestion">建议线</option><option value="both">两线</option></select></label>
+          <label v-if="knowledgeEdit.type==='skill'">关键词<input v-model="knowledgeEdit.keywords" placeholder="用顿号或逗号分隔"></label>
+          <label v-if="knowledgeEdit.type==='skill' && knowledgeEdit.group_iteration > 1">组合迭代<output>第 {{ knowledgeEdit.group_iteration }} 次</output></label>
+        </div>
+        <div v-if="knowledgeEdit.type==='skill'" class="drama-inline">
+          <strong>适用阶段</strong>
+          <label v-for="stage in ['写剧本', '导演设计', '转分镜', '写提示词']" :key="stage" class="check muted">
+            <input type="checkbox" :value="stage" v-model="knowledgeEdit.stage_scope"> {{ stage }}
+          </label>
+        </div>
           <label><span class="field-head">读取时机<span class="info-tip" tabindex="0" aria-label="读取时机说明"><span class="info-mark">i</span><span class="info-pop"><strong>读取时机</strong><span v-for="item in TIMING_HELP" :key="item[0]"><b>{{ item[0] }}</b>：{{ item[1] }}</span></span></span></span><select v-model="knowledgeEdit.timing"><option>创作前必读</option><option>执行前必读</option><option>按需参考</option><option>交付前检查</option></select></label>
           <label>读取方式<select v-model="knowledgeEdit.read"><option v-for="item in READ_OPTIONS" :key="item[0]" :value="item[0]">{{ item[1] }}</option></select></label>
           <label>优先级<input v-model.number="knowledgeEdit.priority" type="number" min="1" max="5"></label>
-        </div>
         <div class="drama-inline">
           <strong>适用任务</strong>
           <label v-for="task in TASK_OPTIONS" :key="task" class="check muted">
@@ -3513,6 +3598,11 @@ watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
           </select></label>
           <button @click="previewReview">重新组装</button>
           <span class="drama-tag">审核员不检索，资料一次发送</span>
+        </div>
+        <div v-if="reviewScheduler" class="drama-inline">
+          <span class="drama-tag">全局审核 在途 {{ reviewScheduler.active }} / {{ reviewScheduler.limit }}</span>
+          <span class="drama-tag">排队 {{ reviewScheduler.queued_calls || 0 }}</span>
+          <span v-if="reviewScheduler.overshoot_times" class="drama-tag">临时超出 {{ reviewScheduler.overshoot_times }} 次</span>
         </div>
         <p v-if="reviewError" class="drama-error">{{ reviewError }}</p>
         <template v-if="reviewPackage?.measure">

@@ -20,6 +20,12 @@
 
 依据 [v1.1 短剧技术方案](../../版本/v1.1/技术方案/技术方案.md)。专项测试 `tests/test_drama.py`。
 
+## 审核全局并发调度注入（2026-11-11）
+
+启动时创建唯一的审核调用调度器，读取 `review_ai_concurrency`（默认 50）、`review_ai_concurrency_max`（默认 100）和 `review_ai_overshoot_max`（默认 10），把同一实例同时交给提示词审核和阶段审核。两套审核的真实模型调用统一经此排队，矩阵包允许有限临时超出。调度器挂在 `app.state.review_scheduler`，关闭时在两个审核服务停止后释放；新增只读 `GET /api/drama/review-scheduler` 返回在途、排队和临时超出快照，不查数据库。启动时按 `app.interface_threads`（默认 200）放大同步接口线程额度，避免等待型请求在接口层排队。调度器不访问数据库，不新增定时查询。
+
+依据 [AI审核全局并发调度方案](../../版本/v1.5/需求说明/AI审核并发调度/技术方案/AI审核全局并发调度方案.md)。验证见 `tests/test_review_scheduler.py` 及短剧审核回归。
+
 ## 短剧 MCP 调用日志注入（2026-11-10）
 
 注册短剧 MCP 路由时传入一个零参取值函数，在请求发生时读取启动期创建的诊断实例（`app.state.diagnostics`），交给 `backend.drama.mcp_api` 记录每次技能读取、查询和写入的开始、完成与审核等待。路由注册时诊断实例尚未创建，因此使用惰性取值而不是直接传对象；诊断未创建时跳过日志，不影响工具调用。日志字段仍由诊断白名单过滤，不写 MySQL、不新增定时查询。
@@ -243,5 +249,9 @@ GET /api/assets/update-queue新增request_key查询持久回执；POST /api/asse
 ## v1.4 审核问题库路由（2026-11-09）
 
 启动时创建 `IssueService` 并同时交给 `StageReviewService`（回归确认写回、矩阵新发现落库、未关闭清单注入）和短剧 MCP（问题查询、提交修改声明、合并申请动作），注册 `/api/drama/issues*` 后台 REST 入口。问题复用 `entities` 表不建新表；关闭与合并裁决只在后台 REST，MCP 不能关闭问题。专项测试 `tests/test_drama_issues.py`。
+
+## v1.5 建议库路由（2026-11-11，阶段 1—5）
+
+启动时创建 `SuggestionService`，注册 `/api/drama/suggestions*` 后台 REST 入口，并把同一实例以 `suggestions` 注入短剧 MCP 的独立 `suggestion` 工具和 `StageReviewService`。阶段审核据此写入建议线矩阵产出、读取未确认清单、执行建议回归并统计 P0 放行阻断。建议复用 `entities` 表不建新表，与问题库分开统计。专项测试 `tests/test_drama_suggestions.py`、`tests/test_drama_dual_line.py`。
 
 同一启动阶段在语言模型迁移后执行一次规则题材分类迁移：旧项目范围按迁移时点项目分类去重转换，异常关联整条标为待迁移确认，已保存新分类的规则跳过。该迁移幂等，只在启动时读取一次，不新增定时查库。

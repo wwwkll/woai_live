@@ -18,7 +18,7 @@
 - 常量：`ISSUE_TYPES`（13 类人工冻结名单，和 [stage_review.py](stage_review.py.md) 的注入提示词共用），`SEVERITIES`、`STATUSES`、`OPEN_STATES`、`CONCLUSIONS`。
 - `IssueService`：
   - `create()`：新建问题，编号 `ISS-%06d` 由平台分配、终身不变。类型不在 13 类名单内直接拒绝，防止模型自创类型让统计失效。
-  - `append_event()`：写发现/裁决/人工事件，只增不改。
+  - `append_event()`：写发现/裁决/人工事件，只增不改；每条带自增 `seq`，与创建时间一起排序，避免同一秒内事件顺序漂移。
   - `list()` / `open_list()` / `detail()`：按项目、集、阶段、状态、类型、等级、来源过滤；`open_list` 附带首次发现时的来源键（规则标题＋段序），供矩阵段区分“本段提过的”。
   - `mark_submitted()`：修复方声明已提交修改，只是主张、不关闭。
   - `ruling()`：回归结论逐条写回；只有这里能关闭问题（fixed / not_applicable → closed，present → reopened 或 open，uncertain → uncertain 保持未解决），不意味着由本文件自身调用模型。

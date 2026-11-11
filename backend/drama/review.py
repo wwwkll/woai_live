@@ -20,6 +20,7 @@ import httpx
 
 from ..config import project_path
 from ..database import Entity, dump
+from .review_scheduler import ReviewTargetLocks, retry_settings, retryable_status
 from .service import DramaError, alive, normalize_tasks, now_iso, priority_value
 
 REVIEW_TASK = '最后检查'
@@ -300,6 +301,10 @@ def prompt_review(data):
         'review_id': data.get('review_job_id') or '',
         'generation_job_id': data.get('review_generation_job_id') or '',
         'generation_error': data.get('review_generation_error') or '',
+        'partial': bool(data.get('review_partial')),
+        'failed_calls': list(data.get('review_failed_calls') or []),
+        'covered_calls': list(data.get('review_covered_calls') or []),
+        'queue_position': data.get('queue_position'),
     }
 
 
@@ -318,6 +323,11 @@ def review_summary(row):
                            for item in (data.get('snapshot') or {}).get('rules') or []],
         'started_at': data.get('started_at') or '', 'finished_at': data.get('finished_at') or '',
         'created_at': data.get('created_at') or '',
+        'partial': bool(data.get('partial')),
+        'failed_calls': list(data.get('failed_calls') or []),
+        'covered_calls': list(data.get('covered_calls') or []),
+        'total_calls': int(data.get('total_calls') or 0),
+        'queue_position': data.get('queue_position'),
     }
 
 
@@ -703,51 +713,80 @@ class PlatformReviewer:
         usage = {}
         started = time.time()
         self.last_meta['request_headers'] = sorted(headers.keys())
-        try:
-            timeout = httpx.Timeout(min(IDLE_SECONDS, request_timeout), connect=5, write=10, pool=5)
-            with httpx.Client(timeout=timeout) as client:
-                with client.stream('POST', call_url, json=payload,
-                                   headers=headers) as response:
-                    self.last_meta.update({
-                        'status': response.status_code,
-                        'headers_ms': int((time.time() - started) * 1000),
-                        'route_headers': {
-                            name: response.headers.get(name)
-                            for name in ROUTE_HEADERS if response.headers.get(name)},
-                        'header_names': sorted(response.headers.keys()),
-                    })
-                    if response.status_code != 200:
-                        raise ReviewBypass('model_error',
-                                           '审核模型返回 %d，按通过处理' % response.status_code)
-                    for line in response.iter_lines():
-                        if not line or not line.startswith('data:'):
-                            continue
-                        data = line[5:].strip()
-                        if data == '[DONE]':
-                            break
-                        try:
-                            event = json.loads(data)
-                        except ValueError:
-                            continue
-                        if isinstance(event.get('usage'), dict):
-                            usage = event['usage']
-                        choices = event.get('choices') or [{}]
-                        choice = choices[0] or {}
-                        delta = choice.get('delta') or {}
-                        # 思考内容不进入最终审核文本，但保留尾部用于排查空内容或截断。
-                        if delta.get('reasoning_content'):
-                            reasoning.append(delta['reasoning_content'])
-                        piece = delta.get('content') or ''
-                        if piece:
-                            chunks.append(piece)
-                        if choice.get('finish_reason'):
-                            finish_reason = choice['finish_reason']
-        except ReviewBypass:
-            raise
-        except httpx.TimeoutException:
-            raise ReviewBypass('timeout', '审核模型连续 60 秒没有新输出，按通过处理') from None
-        except httpx.HTTPError:
-            raise ReviewBypass('model_error', '审核模型请求失败，按通过处理') from None
+        window, interval, max_attempts = retry_settings(self.service)
+        deadline = time.monotonic() + window
+        attempt = 0
+        while True:
+            attempt += 1
+            self.last_meta['attempt'] = attempt
+            chunks = []
+            reasoning = []
+            finish_reason = ''
+            usage = {}
+            try:
+                timeout = httpx.Timeout(min(IDLE_SECONDS, request_timeout),
+                                        connect=5, write=10, pool=5)
+                with httpx.Client(timeout=timeout) as client:
+                    with client.stream('POST', call_url, json=payload,
+                                       headers=headers) as response:
+                        self.last_meta.update({
+                            'status': response.status_code,
+                            'headers_ms': int((time.time() - started) * 1000),
+                            'route_headers': {
+                                name: response.headers.get(name)
+                                for name in ROUTE_HEADERS if response.headers.get(name)},
+                            'header_names': sorted(response.headers.keys()),
+                        })
+                        if response.status_code != 200:
+                            raise ReviewBypass(
+                                'model_error',
+                                '审核模型返回 %d，按通过处理' % response.status_code)
+                        for line in response.iter_lines():
+                            if not line or not line.startswith('data:'):
+                                continue
+                            data = line[5:].strip()
+                            if data == '[DONE]':
+                                break
+                            try:
+                                event = json.loads(data)
+                            except ValueError:
+                                continue
+                            if isinstance(event.get('usage'), dict):
+                                usage = event['usage']
+                            choices = event.get('choices') or [{}]
+                            choice = choices[0] or {}
+                            delta = choice.get('delta') or {}
+                            # 思考内容不进入最终审核文本，但保留尾部用于排查空内容或截断。
+                            if delta.get('reasoning_content'):
+                                reasoning.append(delta['reasoning_content'])
+                            piece = delta.get('content') or ''
+                            if piece:
+                                chunks.append(piece)
+                            if choice.get('finish_reason'):
+                                finish_reason = choice['finish_reason']
+                break
+            except ReviewBypass as exc:
+                status = (self.last_meta or {}).get('status')
+                retryable = exc.code == 'timeout' or retryable_status(status)
+                if (not retryable or attempt >= max_attempts
+                        or time.monotonic() + interval > deadline):
+                    raise
+                self.last_meta['retry_count'] = attempt
+                time.sleep(interval)
+            except httpx.TimeoutException:
+                if (attempt >= max_attempts
+                        or time.monotonic() + interval > deadline):
+                    raise ReviewBypass('timeout',
+                                       '审核模型连续 60 秒没有新输出，按通过处理') from None
+                self.last_meta['retry_count'] = attempt
+                time.sleep(interval)
+            except httpx.HTTPError:
+                if (attempt >= max_attempts
+                        or time.monotonic() + interval > deadline):
+                    raise ReviewBypass('model_error',
+                                       '审核模型请求失败，按通过处理') from None
+                self.last_meta['retry_count'] = attempt
+                time.sleep(interval)
         self.last_meta['total_ms'] = int((time.time() - started) * 1000)
         text = ''.join(chunks)
         reasoning_text = ''.join(reasoning)
@@ -771,10 +810,13 @@ class PlatformReviewer:
 class PromptReviewService:
     """审核任务队列；只在入队时唤醒线程，不轮询数据库。"""
 
-    def __init__(self, service, queue_service=None, reviewer=None):
+    def __init__(self, service, queue_service=None, reviewer=None, scheduler=None,
+                 target_locks=None):
         self.service = service
         self.generation = queue_service
         self.reviewer = reviewer or PlatformReviewer(service)
+        self.scheduler = scheduler
+        self.target_locks = target_locks or ReviewTargetLocks()
         root = service.config.get('logging', {}).get('root') or './logs'
         self.log = ReviewLog(project_path(root) / 'review.jsonl')
         self.issue_log = ReviewIssueLog(project_path(root) / 'review_issues')
@@ -784,9 +826,16 @@ class PromptReviewService:
         self.closed = False
         self.threads = []
 
+    def _target_lock(self, target):
+        return self.target_locks.lock('prompt:' + str(target))
+
     def initialize(self, background=True):
+        queued = []
         with self.service.db.transaction() as db:
             for row in self.service.db.list(db, 'drama_prompt_review'):
+                if row.status == 'queued':
+                    queued.append(row.id)
+                    continue
                 if row.status != 'reviewing':
                     continue
                 self.service.db.change(row, {
@@ -804,6 +853,8 @@ class PromptReviewService:
                                           name='drama-prompt-review-%d' % (index + 1))
                 self.threads.append(thread)
                 thread.start()
+        for review_id in queued:
+            self.jobs.put(review_id)
 
     def shutdown(self):
         self.closed = True
@@ -839,7 +890,9 @@ class PromptReviewService:
         if not isinstance(self.reviewer, PlatformReviewer):
             return 1
         configured = (self.service.config.get('models', {}).get('llm', {})
-                      .get('review_concurrency', REVIEW_CONCURRENCY_DEFAULT))
+                      .get('prompt_review_workers',
+                           self.service.config.get('models', {}).get('llm', {})
+                           .get('review_concurrency', REVIEW_CONCURRENCY_DEFAULT)))
         try:
             count = int(configured)
         except (TypeError, ValueError):
@@ -945,6 +998,9 @@ class PromptReviewService:
                 'reason': row.data.get('reason') or '',
                 'issues': list(row.data.get('issues') or []),
                 'bypass': row.data.get('bypass') or '',
+                'partial': bool(row.data.get('partial')),
+                'failed_calls': list(row.data.get('failed_calls') or []),
+                'covered_calls': list(row.data.get('covered_calls') or []),
                 'generation_job_id': row.data.get('generation_job_id') or '',
                 'wait_timed_out': timed_out, 'wait_seconds': wait_seconds}
 
@@ -952,7 +1008,7 @@ class PromptReviewService:
         """等待内存事件；超时后再读一次状态，避免刚好完成时误报超时。"""
         with self.service.db.transaction() as db:
             row = db.get(Entity, review_id)
-            if row is not None and row.status != 'reviewing':
+            if row is not None and row.status not in ('queued', 'reviewing'):
                 self._signal_review(review_id)
                 return self._review_result(row, base, wait_seconds, False)
         if event.wait(wait_seconds):
@@ -962,7 +1018,7 @@ class PromptReviewService:
         self._signal_review(review_id)
         with self.service.db.transaction() as db:
             row = db.get(Entity, review_id)
-        if row is not None and row.status != 'reviewing':
+        if row is not None and row.status not in ('queued', 'reviewing'):
             return self._review_result(row, base, wait_seconds, False)
         return {**base, 'wait_timed_out': True,
                 'reason': '审核仍在进行，请用 review_id 查询结果'}
@@ -978,7 +1034,7 @@ class PromptReviewService:
             return {'review_id': review_id, 'status': 'error', 'reason': '审核记录不存在'}
         base = {'review_id': review_id, 'prompt_id': row.data.get('prompt_id'),
                 'segment_id': row.data.get('segment_id')}
-        if row.status != 'reviewing':
+        if row.status not in ('queued', 'reviewing'):
             self._signal_review(review_id)
             return self._review_result(row, base, seconds, False)
         return self._wait_result(review_id, base, event, seconds)
@@ -1044,12 +1100,29 @@ class PromptReviewService:
                             'issues': list(data.get('review_issues') or []),
                             'remaining': max(0, REVIEW_LIMIT - count)}
             elif count >= REVIEW_LIMIT:
-                self.service.db.change(prompt, {
-                    **data, 'review_status': 'skipped', 'review_approved_hash': digest,
-                    'review_bypassed': 'limit', 'review_reason': '达到审核上限，直接生成',
-                    'review_updated_at': now_iso(), 'review_issues': []})
-                decision = {'kind': 'queued', 'review_status': 'skipped',
-                            'review_count': count, 'reason': '达到审核上限，直接生成'}
+                history, max_total = set(), 0
+                for row in self.service.db.list(db, 'drama_prompt_review'):
+                    if row.data.get('prompt_id') != prompt.id:
+                        continue
+                    history.update(row.data.get('covered_calls') or [])
+                    max_total = max(max_total, int(row.data.get('matrix_total')
+                                                   or row.data.get('total_calls') or 0))
+                if max_total > 1 and len(history) < max_total:
+                    reason = '达到审核上限，但仍有分段从未成功审核，不能放行'
+                    self.service.db.change(prompt, {
+                        **data, 'review_status': 'failed', 'review_approved_hash': '',
+                        'review_bypassed': '', 'review_reason': reason,
+                        'review_updated_at': now_iso()})
+                    decision = {'kind': 'failed', 'review_status': 'failed',
+                                'review_count': count, 'reason': reason,
+                                'issues': []}
+                else:
+                    self.service.db.change(prompt, {
+                        **data, 'review_status': 'skipped', 'review_approved_hash': digest,
+                        'review_bypassed': 'limit', 'review_reason': '达到审核上限，直接生成',
+                        'review_updated_at': now_iso(), 'review_issues': []})
+                    decision = {'kind': 'queued', 'review_status': 'skipped',
+                                'review_count': count, 'reason': '达到审核上限，直接生成'}
             elif not rules:
                 self.service.db.change(prompt, {
                     **data, 'review_status': 'passed', 'review_approved_hash': digest,
@@ -1062,17 +1135,21 @@ class PromptReviewService:
                 previous = self._previous_context(db, prompt.id, rules)
                 snapshot_with_context = {**snapshot, 'review_context': previous} \
                     if previous else snapshot
+                queued_ahead = len([row for row in
+                                    self.service.db.list(db, 'drama_prompt_review')
+                                    if row.status == 'queued'])
                 review = self.service.db.add(db, 'drama_prompt_review', {
                     'prompt_id': prompt.id, 'segment_id': segment.id,
                     'episode_id': episode.id, 'project_id': project.id,
-                    'status': 'reviewing', 'attempt': count + 1,
+                    'status': 'queued', 'attempt': count + 1,
+                    'queue_position': queued_ahead + 1,
                     'snapshot_hash': digest, 'snapshot': snapshot_with_context,
                     'stage': stage, 'rerun': bool(value.get('rerun')),
                     'review_only': review_only,
                     'created_at': now_iso(), 'started_at': None, 'finished_at': None,
                     'reason': '', 'issues': [], 'bypass': '', 'error': '',
                     'generation_job_id': '',
-                }, 'reviewing', parent=prompt.id)
+                }, 'queued', parent=prompt.id)
                 self.service.db.change(prompt, {
                     **data, 'review_status': 'reviewing', 'review_job_id': review.id,
                     'review_snapshot_hash': digest, 'review_count': count,
@@ -1087,7 +1164,8 @@ class PromptReviewService:
             if decision.get('enqueue'):
                 self.jobs.put(review_id)
             base = {**decision, 'prompt_id': prompt.id, 'prompt_version': prompt.version,
-                    'status': 'reviewing'}
+                    'status': 'reviewing' if wait else 'queued',
+                    'queued': not wait}
             if not wait or event is None:
                 return base
             return self._wait_result(review_id, base, event, wait_seconds)
@@ -1147,12 +1225,23 @@ class PromptReviewService:
             self._signal_review(review_id)
 
     def _run_inner(self, review_id, reviewer=None):
+        with self.service.db.transaction() as db:
+            review = db.get(Entity, review_id)
+            target = review.data.get('prompt_id') if review is not None else ''
+        with self._target_lock(target or review_id):
+            return self._run_inner_locked(review_id, reviewer)
+
+    def _run_inner_locked(self, review_id, reviewer=None):
         reviewer = reviewer or self.reviewer
         with self.service.db.transaction() as db:
             review = db.get(Entity, review_id)
             if review is None or review.kind != 'drama_prompt_review' \
-                    or review.status != 'reviewing':
+                    or review.status not in ('queued', 'reviewing'):
                 return
+            if review.status == 'queued':
+                self.service.db.change(review, {
+                    **review.data, 'status': 'reviewing', 'queue_position': 0,
+                    'started_at': now_iso()}, 'reviewing')
             prompt = db.get(Entity, review.data.get('prompt_id'))
             if prompt is None or prompt.data.get('review_snapshot_hash') != \
                     review.data.get('snapshot_hash'):
@@ -1184,9 +1273,13 @@ class PromptReviewService:
                 attempt += 1
                 try:
                     if attempt > 1 and hasattr(reviewer, 'retry'):
-                        result = reviewer.retry(snapshot)
+                        result = self._single_call(
+                            lambda: reviewer.retry(snapshot),
+                            group=review.data.get('project_id') or '')
                     else:
-                        result = reviewer.review(snapshot)
+                        result = self._single_call(
+                            lambda: reviewer.review(snapshot),
+                            group=review.data.get('project_id') or '')
                     if attempt > 1:
                         self.log.write({'time': now_iso(), 'event': 'review.retry_passed',
                                         'review_id': review.id, 'attempt': attempt,
@@ -1242,7 +1335,7 @@ class PromptReviewService:
         except Exception:
             return None, ReviewBypass('model_error', '审核模型调用失败，按通过处理')
 
-    def _log_call(self, review, index, value, attempt=1):
+    def _log_call(self, review, index, value, attempt=1, timing=None):
         """分段调用完成即写一行用量，避免整批结束前看不到进度。"""
         usage = value.get('usage') or {}
         invocation = value.get('invocation') or {}
@@ -1254,27 +1347,57 @@ class PromptReviewService:
             'segment_id': review.data.get('segment_id'),
             'attempt': review.data.get('attempt'), 'call_attempt': attempt,
             'call_id': 'call-%d' % index, 'segment_index': index,
+            'queue_ms': (timing or {}).get('queue_ms'),
+            'call_ms': (timing or {}).get('call_ms'),
             'model': invocation.get('model'), 'provider': invocation.get('provider'),
             **invocation, **usage,
         })
+
+    def _segment_indices(self, review, total):
+        """上一轮有接口失败且内容未变时，只补未成功审过的分段。"""
+        digest = review.data.get('snapshot_hash')
+        covered, partial = set(), False
+        with self.service.db.transaction() as db:
+            for row in self.service.db.list(db, 'drama_prompt_review'):
+                if row.id == review.id or row.data.get('prompt_id') != \
+                        review.data.get('prompt_id'):
+                    continue
+                if row.data.get('snapshot_hash') != digest:
+                    continue
+                if row.data.get('partial'):
+                    partial = True
+                covered.update(index for index in (row.data.get('covered_calls') or [])
+                               if isinstance(index, int))
+        if partial and covered and len(covered) < total:
+            return [index for index in range(1, total + 1) if index not in covered]
+        return list(range(1, total + 1))
 
     def _run_matrix(self, review, snapshot, matrix, reviewer=None):
         """按段派发：第一段先完成并预热缓存，其余段等待传播窗口后并发。"""
         reviewer = reviewer or self.reviewer
         total = max(len(item.get('matrix_segments') or []) for item in matrix)
+        indices = self._segment_indices(review, total)
+        group = review.data.get('project_id') or ''
+        first_index = indices[0]
         outcomes = {}
-        first, error = self._call_matrix(snapshot, 1, reviewer=reviewer)
+        first, error = self._matrix_call(
+            lambda: self._call_matrix(snapshot, first_index, reviewer=reviewer), group=group)
         if error is not None:
             if error.code == 'invalid_output':
-                self._log_bypass(review, 1, error, getattr(reviewer, 'last_raw', None), reviewer)
-                first, error = self._call_matrix(snapshot, 1, retry=True, reviewer=reviewer)
+                self._log_bypass(review, first_index, error,
+                                 getattr(reviewer, 'last_raw', None), reviewer)
+                first, error = self._matrix_call(
+                    lambda: self._call_matrix(snapshot, first_index, retry=True,
+                                              reviewer=reviewer), group=group)
             if error is not None:
-                self._log_bypass(review, 1, error, getattr(reviewer, 'last_raw', None), reviewer)
+                self._log_bypass(review, first_index, error,
+                                 getattr(reviewer, 'last_raw', None), reviewer)
                 return ({'issues': [], 'reasons': [error.reason], 'bypass': error.code,
-                         'usage_list': []}, 1)
-        outcomes[1] = (first, None)
-        self._log_call(review, 1, first)
-        if total > 1:
+                         'usage_list': [], 'matrix_total': total,
+                         'total_calls': len(indices)}, 1)
+        outcomes[first_index] = (first, None)
+        self._log_call(review, first_index, first)
+        if len(indices) > 1:
             usage = first.get('usage') or {}
             wait_seconds = min(max(
                 CACHE_WARMUP_MIN_SECONDS,
@@ -1282,20 +1405,36 @@ class PromptReviewService:
                 CACHE_WARMUP_MAX_SECONDS)
             self.log.write({
                 'time': now_iso(), 'event': 'review.matrix',
-                'review_id': review.id, 'calls': total, 'wait_seconds': wait_seconds,
+                'review_id': review.id, 'calls': len(indices), 'wait_seconds': wait_seconds,
                 'prefix_hash': (first.get('invocation') or {}).get('prefix_hash')})
             time.sleep(wait_seconds)
-            with ThreadPoolExecutor(max_workers=max(1, total - 1)) as pool:
-                futures = {index: pool.submit(self._call_matrix, snapshot, index,
-                                              False, reviewer)
-                           for index in range(2, total + 1)}
-                for index, future in futures.items():
-                    outcomes[index] = future.result()
-                    value, error = outcomes[index]
-                    if value is not None:
-                        self._log_call(review, index, value)
+            rest = indices[1:]
+            calls = [lambda index=index: self._call_matrix(
+                snapshot, index, False, reviewer) for index in rest]
+            if self.scheduler is not None:
+                results = self.scheduler.run(calls, group=group)
+                for index, (wrapped, failed, ticket) in zip(rest, results):
+                    if failed is not None:
+                        outcomes[index] = (
+                            None, ReviewBypass('model_error', '审核模型调用失败'))
+                        continue
+                    outcomes[index] = wrapped
+                    if wrapped and wrapped[0] is not None:
+                        self._log_call(review, index, wrapped[0],
+                                       timing={'queue_ms': ticket.queue_ms,
+                                               'call_ms': ticket.call_ms})
+            else:
+                with ThreadPoolExecutor(max_workers=max(1, len(rest))) as pool:
+                    futures = {index: pool.submit(self._call_matrix, snapshot, index,
+                                                  False, reviewer)
+                               for index in rest}
+                    for index, future in futures.items():
+                        outcomes[index] = future.result()
+                        value, error = outcomes[index]
+                        if value is not None:
+                            self._log_call(review, index, value)
         entries, issues, reasons, failed = [], [], [], []
-        for index in range(1, total + 1):
+        for index in indices:
             value, error = outcomes.get(index, (None, None))
             if error is not None or value is None:
                 failed.append(index)
@@ -1315,12 +1454,35 @@ class PromptReviewService:
             reasons.extend(value.get('reasons') or [])
         if not entries:
             return ({'issues': [], 'reasons': ['审核模型调用失败，按通过处理'],
-                     'bypass': 'model_error', 'usage_list': []}, 1)
+                     'bypass': 'model_error', 'usage_list': [],
+                     'matrix_total': total, 'total_calls': len(indices)}, 1)
+        if failed and len(failed) / max(1, len(indices)) > 0.3:
+            return ({'issues': [], 'reasons': [
+                '审核模型部分调用失败超过 30%，本轮未产出完整结论，不计审核次数'],
+                'bypass': 'partial_api_failure', 'usage_list': entries,
+                'failed_calls': failed, 'total_calls': len(indices),
+                'matrix_total': total}, 1)
         result = {'issues': issues, 'reasons': reasons, 'bypass': '',
-                  'usage': self._merge_usage(entries), 'usage_list': entries}
+                  'usage': self._merge_usage(entries), 'usage_list': entries,
+                  'total_calls': len(indices), 'matrix_total': total}
         if failed:
-            result['failed_calls'] = failed
+            result.update({'failed_calls': failed, 'partial': True})
         return result, 1
+
+    def _matrix_call(self, fn, group=None):
+        """单次矩阵调用经全局调度器；没有调度器时直接执行，兼容旧测试。"""
+        if self.scheduler is None:
+            return fn()
+        value, error, _ = self.scheduler.run([fn], group=group)[0]
+        if error is not None:
+            return None, ReviewBypass('model_error', '审核模型调用失败')
+        return value
+
+    def _single_call(self, fn, group=None):
+        if self.scheduler is None:
+            return fn()
+        return self.scheduler.run_one(fn, group=group)
+
 
     def _complete(self, review_id, result):
         enqueue = False
@@ -1349,13 +1511,34 @@ class PromptReviewService:
                 reasons = [review_issue_text(item) for item in issues]
             # 审核模型只给问题项；PASS/FAIL 由程序按等级和数量判定。
             passed = bool(result.get('passed')) if bypass else review_passed(issues)
+            count = int(prompt.data.get('review_count') or 0)
+            partial = bool(result.get('partial'))
+            failed_calls = list(result.get('failed_calls') or [])
+            total_calls = int(result.get('total_calls') or 1)
+            matrix_total = int(result.get('matrix_total') or total_calls)
+            covered = [index for index in range(1, matrix_total + 1)
+                       if index not in failed_calls and index in (
+                           result.get('covered_calls')
+                           or [item.get('segment_index') for item in (result.get('usage_list') or [])])]
+            if partial:
+                history = set()
+                for row in self.service.db.list(db, 'drama_prompt_review'):
+                    if row.id == review.id or row.data.get('prompt_id') != prompt.id:
+                        continue
+                    history.update(row.data.get('covered_calls') or [])
+                all_covered = history | set(covered)
+                covered = sorted(all_covered)
+                # 提示词允许两次有效审核；第二次是最后一轮，未被覆盖的分段不能靠部分通过放行。
+                if count + 1 >= REVIEW_LIMIT and matrix_total > 1 \
+                        and len(all_covered) < matrix_total:
+                    passed = False
+                    reasons.append('最后一轮仍有分段未成功审核，不能按部分通过放行')
             if passed and not bypass:
                 reason_text = '审核通过'
             elif reasons:
                 reason_text = '；'.join(reasons)
             else:
                 reason_text = '审核通过' if passed else '审核不通过'
-            count = int(prompt.data.get('review_count') or 0)
             if not bypass:
                 count = min(REVIEW_LIMIT, count + 1)
             usage = result.get('usage') or {}
@@ -1363,6 +1546,9 @@ class PromptReviewService:
                 **review.data, 'status': 'passed' if passed else 'failed',
                 'reason': reason_text, 'issues': issues, 'bypass': bypass,
                 'usage': usage, 'finished_at': now_iso(),
+                'partial': partial, 'failed_calls': failed_calls,
+                'total_calls': total_calls, 'matrix_total': matrix_total,
+                'covered_calls': covered,
             }
             self.service.db.change(review, review_data, review_data['status'])
             usage_list = result.get('usage_list') or []
@@ -1387,6 +1573,9 @@ class PromptReviewService:
                 **prompt.data, 'review_status': 'passed' if passed else 'failed',
                 'review_count': count, 'review_reason': reason_text,
                 'review_issues': issues, 'review_bypassed': bypass,
+                'review_partial': partial,
+                'review_failed_calls': failed_calls,
+                'review_covered_calls': covered,
                 'review_updated_at': now_iso(),
                 'review_approved_hash': review.data.get('snapshot_hash') if passed else '',
                 'review_generation_error': '',

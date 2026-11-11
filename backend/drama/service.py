@@ -31,6 +31,10 @@ GEN_MODE_LABELS = {'text_to_image': '文生图', 'image_to_image': '图生图',
 REQUEST_SOUND_CATEGORIES = ('角色声音', '配音')
 KNOWLEDGE_TIMINGS = ('创作前必读', '执行前必读', '按需参考', '交付前检查')
 RULE_TYPES = ('skill', '其他规则')
+# Skill 状态只在清单读取时使用；行状态仍由实体 status 表示（active/deleted）。
+SKILL_STATUSES = ('draft', 'enabled', 'disabled')
+KNOWLEDGE_LINES = ('rule', 'suggestion', 'both')
+SKILL_SNAPSHOT_KIND = 'drama_skill_snapshot'
 SKILL_ID_PATTERN = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
 SKILL_MAIN_FILE = 'SKILL.md'
 SKILL_FILE_SUFFIXES = ('.md', '.txt')
@@ -210,7 +214,8 @@ def knowledge_version(data, reason='save'):
             'priority': data.get('priority', 2),
             'revision': data.get('revision', 1)}
     for key in ('type', 'source_refs', 'segments', 'scope_mode', 'categories',
-                'legacy_scope', 'migration_issues'):
+                'legacy_scope', 'migration_issues', 'line', 'keywords', 'stage_scope',
+                'skill_status', 'parent_skill_id', 'skill_group_id'):
         if key in data:
             item[key] = data.get(key)
     if 'files' in data:
@@ -255,6 +260,57 @@ def _skill_files(value):
         seen.add(name)
         result.append({'name': name, 'content': content})
     return result
+
+
+def _rule_segments(value):
+    result = []
+    for item in value or []:
+        if not isinstance(item, dict):
+            continue
+        label = str(item.get('label') or '').strip()[:12]
+        ids = [str(skill_id).strip() for skill_id in item.get('skill_ids') or []
+               if str(skill_id or '').strip()]
+        if label:
+            result.append({'label': label, 'skill_ids': ids})
+    return result
+
+
+def _keywords(value):
+    result = []
+    for item in value or []:
+        key = str(item or '').strip()
+        if key and key not in result:
+            result.append(key[:60])
+    return result
+
+
+def _stage_scope(value):
+    result = []
+    for item in value or []:
+        key = str(item or '').strip()
+        if key in ('写剧本', '导演设计', '转分镜', '写提示词') and key not in result:
+            result.append(key)
+    return result
+
+
+def _skill_status(value, default='enabled'):
+    key = str(value or '').strip()
+    if not key:
+        return default
+    if key not in SKILL_STATUSES:
+        raise DramaError('INVALID_ARGUMENT', 'Skill 状态只能是 draft、enabled 或 disabled',
+                         field='skill_status', allowed_values=list(SKILL_STATUSES))
+    return key
+
+
+def _line(value, default):
+    key = str(value or '').strip()
+    if not key:
+        return default
+    if key not in KNOWLEDGE_LINES:
+        raise DramaError('INVALID_ARGUMENT', '审核线只能是 rule、suggestion 或 both',
+                         field='line', allowed_values=list(KNOWLEDGE_LINES))
+    return key
 
 
 def _text(value, field, required=False):
@@ -2516,6 +2572,68 @@ class DramaService:
             items.append(item)
         return items
 
+    def _skill_row(self, db, skill_id):
+        name = str(skill_id or '').strip()
+        if not name:
+            return None
+        return next((row for row in alive(self.db.list(db, 'drama_knowledge_item'))
+                     if row.data.get('type') == 'skill'
+                     and ((row.data.get('skill_id') or row.id) == name or row.id == name)),
+                    None)
+
+    def _skill_parent(self, db, parent_skill_id, current_id=None):
+        if not parent_skill_id:
+            return None
+        parent = self._skill_row(db, parent_skill_id)
+        if parent is None:
+            raise DramaError('NOT_FOUND', '父级 Skill 不存在：%s' % parent_skill_id,
+                             field='parent_skill_id')
+        if current_id and parent.id == current_id:
+            raise DramaError('INVALID_ARGUMENT', 'Skill 不能以自身为父级',
+                             field='parent_skill_id')
+        if parent.data.get('parent_skill_id'):
+            raise DramaError('INVALID_ARGUMENT', 'Skill 只支持主 Skill 加一层子 Skill',
+                             field='parent_skill_id')
+        return parent
+
+    def _skill_children(self, db, skill_id):
+        return [row for row in alive(self.db.list(db, 'drama_knowledge_item'))
+                if row.data.get('type') == 'skill'
+                and row.data.get('parent_skill_id') == skill_id]
+
+    def _skill_group_rows(self, db, group_id):
+        return [row for row in alive(self.db.list(db, 'drama_knowledge_item'))
+                if row.data.get('type') == 'skill'
+                and (row.data.get('skill_group_id') or row.data.get('skill_id') or row.id)
+                == group_id]
+
+    def _bump_skill_group(self, db, root_row):
+        """根 Skill 组合迭代 +1，所有成员同步并写组合快照。"""
+        group_id = (root_row.data.get('skill_group_id')
+                    or root_row.data.get('skill_id') or root_row.id)
+        iteration = int(root_row.data.get('group_iteration') or 1) + 1
+        rows = self._skill_group_rows(db, group_id)
+        if root_row not in rows:
+            rows.append(root_row)
+        for row in rows:
+            self.db.change(row, {**row.data, 'skill_group_id': group_id,
+                                 'group_iteration': iteration,
+                                 'group_updated_at': now_iso()}, row.status)
+        self.db.add(db, SKILL_SNAPSHOT_KIND, {
+            'group_id': group_id, 'group_iteration': iteration,
+            'items': [{'skill_id': row.data.get('skill_id') or row.id,
+                       'revision': row.data.get('revision') or 1}
+                      for row in rows],
+            'created_at': now_iso(),
+        }, parent=root_row.id, status='active')
+        return iteration
+
+    def _skill_snapshots(self, db, group_id):
+        rows = [row for row in self.db.list(db, SKILL_SNAPSHOT_KIND)
+                if row.status != 'deleted' and row.data.get('group_id') == group_id]
+        rows.sort(key=lambda row: int(row.data.get('group_iteration') or 0))
+        return [dump(row) for row in rows]
+
     def create_knowledge(self, db, payload):
         kind = payload.get('kind') or 'rule'
         if kind not in ('rule', 'reference'):
@@ -2553,16 +2671,43 @@ class DramaService:
             if rule_type not in RULE_TYPES:
                 raise DramaError('INVALID_ARGUMENT', '规则类型只能是 skill 或其他规则')
             data['type'] = rule_type
+            data['line'] = _line(payload.get('line'),
+                                 'both' if rule_type == 'skill' else 'rule')
+            if 'segments' in payload:
+                data['segments'] = _rule_segments(payload.get('segments'))
             if rule_type == 'skill':
                 skill_id = str(payload.get('skill_id') or knowledge_id).strip()
                 self._check_skill_id(db, skill_id)
                 data['skill_id'] = skill_id
                 files = payload.get('files')
                 data['files'] = _skill_files([] if files is None else files)
+                parent = self._skill_parent(db, payload.get('parent_skill_id'))
+                data['parent_skill_id'] = (parent.data.get('skill_id') or parent.id
+                                           if parent is not None else '')
+                data['skill_group_id'] = ((parent.data.get('skill_group_id')
+                                           or parent.data.get('skill_id') or parent.id)
+                                          if parent is not None else skill_id)
+                data['group_iteration'] = (parent.data.get('group_iteration') or 1
+                                           if parent is not None else 1)
+                data['skill_status'] = _skill_status(payload.get('skill_status'))
+                data['keywords'] = _keywords(payload.get('keywords'))
+                data['stage_scope'] = _stage_scope(payload.get('stage_scope'))
             else:
                 data.pop('files', None)
         row = self.db.add(db, 'drama_knowledge_item', data,
                           status=payload.get('status') or 'active', id=knowledge_id)
+        if kind == 'rule' and data.get('type') == 'skill':
+            parent = self._skill_parent(db, data.get('parent_skill_id'))
+            if parent is not None:
+                self._bump_skill_group(db, parent)
+            else:
+                self.db.add(db, SKILL_SNAPSHOT_KIND, {
+                    'group_id': data.get('skill_group_id'), 'group_iteration': 1,
+                    'items': [{'skill_id': data.get('skill_id'), 'revision': 1}],
+                    'created_at': now_iso(),
+                }, parent=row.id, status='active')
+                self.db.change(row, {**row.data, 'group_iteration': 1,
+                                     'group_updated_at': now_iso()}, row.status)
         if kind == 'rule' and data.get('type') != 'skill':
             self._sync_rule_bindings(db, row.id, data.get('scope') or [], data.get('scope_mode'))
         elif kind != 'rule' and payload.get('project_id'):
@@ -2631,10 +2776,35 @@ class DramaService:
             else:
                 data.pop('skill_id', None)
                 data.pop('files', None)
+                data['line'] = 'rule'
+                for key in ('skill_status', 'keywords', 'stage_scope',
+                            'parent_skill_id', 'skill_group_id', 'group_iteration'):
+                    data.pop(key, None)
         if 'skill_id' in payload and data.get('type') == 'skill':
             skill_id = str(payload.get('skill_id') or '').strip() or str(data.get('skill_id') or row.id)
             self._check_skill_id(db, skill_id, row.id)
             data['skill_id'] = skill_id
+        if row.data.get('kind') == 'rule':
+            default_line = 'both' if data.get('type') == 'skill' else 'rule'
+            if 'line' in payload:
+                data['line'] = _line(payload.get('line'), default_line)
+            if 'segments' in payload:
+                data['segments'] = _rule_segments(payload.get('segments'))
+            if data.get('type') == 'skill':
+                if 'skill_status' in payload:
+                    data['skill_status'] = _skill_status(payload.get('skill_status'),
+                                                         data.get('skill_status') or 'enabled')
+                if 'keywords' in payload:
+                    data['keywords'] = _keywords(payload.get('keywords'))
+                if 'stage_scope' in payload:
+                    data['stage_scope'] = _stage_scope(payload.get('stage_scope'))
+                if 'parent_skill_id' in payload:
+                    new_parent = str(payload.get('parent_skill_id') or '').strip()
+                    old_parent = str(row.data.get('parent_skill_id') or '').strip()
+                    if new_parent != old_parent:
+                        raise DramaError('INVALID_ARGUMENT',
+                                         '父级只能在新建 Skill 时指定，避免形成三层结构',
+                                         field='parent_skill_id')
         if 'files' in payload:
             if data.get('type') != 'skill':
                 raise DramaError('INVALID_ARGUMENT', '只有 skill 类型可以维护附属文件', field='files')
@@ -2647,14 +2817,18 @@ class DramaService:
         if not (payload.get('operation') or 'body' in payload or 'title' in payload
                 or any(key in payload for key in
                        ('scope', 'scope_mode', 'categories', 'tasks', 'timing', 'read',
-                        'priority', 'type', 'skill_id', 'files'))):
+                        'priority', 'type', 'skill_id', 'files', 'line', 'skill_status',
+                        'keywords', 'stage_scope', 'parent_skill_id', 'segments'))):
             raise DramaError('INVALID_ARGUMENT', '没有要修改的内容')
         data['revision'] = data.get('revision', 1) + 1
-        if payload.get('save'):
+        if payload.get('save') or data.get('type') == 'skill':
             versions, number = knowledge_version(data, 'save')
             data['versions'] = versions
             data['version_no'] = number
         self.db.change(row, data, status=payload.get('status'))
+        if data.get('kind') == 'rule' and data.get('type') == 'skill':
+            parent = self._skill_parent(db, data.get('parent_skill_id'))
+            self._bump_skill_group(db, parent or row)
         if data.get('kind') == 'rule' and data.get('type') != 'skill':
             self._sync_rule_bindings(db, row.id, data.get('scope') or [], data.get('scope_mode'))
         result = dump(row)
@@ -2702,7 +2876,8 @@ class DramaService:
         data = {**row.data}
         for key in ('title', 'body', 'type', 'source_refs', 'scope', 'tasks',
                     'timing', 'read', 'priority', 'files', 'scope_mode', 'categories',
-                    'legacy_scope', 'migration_issues'):
+                    'legacy_scope', 'migration_issues', 'line', 'keywords', 'stage_scope',
+                    'skill_status', 'parent_skill_id', 'skill_group_id'):
             if key not in target:
                 continue
             if key == 'files':

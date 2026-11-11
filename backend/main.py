@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
+from anyio import to_thread
 from sqlalchemy import String, and_, cast, or_, select
 from .config import ROOT, load, project_path
 from .database import Entity, VideoGroup, dump, uid
@@ -39,7 +40,9 @@ from .drama.queue import DramaQueue, create_router as drama_queue_router
 from .drama.reference import ReferenceWorker, create_router as drama_reference_router
 from .drama.review import PromptReviewService
 from .drama.stage_review import StageReviewService, create_router as drama_stage_review_router
+from .drama.review_scheduler import ReviewCallScheduler, ReviewTargetLocks
 from .drama.issues import IssueService, create_router as drama_issue_router
+from .drama.suggestions import SuggestionService, create_router as drama_suggestion_router
 from .drama.sound import create_router as drama_sound_router
 from .drama import rules as drama_rules
 from .drama.export import create_router as drama_export_router
@@ -63,9 +66,27 @@ def create_app(config=None, background=True):
     comfy_queue.arbiter = arbiter
     drama_queue.arbiter = arbiter
     drama_reference = ReferenceWorker(service)
-    prompt_review = PromptReviewService(service, drama_queue)
+    llm_config = (config.get('models', {}) or {}).get('llm', {}) or {}
+    try:
+        review_limit = int(llm_config.get('review_ai_concurrency', 50))
+    except (TypeError, ValueError):
+        review_limit = 50
+    try:
+        review_limit_max = int(llm_config.get('review_ai_concurrency_max', 100))
+    except (TypeError, ValueError):
+        review_limit_max = 100
+    review_limit = max(1, min(review_limit, max(1, review_limit_max)))
+    review_scheduler = ReviewCallScheduler(
+        concurrency=review_limit,
+        overshoot=llm_config.get('review_ai_overshoot_max', 10))
+    review_target_locks = ReviewTargetLocks()
+    prompt_review = PromptReviewService(service, drama_queue, scheduler=review_scheduler,
+                                        target_locks=review_target_locks)
     issues = IssueService(service)
-    stage_reviews = StageReviewService(service, issues=issues)
+    suggestions = SuggestionService(service)
+    stage_reviews = StageReviewService(service, issues=issues, suggestions=suggestions,
+                                       scheduler=review_scheduler,
+                                       target_locks=review_target_locks)
     llm_services = LLMServices(service)
     service.llm = llm_services
     drama_queue.llm = llm_services
@@ -80,6 +101,11 @@ def create_app(config=None, background=True):
 
     @asynccontextmanager
     async def lifespan(app):
+        try:
+            interface_threads = int((config.get('app', {}) or {}).get('interface_threads', 200))
+        except (TypeError, ValueError):
+            interface_threads = 200
+        to_thread.current_default_thread_limiter().total_tokens = max(40, interface_threads)
         service.initialize()
         with service.db.transaction() as db:
             llm_services.migrate_legacy(db)
@@ -175,6 +201,7 @@ def create_app(config=None, background=True):
             await asyncio.to_thread(drama_reference.shutdown)
             await asyncio.to_thread(stage_reviews.shutdown)
             await asyncio.to_thread(prompt_review.shutdown)
+            await asyncio.to_thread(review_scheduler.shutdown, False)
             await asyncio.to_thread(planning.shutdown)
             await asyncio.to_thread(live_inputs.shutdown)
             if task:
@@ -197,7 +224,9 @@ def create_app(config=None, background=True):
     app.state.drama_queue = drama_queue
     app.state.prompt_review = prompt_review
     app.state.stage_reviews = stage_reviews
+    app.state.review_scheduler = review_scheduler
     app.state.issues = issues
+    app.state.suggestions = suggestions
     app.state.drama_reference = drama_reference
     app.include_router(comfy_router(comfy_queue))
     app.include_router(drama_router(service))
@@ -207,11 +236,13 @@ def create_app(config=None, background=True):
     app.include_router(drama_export_router(service))
     app.include_router(drama_stage_review_router(service, stage_reviews))
     app.include_router(drama_issue_router(service, issues))
+    app.include_router(drama_suggestion_router(service, suggestions))
     app.include_router(drama_sound_router(service))
     app.include_router(drama_edit_router(service))
     app.include_router(drama_edit_export_router(service))
     app.include_router(drama_mcp_router(service, drama_queue, drama_reference, prompt_review,
                                         stage_reviews, issues,
+                                        suggestions=suggestions,
                                         diagnostics=lambda: getattr(app.state, 'diagnostics', None)))
     from .mcp_api import create_mcp_router
     app.include_router(create_mcp_router(service, planning, comfy_queue))
@@ -1315,6 +1346,11 @@ def create_app(config=None, background=True):
             return
         except (ValueError,TypeError):
             await ws.close(code=1008)
+
+    @app.get('/api/drama/review-scheduler')
+    def review_scheduler_state():
+        """只读返回全局审核并发与排队快照，不查数据库。"""
+        return {'ok': True, 'data': review_scheduler.snapshot()}
 
     static = ROOT / 'frontend-admin' / 'dist'
     if static.exists():

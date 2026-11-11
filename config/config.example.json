@@ -1,5 +1,5 @@
 {
-  "app": {"host": "127.0.0.1", "port": 8765, "timezone": "Asia/Shanghai", "mode": "development", "allow_unready_assets": false},
+  "app": {"host": "127.0.0.1", "port": 8765, "timezone": "Asia/Shanghai", "mode": "development", "allow_unready_assets": false, "interface_threads": 200},
   "database": {
     "driver": "mysql+pymysql", "host": "127.0.0.1", "port": 3306,
     "database": "woai_live", "username_env": "WOAI_DB_USER", "password_env": "WOAI_DB_PASSWORD",
@@ -35,7 +35,7 @@
     "playback_no_progress_seconds": 2, "playback_queue_wait_seconds": 600
   },
   "models": {
-    "llm": {"provider": "deepseek", "base_url": "https://api.deepseek.com", "model": "", "api_key_env": "WOAI_LLM_API_KEY", "thinking": false, "input_budget_bytes": 500000, "planning_timeout_seconds": 120, "planning_tools_enabled": true, "max_output_tokens": 1024, "review_max_tokens": 100000, "review_wait_seconds": 300, "review_concurrency": 10, "max_segments": 8, "max_reply_chars": 800},
+    "llm": {"provider": "deepseek", "base_url": "https://api.deepseek.com", "model": "", "api_key_env": "WOAI_LLM_API_KEY", "thinking": false, "input_budget_bytes": 500000, "planning_timeout_seconds": 120, "planning_tools_enabled": true, "max_output_tokens": 1024, "review_max_tokens": 100000, "review_wait_seconds": 300, "review_concurrency": 10, "prompt_review_workers": 10, "stage_review_workers": 8, "review_ai_concurrency": 50, "review_ai_concurrency_max": 100, "review_ai_overshoot_max": 10, "review_retry_attempts": 13, "review_retry_interval_seconds": 10, "review_retry_window_seconds": 120, "max_segments": 8, "max_reply_chars": 800},
     "tts": {"provider": "qwen3_tts", "endpoint": "http://127.0.0.1:8771", "model_path": "./models/Qwen3-TTS-12Hz-1.7B-CustomVoice", "voice": "", "device": "cuda:0"},
     "lip_sync": {"provider": "musetalk", "endpoint": "http://127.0.0.1:8770", "model_path": "./models/MuseTalk-1.5", "device": "cuda:0", "fps": 25, "batch_size": 4}
   },

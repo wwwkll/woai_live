@@ -1127,6 +1127,7 @@ def test_v12_source_review_and_sound_routes(client):
          {'project_id': project['id'], 'episode_id': episode['id'],
           'stage': '写剧本', 'document_id': source['id']})
     ok(client, 'GET', '/stage-reviews', params={'episode_id': episode['id']})
+    ok(client, 'GET', '/review-scheduler')
     call(client, 'GET', '/stage-reviews/missing')
 
     plan = ok(client, 'GET', '/episodes/%s/sound-plan' % episode['id'])
@@ -1192,6 +1193,28 @@ def test_issue_routes(client):
     decided = ok(client, 'POST', '/issues/%s/merge-decision' % first['code'],
                  {'into': second['code'], 'approved': True, 'reason': '确为同一处'})
     assert decided['status'] == 'merged'
+
+
+def test_suggestion_routes(client):
+    """审核建议库 REST 与 MCP 路由在本文件登记覆盖。"""
+    project, episode, _, _, _ = base(client)
+    with client.service.db.transaction() as db:
+        created = client.app.state.suggestions.create(db, {
+            'project_id': project['id'], 'episode_id': episode['id'],
+            'stage': '导演设计', 'severity': 'P2',
+            'observation': '转身前可以留半拍'})
+    rows = ok(client, 'GET', '/suggestions',
+              params={'project_id': project['id'], 'stage': '导演设计'})
+    assert rows[0]['code'] == created['code']
+    assert ok(client, 'GET', '/suggestions/%s' % created['code'])['status'] == '待响应'
+    assert ok(client, 'POST', '/suggestions/%s/respond' % created['code'],
+              {'decision': 'adopt', 'note': '可试'})['status'] == '已采纳待修改'
+    assert ok(client, 'POST', '/suggestions/%s/confirm' % created['code'],
+              {'result': 'confirmed', 'note': '已核对'})['status'] == '已确认'
+    response = client.post('/api/drama-mcp/suggestion', json={
+        'action': 'query', 'project_id': project['id'], 'stage': '导演设计'})
+    match_route(client, '/api/drama-mcp/suggestion', 'POST')
+    assert response.status_code == 200 and response.json()['ok']
 
 
 def test_every_drama_route_is_exercised(client):
