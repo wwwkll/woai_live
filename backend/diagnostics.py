@@ -13,7 +13,8 @@ ALLOWED = {'event_id','event_seq','time_utc','monotonic_ns','level','service','i
            'attempt','duration_ms','error_code','count','simulation','stage','chunk_index','status',
            'player_state','played_pts','end_pts','ack_age_ms',
            'tool','action','started_at','finished_at','response_bytes','save_result','review_result',
-           'review_id','wait_ms'}
+           'review_id','wait_ms','queue_wait_ms','params_hash',
+           'project_id','episode_id','prompt_id','document_id','knowledge_id'}
 
 
 class Diagnostics:

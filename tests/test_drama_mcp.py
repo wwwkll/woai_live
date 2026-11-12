@@ -1447,3 +1447,90 @@ def test_mcp_review_wait_logged_only_when_wait_happens(tmp_path):
     assert waited['wait_ms'] >= 10 and waited['review_result'] == 'passed'
     assert plain['save_result'] == 'ok' and 'wait_ms' not in plain
 
+
+def test_mcp_log_params_hash_and_scope(tmp_path):
+    """同参数同指纹且凭证不影响指纹；完成记录带排队时间、关联标识和阶段。"""
+    from backend.diagnostics import Diagnostics
+    from backend.drama import mcp_api
+
+    diagnostics = Diagnostics(tmp_path / 'logs', {
+        'queue_capacity': 100, 'rotate_mb': 1, 'file_total_limit_mb': 2,
+        'spool_limit_mb': 1, 'file_retention_days': 1})
+
+    def echo(payload):
+        return {'ok': True, 'data': {}}
+
+    try:
+        mcp_api._call(diagnostics, 'query_drama',
+                      {'action': 'detail', 'resource': 'project', 'project_id': 'P1'},
+                      echo, 7)
+        mcp_api._call(diagnostics, 'query_drama',
+                      {'action': 'detail', 'resource': 'project', 'project_id': 'P1'},
+                      echo, None)
+        mcp_api._call(diagnostics, 'query_drama',
+                      {'action': 'detail', 'resource': 'project', 'project_id': 'P2'},
+                      echo, None)
+        mcp_api._call(diagnostics, 'query_drama',
+                      {'action': 'detail', 'resource': 'project', 'project_id': 'P1',
+                       'rules_token': 'rt_aaa'},
+                      echo, None)
+        mcp_api._call(diagnostics, 'write_drama',
+                      {'action': 'create_prompts', 'segment_id': 'S1',
+                       'rules_token': 'rt_aaa'}, echo, 0)
+        mcp_api._call(diagnostics, 'suggestion',
+                      {'action': 'query', 'stage': '写剧本', 'project_id': 'P1'}, echo, None)
+    finally:
+        diagnostics.close()
+    rows = [json.loads(line) for line in
+            (tmp_path / 'logs' / 'control.jsonl').read_text(encoding='utf-8').splitlines()]
+    finished = [item for item in rows if item['event_type'] == 'drama_mcp.call_finished']
+    started = [item for item in rows if item['event_type'] == 'drama_mcp.call_started']
+
+    same_hash = finished[0]['params_hash']
+    assert same_hash == finished[1]['params_hash']
+    assert finished[3]['params_hash'] == same_hash  # 凭证不同不影响指纹
+    assert finished[1]['params_hash'] != finished[2]['params_hash']  # P2 与 P1 参数不同
+    assert finished[2]['params_hash'] != same_hash
+    assert started[0]['params_hash'] == same_hash
+
+    queued = finished[0]
+    assert queued['queue_wait_ms'] == 7 and queued['project_id'] == 'P1'
+    assert 'queue_wait_ms' not in finished[1]  # 无排队头不虚记
+
+    prompts = finished[4]
+    assert prompts['stage'] == '写提示词' and prompts['segment_id'] == 'S1'
+    assert prompts['queue_wait_ms'] == 0  # 出队即执行也如实记录
+    suggestion = finished[5]
+    assert suggestion['stage'] == '写剧本' and suggestion['project_id'] == 'P1'
+    assert json.dumps(rows, ensure_ascii=False).count('rt_aaa') == 0  # 凭证不入日志
+
+
+def test_mcp_routes_log_queue_wait_from_header(client, tmp_path):
+    """路由从内部请求头读取桥内排队时间并写入完成记录。"""
+    response = client.post('/api/drama-mcp/query', json={'action': 'list', 'resource': 'project'},
+                           headers={'x-mcp-queue-wait-ms': '123'})
+    assert response.status_code == 200, response.text
+    response = client.post('/api/drama-mcp/query', json={'action': 'list', 'resource': 'project'},
+                           headers={'x-mcp-queue-wait-ms': 'bad'})
+    assert response.status_code == 200, response.text
+
+    def finished_rows():
+        log = tmp_path / 'logs' / 'control.jsonl'
+        if not log.exists():
+            return []
+        rows = []
+        for line in log.read_text(encoding='utf-8').splitlines():
+            try:
+                item = json.loads(line)
+            except ValueError:
+                continue
+            if item.get('event_type') == 'drama_mcp.call_finished' \
+                    and item.get('tool') == 'query_drama':
+                rows.append(item)
+        return rows
+
+    rows = eventually(lambda: [item for item in finished_rows() if 'queue_wait_ms' in item] or None)
+    assert rows[0]['queue_wait_ms'] == 123
+    others = [item for item in finished_rows() if 'queue_wait_ms' not in item]
+    assert len(others) >= 1  # 非法头留空，不写入
+

@@ -17,6 +17,17 @@
 
 依据：[v1.1 MCP 接口规划](../../../版本/v1.1/技术方案/MCP接口规划.md)。
 
+## 2026-11-12 增量（监控补齐：参数指纹、排队时间与关联标识）
+
+对应[MCP调用监控补齐需求](../../../版本/v1.5/需求说明/MCP调用监控补齐/业务需求/MCP调用监控补齐需求.md)及[技术方案](../../../版本/v1.5/需求说明/MCP调用监控补齐/技术方案/MCP调用监控补齐方案.md)。只加观测，不改业务行为与工具 schema。
+
+- 参数指纹：`_params_hash` 对请求参数按键排序后取 SHA-256 前 16 位，剔除 `rules_token`、`rule_tokens`、`token`、`idempotency_key` 及任意 `*_token` 键，使重试与重新读技能不会伪装成不同操作；序列化失败返回空。开始与完成事件都写 `params_hash`。
+- 关联标识：`_scope_fields` 从顶层与嵌套载荷读取 `project_id`、`episode_id`、`segment_id`、`prompt_id`、`document_id`、`knowledge_id`，有哪个记哪个，不做数据库反查。
+- 阶段归属：`_stage_of` 按动作映射表记“转分镜/写提示词/声音设计”；文档类动作按参数类型经 `DOC_TYPE_ALIASES` 与 `STAGE_BY_DOCUMENT` 转“写剧本/导演设计/转分镜”；技能与建议动作直接用参数里的 `stage`；无法判断留空。
+- 桥内排队时间：四个路由改为读取内部请求头 `x-mcp-queue-wait-ms`（由 stdio 桥传入），`_call` 接受可选 `queue_wait_ms`，完成事件写 `queue_wait_ms`（含 0）；头缺失或非法时不写该字段。
+
+验证：`tests/test_drama_mcp.py` 新增指纹稳定性（凭证不同指纹不变、参数不同指纹不同）、排队头读取与非法头留空、开始/完成均带关联标识与阶段、凭证不入日志的用例。
+
 ## 2026-11-11 增量（审核排队状态）
 
 提示词审核提交后先返回 `status=queued` 和 `queue_position`，不再把尚未开始的审核显示成“审核中”；批量审核的未开始项计入 `queued`，批量等待同时覆盖排队中和审核中的项。阶段审核摘要同样带 `queued` 和 `queue_position`。矩阵部分通过时，审核结果额外返回 `partial`、`failed_calls`、`covered_calls` 和 `total_calls`，调用方可区分完全通过与部分通过。

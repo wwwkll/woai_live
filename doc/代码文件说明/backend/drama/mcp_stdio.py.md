@@ -26,6 +26,10 @@ v1.3 工具 schema 增加生图形式、负面提示词、基准提示词、批�
 
 `write_drama` 工具说明在 `upload_document` 原有描述后局部补充：参数检查会一次列出本次可独立确定的目标、文件、版本和修订问题，错误列表在 `error.errors`，逐项给出字段、原因和填写要求，补齐后重新上传。schema、其他工具说明和桥接行为不变，日志仍只写控制服务本地 JSONL，不输出到 stdio。
 
+## 2026-11-12 增量（桥内排队时间）
+
+主线程读到 `tools/call` 时登记单调时钟并与消息一起入队，工作线程出队时计算差值即桥内排队毫秒数；该值经内部请求头 `x-mcp-queue-wait-ms` 随后端调用传递，不进业务载荷和工具参数，对第三方调用方协议无变化。后端由 `mcp_api.py` 读头写入调用日志的 `queue_wait_ms` 字段。`handle`、`tool_call`、`call_backend` 增加可选排队参数，未排队时表现不变。依据[MCP调用监控补齐方案](../../../版本/v1.5/需求说明/MCP调用监控补齐/技术方案/MCP调用监控补齐方案.md)。
+
 ## 入口与输入输出
 
 启动：
@@ -49,7 +53,7 @@ python -m backend.drama.mcp_stdio [--config 配置路径]
 - 从 `/api/bootstrap` 获取本机控制令牌，遇到 403 时刷新一次。
 - 使用 `httpx.Client` 访问本机控制服务，不监听端口。
 - 工具结果以文本 JSON 放入 `content`，`isError` 与业务结果一致。
-- 主线程持续读取标准输入并即时处理协议请求（初始化、列工具、ping、通知）；工具调用交给单一工作线程按到达顺序串行执行，响应整行加锁写出。这样等待审核等长调用不会堵塞列工具请求，工具调用之间仍保持原有顺序。
+- 主线程持续读取标准输入并即时处理协议请求（初始化、列工具、ping、通知）；工具调用交给单一工作线程按到达顺序串行执行，响应整行加锁写出。这样等待审核等长调用不会堵塞列工具请求，工具调用之间仍保持原有顺序；入队与出队之间的等待时间会以请求头传给后端单独计量。
 - 工具 schema 声明查询和写入动作、资源、版本、行级编辑字段、提示词槽位与版本、软删除开关、技能凭证和逐条规则凭证。写入 schema 允许动作自带顶层字段通过，并显式声明 `no`、`duration`、`intro`、`storyboard`、`dialogue`、`prompt`、`draft`、`files`、`format` 等常用字段，避免单条 `create_segment`、`create_prompt`、`create_document` 被 schema 校验误挡；字段取值和业务约束仍由服务端校验。`query_drama` 的 `action=grep` 支持 `keywords`/`q`、`mode`、`regex`、`case_sensitive`、`context_lines`、`resources`、`limit`/`offset` 和标题/正文筛选；查询资源包含文档历史版本、提示词历史版本、知识条目历史版本、参考来源、参考总结、单任务和剪辑映射，不再声明没有数据模型的工作流与工作流版本；素材需求查询支持 `status`、`include_deleted`、`slot`、`type`、`owner` 和 `summary` 汇总。`write_drama` 声明生成、导出、参考抓取、参考总结、提示词槽位/版本/删除（含批量 `delete_prompts`）、`delete_prompt_videos`（删除提示词已生成视频并保留提示词，支持批量）、分镜段删除（含批量 `delete_segments`）、`create_segments` / `create_prompts` 批量新建、`submit_prompt_reviews` / `submit_generations` 批量审核与批量生成、知识条目保存/恢复/删除、工作流档案、运行模式、`upload_document`（配合 `file_path` 读取本机 `.md`）、`replace_asset_file`（本机图片/音频换文件）、`delete_asset_request`，以及角色 `ref_images`、提示词 `refs`/`slots` 等字段；批量二采仍不写进工具描述。工具描述说明读取普通规则详情会返回 `rule_token`，文档写操作只回成功摘要，整篇上传只支持 `.md`、限制 1MB / 200000 字并自动识别 UTF-8/GB18030；编辑、保存、归档或恢复文档时，`id` 可直接代替 `document_id`。分镜排序声明 `reorder_segments`（`ordered_ids`）、`move_segment`（`to_index`）和 `create_segment` 的 `position`；`no` 与 `order` 同步派生，插入后统一重编；查询分镜段默认按 `order`，可用 `sort=order|no`。查询分镜列表支持按 `episode_id` 读一集或按 `project_id` 跨集读取，提示词列表支持按 `segment_id`、`episode_id` 或 `project_id` 过滤，摘要带项目、集和分镜段归属。
 - 工具说明包含 `create_segments` / `create_prompts` 的最小调用示例：分段数组每项可传 `duration`、`intro`、`storyboard`、`dialogue`、`refs`、`position`；提示词数组每项可传 `pid`、`intro`、`prompt`、`refs`、`slots`。`rules_token` 和 `rule_tokens` 都放请求顶层；`create_segments` 不要求 `rules_token`，`create_prompts` 要求；`rule_tokens` 按项目对应任务的创作前必读规则决定是否必填，删除分镜段和提示词不需要规则凭证。删除支持批量：`delete_segments`（`segment_ids`）、`delete_prompts`（`prompt_ids`）、`delete_prompt_videos`（`prompt_ids`，也支持单条 `prompt_id`），最多 100 条，返回 `deleted`、`skipped`、`failed` 和 `count`；批量能力覆盖新建、删除、审核和生成，单条修改仍逐条调用。`delete_segment` 带 `force` 会软删除该段全部提示词并解除素材需求和时间线关联，生成的视频文件不删除；不带 `force` 且仍有提示词或视频时返回 `REFERENCED`。`select_prompt` 用 `segment_id` 加 `prompt_id` 或 `pid` 指定提示词，二者同时传时必须一致。生成接口声明 `wait` 和 `wait_seconds`，单条默认等待审核结论，批量默认只排队返回。
 - 生成工具提供单条 `submit_generation` / `generate_prompt` 和批量 `submit_generations`，单独审核提供 `submit_prompt_review` / `submit_prompt_reviews`。批量按 `prompt_ids`（优先）或 `segment_ids` 取各段选中提示词逐条提交到同一审核队列，由多个审核线程并行处理不同提示词，默认 `wait=false`，返回 `count`、`queued`、`reviewing`、`passed`、`failed`、`skipped`、`error` 和 `items`；单条失败、已有视频或编号不存在只记入对应项，不影响整批。提交先进入“最后检查”：先核对审核状态，未审核过的内容自动先提交一次审核，审核通过才入队；默认等待审核结论：审核不通过直接返回问题项，超时或传 `wait=false` 时返回 `reviewing` 和 `review_id`；等待秒数由 `wait_seconds` 控制，单条默认 900、最大 1800，批量是整批总预算。查询工具说明提示词摘要和详情带 `review`，并提供 `prompt_review` 资源按提示词读取审核历史。审核通过自动入队，不通过返回原因，累计两次后第三次不同内容跳过审核。

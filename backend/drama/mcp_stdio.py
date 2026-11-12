@@ -11,6 +11,7 @@ import os
 import queue
 import sys
 import threading
+import time
 
 import httpx
 
@@ -473,18 +474,21 @@ class Bridge:
         self.token = response.json()['token']
         return self.token
 
-    def call_backend(self, path, payload):
+    def call_backend(self, path, payload, queue_wait_ms=None):
+        headers = {'x-control-token': self.control_token()}
+        if queue_wait_ms is not None:
+            # 桥内排队毫秒数只走内部请求头，不进业务载荷和工具参数。
+            headers['x-mcp-queue-wait-ms'] = str(queue_wait_ms)
         try:
-            response = self.http.post(path, json=payload,
-                                      headers={'x-control-token': self.control_token()})
+            response = self.http.post(path, json=payload, headers=headers)
         except httpx.HTTPError:
             return {'isError': True, 'error': {'code': 'BACKEND_UNAVAILABLE',
                                                'message': '本机控制服务未运行或读取超时', 'retryable': True}}
         if response.status_code == 403:
             self.token = None
+            headers['x-control-token'] = self.control_token()
             try:
-                response = self.http.post(path, json=payload,
-                                          headers={'x-control-token': self.control_token()})
+                response = self.http.post(path, json=payload, headers=headers)
             except httpx.HTTPError:
                 return {'isError': True, 'error': {'code': 'BACKEND_UNAVAILABLE',
                                                    'message': '本机控制服务未运行或读取超时',
@@ -495,15 +499,15 @@ class Bridge:
                                                'retryable': True}}
         return response.json()
 
-    def tool_call(self, name, arguments):
+    def tool_call(self, name, arguments, queue_wait_ms=None):
         if name == 'skill':
-            return self.call_backend('/api/drama-mcp/skill', arguments)
+            return self.call_backend('/api/drama-mcp/skill', arguments, queue_wait_ms)
         if name == 'query_drama':
-            return self.call_backend('/api/drama-mcp/query', arguments)
+            return self.call_backend('/api/drama-mcp/query', arguments, queue_wait_ms)
         if name == 'write_drama':
-            return self.call_backend('/api/drama-mcp/write', arguments)
+            return self.call_backend('/api/drama-mcp/write', arguments, queue_wait_ms)
         if name == 'suggestion':
-            return self.call_backend('/api/drama-mcp/suggestion', arguments)
+            return self.call_backend('/api/drama-mcp/suggestion', arguments, queue_wait_ms)
         return {'isError': True, 'error': {'code': 'INVALID_ARGUMENT', 'message': '未知工具',
                                            'retryable': False}}
 
@@ -516,7 +520,7 @@ def failure(message_id, code, message):
     return {'jsonrpc': '2.0', 'id': message_id, 'error': {'code': code, 'message': message}}
 
 
-def handle(bridge, message):
+def handle(bridge, message, queue_wait_ms=None):
     method = message.get('method')
     message_id = message.get('id')
     if method == 'initialize':
@@ -531,7 +535,7 @@ def handle(bridge, message):
         return reply(message_id, {'tools': TOOLS})
     if method == 'tools/call':
         params = message.get('params') or {}
-        result = bridge.tool_call(params.get('name'), params.get('arguments') or {})
+        result = bridge.tool_call(params.get('name'), params.get('arguments') or {}, queue_wait_ms)
         return reply(message_id, {'content': [{'type': 'text', 'text': json.dumps(result, ensure_ascii=False)}],
                                   'isError': bool(result.get('isError'))})
     if message_id is None:
@@ -558,9 +562,10 @@ def main(argv=None):
     def run_calls():
         # 工具调用按到达顺序串行执行；等待审核期间主线程仍能即时应答 tools/list。
         while True:
-            message = calls.get()
+            message, arrival = calls.get()
             try:
-                write(handle(bridge, message))
+                queue_wait_ms = max(0, int((time.monotonic() - arrival) * 1000))
+                write(handle(bridge, message, queue_wait_ms))
             except Exception:
                 write(failure(message.get('id'), -32603, '内部错误'))
 
@@ -575,7 +580,8 @@ def main(argv=None):
             write(failure(None, -32700, 'JSON 解析失败'))
             continue
         if message.get('method') == 'tools/call':
-            calls.put(message)
+            # 到达即登记单调时钟，出队执行时差值即桥内排队时间。
+            calls.put((message, time.monotonic()))
             continue
         try:
             write(handle(bridge, message))

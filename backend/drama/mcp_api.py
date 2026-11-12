@@ -15,7 +15,7 @@ import time
 import traceback
 from pathlib import Path
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
 from ..database import Database, Entity, dump
 from .service import (ASSET_UPLOAD_LIMIT, DOC_TYPE_ALIASES, DramaError, DramaService,
@@ -71,10 +71,14 @@ def internal_error(scope, exc):
 class _CallTrace:
     """一次短剧 MCP 调用的关联信息，只保存可脱敏的计时与结果字段。"""
 
-    def __init__(self, tool, action):
+    def __init__(self, tool, action, params_hash='', queue_wait_ms=None, scope=None, stage=''):
         self.trace_id = 'mcp_' + secrets.token_hex(8)
         self.tool = tool
         self.action = action or ''
+        self.params_hash = params_hash
+        self.queue_wait_ms = queue_wait_ms
+        self.scope = scope or {}
+        self.stage = stage or ''
         self.started_at = now()
         self.started = time.monotonic()
         self.wait_ms = 0
@@ -141,6 +145,9 @@ def _finish_call(source, trace, result, failure):
     fields = {'trace_id': trace.trace_id, 'tool': trace.tool, 'action': trace.action,
               'started_at': trace.started_at, 'finished_at': now(),
               'duration_ms': int((time.monotonic() - trace.started) * 1000)}
+    fields.update(_trace_fields(trace))
+    if trace.queue_wait_ms is not None:
+        fields['queue_wait_ms'] = trace.queue_wait_ms
     if failure:
         fields.update(status='error', error_code=failure)
     else:
@@ -165,16 +172,18 @@ def _finish_call(source, trace, result, failure):
     _emit(source, 'drama_mcp.call_finished', **fields)
 
 
-def _call(source, tool, payload, handler):
+def _call(source, tool, payload, handler, queue_wait_ms=None):
     """包装一个 MCP 工具调用，记录开始、完成、耗时、结果与真实审核等待。"""
     action = payload.get('action') if tool == 'write_drama' else (
         payload.get('resource') or payload.get('action') or '')
     if tool == 'skill':
         action = 'skill'
-    trace = _CallTrace(tool, action)
+    trace = _CallTrace(tool, action, params_hash=_params_hash(payload),
+                       queue_wait_ms=queue_wait_ms, scope=_scope_fields(payload),
+                       stage=_stage_of(tool, action, payload))
     token = _CALL_TRACE.set(trace)
     _emit(source, 'drama_mcp.call_started', trace_id=trace.trace_id, tool=trace.tool,
-          action=trace.action, started_at=trace.started_at)
+          action=trace.action, started_at=trace.started_at, **_trace_fields(trace))
     result, failure = None, ''
     try:
         result = handler(payload)
@@ -185,6 +194,81 @@ def _call(source, tool, payload, handler):
     finally:
         _CALL_TRACE.reset(token)
         _finish_call(source, trace, result, failure)
+
+
+# 指纹剔除凭证类键，使重试和重新读取技能不会伪装成不同操作。
+_VOLATILE_PARAM_KEYS = {'rules_token', 'rule_tokens', 'token', 'idempotency_key'}
+SCOPE_FIELDS = ('project_id', 'episode_id', 'segment_id', 'prompt_id',
+                'document_id', 'knowledge_id')
+DOCUMENT_STAGE_ACTIONS = {'create_document', 'edit_document', 'save_document', 'upload_document'}
+STAGE_BY_ACTION = {
+    'create_segment': '转分镜', 'create_segments': '转分镜', 'update_segment': '转分镜',
+    'delete_segment': '转分镜', 'delete_segments': '转分镜', 'reorder_segments': '转分镜',
+    'move_segment': '转分镜', 'sync_storyboard': '转分镜',
+    'create_prompt': '写提示词', 'create_prompts': '写提示词', 'edit_prompt': '写提示词',
+    'add_prompt': '写提示词', 'delete_prompt': '写提示词', 'delete_prompts': '写提示词',
+    'delete_prompt_videos': '写提示词', 'set_prompt_slots': '写提示词',
+    'save_prompt_version': '写提示词', 'restore_prompt_revision': '写提示词',
+    'select_prompt': '写提示词', 'submit_generation': '写提示词', 'generate_prompt': '写提示词',
+    'submit_generations': '写提示词', 'submit_prompt_review': '写提示词',
+    'submit_prompt_reviews': '写提示词', 'submit_image_generations': '写提示词',
+    'regenerate_image': '写提示词',
+    'generate_sound_prompt': '声音设计', 'submit_sound_generation': '声音设计',
+    'submit_sound_generations': '声音设计', 'cancel_sound_generation': '声音设计',
+}
+
+
+def _volatile_strip(value):
+    if isinstance(value, dict):
+        return {key: _volatile_strip(item) for key, item in sorted(value.items())
+                if key not in _VOLATILE_PARAM_KEYS and not str(key).endswith('_token')}
+    if isinstance(value, list):
+        return [_volatile_strip(item) for item in value]
+    return value
+
+
+def _params_hash(payload):
+    """参数脱敏指纹：同参数同指纹，凭证与幂等键不参与。"""
+    try:
+        raw = json.dumps(_volatile_strip(payload), ensure_ascii=False, sort_keys=True)
+    except (TypeError, ValueError):
+        return ''
+    return hashlib.sha256(raw.encode('utf-8')).hexdigest()[:16]
+
+
+def _scope_fields(payload):
+    value = payload.get('payload') if isinstance(payload.get('payload'), dict) else {}
+    return {key: str(item) for key in SCOPE_FIELDS
+            for item in (payload.get(key) or value.get(key),) if item}
+
+
+def _stage_of(tool, action, payload):
+    """阶段归属只取可确定项：写动作按映射表，文档动作按类型，技能/建议用参数里的 stage。"""
+    if tool == 'write_drama':
+        if action in DOCUMENT_STAGE_ACTIONS:
+            doc_type = DOC_TYPE_ALIASES.get(payload.get('type'), payload.get('type'))
+            return STAGE_BY_DOCUMENT.get(doc_type or '', '')
+        return STAGE_BY_ACTION.get(action, '')
+    if payload.get('stage'):
+        return str(payload['stage'])
+    return ''
+
+
+def _trace_fields(trace):
+    fields = dict(trace.scope)
+    if trace.params_hash:
+        fields['params_hash'] = trace.params_hash
+    if trace.stage:
+        fields['stage'] = trace.stage
+    return fields
+
+
+def _queue_wait_from(request):
+    """桥内排队时间随内部请求头传递；头缺失或非法时留空。"""
+    try:
+        return max(0, int(request.headers.get('x-mcp-queue-wait-ms')))
+    except (TypeError, ValueError):
+        return None
 
 
 
@@ -2959,8 +3043,8 @@ def create_router(service, queue=None, reference=None, reviews=None, stage_revie
             return error_response('INVALID_ARGUMENT', str(exc))
 
     @api.post('/skill')
-    def skill(payload: dict | None = None):
-        return _call(diagnostics, 'skill', payload or {}, _skill)
+    def skill(request: Request, payload: dict | None = None):
+        return _call(diagnostics, 'skill', payload or {}, _skill, _queue_wait_from(request))
 
     def _query(payload):
         try:
@@ -2974,8 +3058,8 @@ def create_router(service, queue=None, reference=None, reviews=None, stage_revie
             return internal_error('query', exc)
 
     @api.post('/query')
-    def query(payload: dict):
-        return _call(diagnostics, 'query_drama', payload, _query)
+    def query(request: Request, payload: dict):
+        return _call(diagnostics, 'query_drama', payload, _query, _queue_wait_from(request))
 
     def _write(payload):
         if payload.get('action') in MANAGED_ACTIONS:
@@ -2993,8 +3077,8 @@ def create_router(service, queue=None, reference=None, reviews=None, stage_revie
             return internal_error('write', exc)
 
     @api.post('/write')
-    def write(payload: dict):
-        return _call(diagnostics, 'write_drama', payload, _write)
+    def write(request: Request, payload: dict):
+        return _call(diagnostics, 'write_drama', payload, _write, _queue_wait_from(request))
 
     def _suggestion(payload):
         payload = payload or {}
@@ -3008,8 +3092,9 @@ def create_router(service, queue=None, reference=None, reviews=None, stage_revie
             return internal_error('suggestion', exc)
 
     @api.post('/suggestion')
-    def suggestion(payload: dict | None = None):
-        return _call(diagnostics, 'suggestion', payload or {}, _suggestion)
+    def suggestion(request: Request, payload: dict | None = None):
+        return _call(diagnostics, 'suggestion', payload or {}, _suggestion,
+                     _queue_wait_from(request))
 
     return api
 
