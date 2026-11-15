@@ -180,18 +180,36 @@ def rounds_state(data):
 
 
 def rounds_next_action(data):
-    """额度用尽后的下一步提示；未用尽返回空。"""
+    """额度用尽后的下一步提示；未用尽返回空。
+
+    提示必须写清三件事：是否已放行、重新上传是否还会审核、未关闭问题是否会被处理。
+    """
     state = rounds_state(data)
     if not state['exhausted']:
         return ''
     status = (data or {}).get('status')
     if status == 'queued' or status == 'reviewing':
-        return '本阶段审核额度已用尽，本次提交仍会给出结论；之后不要再次提交审核。'
+        return ('本阶段审核额度已用尽，本次提交仍会给出结论；之后不要再次提交审核。'
+                '继续整篇上传正文不会改变本次结论，也不会再触发审核；'
+                '未关闭的问题不会被自动关闭。')
     if status == 'passed':
-        return ('本阶段审核额度已用尽，已按放行处理。剩余问题只作记录，不再要求继续收敛；'
-                '正文仍可整篇上传，但不要再提交审核，直接进入下一步。')
-    return ('本阶段审核额度已用尽，仍有 P0 未关闭，不再自动审核，请转人工处理；'
-            '不要再提交审核。')
+        left = len(data.get('released_with_issues') or data.get('issues') or [])
+        return ('本阶段审核额度已用尽，已放行，可以进入下一步。剩余 %d 条问题只作记录，'
+                '不再要求继续修改；这些问题在问题库中保持未关闭，不会被自动关闭。'
+                '正文仍可整篇上传，但重新上传不会再触发审核，再次提交审核也只会返回本结论。'
+                % left)
+    blocking = [item for item in data.get('issues') or []
+                if isinstance(item, dict)
+                and str(item.get('severity') or '').strip().upper() == 'P0']
+    if blocking:
+        return ('本阶段审核额度已用尽，仍未放行：还有 %d 条 P0 未关闭，不再自动审核，'
+                '请转人工处理。不要再提交审核；正文可继续整篇上传，但上传不会触发审核，'
+                '问题也不会因为上传而关闭。' % len(blocking))
+    # 旧规则按 P1 阻断留下的失败结论：额度已用尽，不再要求继续收敛。
+    return ('本阶段审核额度已用尽，不再自动审核，本次结论按既有记录保留（失败），'
+            '未放行；剩余问题只作记录，不再要求继续修改，也不会被自动关闭。'
+            '正文仍可整篇上传，但重新上传不会再触发审核，再次提交审核只会返回本结论。'
+            '需要继续推进请转人工处理。')
 
 
 def rule_role(item):
@@ -1601,9 +1619,10 @@ class StageReviewService:
                        ('severity', 'type', 'location', 'problem', 'fix')}
                       for row in opened]
             if passed:
-                reason = ('审核额度已用尽，剩余 %d 条问题只作记录、不再要求继续收敛；'
-                          '本阶段已放行，请直接进入下一步，不要再次提交审核'
-                          % len(issues))
+                reason = ('审核额度已用尽，本阶段已放行，可进入下一步；剩余 %d 条问题只作记录，'
+                          '不再要求继续修改，问题库中保持未关闭、不会被自动关闭。'
+                          '正文仍可整篇上传，但重新上传不会再触发审核，'
+                          '再次提交审核只会返回本结论' % len(issues))
             elif not coverage_ok:
                 reason = '审核额度已用尽，仍有从未成功审核的分段，请转人工处理'
             else:
@@ -1903,8 +1922,10 @@ class StageReviewService:
                     passed = bool(result.get('regression_passed'))
                     data['released'] = passed
                     if passed and result.get('rounds_exhausted'):
-                        reason = ('审核额度已用尽，剩余问题只作记录、不再要求继续收敛；'
-                                  '本阶段已放行，请直接进入下一步，不要再次提交审核')
+                        reason = ('审核额度已用尽，本阶段已放行，可进入下一步；剩余问题只作记录，'
+                                  '不再要求继续修改，问题库中保持未关闭、不会被自动关闭。'
+                                  '正文仍可整篇上传，但重新上传不会再触发审核，'
+                                  '再次提交审核只会返回本结论')
                     elif passed:
                         reason = ''
                     else:

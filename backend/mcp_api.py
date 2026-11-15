@@ -23,7 +23,7 @@ from .planning_variants import BulkCheck, BulkItem, PromptCheck, PromptEdit
 
 LOG = logging.getLogger('woai_live.mcp')
 
-RULES_TTL_SECONDS = 1200
+RULES_TTL_SECONDS = 5400
 MAX_PROMPT_CHARS = 20000
 MAX_PROMPT_TOTAL = 20000
 MCP_MAX_SECONDS = 7

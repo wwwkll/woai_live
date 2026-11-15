@@ -110,6 +110,14 @@ def review_stages(row):
     return []
 
 
+def review_line(row):
+    """知识条目的审核线；旧规则默认规则线，旧技能两线都可用。"""
+    value = str((row.data or {}).get('line') or '').strip()
+    if value in ('rule', 'suggestion', 'both'):
+        return value
+    return 'both' if row.data.get('type') == 'skill' else 'rule'
+
+
 def review_rules(db, database, project_id):
     """读取项目当前题材分类适用的“最后检查”规则正文。"""
     from . import rules as rule_scope
@@ -118,6 +126,9 @@ def review_rules(db, database, project_id):
     rows = []
     for row in alive(database.list(db, 'drama_knowledge_item')):
         if row.data.get('kind') != 'rule' or row.data.get('type') == 'skill':
+            continue
+        # 写提示词最后检查只使用规则线；建议线规则不进入本阶段。
+        if review_line(row) == 'suggestion':
             continue
         tasks = normalize_tasks(row.data.get('tasks'))
         timing = row.data.get('timing')
@@ -145,6 +156,9 @@ def review_skills(db, database, project_id):
     for row in alive(database.list(db, 'drama_knowledge_item')):
         if row.data.get('kind') != 'rule' or row.data.get('type') != 'skill':
             continue
+        # 写提示词最后检查只使用规则线；建议线技能不作为检查标准。
+        if review_line(row) == 'suggestion':
+            continue
         tasks = normalize_tasks(row.data.get('tasks'))
         if tasks and REVIEW_STAGE not in tasks and not (
                 REVIEW_STAGE == '写提示词' and '转分镜' in tasks):
@@ -165,6 +179,9 @@ def review_references(db, database, project_id):
     rows = []
     for row in alive(database.list(db, 'drama_knowledge_item')):
         if row.data.get('kind') != 'rule' or row.data.get('type') == 'skill':
+            continue
+        # 建议线规则只用于建议审核，不随最后检查作为共享参考。
+        if review_line(row) == 'suggestion':
             continue
         if row.data.get('timing') not in ('创作前必读', '执行前必读'):
             continue
@@ -219,17 +236,15 @@ def review_snapshot(db, database, prompt, segment, episode, project, rules, skil
             'global_reference': parsed['global_reference'],
         })
     upstream_documents = []
+    # 生成前审核只看分镜设计；剧本、导演设计和原文不再附带，避免审核越到上游重复报问题。
     for row in database.list(db, 'drama_document', episode.id):
         if row.status in ('deleted', 'archived') or row.data.get('archived'):
             continue
-        kind = row.data.get('type')
-        if kind not in ('storyboard', 'script', 'director_design'):
+        if row.data.get('type') != 'storyboard':
             continue
-        upstream_documents.append({'type': kind, 'title': row.data.get('title'),
+        upstream_documents.append({'type': 'storyboard', 'title': row.data.get('title'),
                                    'revision': row.data.get('revision') or 0,
                                    'content': row.data.get('draft') or ''})
-    order = {'storyboard': 0, 'director_design': 1, 'script': 2}
-    upstream_documents.sort(key=lambda item: order[item['type']])
     return {
         'project': {'id': project.id, 'name': project.data.get('name')},
         'episode': {'id': episode.id, 'no': episode.data.get('no'),
@@ -1069,6 +1084,12 @@ class PromptReviewService:
                                  '该提示词已有视频；需要更多选择请新增提示词', 409)
             rules = review_rules(db, self.service.db, project.id)
             skills = review_skills(db, self.service.db, project.id)
+            # 只装入该提示词采用清单里声明的技能；未声明的同阶段技能不默认进入审核。
+            used_ids = {str(item.get('skill_id')) for item in
+                        (prompt.data.get('used_skills') or [])
+                        if isinstance(item, dict) and item.get('skill_id')}
+            skills = [row for row in skills
+                      if (row.data.get('skill_id') or row.id) in used_ids]
             references = review_references(db, self.service.db, project.id)
             check_ids = {row.id for row in rules}
             references = [row for row in references if row.id not in check_ids]

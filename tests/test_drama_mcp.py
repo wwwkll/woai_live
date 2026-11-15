@@ -1,5 +1,7 @@
 """短剧 MCP：技能、查询、写入、规则凭证和素材需求。"""
 import json
+import pathlib
+import tempfile
 import time
 
 from test_core import client, eventually  # noqa: F401  pytest 复用隔离客户端
@@ -15,6 +17,24 @@ def ok(client, tool, payload):
     data = call(client, tool, payload)
     assert not data.get('isError'), data
     return data['data']
+
+
+def text_path(text, suffix='.md'):
+    """把正文写到本机临时文本文件，供整篇上传使用。"""
+    path = pathlib.Path(tempfile.mkdtemp()) / ('body' + suffix)
+    path.write_text(text, encoding='utf-8')
+    return str(path)
+
+
+def upload_text(client, text, suffix='.md', **payload):
+    """四阶段正文只能整篇上传：写临时文件后调用 upload_document。"""
+    return ok(client, 'write', {'action': 'upload_document',
+                                'file_path': text_path(text, suffix), **payload})
+
+
+def upload_call(client, text, suffix='.md', **payload):
+    return call(client, 'write', {'action': 'upload_document',
+                                  'file_path': text_path(text, suffix), **payload})
 
 
 def ensure_skill(client):
@@ -103,20 +123,23 @@ def test_task_rules_and_delivery_check(client):
     assert '剧本创作规范' in refused['error']['message']
 
     rule_token = read_rule_token(client, script_rule['id'])
-    document = ok(client, 'write', {
+    shell = ok(client, 'write', {
         'action': 'create_document', 'rules_token': skill_token, 'rule_tokens': [rule_token],
         'project_id': project['id'], 'episode_id': episode['id'], 'type': 'script',
-        'title': '第01集', 'draft': '第一行\n第二行'})
+        'title': '第01集'})
+    document = upload_text(client, '第一行\n第二行', document_id=shell['id'],
+                           expected_version=shell['version'],
+                           expected_revision=shell['revision'],
+                           rules_token=skill_token, rule_tokens=[rule_token])
     assert document['content_sha256'] and 'draft' not in document
 
     updated = client.put('/api/drama/knowledge/' + script_rule['id'], json={
         'version': script_rule['version'], 'revision': script_rule['revision'],
         'body': '# 剧本创作规范\n改过的要求'}).json()['data']
-    stale = call(client, 'write', {
-        'action': 'edit_document', 'rules_token': skill_token, 'rule_tokens': [rule_token],
-        'document_id': document['id'], 'version': document['version'],
-        'operation': 'replace_line', 'line_no': 1, 'expected_line': '第一行',
-        'content': '改过的第一行'})
+    stale = upload_call(client, '改过的第一行', document_id=document['id'],
+                        expected_version=document['version'],
+                        expected_revision=document['revision'],
+                        rules_token=skill_token, rule_tokens=[rule_token])
     assert stale['error']['code'] == 'RULES_NOT_READ'
     fresh = read_rule_token(client, script_rule['id'])
     assert updated['revision'] > script_rule['revision']
@@ -133,34 +156,36 @@ def test_task_rules_and_delivery_check(client):
     assert again['delivery_check']['full'] is False
     assert '之前提供' in again['delivery_check']['message']
 
-    version = again['version']
+    version, revision = again['version'], again['revision']
     for index in range(3):
-        edited = ok(client, 'write', {
-            'action': 'edit_document', 'rules_token': skill_token, 'rule_tokens': [fresh],
-            'document_id': document['id'], 'version': version,
-            'content': '第%d版正文' % (index + 3)})
-        version = edited['version']
-        current = ok(client, 'write', {
-            'action': 'save_document', 'rules_token': skill_token, 'rule_tokens': [fresh],
-            'document_id': document['id'], 'version': version})
-        version = current['version']
+        replaced = upload_text(client, '第%d版正文' % (index + 3),
+                               document_id=document['id'],
+                               expected_version=version, expected_revision=revision,
+                               rules_token=skill_token, rule_tokens=[fresh])
+        version, revision = replaced['version'], replaced['revision']
         if index < 2:
-            assert current['delivery_check']['full'] is True
+            assert replaced['delivery_check']['full'] is True
         else:
-            assert current['delivery_check'].get('suppressed') is True
+            assert replaced['delivery_check'].get('suppressed') is True
 
     prompt_rule = create_rule(client, project['id'], '提示词规范', ['写提示词'])
     segment = ok(client, 'write', {'action': 'create_segment',
                                    'episode_id': episode['id'], 'no': 1})
     refused_prompt = call(client, 'write', {
         'action': 'create_prompt', 'rules_token': skill_token,
-        'segment_id': segment['id'], 'pid': 'A', 'prompt': '提示词'})
+        'segment_id': segment['id'], 'pid': 'A'})
     assert refused_prompt['error']['code'] == 'RULES_NOT_READ'
+    prompt_token = read_rule_token(client, prompt_rule['id'])
     prompt = ok(client, 'write', {
         'action': 'create_prompt', 'rules_token': skill_token,
-        'rule_tokens': [read_rule_token(client, prompt_rule['id'])],
-        'segment_id': segment['id'], 'pid': 'A', 'prompt': '提示词'})
+        'rule_tokens': [prompt_token],
+        'segment_id': segment['id'], 'pid': 'A'})
     assert prompt['pid'] == 'A'
+    written = upload_text(client, '提示词', prompt_id=prompt['id'],
+                          expected_version=prompt['version'],
+                          expected_revision=prompt['revision'],
+                          rules_token=skill_token, rule_tokens=[prompt_token])
+    assert written['resource'] == 'prompt'
 
 
 def test_delete_actions_do_not_require_rule_tokens(client):
@@ -181,7 +206,7 @@ def test_delete_actions_do_not_require_rule_tokens(client):
     prompt = ok(client, 'write', {
         'action': 'create_prompt', 'rules_token': skill_token,
         'rule_tokens': [read_rule_token(client, prompt_rule['id'])],
-        'segment_id': segment['id'], 'pid': 'A', 'prompt': '提示词'})
+        'segment_id': segment['id'], 'pid': 'A'})
 
     removed_prompt = ok(client, 'write', {'action': 'delete_prompt', 'prompt_id': prompt['id']})
     assert removed_prompt['status'] == 'deleted'
@@ -203,7 +228,7 @@ def test_batch_delete_segments_prompts_and_videos(client):
         'segments': [{'duration': 3, 'intro': 'S%d' % index} for index in range(3)]})['items']
     prompts = [ok(client, 'write', {
         'action': 'create_prompt', 'rules_token': token,
-        'segment_id': segment['id'], 'pid': 'A', 'prompt': '提示词'}) for segment in segments]
+        'segment_id': segment['id'], 'pid': 'A'}) for segment in segments]
 
     selected = ok(client, 'write', {'action': 'select_prompt',
                                     'segment_id': segments[0]['id'], 'pid': 'A'})['prompt']
@@ -254,27 +279,35 @@ def test_query_and_write_project_document(client):
     assert no_token['error']['code'] == 'RULES_NOT_READ'
 
     token = rules_token(client)
-    document = ok(client, 'write', {'action': 'create_document', 'rules_token': token,
-                                    'project_id': project['id'], 'episode_id': episode['id'],
-                                    'type': 'script', 'title': '第01集 · 剧本',
-                                    'draft': '第一行\n第二行'})
-    edited = ok(client, 'write', {'action': 'edit_document', 'rules_token': token,
-                                  'document_id': document['id'], 'revision': 1,
-                                  'operation': 'replace_line', 'line_no': 1,
-                                  'expected_line': '第一行', 'content': '改过的第一行'})
-    assert edited['changed_lines'] == [1]
+    shell = ok(client, 'write', {'action': 'create_document', 'rules_token': token,
+                                 'project_id': project['id'], 'episode_id': episode['id'],
+                                 'type': 'script', 'title': '第01集 · 剧本'})
+    document = upload_text(client, '第一行\n第二行', document_id=shell['id'],
+                           expected_version=shell['version'],
+                           expected_revision=shell['revision'], rules_token=token)
+    refused = call(client, 'write', {'action': 'edit_document', 'rules_token': token,
+                                     'document_id': document['id'],
+                                     'revision': document['revision'],
+                                     'operation': 'replace_line', 'line_no': 1,
+                                     'expected_line': '第一行', 'content': '改过的第一行'})
+    assert refused['error']['code'] == 'ACTION_DISABLED'
+    assert '四阶段正文只接受整篇上传覆盖' in refused['error']['message']
+    edited = upload_text(client, '改过的第一行\n第二行', document_id=document['id'],
+                         expected_version=document['version'],
+                         expected_revision=document['revision'], rules_token=token)
     assert edited['content_sha256'] and 'draft' not in edited
 
     saved = ok(client, 'write', {'action': 'save_document', 'rules_token': token,
                                  'document_id': document['id'], 'version': edited['version']})
-    assert saved['version_no'] == 1
+    assert saved['version_no'] == edited['version_no'] + 1
 
     detail = ok(client, 'query', {'action': 'detail', 'resource': 'document',
                                   'document_id': document['id']})
     assert detail['draft'] == '改过的第一行\n第二行'
     revision = ok(client, 'query', {'action': 'detail', 'resource': 'document_revision',
-                                    'document_id': document['id'], 'v': 1})
-    assert revision['body'] == '改过的第一行\n第二行'
+                                    'document_id': document['id'],
+                                    'v': edited['version_no']})
+    assert revision['body'] == '第一行\n第二行'
 
     scopes = ok(client, 'query', {'action': 'scopes'})
     assert scopes['projects'][0]['name'] == 'MCP短剧'
@@ -288,7 +321,7 @@ def test_prompt_slots_versions_and_delete_actions(client):
                                    'no': 1, 'duration': 5, 'intro': '第一段'})
     prompt = ok(client, 'write', {'action': 'create_prompt', 'rules_token': token,
                                   'segment_id': segment['id'], 'pid': 'A',
-                                  'intro': '介绍', 'prompt': '第一行'})
+                                  'intro': '介绍'})
     role = ok(client, 'write', {'action': 'create_role', 'project_id': project['id'],
                                 'name': '陆不懂', 'desc': '测试角色'})
     one = ok(client, 'write', {'action': 'create_asset', 'project_id': project['id'],
@@ -318,9 +351,11 @@ def test_prompt_slots_versions_and_delete_actions(client):
     revision = ok(client, 'query', {'action': 'detail', 'resource': 'prompt_revision',
                                     'prompt_id': prompt['id'], 'v': 2})
     assert revision['slots']['ref_image_1'] == one['id']
-    restored = ok(client, 'write', {'action': 'restore_prompt_revision', 'rules_token': token,
-                                    'prompt_id': prompt['id'], 'version': saved['version'], 'v': 2})
-    assert restored['slots']['ref_image_1'] == one['id']
+    refused_restore = call(client, 'write', {
+        'action': 'restore_prompt_revision', 'rules_token': token,
+        'prompt_id': prompt['id'], 'version': saved['version'], 'v': 2})
+    assert refused_restore['error']['code'] == 'ACTION_DISABLED'
+    assert '四阶段正文只接受整篇上传覆盖' in refused_restore['error']['message']
 
     ok(client, 'write', {'action': 'select_prompt', 'segment_id': segment['id'], 'pid': 'A'})
     refused = call(client, 'write', {'action': 'delete_prompt', 'rules_token': token,
@@ -332,7 +367,7 @@ def test_prompt_slots_versions_and_delete_actions(client):
                                 'segment_id': segment['id']}) == []
 
     extra = ok(client, 'write', {'action': 'create_prompt', 'rules_token': token,
-                                 'segment_id': segment['id'], 'pid': 'B', 'prompt': '第二行'})
+                                 'segment_id': segment['id'], 'pid': 'B'})
     assert extra['pid'] == 'B'
     removed = ok(client, 'write', {'action': 'delete_segment', 'segment_id': segment['id'],
                                    'force': True})
@@ -358,9 +393,9 @@ def test_select_prompt_accepts_prompt_id_and_pid(client):
     segment = ok(client, 'write', {'action': 'create_segment', 'episode_id': episode['id'],
                                    'no': 1, 'duration': 5, 'intro': '第一段'})
     first = ok(client, 'write', {'action': 'create_prompt', 'rules_token': token,
-                                 'segment_id': segment['id'], 'pid': 'A', 'prompt': '第一行'})
+                                 'segment_id': segment['id'], 'pid': 'A'})
     second = ok(client, 'write', {'action': 'create_prompt', 'rules_token': token,
-                                  'segment_id': segment['id'], 'pid': 'B', 'prompt': '第二行'})
+                                  'segment_id': segment['id'], 'pid': 'B'})
 
     selected = ok(client, 'write', {'action': 'select_prompt', 'segment_id': segment['id'],
                                     'prompt_id': second['id']})
@@ -388,7 +423,7 @@ def test_reference_queue_and_clip_resources(client):
     segment = ok(client, 'write', {'action': 'create_segment', 'episode_id': episode['id'],
                                    'no': 1, 'duration': 5, 'intro': '第一段'})
     prompt = ok(client, 'write', {'action': 'create_prompt', 'rules_token': token,
-                                  'segment_id': segment['id'], 'pid': 'A', 'prompt': '第一行'})
+                                  'segment_id': segment['id'], 'pid': 'A'})
     ok(client, 'write', {'action': 'select_prompt', 'segment_id': segment['id'], 'pid': 'A'})
 
     clip = ok(client, 'query', {'action': 'detail', 'resource': 'edit_clip',
@@ -427,17 +462,19 @@ def test_reference_queue_and_clip_resources(client):
 def test_tool_schema_matches_dispatch(client):
     from backend.drama.mcp_api import TOKEN_TTL
     from backend.drama.mcp_stdio import QUERY_SCHEMA, WRITE_SCHEMA
-    assert TOKEN_TTL == 2400
+    assert TOKEN_TTL == 5400
     resources = QUERY_SCHEMA['properties']['resource']['enum']
     assert 'workflow' not in resources and 'workflow_revision' not in resources
     assert 'prompt_revision' in resources
     assert {'reference_source', 'reference_doc', 'queue_job', 'edit_clip'} <= set(resources)
     actions = WRITE_SCHEMA['properties']['action']['enum']
-    assert {'set_prompt_slots', 'save_prompt_version', 'restore_prompt_revision',
+    assert {'set_prompt_slots', 'save_prompt_version',
             'delete_prompt', 'delete_segment', 'delete_knowledge_item',
             'set_run_mode', 'unbind_knowledge_item', 'upload_document',
             'create_workflow_profile', 'update_workflow_profile',
             'delete_workflow_profile'} <= set(actions)
+    assert {'edit_document', 'sync_storyboard', 'restore_document_revision',
+            'edit_prompt', 'restore_prompt_revision'} & set(actions) == set()
     assert 'file_path' in WRITE_SCHEMA['properties']
     assert 'batch_generation' not in actions and 'second_pass' not in actions
 
@@ -527,11 +564,17 @@ def test_p0_role_refs_prompt_slots_and_request_update(client):
     assert role_detail['ref_assets'][0]['id'] == asset['id']
 
     prompt = ok(client, 'write', {'action': 'create_prompt', 'rules_token': token,
-                                  'segment_id': segment['id'], 'pid': 'A', 'prompt': '提示词'})
-    edited_prompt = ok(client, 'write', {
+                                  'segment_id': segment['id'], 'pid': 'A'})
+    refused_prompt = call(client, 'write', {
         'action': 'edit_prompt', 'rules_token': token, 'prompt_id': prompt['id'],
         'version': prompt['version'], 'revision': prompt['revision'],
         'refs': [asset['id']], 'slots': {'Picture 1': asset['id']}})
+    assert refused_prompt['error']['code'] == 'ACTION_DISABLED'
+    assert '四阶段正文只接受整篇上传覆盖' in refused_prompt['error']['message']
+    edited_prompt = ok(client, 'write', {
+        'action': 'set_prompt_slots', 'rules_token': token, 'prompt_id': prompt['id'],
+        'version': prompt['version'], 'revision': prompt['revision'],
+        'slots': {'Picture 1': asset['id']}})
     assert edited_prompt['slots']['ref_image_1'] == asset['id']
     assert asset['id'] in edited_prompt['refs']
 
@@ -582,7 +625,7 @@ def test_p1_batch_document_body_audio_slot_and_replace(client, tmp_path):
     prompts = ok(client, 'write', {
         'action': 'create_prompts', 'rules_token': token,
         'segment_id': batch['items'][0]['id'],
-        'prompts': [{'pid': 'A', 'prompt': '第一条'}, {'pid': 'B', 'prompt': '第二条'}]})
+        'prompts': [{'pid': 'A'}, {'pid': 'B'}]})
     assert prompts['count'] == 2 and [item['pid'] for item in prompts['items']] == ['A', 'B']
 
     document = ok(client, 'write', {
@@ -636,7 +679,7 @@ def test_prompt_segment_and_asset_request(client):
                                    'no': 1, 'duration': 5, 'intro': '第一段'})
     prompt = ok(client, 'write', {'action': 'create_prompt', 'rules_token': token,
                                   'segment_id': segment['id'], 'pid': 'A',
-                                  'intro': '四人同框', 'prompt': '第一行\n第二行'})
+                                  'intro': '四人同框'})
     assert prompt['pid'] == 'A'
 
     role = ok(client, 'write', {'action': 'create_role', 'project_id': project['id'],
@@ -675,7 +718,7 @@ def test_link_pending_asset_request_to_prompt(client):
                                    'no': 1, 'duration': 5, 'intro': '第一段'})
     prompt = ok(client, 'write', {'action': 'create_prompt', 'rules_token': token,
                                   'segment_id': segment['id'], 'pid': 'A',
-                                  'intro': '开场', 'prompt': '第一行'})
+                                  'intro': '开场'})
     role = ok(client, 'write', {'action': 'create_role', 'project_id': project['id'],
                                 'name': '米小满', 'desc': '测试角色'})
     request = ok(client, 'write', {'action': 'create_asset_request',
@@ -768,83 +811,99 @@ def test_upload_markdown_document_versions_and_limits(client, tmp_path):
     project = ok(client, 'write', {'action': 'create_project', 'name': '上传剧'})
     episode = ok(client, 'write', {'action': 'create_episode',
                                    'project_id': project['id'], 'no': 1})
-    document = ok(client, 'write', {'action': 'create_document', 'rules_token': token,
-                                    'project_id': project['id'], 'episode_id': episode['id'],
-                                    'type': 'script', 'title': '第01集 · 剧本',
-                                    'draft': '旧正文第一行\n旧正文第二行'})
+    shell = ok(client, 'write', {'action': 'create_document', 'rules_token': token,
+                                 'project_id': project['id'], 'episode_id': episode['id'],
+                                 'type': 'script', 'title': '第01集 · 剧本'})
+    old = upload_text(client, '旧正文第一行\n旧正文第二行', document_id=shell['id'],
+                      expected_version=shell['version'],
+                      expected_revision=shell['revision'], rules_token=token)
     path = tmp_path / '剧本.md'
     path.write_bytes('新正文第一行\r\n新正文第二行\r\n'.encode('utf-8'))
 
     uploaded = ok(client, 'write', {
         'action': 'upload_document', 'rules_token': token,
-        'document_id': document['id'], 'file_path': str(path),
-        'expected_version': document['version'], 'expected_revision': document['revision']})
+        'document_id': shell['id'], 'file_path': str(path),
+        'expected_version': old['version'], 'expected_revision': old['revision']})
     assert uploaded['resource'] == 'document'
-    assert uploaded['revision'] == document['revision'] + 1
-    assert uploaded['version_no'] == 1 and uploaded['encoding'] == 'utf-8'
+    assert uploaded['revision'] == old['revision'] + 1
+    assert uploaded['version_no'] == old['version_no'] + 1 and uploaded['encoding'] == 'utf-8'
     assert uploaded['chars'] == len('新正文第一行\n新正文第二行\n')
 
     detail = ok(client, 'query', {'action': 'detail', 'resource': 'document',
-                                  'document_id': document['id']})
+                                  'document_id': shell['id']})
     assert detail['draft'] == '新正文第一行\n新正文第二行\n'
     history = ok(client, 'query', {'action': 'detail', 'resource': 'document_revision',
-                                   'document_id': document['id'], 'v': 1})
+                                   'document_id': shell['id'], 'v': uploaded['version_no']})
     assert history['body'] == '旧正文第一行\n旧正文第二行'
 
     preview = ok(client, 'write', {
         'action': 'upload_document', 'rules_token': token, 'dry_run': True,
-        'document_id': document['id'],
+        'document_id': shell['id'],
         'expected_version': uploaded['version'], 'expected_revision': uploaded['revision'],
         'file_path': str(path)})
-    assert preview['dry_run'] is True and preview['version_no'] == 2
+    assert preview['dry_run'] is True and preview['version_no'] == uploaded['version_no'] + 1
     assert ok(client, 'query', {'action': 'detail', 'resource': 'document',
-                                'document_id': document['id']})['draft'] == detail['draft']
+                                'document_id': shell['id']})['draft'] == detail['draft']
 
     stale = call(client, 'write', {
         'action': 'upload_document', 'rules_token': token,
-        'document_id': document['id'], 'file_path': str(path),
-        'expected_version': document['version'], 'expected_revision': document['revision']})
+        'document_id': shell['id'], 'file_path': str(path),
+        'expected_version': old['version'], 'expected_revision': old['revision']})
     assert stale['error']['code'] == 'VERSION_CONFLICT'
 
     text_file = tmp_path / '说明.txt'
     text_file.write_text('不是 markdown', encoding='utf-8')
-    assert call(client, 'write', {
+    text_uploaded = ok(client, 'write', {
         'action': 'upload_document', 'rules_token': token,
-        'document_id': document['id'], 'file_path': str(text_file),
+        'document_id': shell['id'], 'file_path': str(text_file),
         'expected_version': uploaded['version'],
-        'expected_revision': uploaded['revision']})['error']['code'] == 'INVALID_ARGUMENT'
+        'expected_revision': uploaded['revision']})
+    assert text_uploaded['file_name'] == '说明.txt'
+    assert ok(client, 'query', {'action': 'detail', 'resource': 'document',
+                                'document_id': shell['id']})['draft'] == '不是 markdown'
+
+    pdf = tmp_path / '说明.pdf'
+    pdf.write_text('不是文本', encoding='utf-8')
+    rejected = call(client, 'write', {
+        'action': 'upload_document', 'rules_token': token,
+        'document_id': shell['id'], 'file_path': str(pdf),
+        'expected_version': text_uploaded['version'],
+        'expected_revision': text_uploaded['revision']})
+    assert rejected['error']['code'] == 'INVALID_ARGUMENT'
+    assert '只支持 .md 或 .txt 文件' in rejected['error']['message']
 
     big = tmp_path / '超长.md'
     big.write_text('长' * 200001, encoding='utf-8')
     assert call(client, 'write', {
         'action': 'upload_document', 'rules_token': token,
-        'document_id': document['id'], 'file_path': str(big),
-        'expected_version': uploaded['version'],
-        'expected_revision': uploaded['revision']})['error']['code'] == 'PAYLOAD_TOO_LARGE'
+        'document_id': shell['id'], 'file_path': str(big),
+        'expected_version': text_uploaded['version'],
+        'expected_revision': text_uploaded['revision']})['error']['code'] == 'PAYLOAD_TOO_LARGE'
 
     gbk = tmp_path / '转码.md'
     gbk.write_bytes('转码正文\n第二行'.encode('gb18030'))
     converted = ok(client, 'write', {
         'action': 'upload_document', 'rules_token': token,
-        'document_id': document['id'], 'file_path': str(gbk),
-        'expected_version': uploaded['version'],
-        'expected_revision': uploaded['revision']})
-    assert converted['encoding'] == 'gb18030' and converted['version_no'] == 2
+        'document_id': shell['id'], 'file_path': str(gbk),
+        'expected_version': text_uploaded['version'],
+        'expected_revision': text_uploaded['revision']})
+    assert converted['encoding'] == 'gb18030'
+    assert converted['version_no'] == text_uploaded['version_no'] + 1
     assert ok(client, 'query', {'action': 'detail', 'resource': 'document',
-                                'document_id': document['id']})['draft'] == '转码正文\n第二行'
+                                'document_id': shell['id']})['draft'] == '转码正文\n第二行'
 
     medium = tmp_path / '中等.md'
     medium.write_text('长' * 60000, encoding='utf-8')
     accepted = ok(client, 'write', {
         'action': 'upload_document', 'rules_token': token,
-        'document_id': document['id'], 'file_path': str(medium),
+        'document_id': shell['id'], 'file_path': str(medium),
         'expected_version': converted['version'],
         'expected_revision': converted['revision']})
     assert accepted['chars'] == 60000
 
     missing = call(client, 'write', {
         'action': 'upload_document', 'rules_token': token,
-        'document_id': document['id'], 'file_path': str(path)})
+        'document_id': shell['id'], 'file_path': str(path)})
     assert missing['error']['code'] == 'INVALID_ARGUMENT'
 
 
@@ -856,16 +915,22 @@ def test_upload_markdown_prompt_knowledge_and_reference(client, tmp_path):
     segment = ok(client, 'write', {'action': 'create_segment',
                                    'episode_id': episode['id'], 'no': 1})
     prompt = ok(client, 'write', {'action': 'create_prompt', 'rules_token': token,
-                                  'segment_id': segment['id'], 'pid': 'A', 'prompt': '旧提示词'})
+                                  'segment_id': segment['id'], 'pid': 'A'})
+    old_prompt = upload_text(client, '旧提示词', prompt_id=prompt['id'],
+                             expected_version=prompt['version'],
+                             expected_revision=prompt['revision'], rules_token=token)
     prompt_file = tmp_path / '提示词.md'
     prompt_file.write_text('新提示词第一行\n新提示词第二行', encoding='utf-8')
     uploaded = ok(client, 'write', {
         'action': 'upload_document', 'rules_token': token, 'prompt_id': prompt['id'],
         'file_path': str(prompt_file),
-        'expected_version': prompt['version'], 'expected_revision': prompt['revision']})
-    assert uploaded['resource'] == 'prompt' and uploaded['version_no'] == 1
+        'expected_version': old_prompt['version'],
+        'expected_revision': old_prompt['revision']})
+    assert uploaded['resource'] == 'prompt'
+    assert uploaded['version_no'] == old_prompt['version_no'] + 1
     revision = ok(client, 'query', {'action': 'detail', 'resource': 'prompt_revision',
-                                    'prompt_id': prompt['id'], 'v': 1})
+                                    'prompt_id': prompt['id'],
+                                    'v': uploaded['version_no']})
     assert revision['prompt'] == '旧提示词'
     assert ok(client, 'query', {'action': 'detail', 'resource': 'prompt',
                                 'prompt_id': prompt['id']})['prompt'] == '新提示词第一行\n新提示词第二行'
@@ -920,6 +985,7 @@ def test_upload_markdown_prompt_knowledge_and_reference(client, tmp_path):
 
 
 def test_document_write_accepts_id_and_line_operations(client):
+    """四阶段文档的局部编辑已停用；用 id 定位仍先返回停用，正文只能整篇上传。"""
     token = rules_token(client)
     project = ok(client, 'write', {'action': 'create_project', 'name': '文档行编辑剧'})
     episode = ok(client, 'write', {'action': 'create_episode',
@@ -927,26 +993,35 @@ def test_document_write_accepts_id_and_line_operations(client):
     document = ok(client, 'write', {
         'action': 'create_document', 'rules_token': token,
         'project_id': project['id'], 'episode_id': episode['id'],
-        'type': 'storyboard', 'title': '第01集 · 分镜稿',
-        'draft': '第一行\n第二行'})
-    appended = ok(client, 'write', {
+        'type': 'storyboard', 'title': '第01集 · 分镜稿'})
+    appended = call(client, 'write', {
         'action': 'edit_document', 'rules_token': token, 'id': document['id'],
         'revision': document['revision'], 'operation': 'append_lines',
         'lines': ['§11 结尾']})
-    assert appended['changed_lines'] == [3]
-    inserted = ok(client, 'write', {
+    assert appended['error']['code'] == 'ACTION_DISABLED'
+    assert '四阶段正文只接受整篇上传覆盖' in appended['error']['message']
+    inserted = call(client, 'write', {
         'action': 'edit_document', 'rules_token': token, 'id': document['id'],
-        'revision': appended['revision'], 'operation': 'insert_lines',
+        'revision': document['revision'], 'operation': 'insert_lines',
         'anchor_line': 1, 'position': 'after', 'expected_anchor': '第一行',
         'lines': ['插入行']})
-    assert inserted['changed_lines'] == [2]
+    assert inserted['error']['code'] == 'ACTION_DISABLED'
+    rejected_sync = call(client, 'write', {
+        'action': 'sync_storyboard', 'rules_token': token, 'id': document['id'],
+        'version': document['version'], 'revision': document['revision'],
+        'content': '第一行\n第二行'})
+    assert rejected_sync['error']['code'] == 'ACTION_DISABLED'
+
+    replaced = upload_text(client, '第一行\n第二行', document_id=document['id'],
+                           expected_version=document['version'],
+                           expected_revision=document['revision'], rules_token=token)
     detail = ok(client, 'query', {'action': 'detail', 'resource': 'document',
                                   'document_id': document['id']})
-    assert detail['draft'] == '第一行\n插入行\n第二行\n§11 结尾'
+    assert detail['draft'] == '第一行\n第二行'
 
     saved = ok(client, 'write', {'action': 'save_document', 'rules_token': token,
-                                 'id': document['id'], 'version': inserted['version']})
-    assert saved['version_no'] == 1
+                                 'id': document['id'], 'version': replaced['version']})
+    assert saved['version_no'] == replaced['version_no'] + 1
 
     missing = call(client, 'write', {
         'action': 'edit_document', 'rules_token': token, 'revision': 1,
@@ -1021,7 +1096,7 @@ def test_batch_minimal_examples_and_delete_cascade(client):
 
     prompts = ok(client, 'write', {
         'action': 'create_prompts', 'rules_token': token, 'segment_id': segment['id'],
-        'prompts': [{'pid': 'A', 'intro': '四秒空镜', 'prompt': '完整提示词正文',
+        'prompts': [{'pid': 'A', 'intro': '四秒空镜',
                      'refs': [asset['id']], 'slots': {'Picture 1': asset['id']}}]})
     prompt = prompts['items'][0]
     assert prompt['slots']['ref_image_1'] == asset['id']
@@ -1046,7 +1121,7 @@ def test_project_scoped_segment_and_prompt_queries(client):
         'intro': '甲的分镜'})
     first_prompt = ok(client, 'write', {
         'action': 'create_prompt', 'rules_token': token, 'segment_id': first_segment['id'],
-        'pid': 'A', 'prompt': '甲的提示词'})
+        'pid': 'A'})
 
     second = ok(client, 'write', {'action': 'create_project', 'name': '项目乙'})
     second_episode = ok(client, 'write', {'action': 'create_episode',
@@ -1055,8 +1130,7 @@ def test_project_scoped_segment_and_prompt_queries(client):
         'action': 'create_segment', 'episode_id': second_episode['id'], 'no': 1,
         'intro': '乙的分镜'})
     ok(client, 'write', {'action': 'create_prompt', 'rules_token': token,
-                         'segment_id': second_segment['id'], 'pid': 'A',
-                         'prompt': '乙的提示词'})
+                         'segment_id': second_segment['id'], 'pid': 'A'})
 
     segments = ok(client, 'query', {'action': 'list', 'resource': 'segment',
                                     'project_id': first['id']})
@@ -1106,10 +1180,13 @@ def test_p2_duration_dialogue_and_asset_warning(client):
         'action': 'create_segment', 'episode_id': episode['id'], 'no': 1, 'duration': 2.5})
     assert float_duration['error']['field'] == 'duration'
 
-    ok(client, 'write', {
+    script = ok(client, 'write', {
         'action': 'create_document', 'rules_token': token,
         'project_id': project['id'], 'episode_id': episode['id'], 'type': 'script',
-        'title': '第01集', 'draft': '旁白：海风吹过\n米小满：今天真热'})
+        'title': '第01集'})
+    upload_text(client, '旁白：海风吹过\n米小满：今天真热', document_id=script['id'],
+                expected_version=script['version'],
+                expected_revision=script['revision'], rules_token=token)
     segment = ok(client, 'write', {
         'action': 'create_segment', 'episode_id': episode['id'], 'no': 1,
         'duration': 5, 'dialogue': '旁白：海风吹过'})
@@ -1133,14 +1210,14 @@ def test_p2_duration_dialogue_and_asset_warning(client):
         'image_no': 'pic-w'})
     prompt = ok(client, 'write', {
         'action': 'create_prompt', 'rules_token': token, 'segment_id': segment['id'],
-        'pid': 'A', 'prompt': '参考占位素材', 'refs': [request['asset']['id']]})
+        'pid': 'A', 'refs': [request['asset']['id']]})
     assert prompt['warnings'] == [{
         'code': 'ASSET_WITHOUT_FILE', 'asset_id': request['asset']['id'],
         'field': 'refs', 'reason': '素材还没有文件', 'allowed_values': []}]
 
     bad_slot = call(client, 'write', {
         'action': 'create_prompt', 'rules_token': token, 'segment_id': segment['id'],
-        'pid': 'B', 'prompt': '槽位越界', 'slots': {'Picture 5': request['asset']['id']}})
+        'pid': 'B', 'slots': {'Picture 5': request['asset']['id']}})
     assert bad_slot['error']['code'] == 'INVALID_ARGUMENT'
     assert bad_slot['error']['field'] == 'slot'
     assert bad_slot['error']['allowed_values'][0] == 'Picture 1'
@@ -1335,12 +1412,14 @@ def test_upload_reports_all_independent_argument_errors(client, tmp_path):
     project = ok(client, 'write', {'action': 'create_project', 'name': '参数汇总剧'})
     episode = ok(client, 'write', {'action': 'create_episode',
                                    'project_id': project['id'], 'no': 1})
-    document = ok(client, 'write', {'action': 'create_document', 'rules_token': token,
-                                    'project_id': project['id'], 'episode_id': episode['id'],
-                                    'type': 'script', 'title': '第01集 · 剧本',
-                                    'draft': '原正文'})
-    text_file = tmp_path / '说明.txt'
-    text_file.write_text('不是 markdown', encoding='utf-8')
+    shell = ok(client, 'write', {'action': 'create_document', 'rules_token': token,
+                                 'project_id': project['id'], 'episode_id': episode['id'],
+                                 'type': 'script', 'title': '第01集 · 剧本'})
+    document = upload_text(client, '原正文', document_id=shell['id'],
+                           expected_version=shell['version'],
+                           expected_revision=shell['revision'], rules_token=token)
+    text_file = tmp_path / '说明.pdf'
+    text_file.write_text('不是文本', encoding='utf-8')
 
     failed = call(client, 'write', {
         'action': 'upload_document', 'rules_token': token,

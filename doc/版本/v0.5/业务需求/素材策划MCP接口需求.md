@@ -8,7 +8,7 @@
 
 本需求新增一个本机 MCP 服务，把素材策划的策划能力合并为三个工具：
 
-1. `skill`：读取后端技能库。不传 `skill_id` 返回总体说明和技能清单；传 `skill_id` 返回该技能主体与全部子文件，并签发 20 分钟有效的 `rules_token`。
+1. `skill`：读取后端技能库。不传 `skill_id` 返回总体说明和技能清单；传 `skill_id` 返回该技能主体与全部子文件，并签发 90 分钟有效的 `rules_token`。
 2. `query_materials`：查询人物/场景入口、批次、策略、历史版本、视频组、视频素材、生成任务及关联关系。
 3. `write_materials`：新建和修改素材策划。覆盖批次、策略、提示词、状态、检查和生成提交。
 
@@ -23,7 +23,7 @@
 | 人物与场景 | 当前数字人编号、名称、人设；当前场景编号、名称、服装外貌、背景 | `query_materials` 的 `scopes` / `context` |
 | 姿态 | 当前场景全部姿态的编号、名称、说明、是否有参考图、本次是否允许、批次补充说明 | `context` / 批次详情 / 策略详情返回姿态文字；不返回图片 |
 | 批次要求 | 当前批次标题、需求、允许姿态、姿态补充说明、用途、时长、候选上限、幅度、外部工具备注 | 批次列表/详情；`create_batch` / `update_batch` |
-| 策划规则 | 由系统提示词携带，页面不单独展示 | `skill` 工具不传 `skill_id` 返回技能清单和总体说明；传 `skill_id` 返回该技能主体与全部子文件，并签发 20 分钟有效的 `rules_token`；写提示词前必须带该 token |
+| 策划规则 | 由系统提示词携带，页面不单独展示 | `skill` 工具不传 `skill_id` 返回技能清单和总体说明；传 `skill_id` 返回该技能主体与全部子文件，并签发 90 分钟有效的 `rules_token`；写提示词前必须带该 token |
 | 当前对话 | 当前批次历史消息、当前页策略、目标策略、模式、用户本轮文字 | 批次详情可读已有消息；本接口不发起对话，第三方 agent 自行维护对话过程 |
 | 当前批次策略 | 策略完整 `script`、多条提示词、检查状态；部分模式省略重复正文 | 策略列表/详情；`save_cards` 新建/修改/放弃；`edit_prompt` 提示词行级编辑/新增；`add_prompt` 追加多条；`delete_prompt` 删除无关联视频的提示词 |
 | 跨批次目录 | 同人物同场景、未废弃策略的编号、名称、版本、关联组、提示词编号/修订/字节数 | 策略列表按人物和场景跨批次查询 |
@@ -200,7 +200,7 @@ MCP 写入必须复用现有素材策划的业务校验；不得为 MCP 另建�
 | `RESULT_TOO_LARGE` | 结果超过单次响应上限。 |
 | `PAYLOAD_TOO_LARGE` | 请求体超过 256KiB，或单次提交的提示词正文合计超限，需拆成多次调用。 |
 | `RULES_NOT_READ` | 写入提示词正文前未先读取当前策划技能，缺少 `rules_token`；返回时明确提示先调用 `skill` 工具获取清单，再传 `skill_id` 读取详情。 |
-| `RULES_TOKEN_EXPIRED` | `rules_token` 不存在、已超过 20 分钟有效期、不属于 `planning_rules`，或对应技能已被更新，需重新读取 skill 详情后再写。 |
+| `RULES_TOKEN_EXPIRED` | `rules_token` 不存在、已超过 90 分钟有效期、不属于 `planning_rules`，或对应技能已被更新，需重新读取 skill 详情后再写。 |
 | `BACKEND_UNAVAILABLE` | 本机控制服务未运行、数据库不可读或读取超时。 |
 | `INTERNAL_ERROR` | 未分类内部错误；不得返回堆栈、SQL、路径或密钥。 |
 
@@ -267,7 +267,7 @@ MCP 写入必须复用现有素材策划的业务校验；不得为 MCP 另建�
 | `files` | 文件数组，每项 `name`、`bytes`、`content`、`main`；主体文件 `main=true`，子文件也完整返回。 |
 | `rules_version` | 当前生效规则版本号，例如 `v0.5-planning-15-idle-breathing`。 |
 | `rules_digest` | 全部文件正文摘要值，用于判断两次读取之间规则是否变化。 |
-| `rules_token` | 服务端签发的读取凭证，**自本次返回起 20 分钟有效**；写提示词时必须回传。 |
+| `rules_token` | 服务端签发的读取凭证，**自本次返回起 90 分钟有效**；写提示词时必须回传。 |
 | `expires_at` | 凭证到期时间，ISO 8601 带时区。 |
 | `sections` | 文件索引，每项 `id`、`title`、`bytes`；`id` 为相对路径。 |
 | `checks` | 仅 `planning_rules` 返回：程序会执行的硬校验清单，每项 `code`、`rule`、`path_hint`，与 `VALIDATION_FAILED` 的 `issues[].code` 对应。 |
@@ -279,7 +279,7 @@ MCP 写入必须复用现有素材策划的业务校验；不得为 MCP 另建�
 `rules_token` 口径：
 
 - 服务端随机生成，不可猜、不可伪造，与 `skill_id`、`rules_version`、正文摘要和签发时间绑定，不绑定调用方身份。
-- 只有二级技能详情签发凭证；20 分钟内可重复使用，不因单次调用消耗；过期后必须重新读取该技能详情。
+- 只有二级技能详情签发凭证；90 分钟内可重复使用，不因单次调用消耗；过期后必须重新读取该技能详情。
 - 规则更新（`rules_version` 变化）时，此前签发的 token 立即失效。
 - 服务进程重启后已签发的 token 一并失效，客户端需重新读取 skill。
 - token 只用于证明“写提示词前读取过当前规则”，不授予其他权限，也不能替代 `expected_version`、`idempotency_key`。
@@ -448,14 +448,14 @@ MCP 写入必须复用现有素材策划的业务校验；不得为 MCP 另建�
 | `batch_id` | string | 批次/批量检查动作必填 | 批次编号。 |
 | `card_id` | string | 策略动作必填 | 策略编号。 |
 | `expected_version` | integer | 修改、状态、检查、生成必填 | 读取时得到的对象版本；冲突返回 `VERSION_CONFLICT`。 |
-| `rules_token` | string | 写提示词正文时必填 | 从 `skill` 工具传 `skill_id=planning_rules` 读取详情取得的凭证，20 分钟有效；缺失返回 `RULES_NOT_READ`，过期、不属于该技能或规则已更新返回 `RULES_TOKEN_EXPIRED` / `RULES_OUTDATED`。 |
+| `rules_token` | string | 写提示词正文时必填 | 从 `skill` 工具传 `skill_id=planning_rules` 读取详情取得的凭证，90 分钟有效；缺失返回 `RULES_NOT_READ`，过期、不属于该技能或规则已更新返回 `RULES_TOKEN_EXPIRED` / `RULES_OUTDATED`。 |
 | `idempotency_key` | string | 新建、批量写入、生成必填 | 1～128 字；同一键同一请求重复调用返回原结果，不同请求返回冲突。 |
 | `dry_run` | boolean | 否 | 默认 false；为 true 时只校验和预览差异，不落库、不递增版本、不创建任务、不调用模型。 |
 | `payload` | object | 视动作而定 | 动作业务字段。 |
 
 **写提示词前必须先读规则**
 
-服务端无法观察调用方是否真正读过规则，因此用一次性签发的读取凭证约束：`skill` 工具传 `skill_id` 读取详情时返回 `rules_token`，只从该响应中产生，20 分钟有效。**只有下列动作校验 token，其余动作一律不校验**：
+服务端无法观察调用方是否真正读过规则，因此用一次性签发的读取凭证约束：`skill` 工具传 `skill_id` 读取详情时返回 `rules_token`，只从该响应中产生，90 分钟有效。**只有下列动作校验 token，其余动作一律不校验**：
 
 - `save_cards`：`cards[].script.prompt` 非空且与当前提示词内容不同，或提交 `extra_prompts`、`new_prompts`、`prompt_updates` 时。仅修改名称、理由等公共字段并原样回传提示词正文时不要求。
 - `edit_prompt`：新增提示词和任何行级修改都必须带。
@@ -466,7 +466,7 @@ MCP 写入必须复用现有素材策划的业务校验；不得为 MCP 另建�
 校验顺序：
 
 1. 未提供 `rules_token`，返回 `RULES_NOT_READ`，`message` 明确提示“请先调用 `skill` 工具获取技能清单，再传 `skill_id=planning_rules` 读取详情并获取 `rules_token`”，`retryable=false`，附该调用的示例。
-2. token 不存在、已超过 20 分钟，或对应规则已被更新，返回 `RULES_TOKEN_EXPIRED`，同样提示重新读取；附当前 `rules_version` 和 `rules_digest`，不返回正文。
+2. token 不存在、已超过 90 分钟，或对应规则已被更新，返回 `RULES_TOKEN_EXPIRED`，同样提示重新读取；附当前 `rules_version` 和 `rules_digest`，不返回正文。
 3. token 校验通过后，才进入业务校验；两种失败都不落库、不递增版本。`dry_run` 同样检查，避免试运行通过、正式执行才发现。
 
 token 只在服务端内存/本地存储中签发和校验，不写入业务数据、不返回给其他调用方、不记入审计明文。
@@ -604,7 +604,7 @@ token 只在服务端内存/本地存储中签发和校验，不写入业务数�
 - 新建策略的 `references` 由当前批次参考姿态自动快照，不能通过 `script` 自定义参考图、姿态说明或图片版本；姿态自身说明仍由素材管理维护，MCP 只可写批次级 `pose_notes`。
 - `import_group_id` / `reverse_group_id` 由页面素材库上传准备创建和记录，MCP 不提供；`save_cards` 不能指定，`script.group_id` 只能引用已存在且规则一致的组。
 - 整批原子校验：姿态属于批次允许范围、用途/时长合法、视频组兼容、H3 结构、中文说明与提示词分离、可反向元数据和原声字段合法、组规则一致。任一失败整次不落库，返回 `VALIDATION_FAILED` 及逐项原因。
-- 批量口径：同一次调用内的新增、修改、删除在开头统一校验版本，一次事务落库，不需要逐条回读或中途换 `rules_token`；需要拆成多次调用时（例如提示词合计超过 20000 字），每批开始前重新读取最新 `version` 和 `rules_token`。`rules_token` 有效期 20 分钟，覆盖一次批量提交即可。
+- 批量口径：同一次调用内的新增、修改、删除在开头统一校验版本，一次事务落库，不需要逐条回读或中途换 `rules_token`；需要拆成多次调用时（例如提示词合计超过 20000 字），每批开始前重新读取最新 `version` 和 `rules_token`。`rules_token` 有效期 90 分钟，覆盖一次批量提交即可。
 - `deletes` 删除策略时一并移除该策略名下的视频（正反成员一起移除，同组其他视频保留），并遵守活动会话及兜底回路保护；同一策略不能同时更新和删除；有在途生成任务的策略不可修改或放弃。
 
 `payload` 组装示例（以下三个可直接照抄，先带 `dry_run: true` 验证）：
@@ -689,7 +689,7 @@ token 只在服务端内存/本地存储中签发和校验，不写入业务数�
 
 修改已有提示词时只允许按行局部编辑，**不接受整份 `content` 覆盖**；只有新增提示词（不传 `prompt_id`）才提交完整正文。
 
-公共字段：`prompt_id`（编辑已有必填）、`expected_version`（编辑已有必填）、`expected_prompt_revision`（编辑已有必填）、`operation`（编辑已有必填）、`rules_token`（必填，来自 `skill` 工具，20 分钟有效）。
+公共字段：`prompt_id`（编辑已有必填）、`expected_version`（编辑已有必填）、`expected_prompt_revision`（编辑已有必填）、`operation`（编辑已有必填）、`rules_token`（必填，来自 `skill` 工具，90 分钟有效）。
 
 | `operation` | 作用 | 必填字段 |
 | --- | --- | --- |
@@ -896,8 +896,8 @@ token 只在服务端内存/本地存储中签发和校验，不写入业务数�
 14. 审计记录完整且不含正文、路径、密钥，留存 30 天后可清理；模拟模式标记正确；超过每分钟 600 次时请求排队而不报错；控制服务不可用和超大结果返回对应错误码。
 15. 所有写动作的 `dry_run` 都不产生任何数据变化、版本递增、任务或模型调用；返回校验结果和可用的差异预览。
 16. `VALIDATION_FAILED` 返回可定位的 `issues`，包含字段或行路径；`LINE_MISMATCH` 和 `AMBIGUOUS_MATCH` 返回行号及期望/实际信息。
-17. `skill` 工具分两级：不传 `skill_id` 返回总体说明和全部技能目录，不含具体正文、不签发 token；传 `skill_id` 返回该技能 `SKILL.md` 主体与全部子文件正文、`rules_version`、`rules_digest`、`rules_token`、`expires_at` 及 `planning_rules` 的硬校验清单，连续读取会得到不同 token，同一 token 在 20 分钟内可重复使用。
-18. 未读技能直接写提示词返回 `RULES_NOT_READ` 并提示先调用 `skill` 工具获取清单、再传 `skill_id` 读取详情；token 超过 20 分钟、不属于 `planning_rules`、或技能更新后返回 `RULES_TOKEN_EXPIRED` / `RULES_OUTDATED`；两者都不落库、不进入业务校验，`dry_run` 同样拦截；不涉及提示词正文的写入不受影响。
+17. `skill` 工具分两级：不传 `skill_id` 返回总体说明和全部技能目录，不含具体正文、不签发 token；传 `skill_id` 返回该技能 `SKILL.md` 主体与全部子文件正文、`rules_version`、`rules_digest`、`rules_token`、`expires_at` 及 `planning_rules` 的硬校验清单，连续读取会得到不同 token，同一 token 在 90 分钟内可重复使用。
+18. 未读技能直接写提示词返回 `RULES_NOT_READ` 并提示先调用 `skill` 工具获取清单、再传 `skill_id` 读取详情；token 超过 90 分钟、不属于 `planning_rules`、或技能更新后返回 `RULES_TOKEN_EXPIRED` / `RULES_OUTDATED`；两者都不落库、不进入业务校验，`dry_run` 同样拦截；不涉及提示词正文的写入不受影响。
 19. 请求体超过 256KiB 或单次提示词合计超过 20000 字返回 `PAYLOAD_TOO_LARGE`，拆分后可正常写入。
 20. `delete_prompt` 只删除没有关联视频的提示词：关联视频按 `prompt_version_id` 及旧记录的 `script_revision` 来源解析，存在未移除视频时返回 `VALIDATION_FAILED` 和 `PROMPT_HAS_VIDEO`；删除最后一条提示词被拒绝；成功时保留其余提示词、重置检查结论、保存旧版本，删除首条时同步 `script.prompt`；`dry_run` 不落库；版本冲突和缺 `rules_token` 的拦截与 `edit_prompt` 一致。
 
@@ -912,7 +912,7 @@ token 只在服务端内存/本地存储中签发和校验，不写入业务数�
 5. **策略列表已废弃口径**：`include_discarded` 默认 false，与“跨批次目录只含未废弃策略”一致，需要时显式传 true。
 6. **`context` 的参数归属**：`context` 与 `detail` 共用 `detail_options`，本版本 `context` 只使用 `include_inventory`。
 7. **不发起系统策划模型对话**：原 `send_turn` 动作取消，写入动作由 9 个减为 8 个。策划由第三方 agent 自行完成，本接口只读上下文、写回结果，不调用系统策划模型，也不写批次对话消息；相应不再有策划任务的并发与排队约束。
-8. **两级技能读取（skill）**：`skill` 工具不传 `skill_id` 时返回 `backend/skills/README.md` 总体说明和全部技能目录名；传 `skill_id` 时返回该技能 `SKILL.md` 主体及全部子文件正文、`rules_version`、`rules_digest` 和 `planning_rules` 程序硬校验清单，并签发 **20 分钟有效的 `rules_token`**。技能正文从 `backend/skills` 读取，不再从 `doc/公共/提示词规范` 读取，后续可在同一目录新增其他技能。写提示词正文的动作必须带 `planning_rules` 的 token：未带返回 `RULES_NOT_READ` 并提示先读技能清单；token 过期、不属于该技能或规则已更新返回 `RULES_TOKEN_EXPIRED` / `RULES_OUTDATED`。这是带时效的读取凭证，不能证明调用方逐字读过正文，但能保证写之前最近一次读取有效。
+8. **两级技能读取（skill）**：`skill` 工具不传 `skill_id` 时返回 `backend/skills/README.md` 总体说明和全部技能目录名；传 `skill_id` 时返回该技能 `SKILL.md` 主体及全部子文件正文、`rules_version`、`rules_digest` 和 `planning_rules` 程序硬校验清单，并签发 **90 分钟有效的 `rules_token`**。技能正文从 `backend/skills` 读取，不再从 `doc/公共/提示词规范` 读取，后续可在同一目录新增其他技能。写提示词正文的动作必须带 `planning_rules` 的 token：未带返回 `RULES_NOT_READ` 并提示先读技能清单；token 过期、不属于该技能或规则已更新返回 `RULES_TOKEN_EXPIRED` / `RULES_OUTDATED`。这是带时效的读取凭证，不能证明调用方逐字读过正文，但能保证写之前最近一次读取有效。
 9. **限流改为排队**：从 60 次/分拒绝改为 600 次/分软阈值，超出按到达顺序排队，不返回 `RATE_LIMITED`，客户端自行控制等待超时。
 10. **单次提交量限制**：请求体 ≤256KiB，单次提交的提示词正文合计 ≤20000 字，超出返回 `PAYLOAD_TOO_LARGE`；公共字段不计入该额度。避免一次传入十几份长文稿导致超时和回滚。
 11. **`generate` 前置条件按实际实现写明**：策略未废弃、参考图为当前快照、四项内容齐全、硬校验通过、时长 2～7 整数秒、同一提示词不在队列、队列未满 100；不要求先“已确认”。
@@ -930,7 +930,7 @@ token 只在服务端内存/本地存储中签发和校验，不写入业务数�
 | 路由注册 | `backend/main.py` | `create_mcp_router(service, planning, comfy_queue)` |
 | 回归测试 | `tests/test_mcp_api.py` | 两级技能读取、失败路径及写入凭证；MCP 与策划相关回归 103 项通过 |
 
-已实现：三个工具、`skill` 清单/详情两级读取、查询与写入全部动作（含 `delete_prompt` 删除无关联视频的提示词）、`rules_token` 20 分钟凭证、`dry_run`、版本冲突、结构化错误、接口层 7 秒限制、单次提示词合计 20000 字、审计日志。
+已实现：三个工具、`skill` 清单/详情两级读取、查询与写入全部动作（含 `delete_prompt` 删除无关联视频的提示词）、`rules_token` 90 分钟凭证、`dry_run`、版本冲突、结构化错误、接口层 7 秒限制、单次提示词合计 20000 字、审计日志。
 
 尚未实现或未验证：
 

@@ -1,0 +1,18 @@
+{
+  "scope": "offline_no_model_call_no_database_write",
+  "parser_status": "ok",
+  "matrix_labels": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "E"
+  ],
+  "dispatch_calls": 5,
+  "new_creation_clauses": 6,
+  "corresponding_judgements": 6,
+  "previous_director_clauses_and_judgements": 9,
+  "upstream_text_preserved_in_prompt_serialization": true,
+  "patch_reverse_restore_matches_original": true,
+  "global_reference_unchanged": true
+}

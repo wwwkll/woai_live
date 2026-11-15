@@ -77,6 +77,44 @@ def _int(value, field, minimum=1, maximum=None):
     return value
 
 
+def _episode_bounds(start, end):
+    """原文覆盖集范围：两个都空表示未登记，只填一个或顺序颠倒都拒绝。"""
+    if start in (None, '') and end in (None, ''):
+        return None, None
+    if start in (None, '') or end in (None, ''):
+        raise DramaError('INVALID_ARGUMENT', '起始集与结束集必须同时填写',
+                         field='episode_start')
+    start = _int(start, 'episode_start')
+    end = _int(end, 'episode_end')
+    if start > end:
+        raise DramaError('INVALID_ARGUMENT', '起始集不能大于结束集', field='episode_start')
+    return start, end
+
+
+def _chapter_positions(lines, chapters):
+    """章节标题在正文中的首次出现行；没有可定位标题时不推断。"""
+    marks = []
+    for item in chapters or []:
+        title = str((item or {}).get('title') or '').strip()
+        if not title:
+            continue
+        for number, line in enumerate(lines, 1):
+            if title in line:
+                marks.append((number, title))
+                break
+    marks.sort()
+    return marks
+
+
+def _chapter_at(marks, line_no):
+    current = ''
+    for number, title in marks:
+        if number > line_no:
+            break
+        current = title
+    return current
+
+
 class SourceService:
     def __init__(self, service):
         self.service = service
@@ -91,6 +129,8 @@ class SourceService:
                 'line_count': data.get('line_count') or 0,
                 'chars': len(data.get('body') or ''),
                 'chapters': data.get('chapters') or [],
+                'episode_start': data.get('episode_start'),
+                'episode_end': data.get('episode_end'),
                 'version_no': data.get('version_no') or 0,
                 'updated_at': data.get('updated_at') or now_iso(),
                 'status': row.status, 'version': row.version}
@@ -101,6 +141,89 @@ class SourceService:
                 if row.status != 'deleted']
         rows.sort(key=lambda row: (row.data.get('order') or 0, row.created, row.id))
         return [self.summary(row) for row in rows]
+
+    def search_text(self, db, project_id, matcher, source_ids=None, line_start=None,
+                    line_end=None, episode=None, context_lines=0, title_contains='',
+                    hit_limit=2000):
+        """在项目原文正文中按行检索；多份原文分别返回，不跨文件合并。
+
+        集号筛选依赖每份原文登记的开始集与结束集；未登记的文件不参与集号检索，
+        并在返回中计入 skipped_no_range，调用方可据此判断是否真的没有内容。
+        """
+        from ..text_search import with_context
+        _project(self.service, db, project_id)
+        wanted = [str(item).strip() for item in (source_ids or [])
+                  if str(item or '').strip()]
+        rows = [row for row in self.db.list(db, SOURCE_KIND, project_id)
+                if row.status != 'deleted']
+        rows.sort(key=lambda row: (row.data.get('order') or 0, row.created, row.id))
+        if wanted:
+            rows = [row for row in rows if row.id in wanted]
+        missing = [sid for sid in wanted if all(row.id != sid for row in rows)]
+        start = _int(line_start, 'line_start') if line_start is not None else None
+        end = _int(line_end, 'line_end') if line_end is not None else None
+        if (start is None) != (end is None):
+            raise DramaError('INVALID_ARGUMENT', '行号范围必须同时提供起止行',
+                             field='line_start')
+        if start is not None and start > end:
+            raise DramaError('INVALID_ARGUMENT', '起始行不能大于结束行', field='line_start')
+        target_episode = _int(episode, 'episode') if episode is not None else None
+        needle = str(title_contains or '').lower()
+        groups, total, scanned_docs, scanned_lines = [], 0, 0, 0
+        skipped_no_range, truncated = 0, False
+        for row in rows:
+            data = row.data
+            title = data.get('title') or ''
+            if needle and needle not in str(title).lower():
+                continue
+            ep_start, ep_end = data.get('episode_start'), data.get('episode_end')
+            if target_episode is not None:
+                if ep_start is None or ep_end is None:
+                    skipped_no_range += 1
+                    continue
+                if not (ep_start <= target_episode <= ep_end):
+                    continue
+            body = data.get('body') or ''
+            lines = body.split('\n')
+            scanned_docs += 1
+            scanned_lines += len(lines)
+            marks = _chapter_positions(lines, data.get('chapters') or [])
+            hits = []
+            for item in matcher.lines(body):
+                number = item['line_no']
+                if start is not None and (number < start or number > end):
+                    continue
+                hits.append({**item, 'chapter': _chapter_at(marks, number)})
+            if not hits:
+                continue
+            remaining = hit_limit - total
+            if remaining <= 0:
+                truncated = True
+                break
+            if len(hits) > remaining:
+                hits = hits[:remaining]
+                truncated = True
+            with_context(body, hits, context_lines)
+            total += len(hits)
+            groups.append({
+                'id': row.id, 'title': title, 'revision': data.get('revision') or 1,
+                'order': data.get('order') or 0, 'line_count': data.get('line_count') or 0,
+                'episode_start': ep_start, 'episode_end': ep_end,
+                'chapters': data.get('chapters') or [], 'hits': hits})
+        reason = ''
+        if not groups:
+            if wanted and not rows:
+                reason = 'source_not_found'
+            elif target_episode is not None and rows and skipped_no_range == len(rows):
+                reason = 'episode_range_missing'
+            elif rows:
+                reason = 'no_match'
+            else:
+                reason = 'project_has_no_source'
+        return {'project_id': project_id, 'groups': groups, 'total': total,
+                'scanned': {'source_document': scanned_docs, 'source_lines': scanned_lines},
+                'skipped_no_range': skipped_no_range, 'not_found': missing,
+                'empty_reason': reason, 'truncated': truncated}
 
     def _source(self, db, source_id):
         row = db.get(Entity, source_id)
@@ -116,11 +239,14 @@ class SourceService:
         rows = [row for row in self.db.list(db, SOURCE_KIND, project_id)
                 if row.status != 'deleted']
         number = max([int(row.data.get('order') or 0) for row in rows] or [0]) + 1
+        episode_start, episode_end = _episode_bounds(payload.get('episode_start'),
+                                                     payload.get('episode_end'))
         version = {'v': 1, 'time': now_iso(), 'body': body,
                    'line_count': line_count(body), 'sha256': sha256(body)}
         row = self.db.add(db, SOURCE_KIND, {
             'project_id': project_id, 'title': title,
             'order': payload.get('order') or number,
+            'episode_start': episode_start, 'episode_end': episode_end,
             'body': body, 'revision': 1, 'version_no': 1,
             'line_count': version['line_count'], 'encoding': 'UTF-8', 'eol': 'LF',
             'chapters': payload.get('chapters') or [],
@@ -216,6 +342,12 @@ class SourceService:
                 data[key] = payload[key]
         if 'order' in payload:
             data['order'] = _int(payload.get('order'), 'order', minimum=0)
+        if 'episode_start' in payload or 'episode_end' in payload:
+            start = payload.get('episode_start') if 'episode_start' in payload else data.get(
+                'episode_start')
+            end = payload.get('episode_end') if 'episode_end' in payload else data.get(
+                'episode_end')
+            data['episode_start'], data['episode_end'] = _episode_bounds(start, end)
         data['updated_at'] = now_iso()
         self.db.change(row, data, row.status)
         return self.summary(row)

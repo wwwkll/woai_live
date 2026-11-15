@@ -91,3 +91,5 @@
 2026-11-15 增量（写提示词只保留一轮矩阵）：写提示词阶段只有规则线，没有建议线。新增 `matrix_limit(stage)`，写提示词返回 1，其余阶段仍返回 2。提交时矩阵上限判断、回归次数归类、审核执行到顶判断都改用本阶段上限：写提示词第一次矩阵后只做一次回归，回归通过即按未关闭事项最终判定并放行，不再进入第二次矩阵；回归不通过直接判失败，不再补第二次矩阵。其余阶段仍是两次矩阵、每轮矩阵后一次回归，原放行口径不变。`tests/test_drama_dual_line.py` 新增 `test_prompt_stage_uses_one_matrix_then_releases`，并在 `test_two_round_limits_and_regression_gate` 中校验两个阶段的上限。
 
 2026-11-15 增量（额度用尽即结束并明确告知）：新增 `release_at_limit`、`rounds_state`、`rounds_next_action`。额度用尽后的最终判定只阻断 P0，未关闭的 P1/P2 只写入 `released_with_issues` 并直接放行，不再要求继续收敛；放行时原因写明“审核额度已用尽、剩余问题只作记录、直接进入下一步、不要再提交审核”。审核摘要新增 `rounds`（矩阵与回归已用/上限）、`rounds_exhausted`、`can_submit_review`、`next_action`。额度用尽后再次提交不再新建审核、不再调用模型：同一正文命中历史结果时返回该结果并标 `already_finished`，正文有变化时直接返回最后一次结束结论。`tests/test_drama_dual_line.py` 与 `tests/test_drama_v12.py::test_stage_review_package_quota_and_reuse` 覆盖放行、P0 阻断提示、`already_finished` 与不新增审核。
+
+同日后补（提示写清三件事）：`rounds_next_action` 与放行原因统一写明是否已放行、重新上传是否还会审核、未关闭问题是否会关闭。已放行时说明“已放行可进入下一步、剩余问题只作记录、问题库保持未关闭不会被自动关闭、重新上传不会触发审核、再次提交只返回本结论”；未放行时按实际未关闭清单区分 P0 与旧结论，P0 数量取自 `issues` 里的真实条目，不再凭失败状态假定存在 P0；旧规则留下的失败结论明确写“按既有记录保留、未放行、需转人工”。工具说明同步。

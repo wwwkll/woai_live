@@ -259,6 +259,76 @@ def test_drama_grep_history_reference_pagination_regex_and_errors(client):
     assert bad_mode['isError'] is True
 
 
+def test_drama_grep_source_documents_lines_episodes_and_empty_reasons(client):
+    project, episode, _, _ = drama_project(client, '原文检索')
+    first = ok(client.post('/api/drama/projects/%s/source-documents' % project['id'], json={
+        'title': '第1集原文', 'episode_start': 1, 'episode_end': 1,
+        'body': '第一行 山上的女孩\n第二行 其他内容'}))
+    second = ok(client.post('/api/drama/projects/%s/source-documents' % project['id'], json={
+        'title': '第2到3集原文', 'episode_start': 2, 'episode_end': 3,
+        'body': '第一行 别的句子\n第二行 山上的女孩'}))
+    unmarked = ok(client.post('/api/drama/projects/%s/source-documents' % project['id'], json={
+        'title': '未登记集范围', 'body': '第一行 山上的女孩'}))
+
+    all_hits = drama_grep(client, {
+        'keywords': ['山上的女孩'], 'resources': ['source_document'],
+        'project_id': project['id']})
+    assert all_hits['total'] == 3
+    assert {item['id'] for item in all_hits['hits']} == {first['id'], second['id'],
+                                                        unmarked['id']}
+    assert all_hits['source_search']['empty_reason'] == ''
+
+    by_file = drama_grep(client, {
+        'keywords': ['山上的女孩'], 'resources': ['source_document'],
+        'project_id': project['id'], 'source_ids': [second['id']]})
+    assert by_file['total'] == 1
+    assert by_file['hits'][0]['id'] == second['id']
+    assert by_file['hits'][0]['line_no'] == 2
+    assert by_file['hits'][0]['episode_start'] == 2
+
+    by_line = drama_grep(client, {
+        'keywords': ['山上的女孩'], 'resources': ['source_document'],
+        'project_id': project['id'], 'line_start': 1, 'line_end': 1})
+    assert by_line['total'] == 2
+    assert {item['id'] for item in by_line['hits']} == {first['id'], unmarked['id']}
+
+    by_episode = drama_grep(client, {
+        'keywords': ['山上的女孩'], 'resources': ['source_document'],
+        'project_id': project['id'], 'episode': 2})
+    assert by_episode['total'] == 1
+    assert by_episode['hits'][0]['id'] == second['id']
+    assert by_episode['source_search']['skipped_no_range'] == 1
+
+    missing = drama_grep(client, {
+        'keywords': ['山上的女孩'], 'resources': ['source_document'],
+        'project_id': project['id'], 'source_ids': ['source-not-exist']})
+    assert missing['total'] == 0
+    assert missing['source_search']['not_found'] == ['source-not-exist']
+    assert missing['source_search']['empty_reason'] == 'source_not_found'
+
+    no_match = drama_grep(client, {
+        'keywords': ['不存在的词'], 'resources': ['source_document'],
+        'project_id': project['id']})
+    assert no_match['total'] == 0
+    assert no_match['source_search']['empty_reason'] == 'no_match'
+
+    empty_project = ok(client.post('/api/drama/projects', json={'name': '空原文项目'}))
+    no_source = drama_grep(client, {
+        'keywords': ['任意'], 'resources': ['source_document'],
+        'project_id': empty_project['id']})
+    assert no_source['total'] == 0
+    assert no_source['source_search']['empty_reason'] == 'project_has_no_source'
+
+    bad_range = client.post('/api/drama-mcp/query', json={
+        'action': 'grep', 'keywords': ['山上的女孩'], 'resources': ['source_document'],
+        'project_id': project['id'], 'line_start': 3}).json()
+    assert bad_range['isError'] is True
+    bad_bounds = client.post('/api/drama/projects/%s/source-documents' % project['id'],
+                             json={'title': '错误范围', 'episode_start': 5})
+    assert bad_bounds.status_code == 400, bad_bounds.text
+    assert '起始集与结束集' in bad_bounds.text
+
+
 def test_live_grep_all_resources_filters_modes_and_errors(client):
     ids = live_dataset(client)
     avatar_id = ids['avatar'].id

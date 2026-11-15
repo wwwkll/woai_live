@@ -1,4 +1,7 @@
 """规则按题材分类适用：TC-CAT-01—12。"""
+import pathlib
+import tempfile
+
 from test_core import client  # noqa: F401  pytest 复用隔离客户端
 
 from backend.database import Entity
@@ -51,6 +54,14 @@ def mcp(client, method, payload):
     response = client.post('/api/drama-mcp/' + method, json=payload)
     assert response.status_code == 200, response.text
     return response.json()
+
+
+def mcp_upload(client, text, **payload):
+    """四阶段正文只能整篇上传：先写本机临时文件再调用 upload_document。"""
+    path = pathlib.Path(tempfile.mkdtemp()) / 'body.md'
+    path.write_text(text, encoding='utf-8')
+    return mcp(client, 'write', {'action': 'upload_document',
+                                 'file_path': str(path), **payload})
 
 
 def old_rule(client, title, scope, body='旧正文'):
@@ -270,22 +281,28 @@ def test_tc_cat_09_credentials_follow_current_category(client):
         'action': 'create_document', 'rules_token': token,
         'rule_tokens': [comedy_token],
         'project_id': project_row['id'], 'episode_id': episode['id'],
-        'type': 'script', 'title': '第01集剧本', 'draft': '第一场。'})
+        'type': 'script', 'title': '第01集剧本'})
     assert created['ok'], created
     document_id = created['data']['id']
+    written = mcp_upload(client, '第一场。', rules_token=token,
+                         rule_tokens=[comedy_token], document_id=document_id,
+                         expected_version=created['data']['version'],
+                         expected_revision=created['data']['revision'])
+    assert written['ok'], written
+    version = written['data']['version']
 
     ok(client, 'PUT', '/projects/' + project_row['id'], {'style': '文艺'})
     art_rule = rule(client, '文艺必读', 'categories', ['文艺'])
     blocked = mcp(client, 'write', {
         'action': 'save_document', 'rules_token': token,
         'rule_tokens': [comedy_token], 'document_id': document_id,
-        'version': 1, 'revision': 1})
+        'version': version, 'revision': written['data']['revision']})
     assert blocked.get('isError') is True and blocked['error']['code'] == 'RULES_NOT_READ'
     art_token = _rule_token(client, project_row['id'], art_rule['id'])
     saved = mcp(client, 'write', {
         'action': 'save_document', 'rules_token': token,
         'rule_tokens': [art_token], 'document_id': document_id,
-        'version': 1, 'revision': 1})
+        'version': version, 'revision': written['data']['revision']})
     assert saved['ok'], saved
     review_model(client)
     package = ok(client, 'POST', '/stage-reviews/prepare', {

@@ -1,0 +1,167 @@
+{
+  "project": "蒲公英女孩",
+  "episode": "6c429f26ca0443b0a597da3a011eb39b",
+  "documents": [
+    {
+      "type": "script",
+      "id": "f73696a4b08f429593752771e08c3e70",
+      "revision": 10,
+      "version": 37
+    },
+    {
+      "type": "director_design",
+      "id": "c839e28185fc4525b535c2987773d3bd",
+      "revision": 6,
+      "version": 23
+    },
+    {
+      "type": "storyboard",
+      "id": "153cb42c48c043adabf0540bd666e2f4",
+      "revision": 5,
+      "version": 17
+    }
+  ],
+  "voices": [
+    {
+      "text": "这山今天怎么会有人？……她站在那儿，倒像住在另一个时代里的人。",
+      "foundInOrder": true
+    },
+    {
+      "text": "如果她想假装来自未来，就让她继续装下去好了。",
+      "foundInOrder": true
+    },
+    {
+      "text": "我怎么会说起这个。",
+      "foundInOrder": true
+    },
+    {
+      "text": "多么可爱的女孩啊。",
+      "foundInOrder": true
+    },
+    {
+      "text": "我已经44岁了，她顶多刚过20岁。是什么抓住了我的心？",
+      "foundInOrder": true
+    },
+    {
+      "text": "前天我看见了一只兔子，昨天看见了一头鹿，今天则遇见了你。",
+      "foundInOrder": true
+    },
+    {
+      "text": "有没有姓丹弗斯的人家？……算了。问了，就是去戳破她讲的故事。",
+      "foundInOrder": true
+    },
+    {
+      "text": "四十四岁的人了，害相思病似的守着一座山……除了安妮，我没这么在意过一个女人。",
+      "foundInOrder": true
+    },
+    {
+      "text": "前天我看见了一只兔子，昨天看见了一头鹿，今天则遇见了你。",
+      "foundInOrder": true
+    },
+    {
+      "text": "前天我看见了一只兔子，昨天看见了一头鹿，今天则遇见了你。",
+      "foundInOrder": true
+    },
+    {
+      "text": "前天我看见了一只兔子，昨天看见了一头鹿，今天则遇见了你。",
+      "foundInOrder": true
+    },
+    {
+      "text": "前天我看见了一只兔子，昨天看见了一头鹿，今天则遇见了你。",
+      "foundInOrder": true
+    },
+    {
+      "text": "安妮？朱莉？……朱莉安妮？人们用别名时，总会保留原名的一部分。她不愿照相——现在想来，一点也不奇怪了。",
+      "foundInOrder": true
+    },
+    {
+      "text": "她怕变老。可她不知道，在我眼里她一天也没有老过——从我在办公室第一次见到她的那个早上起。所以九月的山丘上，那个女孩才会像陌生人一样。……可她为什么不说？",
+      "foundInOrder": true
+    }
+  ],
+  "opening": {
+    "script": "这山今天怎么会有人？……她站在那儿，倒像住在另一个时代里的人。",
+    "storyboard": [
+      "",
+      "S02",
+      "5",
+      "场一/B1",
+      "关系位·远距同框",
+      "远景·平视·相机正前偏左朝女孩·山下远景环境位（远距关系观察）·身后山坡与小路·两人一前一后，女孩背影居画面右2/3",
+      "马克·站·小路近画左·朝女孩望去·持烟斗；朱莉·仅背影入画（白裙长发，居画面右2/3，头脸不露）",
+      "马克停步→望见不远处白裙女孩背对他立在阳光里→裙摆长发被风吹起",
+      "马克（VO）：这山今天怎么会有人？……她站在那儿，倒像住在另一个时代里的人。",
+      "画外音：马克 VO（后期贴本段）＋山风环境底声",
+      "固定",
+      "上接S01·内切；下接S03·遮挡转场（他侧身取烟斗进入点烟）；本镜后5s接跨段",
+      "限制：不要出现朱莉正面脸；不要添加路人、动物、现代物件；天鹅不在本段",
+      "适合与S01同组（多镜一段）",
+      ""
+    ],
+    "soundHandover": "| V01 | 后期配音·旁白 | 马克 VO：这山今天怎么会有人？……她站在那儿，倒像住在另一个时代里的人。 | 场一 S02 | 4–9 | 无 | 剧本 rev10 | 逐字按剧本 | P0 | 否 |",
+    "prompt": {
+      "id": "9cbba72a2b3b4e07864abb8e0d33fcbc",
+      "revision": 2,
+      "summary": "G01 S01–S02 秋日山顶远景：马克登山入画，停步望见白裙女孩背影；本段静音（马克 VO 由后期贴入）",
+      "soundscape": "Complete silence for the whole segment: no dialogue, no voice-over, no narration, no breathing, no ambient bed of any kind — no wind bed, no forest or bird bed, no water, no footsteps. Nobody's lips move for speech at any moment. The inward voice-over written for this beat is a post-production element and must not be generated in this pass; mountain wind and all background ambience are likewise produced separately in post."
+    }
+  },
+  "scriptOnlyOmission": {
+    "script": "△ 朱莉的视线从他脸上落下来，又抬起来——眼泪还没干，攥紧的手先松了。",
+    "directorMentionsExactProcess": false,
+    "storyboardTarget": [
+      [
+        "",
+        "S129",
+        "3",
+        "场七/B6",
+        "对切·中近",
+        "中近·平视·相机正前朝马克·马克侧·身后阴天山坡·他占画左2/3",
+        "马克·站立·画面左2/3·朝对话对象·无",
+        "马克慌忙解释",
+        "马克：我不是这个意思……",
+        "无画内同步声；山风留后期",
+        "固定",
+        "上接S128·内切；下接S130·同机位延续（对峙缩回）；本镜后3s接跨段",
+        "状态：距离拉开两步（状态变化）；限制：后退不超过两步；不要他转身走",
+        "适合与S128同组（多镜一段）",
+        ""
+      ],
+      [
+        "",
+        "S130",
+        "9",
+        "场七/B7",
+        "双人同框·中近长镜",
+        "中近·平视·相机在关系轴同侧·关系位·她居画右",
+        "马克·站立·画左·望朱莉·无；朱莉·站立·画面右·朝马克陈情·无",
+        "朱莉陈情→语气由怒转认真",
+        "朱莉：我知道你不是有意要伤我的心，伦道夫先生。但我不是个孩子，真的不是。",
+        "无画内同步声；山风留后期",
+        "固定",
+        "上接S129·同机位延续（对峙缩回）；下接S131·对切（请托）；单镜整段",
+        "状态：距离缩回（状态变化）；限制：不要她哭回来；不要他抢话",
+        "单镜整段（原因见组表）",
+        ""
+      ],
+      [
+        "",
+        "S131",
+        "5",
+        "场七/B7",
+        "对切·近景",
+        "近景·平视·相机正前朝朱莉·朱莉侧·身后阴天山坡虚化·她占画右2/3",
+        "朱莉·站立·画面右2/3·朝对话对象·无",
+        "朱莉请托",
+        "朱莉：请答应我，以后别再叫我孩子了，好吗？",
+        "无画内同步声；山风留后期",
+        "固定",
+        "上接S130·对切（请托）；下接S132·对切（承诺）；单镜整段",
+        "限制：不要加哭腔结论",
+        "单镜整段（原因见组表）",
+        ""
+      ]
+    ]
+  },
+  "searchLimit": "Text comparison and selective manual review; not full finished-film or audio verification."
+}

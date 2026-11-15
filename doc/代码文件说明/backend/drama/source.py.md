@@ -10,7 +10,7 @@
 
 ## 入口与输入输出
 
-- 原文文档：`list_documents`、`create_document`、`create_from_upload`（分块读取 UTF-8 文件）、`document_detail`、`read_range`、`apply_text`（append/insert/replace）、`revisions`、`update_document`、`delete_document`。
+- 原文文档：`list_documents`、`create_document`、`create_from_upload`（分块读取 UTF-8 文件）、`document_detail`、`read_range`、`apply_text`（append/insert/replace）、`revisions`、`update_document`、`delete_document`、`search_text`（2026-11-14 新增）。
 - 每集来源：`save_ref`、`list_refs`、`delete_ref`、`progress`。
 - 创作任务：`begin_task`、`resume_task`、`close_task`、`task_detail`、`attach_material`、`record_read`、`read_records`、`merge_reads`。`begin_task` 创建新任务时检查前置阶段：导演设计需要本集剧本，转分镜需要剧本和导演设计（旧项目可用 `allow_legacy_upstream` 例外），写提示词需要分镜稿；缺失返回 `PREREQUISITE_MISSING` 和下一步建议。写剧本没有原文来源时只返回警告，不硬阻断，兼容原创输入；恢复已有任务不重新阻断。
 - 审核组包辅助：`source_text` 按保存的文档版本重建引用区间文本。
@@ -30,3 +30,11 @@
 ## 验证与限制
 
 `tests/test_drama_v12.py` 覆盖多文档、范围、缺口、尾部追加不失效、前插后引用待核对、旧版本回读、任务读取并集与 MCP 读取记账，以及新任务前置阶段阻断和写剧本来源警告。尚未验证超长文件内存占用、并发追加与目标机 MySQL 大字段性能。
+
+## 2026-11-14 增量（集范围与全文检索）
+
+- **覆盖集范围**：原文记录新增 `episode_start`、`episode_end`。创建与更新都校验“同时填写、起始不大于结束”；只填一个或顺序颠倒返回 `INVALID_ARGUMENT`。两个字段为空表示未登记，不参与按集检索；`summary` 与列表一并返回。
+- **全文检索**：`search_text` 在指定项目的原文正文中按行匹配，支持指定一份或多份原文、行号闭区间、单集、标题关键词、上下文行数与结果上限。结果按文件分组，每份含编号、标题、版本、集范围、行数与命中列表；每条命中带行号、命中行、匹配位置和可定位到的章节标题（找不到章节行时为空的，不推断）。
+- **空结果原因**：返回 `empty_reason` 区分 `project_has_no_source`、`source_not_found`、`episode_range_missing`、`no_match`；按集检索时未登记集范围的文件不参与并计入 `skipped_no_range`，避免把“没登记”误报成“没有内容”。超过上限返回 `truncated=true`，不静默截断。
+- **边界**：只读当前版本正文，不查历史版本；只在内存扫描，不写数据库、不触发审核、不新增轮询；关键词匹配复用全文查找的同一套规则。
+- **验证**：`tests/test_mcp_grep.py` 新增原文检索用例，覆盖跨文件、指定文件、行范围、按集、未登记集范围、文件不存在、无命中、项目无原文和范围参数错误。

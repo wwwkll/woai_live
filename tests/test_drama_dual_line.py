@@ -492,9 +492,11 @@ def test_rounds_exhausted_releases_and_tells_agent_to_stop(client):
     assert state['exhausted'] is True and state['matrix_limit'] == 2
     assert rounds_state({'stage': '转分镜', 'matrix_count': 1,
                          'regression_used': 0, 'regression_limit': 1})['exhausted'] is False
-    assert '不要再提交审核' in rounds_next_action(
+    passed_action = rounds_next_action(
         {'stage': '转分镜', 'matrix_count': 2, 'regression_used': 1,
          'regression_limit': 1, 'status': 'passed'})
+    assert '已放行' in passed_action
+    assert '不会再触发审核' in passed_action and '不会被自动关闭' in passed_action
     stage = client.app.state.stage_reviews
     original_open = stage._open_issues
     try:

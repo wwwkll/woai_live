@@ -284,6 +284,76 @@ def _keywords(value):
     return result
 
 
+def skill_description(body):
+    """从 Skill 正文解析简短描述：优先 front matter，其次第一个非标题段落。"""
+    text = str(body or '')
+    match = re.match(r'^---\s*\n(.*?)\n---\s*\n', text, re.S)
+    if match:
+        for line in match.group(1).splitlines():
+            if line.strip().lower().startswith('description:'):
+                value = line.split(':', 1)[1].strip().strip('"\'')
+                if value:
+                    return value[:200]
+        text = text[match.end():]
+    for line in text.splitlines():
+        value = line.strip()
+        if not value or value.startswith('#') or value.startswith('---'):
+            continue
+        value = re.sub(r'^[-*+]\s+', '', value)
+        value = re.sub(r'[*_`>#]', '', value).strip()
+        if value:
+            return value[:200]
+    return ''
+
+
+def validate_skill_references(database, db, values, stage=''):
+    """校验采用清单：Skill 必须存在、启用、适用当前阶段，修订号必须可追溯。"""
+    if not isinstance(values, list):
+        return []
+    result = []
+    for raw in values:
+        if not isinstance(raw, dict):
+            raise DramaError('INVALID_SKILL_REFERENCE',
+                             '采用清单每项必须是对象', field='used_skills')
+        skill_id = str(raw.get('skill_id') or '').strip()
+        if not skill_id:
+            raise DramaError('INVALID_SKILL_REFERENCE',
+                             '采用清单缺少 skill_id', field='used_skills')
+        row = next((item for item in alive(database.list(db, 'drama_knowledge_item'))
+                    if item.data.get('type') == 'skill'
+                    and ((item.data.get('skill_id') or item.id) == skill_id
+                         or item.id == skill_id)), None)
+        if row is None:
+            raise DramaError('INVALID_SKILL_REFERENCE',
+                             '参考的 Skill 不存在：%s' % skill_id,
+                             field='used_skills', extra={'skill_id': skill_id})
+        if str(row.data.get('skill_status') or 'enabled') != 'enabled':
+            raise DramaError('INVALID_SKILL_REFERENCE',
+                             '参考的 Skill 未启用：%s' % skill_id,
+                             field='used_skills', extra={'skill_id': skill_id})
+        scope = [item for item in row.data.get('stage_scope') or [] if item]
+        if stage and scope and stage not in scope:
+            raise DramaError('INVALID_SKILL_REFERENCE',
+                             'Skill %s 不适用于阶段 %s' % (skill_id, stage),
+                             field='used_skills', extra={'skill_id': skill_id,
+                                                         'stage': stage})
+        revision = int(raw.get('revision') or 0)
+        current = int(row.data.get('revision') or 1)
+        if revision and revision != current:
+            versions = row.data.get('versions') or []
+            if not any(int(item.get('revision') or 0) == revision for item in versions):
+                raise DramaError('INVALID_SKILL_REFERENCE',
+                                 'Skill %s 没有修订 %s' % (skill_id, revision),
+                                 field='used_skills', extra={'skill_id': skill_id,
+                                                             'revision': revision})
+        result.append({'skill_id': skill_id,
+                       'group_iteration': raw.get('group_iteration'),
+                       'revision': revision or current,
+                       'range': str(raw.get('range') or '').strip(),
+                       'purpose': str(raw.get('purpose') or '').strip()})
+    return result
+
+
 def _stage_scope(value):
     result = []
     for item in value or []:
@@ -2569,6 +2639,8 @@ class DramaService:
             if x.data.get('kind') == 'rule':
                 item.update(rules.scope_public(x, by_id, by_name))
                 item.update(rules.segment_public(x.data.get('body')))
+                if x.data.get('type') == 'skill':
+                    item['description'] = skill_description(x.data.get('body'))
             items.append(item)
         return items
 
@@ -2580,6 +2652,10 @@ class DramaService:
                      if row.data.get('type') == 'skill'
                      and ((row.data.get('skill_id') or row.id) == name or row.id == name)),
                     None)
+
+    def validate_used_skills(self, db, values, stage=''):
+        """采用清单校验；逻辑与阶段审核共用模块级实现。"""
+        return validate_skill_references(self.db, db, values, stage)
 
     def _skill_parent(self, db, parent_skill_id, current_id=None):
         if not parent_skill_id:
@@ -2692,6 +2768,9 @@ class DramaService:
                 data['skill_status'] = _skill_status(payload.get('skill_status'))
                 data['keywords'] = _keywords(payload.get('keywords'))
                 data['stage_scope'] = _stage_scope(payload.get('stage_scope'))
+                # Skill 固定按需参考、列表只给摘要；详情仍由 skill 工具读取全文。
+                data['timing'] = '按需参考'
+                data['read'] = 'summary'
             else:
                 data.pop('files', None)
         row = self.db.add(db, 'drama_knowledge_item', data,
@@ -2805,6 +2884,9 @@ class DramaService:
                         raise DramaError('INVALID_ARGUMENT',
                                          '父级只能在新建 Skill 时指定，避免形成三层结构',
                                          field='parent_skill_id')
+                # Skill 不接受界面上的读取时机/方式修改，统一按需参考与摘要。
+                data['timing'] = '按需参考'
+                data['read'] = 'summary'
         if 'files' in payload:
             if data.get('type') != 'skill':
                 raise DramaError('INVALID_ARGUMENT', '只有 skill 类型可以维护附属文件', field='files')

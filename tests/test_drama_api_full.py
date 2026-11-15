@@ -717,6 +717,7 @@ def test_reference_tasks_summaries_search_and_retry(client, monkeypatch):
     assert task['status'] == 'queued'
     assert ok(client, 'GET', '/reference/tasks')[0]['id'] == task['id']
     assert ok(client, 'GET', '/reference/tasks/%s' % task['id'])['id'] == task['id']
+    assert ok(client, 'GET', '/reference/tasks/%s/wait' % task['id'])['id'] == task['id']
     selected = ok(client, 'POST', '/reference/tasks/%s/fetch-selected' % task['id'],
                   {'cookie': 'SESSDATA=test', 'bvids': ['BV1xx411c7mD']})
     assert selected['tasks'][0]['mode'] == 'single'
@@ -726,6 +727,7 @@ def test_reference_tasks_summaries_search_and_retry(client, monkeypatch):
     retry = ok(client, 'POST', '/reference/tasks/%s/retry' % task['id'],
                {'cookie': 'SESSDATA=test', 'bvid': 'BV1xx411c7mD'})
     assert retry['retry']['target'] == 'BV1xx411c7mD'
+    monkeypatch.setattr('backend.drama.reference.load_cookie', lambda: '')
     missing = failed(client, 'POST', '/reference/tasks', {'mode': 'single', 'target': 'BV1xx411c7mD'})
     assert missing['code'] == 'COOKIE_REQUIRED'
 
@@ -758,7 +760,7 @@ def test_reference_tasks_summaries_search_and_retry(client, monkeypatch):
     failed(client, 'POST', '/reference/up-videos', {'target': '不是UID'})
 
 
-def test_mcp_skill_query_write_and_isolation(client):
+def test_mcp_skill_query_write_and_isolation(client, tmp_path):
     skill_id = ensure_skill(client)
     assert mcp_ok(client, 'skill', {})['skills']
     token = mcp_ok(client, 'skill', {'skill_id': skill_id})['rules_token']
@@ -767,10 +769,15 @@ def test_mcp_skill_query_write_and_isolation(client):
                                       'project_id': project['id'], 'no': 1})
     segment = mcp_ok(client, 'write', {'action': 'create_segment',
                                        'episode_id': episode['id'], 'no': 1})
-    prompt = mcp_ok(client, 'write', {'action': 'create_prompt', 'rules_token': token,
-                                      'segment_id': segment['id'], 'pid': 'A',
-                                      'prompt': '提示词'})
-    assert prompt['pid'] == 'A'
+    shell = mcp_ok(client, 'write', {'action': 'create_prompt', 'rules_token': token,
+                                     'segment_id': segment['id'], 'pid': 'A'})
+    prompt_file = tmp_path / '提示词.md'
+    prompt_file.write_text('提示词', encoding='utf-8')
+    prompt = mcp_ok(client, 'write', {
+        'action': 'upload_document', 'rules_token': token, 'prompt_id': shell['id'],
+        'file_path': str(prompt_file),
+        'expected_version': shell['version'], 'expected_revision': shell['revision']})
+    assert prompt['id'] == shell['id'] and shell['pid'] == 'A'
     assert mcp_ok(client, 'query', {'action': 'scopes'})['projects']
     assert mcp_ok(client, 'query', {'action': 'context', 'project_id': project['id']})['project']
     assert mcp_ok(client, 'query', {'action': 'tree', 'project_id': project['id']})['episodes']
@@ -1024,6 +1031,7 @@ def test_reference_cookie_episode_and_regenerate(client, tmp_path, monkeypatch):
     from backend.drama import reference
     monkeypatch.setattr(reference, 'COOKIE_FILE', tmp_path / 'cookie.enc')
     monkeypatch.setattr(reference, 'COOKIE_KEY_FILE', tmp_path / 'cookie.key')
+    monkeypatch.setattr(reference, 'probe_login', lambda cookie: True)
     with client.service.lock:
         srt = client.service.store.put(
             BytesIO('1\n00:00:00,000 --> 00:00:01,000\n第一句\n\n'
@@ -1048,6 +1056,8 @@ def test_reference_cookie_episode_and_regenerate(client, tmp_path, monkeypatch):
     assert [line['text'] for line in rebuilt['segments']] == ['第一句', '第二句']
     assert ok(client, 'PUT', '/reference/cookie', {'cookie': 'SESSDATA=test'})['configured']
     assert ok(client, 'GET', '/reference/cookie')['configured'] is True
+    checked = ok(client, 'POST', '/reference/cookie/check', {'cookie': 'SESSDATA=test'})
+    assert checked['configured'] is True and checked['login'] is True
     edited = ok(client, 'PUT', '/reference/episodes/%s' % raw_id,
                 {'body': '改过的第一句\n改过的第二句'})
     assert [line['text'] for line in edited['segments']] == ['改过的第一句', '改过的第二句']

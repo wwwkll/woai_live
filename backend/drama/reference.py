@@ -13,7 +13,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 
 import httpx
 from fastapi import APIRouter
@@ -51,11 +51,44 @@ def _fernet():
     return Fernet(key_path.read_bytes().strip())
 
 
-def save_cookie(cookie):
-    """把 Cookie 加密写到本机文件；接口只返回是否已保存，不回显内容。"""
+def validate_cookie(value):
+    """拦住最常见的误填：把视频链接或 BV 号当成 Cookie 粘进来。"""
+    text = (value or '').strip()
+    if not text:
+        raise DramaError('INVALID_ARGUMENT', 'Cookie 不能为空')
+    if text.startswith('http://') or text.startswith('https://'):
+        raise DramaError('COOKIE_INVALID', '这里要填浏览器请求头里的整段 Cookie，不是视频链接')
+    if re.fullmatch(r'BV[0-9A-Za-z]{10}', text):
+        raise DramaError('COOKIE_INVALID', '这里要填 Cookie，视频 BV 号请填在目标链接里')
+    if '=' not in text:
+        raise DramaError('COOKIE_INVALID', 'Cookie 格式不对，应形如 SESSDATA=...; bili_jct=...')
+    if 'SESSDATA=' not in text:
+        raise DramaError('COOKIE_INVALID', 'Cookie 里缺少 SESSDATA，无法读取需要登录的字幕')
+    return text
+
+
+def probe_login(cookie):
+    """问一次 B 站登录状态；网络异常时返回 None，不把用户卡在保存这一步。"""
     value = (cookie or '').strip()
     if not value:
-        raise DramaError('INVALID_ARGUMENT', 'Cookie 不能为空')
+        return None
+    try:
+        with httpx.Client(timeout=10, follow_redirects=True, trust_env=False) as client:
+            response = client.get('https://api.bilibili.com/x/web-interface/nav',
+                                  headers={'User-Agent': UA, 'Cookie': value,
+                                           'Referer': 'https://www.bilibili.com'})
+            body = response.json()
+    except (httpx.HTTPError, ValueError):
+        return None
+    if body.get('code') != 0:
+        return False
+    return bool((body.get('data') or {}).get('isLogin'))
+
+
+def save_cookie(cookie):
+    """校验并加密保存；返回是否已保存以及 B 站登录状态。"""
+    value = validate_cookie(cookie)
+    login = probe_login(value)
     path = project_path(COOKIE_FILE)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(_fernet().encrypt(value.encode('utf-8')))
@@ -63,7 +96,19 @@ def save_cookie(cookie):
         os.chmod(path, 0o600)
     except OSError:
         pass
-    return {'configured': True}
+    return {'configured': True, 'login': login,
+            'message': 'Cookie 已保存' if login is not False else 'Cookie 已保存，但 B 站返回未登录'}
+
+
+def check_saved_cookie():
+    """重新验证本机保存的 Cookie，只返回登录状态，不回显内容。"""
+    value = load_cookie()
+    if not value:
+        return {'configured': False, 'login': None, 'message': '本机还没有保存 Cookie'}
+    login = probe_login(value)
+    message = {True: '登录状态有效', False: 'B 站返回未登录，Cookie 可能已过期',
+               None: '本次没有连上 B 站，稍后再试'}[login]
+    return {'configured': True, 'login': login, 'message': message}
 
 
 def load_cookie():
@@ -201,6 +246,33 @@ def parse_mid(raw):
 def parse_p(raw):
     match = re.search(r'[?&]p=(\d+)', raw or '')
     return int(match.group(1)) if match else None
+
+
+SHORT_LINK = re.compile(r'https?://b23\.tv/[0-9A-Za-z]+')
+
+
+def resolve_short_link(raw):
+    """把分享出来的 b23.tv 短链跟到最终地址；失败时原样返回。"""
+    text = (raw or '').strip()
+    match = SHORT_LINK.search(text)
+    if not match:
+        return text
+    try:
+        with httpx.Client(timeout=15, follow_redirects=True, trust_env=False) as client:
+            response = client.get(match.group(0), headers={'User-Agent': UA})
+        return str(response.url) or text
+    except httpx.HTTPError:
+        return text
+
+
+def absolute_subtitle_url(url):
+    """B 站字幕地址可能是 // 开头，也可能已是完整链接，不能直接替换 //。"""
+    value = (url or '').strip()
+    if value.startswith('//'):
+        return 'https:' + value
+    if value.startswith('http://'):
+        return 'https://' + value[len('http://'):]
+    return value
 
 
 def parse_srt(text):
@@ -351,15 +423,20 @@ class BiliClient:
         if not tracks:
             raise BiliError('NO_SUBTITLE', '视频没有字幕')
         track = self.pick_track(tracks)
-        url = (track.get('subtitle_url') or '').replace('//', 'https://', 1)
+        url = absolute_subtitle_url(track.get('subtitle_url'))
         if not url:
             raise BiliError('NO_SUBTITLE', '字幕地址为空')
         try:
             with httpx.Client(timeout=self.timeout, trust_env=False) as client:
-                body = client.get(url, headers={'User-Agent': UA,
-                                                'Referer': 'https://www.bilibili.com'}).json()
+                response = client.get(url, headers={'User-Agent': UA,
+                                                    'Referer': 'https://www.bilibili.com'})
+                if response.status_code >= 400:
+                    raise BiliError('NETWORK', '字幕下载失败（HTTP %d）' % response.status_code)
+                body = response.json()
         except httpx.HTTPError:
             raise BiliError('NETWORK', '字幕下载失败') from None
+        except ValueError:
+            raise BiliError('NETWORK', '字幕文件不是有效内容') from None
         rows = body.get('body') or []
         segments = [{'start': float(row.get('from', 0)), 'end': float(row.get('to', 0)),
                      'text': (row.get('content') or '').strip()}
@@ -423,6 +500,7 @@ class ReferenceWorker:
     def __init__(self, service):
         self.service = service
         self.stop = threading.Event()
+        self.changed = threading.Event()
         self.thread = None
         self.queue = []
         self.lock = threading.Lock()
@@ -474,23 +552,34 @@ class ReferenceWorker:
         target = str(payload.get('target') or '').strip()
         if not target:
             raise DramaError('INVALID_ARGUMENT', '请填写视频链接、BV 号、合集链接或 UP 主')
+        target = resolve_short_link(target)
         cookie = str(payload.get('cookie') or '').strip() or load_cookie()
         if not cookie:
             raise DramaError('COOKIE_REQUIRED', '请先在页面填写 B 站 Cookie，否则 AI 字幕通常抓不到')
+        cookie = validate_cookie(cookie)
         if mode == 'up' and not parse_mid(target):
             raise DramaError('INVALID_ARGUMENT', '没有识别到 UP 主 UID')
         if mode in ('single', 'season') and not parse_bvid(target):
-            raise DramaError('INVALID_ARGUMENT', '没有识别到 BV 号')
+            raise DramaError('INVALID_ARGUMENT', '没有识别到 BV 号；短链解析失败时请直接粘贴完整视频链接或 BV 号')
+        list_only = bool(payload.get('list_only'))
+        if list_only and mode != 'up':
+            raise DramaError('INVALID_ARGUMENT',
+                             '“只列投稿”只适用于 UP 主模式；单集或合集请取消勾选后再抓取')
         count = int(payload.get('count') or (1 if mode == 'single' else 10))
         start = int(payload.get('start') or 1)
-        if count < 0 or start < 1:
+        if mode == 'single':
+            count = 1
+        if count < 1 or start < 1:
             raise DramaError('INVALID_ARGUMENT', '数量和起始集必须是正整数')
+        if mode == 'up' and count > 100:
+            raise DramaError('INVALID_ARGUMENT', 'UP 主模式一次最多抓取 100 条投稿')
         with self.service.lock, self.service.db.transaction() as db:
             row = self.service.db.add(db, 'drama_reference_task', {
                 'mode': mode, 'target': target, 'start': start, 'count': count,
                 'order': payload.get('order') or 'pubdate',
-                'list_only': bool(payload.get('list_only')),
-                'total': 0, 'done': 0, 'items': [], 'videos': [], 'error': None,
+                'list_only': list_only,
+                'total': 1 if mode == 'single' else 0,
+                'done': 0, 'items': [], 'videos': [], 'error': None,
             }, 'queued')
             task_id = row.id
         with self.lock:
@@ -503,6 +592,7 @@ class ReferenceWorker:
             if row is None:
                 return
             self.service.db.change(row, {**row.data, **fields}, status)
+        self.changed.set()
 
     def loop(self):
         while not self.stop.is_set():
@@ -730,9 +820,24 @@ class ReferenceWorker:
                 raise DramaError('NOT_FOUND', '抓取任务不存在', 404)
             return self._public(row)
 
+    def wait_detail(self, task_id, version=None, timeout=20):
+        """等任务变化再返回；用于页面在提交后自动更新，不按固定间隔查库。"""
+        deadline = time.monotonic() + min(max(float(timeout or 20), 1.0), 30.0)
+        while True:
+            self.changed.clear()
+            detail = self.detail(task_id)
+            if detail['status'] in DONE or detail.get('version') != version \
+                    or self.changed.is_set():
+                return detail
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return detail
+            self.changed.wait(remaining)
+
     @staticmethod
     def _public(row):
         return {'id': row.id, 'status': row.status, 'version': row.version,
+                'created': row.created, 'updated': row.updated,
                 **{key: value for key, value in row.data.items() if key not in ('cookie',)}}
 
 
@@ -826,6 +931,14 @@ def create_router(worker, service):
     def cookie_save(payload: dict):
         return {'ok': True, 'data': save_cookie(payload.get('cookie'))}
 
+    @api.post('/reference/cookie/check')
+    def cookie_check(payload: dict | None = None):
+        typed = str((payload or {}).get('cookie') or '').strip()
+        if typed:
+            return {'ok': True, 'data': {'configured': cookie_configured(),
+                                         'login': probe_login(validate_cookie(typed))}}
+        return {'ok': True, 'data': check_saved_cookie()}
+
     @api.delete('/reference/cookie')
     def cookie_clear():
         return {'ok': True, 'data': clear_cookie()}
@@ -845,6 +958,10 @@ def create_router(worker, service):
     @api.post('/reference/tasks/{task_id}/retry')
     def retry_item(task_id: str, payload: dict):
         return {'ok': True, 'data': worker.retry_item(task_id, payload)}
+
+    @api.get('/reference/tasks/{task_id}/wait')
+    def wait_task(task_id: str, version: int | None = None, timeout: int = 20):
+        return {'ok': True, 'data': worker.wait_detail(task_id, version, timeout)}
 
     @api.get('/reference/tasks/{task_id}')
     def task(task_id: str):
@@ -869,7 +986,7 @@ def create_router(worker, service):
                  'has_subtitle': bool(row.data.get('segments')),
                  'is_summary': bool(row.data.get('is_summary')
                                     or 'source_refs' in row.data),
-                 'version': row.version, 'status': row.status,
+                 'version': row.version, 'status': row.status, 'created': row.created,
                  'source_refs': row.data.get('source_refs') or [],
                  'bound_projects': row.data.get('bound_projects') or [],
                  'body': (row.data.get('body') or '')[:200]} for row in rows]}

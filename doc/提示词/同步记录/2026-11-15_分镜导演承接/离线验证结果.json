@@ -1,0 +1,14 @@
+{
+  "parser_status": "ok",
+  "matrix_labels": [
+    "A",
+    "B",
+    "C",
+    "D"
+  ],
+  "dispatch_calls": 4,
+  "new_creation_clauses": 9,
+  "corresponding_judgements": 9,
+  "scope": "offline_no_model_call_no_database_write",
+  "global_reference_unchanged": true
+}

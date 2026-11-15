@@ -228,15 +228,19 @@ const knowledgeSkillId = ref('')
 const knowledgeParentSkillId = ref('')
 const knowledgeSkillStatus = ref('enabled')
 const knowledgeStageScope = ref<string[]>([])
-const knowledgeLine = ref('both')
+const knowledgeLine = ref('rule')
 const knowledgeKeywords = ref('')
 const knowledgeTaskSelection = ref<string[]>(['写剧本'])
-const knowledgeReviewStages = ref<string[]>(['写提示词'])
+const knowledgeReviewStages = ref<string[]>([])
 const knowledgeTiming = ref('创作前必读')
 const knowledgeRead = ref('full')
 const knowledgeScopeMode = ref<'general' | 'categories'>('general')
 const knowledgeCategories = ref<string[]>([])
 const ruleCategoryFilter = ref('')
+const ruleTypeFilter = ref('')
+const ruleTaskFilter = ref('')
+const ruleStageFilter = ref('')
+const ruleLineFilter = ref('')
 const knowledgePriority = ref(2)
 const knowledgeEdit = ref<Row>({})
 const knowledgeFiles = ref<Row[]>([])
@@ -262,6 +266,13 @@ const refHits = ref<Row[]>([])
 const refSummaryRefs = ref<Row[]>([])
 const refProjectOnly = ref(false)
 const refCookieConfigured = ref(false)
+const refCookieLogin = ref<boolean | null>(null)
+const refCookieMessage = ref('')
+const refShowCookie = ref(false)
+const refTaskChecked = ref<Record<string, string[]>>({})
+const refNewIds = ref<string[]>([])
+const refWatchToken = ref(0)
+const refWatchingTaskId = ref('')
 const refSelectedIndex = ref(-1)
 const sources = ref<Row[]>([])
 const sourceProgress = ref<Row | null>(null)
@@ -279,6 +290,7 @@ const sourceRefOpen = ref(false)
 const sourceRefDraft = ref<Row>({ document_id: '', revision: null, range: '', purpose: 'main', decision: '' })
 const reviewOpen = ref(false)
 const reviewStage = ref('写剧本')
+const reviewLine = ref('rule')
 const reviewTarget = ref<Row | null>(null)
 const reviewPackage = ref<Row | null>(null)
 const reviewError = ref('')
@@ -306,6 +318,12 @@ const TYPE_LABELS: Record<string, string> = {
 }
 const FLOW_TYPES = ['script', 'director_design', 'storyboard']
 const TASK_OPTIONS = ['写剧本', '导演设计', '转分镜', '写提示词', '最后检查', '剪辑', '字幕拆解']
+const STAGE_OPTIONS = ['写剧本', '导演设计', '转分镜', '写提示词']
+const LINE_OPTIONS = [
+  { value: 'rule', label: '规则线' },
+  { value: 'suggestion', label: '建议线' },
+  { value: 'both', label: '两线' },
+]
 const READ_OPTIONS = [['full', '强制全文'], ['summary', '摘要'], ['chapters', '按章节读取']]
 const TIMING_HELP = [
   ['创作前必读', '开始构思、写剧本、写分镜或写提示词之前读；对应任务的必读规则没读齐，写操作会被拒绝。'],
@@ -389,6 +407,24 @@ const otherEpisodeDocs = computed(() =>
 const docRows = computed(() => docScope.value === 'project' ? projectDocRows.value : episodeDocs.value)
 const refSources = computed(() => refEpisodes.value.filter(row => !row.is_summary))
 const refSummaries = computed(() => refEpisodes.value.filter(row => row.is_summary))
+const refPanelOpen = ref(false)
+const refLibrarySearch = ref('')
+const refRunningCount = computed(() => refTasks.value.filter(task =>
+  task.status === 'queued' || task.status === 'running').length)
+function refMatchSearch(row: Row, keyword: string) {
+  if (!keyword) return true
+  const text = [row.title, row.source?.up_name, row.source?.title, row.source?.bvid]
+    .filter(Boolean).join(' ').toLowerCase()
+  return text.includes(keyword)
+}
+const refVisibleSources = computed(() => {
+  const keyword = refLibrarySearch.value.trim().toLowerCase()
+  return refSources.value.filter(row => refMatchSearch(row, keyword))
+})
+const refVisibleSummaries = computed(() => {
+  const keyword = refLibrarySearch.value.trim().toLowerCase()
+  return refSummaries.value.filter(row => refMatchSearch(row, keyword))
+})
 const REQUEST_DONE = ['applied', 'resolved', 'merged', 'ignored', 'deleted']
 const requestPending = (row: Row) => !REQUEST_DONE.includes(row.status || row.data?.status)
 const pendingRequests = computed(() => requests.value.filter(requestPending))
@@ -482,9 +518,6 @@ function referenceNames(rows: Row[] | undefined) {
 }
 function sceneName(id: string) {
   return scenes.value.find(item => item.id === id)?.title || '未归属'
-}
-function failedItems(items: Row[] | undefined) {
-  return (items || []).filter(item => item.status !== 'completed' && item.status !== 'skipped').slice(0, 3)
 }
 function short(text: string, size = 200) { return (text || '').slice(0, size) + ((text || '').length > size ? '…' : '') }
 function escapeHtml(text: string) {
@@ -651,6 +684,29 @@ function assetFileUrl(id: string) {
   return '/api/drama/assets/' + id + '/file' + (assetFileVersion.value ? '?v=' + assetFileVersion.value : '')
 }
 function statusLabel(status: string) { return REF_STATUS[status] || status || '' }
+const REF_MODE_LABEL: Record<string, string> = { single: '单集', season: '合集', up: 'UP 主' }
+function humanRefMode(mode: string) { return REF_MODE_LABEL[mode] || mode || '' }
+function statusTone(status: string) {
+  if (status === 'completed') return 'ok'
+  if (status === 'queued' || status === 'running') return 'busy'
+  if (status === 'skipped') return 'muted'
+  return 'bad'
+}
+function niceRefTarget(task: Row) {
+  const target = String(task.target || '')
+  const bvid = (target.match(/BV[0-9A-Za-z]{10}/) || [])[0]
+  if (bvid) return bvid
+  const uid = (target.match(/space\.bilibili\.com\/(\d+)/) || [])[1] || (target.match(/^\d+$/) || [])[0]
+  return uid ? 'UID ' + uid : target
+}
+function formatRefTime(value: number | string | undefined) {
+  const seconds = Number(value)
+  if (!seconds) return ''
+  const date = new Date(seconds * 1000)
+  if (Number.isNaN(date.getTime())) return ''
+  const pad = (size: number) => String(size).padStart(2, '0')
+  return `${date.getMonth() + 1}月${date.getDate()}日 ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
 function parseDepends(text: string) {
   // 每行一条："编号 关系说明"，编号必填、关系选填；最高 20 字符由后端校验。
   return text.split('\n').map(line => line.trim()).filter(Boolean).map(line => {
@@ -694,6 +750,67 @@ const imageRefOptions = computed(() => (assets.value as Row[])
 function readLabel(value: string) {
   return value === 'summary' ? '摘要' : value === 'chapters' ? '按章节读取' : '强制全文'
 }
+function ruleTypeLabel(value: string) {
+  return value === 'skill' ? 'Skill' : '主要规则'
+}
+function isReviewRule(row: Row) {
+  return field(row, 'type') !== 'skill'
+    && (field(row, 'tasks') || []).includes('最后检查')
+}
+function ruleLine(row: Row) {
+  const value = field(row, 'line')
+  if (value === 'rule' || value === 'suggestion' || value === 'both') return value
+  return field(row, 'type') === 'skill' ? 'both' : 'rule'
+}
+function lineLabel(value: string) {
+  if (value === 'suggestion') return '建议线'
+  if (value === 'both') return '两线'
+  return '规则线'
+}
+function ruleStageMatches(row: Row, stage: string) {
+  if (!stage) return true
+  if (field(row, 'type') === 'skill') {
+    const stages = field(row, 'stage_scope') || []
+    return !stages.length || stages.includes(stage)
+  }
+  const review = field(row, 'review_stages') || []
+  if (review.length) return review.includes(stage)
+  return (field(row, 'tasks') || []).includes(stage)
+}
+function ruleLineMatches(row: Row, line: string) {
+  if (!line) return true
+  const value = ruleLine(row)
+  if (line === 'both') return value === 'both'
+  return value === line || value === 'both'
+}
+function ruleTaskMatches(row: Row, task: string) {
+  if (!task) return true
+  const stages = field(row, 'stage_scope') || []
+  if (field(row, 'type') === 'skill' && stages.length) return stages.includes(task)
+  const tasks = field(row, 'tasks') || []
+  if (tasks.includes(task) || tasks.includes('最后检查')) {
+    if (tasks.includes(task)) return true
+    return (field(row, 'review_stages') || []).includes(task)
+  }
+  return !tasks.length && !stages.length
+}
+function skillDescription(row: Row) {
+  const explicit = field(row, 'description')
+  if (explicit) return explicit
+  const text = String(field(row, 'body') || '')
+  const front = text.match(/^---\s*\n([\s\S]*?)\n---\s*\n/)
+  if (front) {
+    const line = front[1].match(/^\s*description:\s*(.+)$/im)
+    if (line) return line[1].trim().replace(/^["']|["']$/g, '').slice(0, 200)
+  }
+  for (const line of text.split('\n')) {
+    let value = line.trim()
+    if (!value || value.startsWith('#') || value.startsWith('---')) continue
+    value = value.replace(/^[-*+]\s+/, '').replace(/[*_`>#]/g, '').trim()
+    if (value) return value.slice(0, 200)
+  }
+  return ''
+}
 function ruleScopeLabel(row: Row) {
   if (field(row, 'migration_pending')) return '待迁移确认'
   if (field(row, 'scope_mode') === 'categories') return (field(row, 'categories') || []).join('、')
@@ -713,15 +830,42 @@ const categoryOptions = computed(() => {
     || a.value.localeCompare(b.value))
 })
 
+const categoryRuleCounts = computed(() => {
+  const counts: Record<string, number> = {}
+  for (const row of ruleKnowledge.value) {
+    if (field(row, 'migration_pending') || field(row, 'scope_mode') !== 'categories') continue
+    for (const value of field(row, 'categories') || []) {
+      counts[value] = (counts[value] || 0) + 1
+    }
+  }
+  return counts
+})
+const generalRuleCount = computed(() => ruleKnowledge.value.filter(row =>
+  !field(row, 'migration_pending') && field(row, 'scope_mode') !== 'categories').length)
+
 const filteredRuleKnowledge = computed(() => {
+  let rows = ruleKnowledge.value
+  if (ruleTypeFilter.value) {
+    rows = rows.filter(row => (field(row, 'type') || '其他规则') === ruleTypeFilter.value)
+  }
+  if (ruleTaskFilter.value) {
+    rows = rows.filter(row => ruleTaskMatches(row, ruleTaskFilter.value))
+  }
+  if (ruleStageFilter.value) {
+    rows = rows.filter(row => ruleStageMatches(row, ruleStageFilter.value))
+  }
+  if (ruleLineFilter.value) {
+    rows = rows.filter(row => ruleLineMatches(row, ruleLineFilter.value))
+  }
   const filter = ruleCategoryFilter.value
-  if (!filter) return ruleKnowledge.value
-  return ruleKnowledge.value.filter(row => {
+  if (!filter) return rows
+  return rows.filter(row => {
     const pending = field(row, 'migration_pending')
     if (filter === '__pending__') return pending
     if (pending) return false
-    if (field(row, 'scope_mode') !== 'categories') return true
-    return (field(row, 'categories') || []).includes(filter)
+    if (filter === '__general__') return field(row, 'scope_mode') !== 'categories'
+    return field(row, 'scope_mode') === 'categories'
+      && (field(row, 'categories') || []).includes(filter)
   })
 })
 function srtTime(seconds: number) {
@@ -796,18 +940,33 @@ function addSentenceRef(line: Row) {
     quote: String(line.text || '').slice(0, 60),
   })
 }
-async function saveRefCookie() {
+async function saveAndVerifyCookie() {
   if (!refCookie.value.trim()) return
   const data = await call('/reference/cookie', 'PUT', { cookie: refCookie.value.trim() })
   if (data) {
     refCookieConfigured.value = Boolean(data.configured)
+    refCookieLogin.value = data.login === undefined ? null : data.login
+    refCookieMessage.value = data.message || ''
     refCookie.value = ''
-    notice.value = 'Cookie 已加密保存在本机'
+    notice.value = data.message || 'Cookie 已加密保存在本机'
+  }
+}
+async function verifyRefCookie() {
+  const data = await call('/reference/cookie/check', 'POST', {})
+  if (data) {
+    refCookieConfigured.value = Boolean(data.configured)
+    refCookieLogin.value = data.login === undefined ? null : data.login
+    refCookieMessage.value = data.message || ''
   }
 }
 async function clearRefCookie() {
   const data = await call('/reference/cookie', 'DELETE')
-  if (data) { refCookieConfigured.value = false; notice.value = '已清除本机 Cookie' }
+  if (data) {
+    refCookieConfigured.value = false
+    refCookieLogin.value = null
+    refCookieMessage.value = ''
+    notice.value = '已清除本机 Cookie'
+  }
 }
 async function regenerateSummary() {
   const row = refDetail.value
@@ -1177,6 +1336,7 @@ function reviewTargetPayload() {
 
 async function openReview(stage: string, row: Row | null) {
   reviewStage.value = stage
+  reviewLine.value = 'rule'
   reviewTarget.value = row
   reviewPackage.value = null
   reviewError.value = ''
@@ -1198,7 +1358,7 @@ async function previewReview() {
   if (!project.value || !episodeId.value || !reviewTarget.value) return
   reviewError.value = ''
   const base = { project_id: project.value.id, episode_id: episodeId.value,
-    stage: reviewStage.value, ...(reviewTargetPayload() || {}) }
+    stage: reviewStage.value, line: reviewLine.value, ...(reviewTargetPayload() || {}) }
   try {
     const data = await props.api('/drama/stage-reviews/prepare', 'POST', base)
     reviewPackage.value = data?.data ?? data
@@ -1212,18 +1372,21 @@ async function submitReview() {
   reviewError.value = ''
   const base = { project_id: project.value!.id, episode_id: episodeId.value,
     stage: reviewStage.value, ...(reviewTargetPayload() || {}) }
+  const lines = reviewStage.value === '写提示词' ? ['rule'] : ['rule', 'suggestion']
   try {
-    const data = await props.api('/drama/stage-reviews/submit', 'POST', base)
-    const result = data?.data ?? data
-    reviewPackage.value = result
+    const results = await Promise.all(lines.map(async line => {
+      const data = await props.api('/drama/stage-reviews/submit', 'POST',
+        { ...base, line })
+      return data?.data ?? data
+    }))
+    const ruleResult = results[0]
+    reviewPackage.value = ruleResult
     await loadStageReviews()
     await reloadDocs()
     await loadScheduler()
-    notice.value = result.status === 'queued' ? '审核已提交，等待模型返回'
-      : result.status === 'passed' && result.partial ? '部分通过：仍有分段未成功审核'
-      : result.status === 'bypass' ? ('审核未执行：' + bypassLabel(String(result.bypass || ''))
-        + (result.reason ? ' · ' + result.reason : ''))
-      : result.status === 'passed' ? '审核通过' : '审核不通过，请查看问题'
+    const parts = ['规则线：' + reviewStatusText(ruleResult)]
+    if (results[1]) parts.push('建议线：' + reviewStatusText(results[1]))
+    notice.value = parts.join('；')
   } catch (e) {
     reviewError.value = e instanceof Error ? e.message : String(e)
   }
@@ -1241,6 +1404,17 @@ function reviewTag(row: Row | null) {
   if (row.status === 'bypass') return bypassLabel(String(row.bypass || ''))
   return ({ passed: '通过', failed: '不通过', reviewing: '审核中', queued: '排队中',
     bypass: '放行', stale: '需重查', error: '异常' } as Record<string, string>)[row.status] || row.status
+}
+
+function reviewStatusText(row: Row | null) {
+  if (!row) return '未返回'
+  if (row.error) return '提交失败：' + (row.error.message || row.error.code || '')
+  if (row.status === 'queued') return '排队中'
+  if (row.status === 'passed' && row.partial) return '部分通过'
+  if (row.status === 'passed') return '通过'
+  if (row.status === 'failed') return '不通过'
+  if (row.status === 'bypass') return '未执行：' + bypassLabel(String(row.bypass || ''))
+  return reviewTag(row) || '已提交'
 }
 
 function openSound() {
@@ -1558,7 +1732,11 @@ async function openKnowledge(row: Row) {
     parent_skill_id: field(row, 'parent_skill_id') || '',
     skill_status: field(row, 'skill_status') || 'enabled',
     stage_scope: [...(field(row, 'stage_scope') || [])],
-    line: field(row, 'line') || (field(row, 'type') === 'skill' ? 'both' : 'rule'),
+    line: field(row, 'type') === 'skill'
+      ? (field(row, 'line') || 'both')
+      : ((field(row, 'tasks') || []).includes('最后检查')
+          ? (field(row, 'line') === 'suggestion' ? 'suggestion' : 'rule')
+          : 'both'),
     keywords: [...(field(row, 'keywords') || [])].join('、'),
     group_iteration: field(row, 'group_iteration') || 1,
     tasks: [...(field(row, 'tasks') || [])],
@@ -1620,10 +1798,16 @@ async function saveKnowledge() {
     priority: Number(knowledgeEdit.value.priority || 2),
     type: knowledgeEdit.value.type || '其他规则',
     skill_id: knowledgeEdit.value.type === 'skill' ? (knowledgeEdit.value.skill_id || '') : '',
-    line: knowledgeEdit.value.line || (knowledgeEdit.value.type === 'skill' ? 'both' : 'rule'),
+    line: knowledgeEdit.value.type === 'skill'
+      ? (knowledgeEdit.value.line || 'both')
+      : ((knowledgeEdit.value.tasks || []).includes('最后检查')
+          ? (knowledgeEdit.value.line === 'suggestion' ? 'suggestion' : 'rule')
+          : 'both'),
     save: true,
   }
   if (knowledgeEdit.value.type === 'skill') {
+    payload.timing = '按需参考'
+    payload.read = 'summary'
     payload.skill_status = knowledgeEdit.value.skill_status || 'enabled'
     payload.stage_scope = [...(knowledgeEdit.value.stage_scope || [])]
     payload.keywords = String(knowledgeEdit.value.keywords || '')
@@ -1995,8 +2179,10 @@ async function createKnowledgeFull() {
   }
   if (knowledgeKind.value === 'rule') {
     payload.type = knowledgeType.value
-    payload.line = knowledgeType.value === 'skill' ? knowledgeLine.value : 'rule'
     if (knowledgeType.value === 'skill') {
+      payload.line = knowledgeLine.value
+      payload.timing = '按需参考'
+      payload.read = 'summary'
       if (knowledgeSkillId.value.trim()) payload.skill_id = knowledgeSkillId.value.trim()
       if (knowledgeParentSkillId.value) payload.parent_skill_id = knowledgeParentSkillId.value
       payload.skill_status = knowledgeSkillStatus.value
@@ -2004,6 +2190,11 @@ async function createKnowledgeFull() {
       payload.keywords = String(knowledgeKeywords.value || '')
         .split(/[、,，\s]+/).map(item => item.trim()).filter(Boolean)
       payload.files = knowledgeFiles.value
+    } else if (knowledgeTaskSelection.value.includes('最后检查')) {
+      payload.line = knowledgeLine.value
+    } else {
+      // 创作规则两线共用；审核线只对最后检查规则开放。
+      payload.line = 'both'
     }
   }
   const row = await call('/knowledge', 'POST', payload)
@@ -2011,7 +2202,8 @@ async function createKnowledgeFull() {
     knowledgeTitle.value = ''; knowledgeBody.value = ''; ruleCreateOpen.value = false
     knowledgeType.value = '其他规则'; knowledgeSkillId.value = ''
     knowledgeParentSkillId.value = ''; knowledgeSkillStatus.value = 'enabled'
-    knowledgeStageScope.value = []; knowledgeLine.value = 'both'; knowledgeKeywords.value = ''
+    knowledgeStageScope.value = []; knowledgeLine.value = 'rule'; knowledgeKeywords.value = ''
+    knowledgeReviewStages.value = []
     resetKnowledgeFiles()
     knowledge.value = await call('/knowledge') || []
     notice.value = '知识条目已创建'
@@ -2048,7 +2240,12 @@ async function fetchSelectedUp() {
 async function retryTaskItem(task: Row, item: Row) {
   const result = await call('/reference/tasks/' + task.id + '/retry', 'POST',
     { cookie: refCookie.value, bvid: item.bvid })
-  if (result) { notice.value = '已提交单条重试'; await loadReference() }
+  if (result) {
+    notice.value = '已提交单条重试'
+    await loadReference()
+    const retry = result.retry
+    if (retry) watchReferenceTask(retry.id, Number(retry.version || 0))
+  }
 }
 
 async function searchReferenceWithQuery() {
@@ -2146,6 +2343,63 @@ async function loadReference() {
   if (Array.isArray(tasks)) refTasks.value = tasks
   if (Array.isArray(episodes)) refEpisodes.value = episodes
   if (cookie) refCookieConfigured.value = Boolean(cookie.configured)
+  if (Array.isArray(episodes) && !refDetail.value && refModeTab.value === 'raw' && episodes.length) {
+    openRefEpisode(episodes[0])
+  }
+  const running = ((tasks || []) as Row[]).find(item =>
+    (item.status === 'queued' || item.status === 'running') && item.id !== refWatchingTaskId.value)
+  if (running) watchReferenceTask(running.id, Number(running.version || 0))
+}
+
+function updateTaskRow(detail: Row) {
+  const index = refTasks.value.findIndex(item => item.id === detail.id)
+  if (index >= 0) refTasks.value.splice(index, 1, { ...refTasks.value[index], ...detail })
+  else refTasks.value.unshift(detail)
+}
+
+function taskResultText(task: Row) {
+  const items = task.items || []
+  const ok = items.filter((item: Row) => item.status === 'completed').length
+  const skipped = items.filter((item: Row) => item.status === 'skipped').length
+  const failed = items.length - ok - skipped
+  const parts = [`成功 ${ok} 条`]
+  if (skipped) parts.push(`跳过 ${skipped} 条（已抓过）`)
+  if (failed) parts.push(`失败 ${failed} 条`)
+  return parts.join('，')
+}
+
+async function watchReferenceTask(taskId: string, version = 0) {
+  const token = ++refWatchToken.value
+  refWatchingTaskId.value = taskId
+  let current = version
+  for (let round = 0; round < 150; round += 1) {
+    let detail: Row | null = null
+    try {
+      const result = await props.api(`/drama/reference/tasks/${taskId}/wait?version=${current}`, 'GET')
+      detail = (result && typeof result === 'object' && 'data' in result ? result.data : result) as Row
+    } catch {
+      if (refWatchingTaskId.value === taskId) refWatchingTaskId.value = ''
+      return
+    }
+    if (token !== refWatchToken.value) return
+    if (!detail) {
+      if (refWatchingTaskId.value === taskId) refWatchingTaskId.value = ''
+      return
+    }
+    current = Number(detail.version || 0)
+    updateTaskRow(detail)
+    if (['completed', 'failed', 'rate_limited', 'cancelled'].includes(detail.status)) {
+      if (refWatchingTaskId.value === taskId) refWatchingTaskId.value = ''
+      await loadReference()
+      const done = (detail.items || []).filter((item: Row) =>
+        item.status === 'completed' && item.document_id)
+      if (done.length) {
+        refNewIds.value = [...new Set([...refNewIds.value, ...done.map((item: Row) => item.document_id)])]
+      }
+      notice.value = detail.error || `${humanRefMode(detail.mode)}抓取完成：${taskResultText(detail)}`
+      return
+    }
+  }
 }
 
 async function startReference() {
@@ -2154,7 +2408,51 @@ async function startReference() {
     mode: refMode.value, target: refTarget.value.trim(), cookie: refCookie.value,
     count: Number(refCount.value), start: Number(refStart.value), list_only: refListOnly.value,
   })
-  if (task) { notice.value = '抓取任务已提交'; await loadReference() }
+  if (task) {
+    updateTaskRow(task)
+    notice.value = '任务已提交，正在抓取…'
+    await loadReference()
+    watchReferenceTask(task.id, Number(task.version || 0))
+  }
+}
+
+function toggleTaskBvid(taskId: string, bvid: string) {
+  const list = refTaskChecked.value[taskId] || []
+  const index = list.indexOf(bvid)
+  if (index >= 0) list.splice(index, 1)
+  else list.push(bvid)
+  refTaskChecked.value = { ...refTaskChecked.value, [taskId]: [...list] }
+}
+
+async function fetchTaskSelected(task: Row) {
+  const bvids = refTaskChecked.value[task.id] || []
+  if (!bvids.length) return
+  const result = await call(`/reference/tasks/${task.id}/fetch-selected`, 'POST',
+    { cookie: refCookie.value, bvids })
+  if (result) {
+    delete refTaskChecked.value[task.id]
+    notice.value = `已提交 ${result.tasks.length} 条抓取任务`
+    await loadReference()
+    const created = result.tasks[result.tasks.length - 1]
+    if (created) watchReferenceTask(created.id, Number(created.version || 0))
+  }
+}
+
+async function openRefItemById(id: string) {
+  const detail = await call('/reference/episodes/' + id)
+  if (!detail) return
+  refModeTab.value = 'raw'
+  refPanelOpen.value = false
+  refDetail.value = detail
+  summaryTitle.value = detail.title || ''
+  summaryType.value = detail.type || '内容'
+  summaryBody.value = field(detail, 'body') || ''
+  refDraft.value = field(detail, 'body') || ''
+  refSummaryView.value = 'preview'
+  refSummaryRefs.value = [...(field(detail, 'source_refs') || [])]
+  refHits.value = []
+  refSearch.value = ''
+  refSelectedIndex.value = -1
 }
 
 async function openRefEpisode(row: Row) {
@@ -2212,6 +2510,17 @@ onMounted(async () => {
 })
 watch(() => props.view, (next) => { void applyView(next) })
 watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
+watch(knowledgeType, (value) => {
+  knowledgeLine.value = value === 'skill' ? 'both' : 'rule'
+})
+watch(reviewStage, (value) => {
+  if (value === '写提示词') reviewLine.value = 'rule'
+})
+watch([ruleTaskFilter, ruleTypeFilter], () => {
+  if (!(ruleTaskFilter.value === '最后检查' || ruleTypeFilter.value === 'skill')) {
+    ruleLineFilter.value = ''
+  }
+})
 </script>
 
 <template>
@@ -2639,15 +2948,45 @@ watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
       <section v-if="module==='knowledge' && knowledgeTab==='rules'" class="drama-panel">
         <button class="quiet" @click="knowledgeTab='landing'">← 知识库</button>
         <div class="drama-heading">
-          <div><h1>规则库</h1><p class="muted">规则按适用任务、读取时机、读取方式和适用题材分类标注；相同分类的项目共用规则，通用规则继续适用全部项目。</p></div>
+          <div><h1>规则库</h1><p class="muted">按类型、适用任务和适用题材分类管理；主要规则默认必读并强制全文，Skill 默认按需参考、列表只给名称和描述。</p></div>
           <button class="primary" @click="openRuleCreate">＋ 新建规则</button>
         </div>
+        <div class="drama-chips" style="margin-bottom:6px">
+          <span class="muted" style="margin-right:4px">类型</span>
+          <button class="chip" :class="{ active: !ruleTypeFilter }" @click="ruleTypeFilter=''">全部</button>
+          <button class="chip" :class="{ active: ruleTypeFilter === '其他规则' }" @click="ruleTypeFilter='其他规则'">主要规则</button>
+          <button class="chip" :class="{ active: ruleTypeFilter === 'skill' }" @click="ruleTypeFilter='skill'">Skill</button>
+        </div>
+        <div class="drama-chips" style="margin-bottom:6px">
+          <span class="muted" style="margin-right:4px">适用任务</span>
+          <button class="chip" :class="{ active: !ruleTaskFilter }" @click="ruleTaskFilter=''">全部</button>
+          <button v-for="task in TASK_OPTIONS" :key="task"
+                  class="chip" :class="{ active: ruleTaskFilter === task }"
+                  @click="ruleTaskFilter=task">{{ task }}</button>
+        </div>
+        <div class="drama-chips" style="margin-bottom:6px">
+          <span class="muted" style="margin-right:4px">检查阶段</span>
+          <button class="chip" :class="{ active: !ruleStageFilter }" @click="ruleStageFilter=''">全部</button>
+          <button v-for="stage in STAGE_OPTIONS" :key="stage" class="chip"
+                  :class="{ active: ruleStageFilter === stage }"
+                  @click="ruleStageFilter=stage">{{ stage }}</button>
+        </div>
+        <div v-if="ruleTaskFilter === '最后检查' || ruleTypeFilter === 'skill'" class="drama-chips" style="margin-bottom:6px">
+          <span class="muted" style="margin-right:4px">审核线</span>
+          <button class="chip" :class="{ active: !ruleLineFilter }" @click="ruleLineFilter=''">全部</button>
+          <button v-for="item in LINE_OPTIONS" :key="item.value" class="chip"
+                  :class="{ active: ruleLineFilter === item.value }"
+                  @click="ruleLineFilter=item.value">{{ item.label }}</button>
+        </div>
         <div class="drama-chips" style="margin-bottom:10px">
-          <button class="chip" :class="{ active: !ruleCategoryFilter }" @click="ruleCategoryFilter=''">全部</button>
+          <span class="muted" style="margin-right:4px">题材分类</span>
+          <button class="chip" :class="{ active: !ruleCategoryFilter }" @click="ruleCategoryFilter=''">全部分类</button>
+          <button class="chip" :class="{ active: ruleCategoryFilter === '__general__' }"
+                  @click="ruleCategoryFilter='__general__'">通用（{{ generalRuleCount }}）</button>
           <button v-for="item in categoryOptions" :key="item.value" class="chip"
                   :class="{ active: ruleCategoryFilter === item.value }"
                   :title="item.names.join('、')"
-                  @click="ruleCategoryFilter=item.value">{{ item.value }}（{{ item.names.length }}）</button>
+                  @click="ruleCategoryFilter=item.value">{{ item.value }}（{{ categoryRuleCounts[item.value] || 0 }}）</button>
           <button class="chip" :class="{ active: ruleCategoryFilter === '__pending__' }"
                   @click="ruleCategoryFilter='__pending__'">待迁移确认</button>
         </div>
@@ -2656,12 +2995,12 @@ watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
               <thead><tr><th>规则</th><th>类型</th><th>适用题材分类</th><th>适用任务</th><th>读取时机</th><th>读取方式</th><th>版本</th><th></th></tr></thead>
               <tbody>
                 <tr v-for="k in filteredRuleKnowledge" :key="k.id" class="row" @click="openKnowledge(k)">
-                  <td><strong>{{ k.title }}</strong><span v-if="field(k,'parent_skill_id')" class="muted"> · 子技能</span><br><span class="muted">{{ short(field(k, 'body'), 60) }}</span></td>
-                  <td>{{ field(k, 'type') || '其他规则' }}</td>
+                  <td><strong>{{ k.title }}</strong><span v-if="field(k,'parent_skill_id')" class="muted"> · 子技能</span><br><span class="muted">{{ short(field(k, 'type') === 'skill' ? skillDescription(k) : field(k, 'body'), 60) }}</span></td>
+                  <td>{{ ruleTypeLabel(field(k, 'type')) }}<span v-if="field(k,'type')==='skill' || isReviewRule(k)" class="muted"> · {{ lineLabel(ruleLine(k)) }}</span></td>
                   <td :class="{ 'error-text': field(k, 'migration_pending') }">{{ ruleScopeLabel(k) }}</td>
-                  <td>{{ (field(k, 'tasks') || []).join('、') || '未指定' }}</td>
-                  <td>{{ field(k, 'timing') || '未设置' }}</td>
-                  <td>{{ readLabel(field(k, 'read')) }}</td>
+                  <td>{{ field(k, 'type') === 'skill' ? ((field(k, 'stage_scope') || []).join('、') || '未指定') : ((field(k, 'tasks') || []).join('、') || '未指定') }}</td>
+                  <td>{{ field(k, 'type') === 'skill' ? '默认按需参考' : (field(k, 'timing') || '未设置') }}</td>
+                  <td>{{ field(k, 'type') === 'skill' ? '默认摘要' : readLabel(field(k, 'read')) }}</td>
                   <td>v{{ field(k, 'revision') || 1 }}</td>
                   <td><button class="quiet" @click.stop="openKnowledge(k)">查看 →</button></td>
                 </tr>
@@ -2673,26 +3012,43 @@ watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
           <summary>＋ 新建规则</summary>
           <div class="drama-inline">
             <input v-model="knowledgeTitle" placeholder="规则标题">
-            <select v-model="knowledgeType"><option value="其他规则">其他规则</option><option value="skill">skill</option></select>
+            <select v-model="knowledgeType"><option value="其他规则">主要规则</option><option value="skill">Skill</option></select>
             <input v-if="knowledgeType==='skill'" v-model="knowledgeSkillId" placeholder="技能编号（留空自动生成）">
             <select v-if="knowledgeType==='skill'" v-model="knowledgeParentSkillId"><option value="">无父级（主 Skill）</option><option v-for="item in skillParentOptions" :key="item.id" :value="field(item,'skill_id')">{{ item.title }}</option></select>
             <select v-if="knowledgeType==='skill'" v-model="knowledgeSkillStatus"><option value="enabled">启用</option><option value="draft">草稿</option><option value="disabled">停用</option></select>
             <select v-if="knowledgeType==='skill'" v-model="knowledgeLine"><option value="rule">规则线</option><option value="suggestion">建议线</option><option value="both">两线</option></select>
             <input v-if="knowledgeType==='skill'" v-model="knowledgeKeywords" placeholder="关键词（顿号或逗号分隔）">
-            <select v-model="knowledgeTiming"><option>创作前必读</option><option>执行前必读</option><option>按需参考</option><option>交付前检查</option></select>
-            <span class="info-tip" tabindex="0" aria-label="读取时机说明">
-              <span class="info-mark">i</span>
-              <span class="info-pop">
-                <strong>读取时机</strong>
-                <span v-for="item in TIMING_HELP" :key="item[0]"><b>{{ item[0] }}</b>：{{ item[1] }}</span>
+            <template v-if="knowledgeType!=='skill'">
+              <select v-model="knowledgeTiming"><option>创作前必读</option><option>执行前必读</option><option>按需参考</option><option>交付前检查</option></select>
+              <span class="info-tip" tabindex="0" aria-label="读取时机说明">
+                <span class="info-mark">i</span>
+                <span class="info-pop">
+                  <strong>读取时机</strong>
+                  <span v-for="item in TIMING_HELP" :key="item[0]"><b>{{ item[0] }}</b>：{{ item[1] }}</span>
+                </span>
               </span>
-            </span>
-            <select v-model="knowledgeRead"><option v-for="item in READ_OPTIONS" :key="item[0]" :value="item[0]">{{ item[1] }}</option></select>
+              <select v-model="knowledgeRead"><option v-for="item in READ_OPTIONS" :key="item[0]" :value="item[0]">{{ item[1] }}</option></select>
+            </template>
+            <span v-else class="muted">Skill 默认：按需参考、摘要</span>
             <input v-model.number="knowledgePriority" type="number" min="1" max="5" style="width:70px" title="优先级">
           </div>
           <div class="drama-inline">
             <strong>适用任务</strong>
             <label v-for="task in TASK_OPTIONS" :key="task" class="check muted"><input type="checkbox" :value="task" v-model="knowledgeTaskSelection"> {{ task }}</label>
+          </div>
+          <div v-if="knowledgeTaskSelection.includes('最后检查')" class="drama-inline">
+            <strong>检查阶段（可多选）</strong>
+            <label v-for="stage in STAGE_OPTIONS" :key="stage" class="check muted">
+              <input type="checkbox" :value="stage" v-model="knowledgeReviewStages"> {{ stage }}
+            </label>
+          </div>
+          <div v-if="knowledgeType!=='skill' && knowledgeTaskSelection.includes('最后检查')" class="drama-inline">
+            <strong>审核线</strong>
+            <select v-model="knowledgeLine">
+              <option value="rule">规则线</option>
+              <option value="suggestion">建议线</option>
+            </select>
+            <span class="muted">规则线含基础问题审核；建议线为表演提升审核</span>
           </div>
           <div v-if="knowledgeType==='skill'" class="drama-inline">
             <strong>适用阶段</strong>
@@ -2718,81 +3074,73 @@ watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
         </details>
       </section>
 
-      <section v-if="module==='knowledge' && knowledgeTab==='reference'" class="drama-panel">
+      <section v-if="module==='knowledge' && knowledgeTab==='reference'" class="drama-panel ref-page">
         <button class="quiet" @click="knowledgeTab='landing'">← 知识库</button>
         <div class="drama-heading">
-          <div><h1>参考资料</h1><p class="muted">抓外部字幕，拆成小文档，再按项目授权给 Agent 读取。</p></div>
-        </div>
-        <nav class="drama-tabs">
-          <button :class="{active:refModeTab==='raw'}" @click="refModeTab='raw'">原始字幕</button>
-          <button :class="{active:refModeTab==='docs'}" @click="refModeTab='docs'">总结文档 {{ refSummaries.length }}</button>
-        </nav>
-        <p class="muted">只保存字幕、标题、链接和总结，不保存视频。Cookie 可以临时填写，也可以加密保存在本机，只用于抓取。</p>
-        <div class="drama-inline">
-          <span class="drama-tag" :class="{ good: refCookieConfigured }">{{ refCookieConfigured ? '本机已保存 Cookie' : '本机未保存 Cookie' }}</span>
-          <button :disabled="busy || !refCookie.trim()" @click="saveRefCookie">加密保存 Cookie</button>
-          <button v-if="refCookieConfigured" :disabled="busy" @click="clearRefCookie">清除本机 Cookie</button>
-          <label class="check muted"><input v-model="refProjectOnly" type="checkbox" @change="loadReferenceFiltered"> 只看本项目已绑定</label>
-        </div>
-        <div class="drama-inline">
-          <select v-model="refMode"><option value="single">单集</option><option value="season">合集</option><option value="up">UP 主</option></select>
-          <input v-model="refTarget" :placeholder="refMode==='up' ? 'UID 或空间链接' : '视频/合集链接或 BV 号'">
-          <input v-model.number="refCount" type="number" min="1" style="width:80px" title="抓取数量">
-          <input v-if="refMode==='season'" v-model.number="refStart" type="number" min="1" style="width:80px" title="起始集">
-          <label class="check muted"><input v-model="refListOnly" type="checkbox"> 只列投稿</label>
-          <input v-model="refCookie" placeholder="SESSDATA=...；留空则用本机已保存" style="min-width:260px">
-          <button :disabled="busy" @click="startReference">开始抓取</button>
-          <button v-if="refMode==='up'" :disabled="busy" @click="listUpVideos">先列投稿</button>
-        </div>
-        <div v-if="refUpVideos.length" class="drama-sub">
-          <h4>UP 主投稿（勾选后抓取）</h4>
-          <div v-for="video in refUpVideos" :key="video.bvid" class="drama-row">
-            <span><label class="check"><input type="checkbox" :value="video.bvid" :checked="refUpChecked.includes(video.bvid)" @change="toggleRef(video.bvid, refUpChecked)"> {{ video.title }}</label><small>{{ video.bvid }} · {{ video.length }}</small></span>
-          </div>
-          <button :disabled="busy || !refUpChecked.length" @click="fetchSelectedUp">抓取勾选投稿</button>
-        </div>
-        <div class="drama-split">
           <div>
-            <h4>抓取任务</h4>
-            <div v-for="task in refTasks" :key="task.id" class="drama-row">
-              <span><strong>{{ task.mode }} · {{ statusLabel(task.status) }}</strong><small>{{ task.target }} · {{ task.done }}/{{ task.total }}{{ task.error ? ' · ' + task.error : '' }}</small></span>
-              <span class="drama-actions">
-                <button v-for="item in failedItems(task.items)" :key="item.bvid" @click="retryTaskItem(task, item)">重试 {{ item.bvid }}（{{ statusLabel(item.status) }}）</button>
-              </span>
-            </div>
-            <div v-if="!refTasks.length" class="muted">还没有抓取任务。</div>
+            <h1>参考资料</h1>
+            <p class="muted">抓取 B 站字幕、查阅原文、整理总结。左边挑内容，右边读和改；抓取放在独立抽屉里，不打断阅读。</p>
           </div>
-          <div>
-            <template v-if="refModeTab==='raw'">
-              <h4>原始字幕</h4>
-              <div v-for="item in refSources" :key="item.id" class="drama-row" @click="openRefEpisode(item)">
-                <span><strong>{{ item.title }}</strong><small>{{ item.source?.up_name || item.source?.title || item.source?.bvid || '来源' }} · {{ item.segments }} 段</small></span>
-                <a v-if="item.source?.url" :href="item.source.url" target="_blank" @click.stop>原链接</a>
-              </div>
-              <div v-if="!refSources.length" class="muted">还没有参考字幕。</div>
-            </template>
-            <template v-else>
-              <h4>总结文档</h4>
-              <div v-for="item in refSummaries" :key="item.id" class="drama-row">
-                <span @click="openRefEpisode(item)"><strong>{{ item.title }}</strong><small>{{ item.type }} · 来源 {{ (item.source_refs || []).length }} 条</small></span>
-                <span class="drama-actions">
-                  <button @click="openRefEpisode(item)">打开</button>
-                  <button @click="deleteSummary(item)">删除</button>
+          <div class="drama-actions">
+            <span class="muted">原始字幕 {{ refSources.length }} 篇 · 总结 {{ refSummaries.length }} 篇</span>
+            <button class="primary" @click="refPanelOpen = true">
+              抓取字幕<span v-if="refRunningCount"> · {{ refRunningCount }} 个进行中</span>
+            </button>
+            <button :disabled="busy" @click="loadReference">刷新</button>
+          </div>
+        </div>
+
+        <div class="ref-toolbar">
+          <nav class="drama-tabs">
+            <button :class="{ active: refModeTab === 'raw' }" @click="refModeTab = 'raw'">原始字幕 {{ refSources.length }}</button>
+            <button :class="{ active: refModeTab === 'docs' }" @click="refModeTab = 'docs'">总结文档 {{ refSummaries.length }}</button>
+          </nav>
+          <div class="ref-toolbar-right">
+            <input v-model="refLibrarySearch" :placeholder="refModeTab === 'raw' ? '搜索标题或 UP 主' : '搜索总结标题'">
+            <label v-if="project" class="ref-check">
+              <input v-model="refProjectOnly" type="checkbox" @change="loadReferenceFiltered"> 只看本项目已绑定
+            </label>
+          </div>
+        </div>
+
+        <div class="ref-layout">
+          <div class="ref-list">
+            <template v-if="refModeTab === 'raw'">
+              <div v-for="item in refVisibleSources" :key="item.id" class="drama-row"
+                   :class="{ active: refDetail?.id === item.id }" @click="openRefEpisode(item)">
+                <span>
+                  <strong>{{ item.title }}<span v-if="refNewIds.includes(item.id)" class="ref-badge ok">新</span></strong>
+                  <small>{{ item.source?.up_name || item.source?.title || item.source?.bvid || '来源' }} · {{ item.segments }} 段<span v-if="formatRefTime(item.created)"> · {{ formatRefTime(item.created) }}</span></small>
                 </span>
               </div>
-              <div v-if="!refSummaries.length" class="muted">还没有总结文档。</div>
+              <div v-if="!refVisibleSources.length" class="drama-empty">
+                {{ refLibrarySearch ? '没有匹配的字幕。' : '还没有原始字幕。点右上角“抓取字幕”从 B 站导入。' }}
+              </div>
+            </template>
+            <template v-else>
+              <div v-for="item in refVisibleSummaries" :key="item.id" class="drama-row"
+                   :class="{ active: refDetail?.id === item.id }" @click="openRefEpisode(item)">
+                <span>
+                  <strong>{{ item.title }}</strong>
+                  <small>{{ item.type }} · 来源 {{ (item.source_refs || []).length }} 条</small>
+                </span>
+                <button class="quiet" @click.stop="deleteSummary(item)">删除</button>
+              </div>
+              <div v-if="!refVisibleSummaries.length" class="drama-empty">
+                {{ refLibrarySearch ? '没有匹配的总结。' : '还没有总结文档。打开一篇原始字幕，在右侧即可新建。' }}
+              </div>
             </template>
           </div>
-        </div>
-        <div v-if="refDetail" class="drama-sub">
-          <h4>{{ refDetail.title }}</h4>
+          <div class="ref-detail-col">
+          <div v-if="refDetail" class="ref-reader">
+          <h4 class="ref-reader-title">{{ refDetail.title }}</h4>
           <p class="muted">
             <span v-if="refDetail.source?.up_name">UP 主 {{ refDetail.source.up_name }} · </span>
-            <a v-if="refDetail.source?.url" :href="refDetail.source.url" target="_blank">{{ refDetail.source.url }}</a>
+            <a v-if="refDetail.source?.url" :href="refDetail.source.url" target="_blank">打开原视频</a>
             <span v-if="refDetailIsSubtitle"> · {{ (refDetail.segments || []).length }} 句</span>
           </p>
           <div v-if="refDetailIsSubtitle" class="drama-inline">
-            <span class="muted">点击任意一句，可把该时间段和短引用加进右侧的新总结。</span>
+            <span class="muted">点击任意一句，可把该时间段和短引用加进下方的新总结。</span>
             <button v-if="!(refDetail.segments || []).length" :disabled="busy" @click="rebuildTimeline">补齐时间轴</button>
             <button :disabled="busy" @click="refetchRefEpisode">重新抓取</button>
             <button class="danger" :disabled="busy" @click="deleteRefEpisode">删除这篇字幕</button>
@@ -2874,7 +3222,135 @@ watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
             <div class="muted">已保存 {{ (refDetail.versions || []).length }} 个历史版本；重新生成会先冻结当前版本，等待 Agent 写回。</div>
           </template>
         </div>
+          <div v-else class="ref-empty-detail">
+            <strong>从左侧选择一篇字幕</strong>
+            <p>可以查看时间轴、搜索原句、导出文件，或把选中的句子整理成总结。</p>
+          </div>
+          </div>
+        </div>
       </section>
+
+      <template v-if="refPanelOpen && module==='knowledge' && knowledgeTab==='reference'">
+        <div class="ref-drawer-mask" @click="refPanelOpen = false"></div>
+        <aside class="ref-drawer">
+          <header class="ref-drawer-head">
+            <div>
+              <h2>抓取字幕</h2>
+              <p>从 B 站导入新字幕；抓取进度和记录也在这里查看。</p>
+            </div>
+            <button class="quiet" @click="refPanelOpen = false">关闭</button>
+          </header>
+          <div class="ref-drawer-body">
+            <div class="ref-block">
+              <h3>
+                B 站登录
+                <span class="ref-badge" :class="refCookieLogin === true ? 'ok' : (refCookieLogin === false ? 'bad' : '')">
+                  {{ refCookieLogin === true ? '登录有效' : (refCookieConfigured ? '已保存 · 未验证' : '未保存') }}
+                </span>
+              </h3>
+              <div class="ref-cookie-row">
+                <div class="ref-secret">
+                  <input v-model="refCookie" :type="refShowCookie ? 'text' : 'password'"
+                         placeholder="SESSDATA=...; bili_jct=...（粘贴整段 Cookie）">
+                  <button class="quiet" @click="refShowCookie = !refShowCookie">{{ refShowCookie ? '隐藏' : '显示' }}</button>
+                </div>
+                <button class="primary" :disabled="busy || !refCookie.trim()" @click="saveAndVerifyCookie">保存并验证</button>
+                <button v-if="refCookieConfigured" :disabled="busy" @click="verifyRefCookie">重新验证</button>
+                <button v-if="refCookieConfigured" class="quiet" :disabled="busy" @click="clearRefCookie">清除</button>
+              </div>
+              <p v-if="refCookieLogin === false" class="drama-error">{{ refCookieMessage || 'B 站返回未登录，请重新复制 Cookie' }}</p>
+              <p v-else-if="refCookieMessage" class="drama-notice">{{ refCookieMessage }}</p>
+              <details class="ref-help">
+                <summary>怎么拿到 Cookie？</summary>
+                <p>在电脑浏览器登录 B 站 → 按 F12 → 打开 Network 面板 → 刷新任意一个 bilibili.com 页面 → 找到请求头里的 Cookie，整段复制过来。至少要包含 SESSDATA。</p>
+              </details>
+            </div>
+
+            <div class="ref-block">
+              <h3>抓取内容</h3>
+              <div class="ref-modes">
+                <button :class="{ active: refMode === 'single' }" @click="refMode = 'single'">单集</button>
+                <button :class="{ active: refMode === 'season' }" @click="refMode = 'season'">合集</button>
+                <button :class="{ active: refMode === 'up' }" @click="refMode = 'up'">UP 主</button>
+              </div>
+              <div class="ref-form">
+                <label class="ref-field ref-field-wide">
+                  <span>{{ refMode === 'up' ? 'UP 主 UID 或空间链接' : '视频 / 合集链接或 BV 号' }}</span>
+                  <input v-model="refTarget"
+                         :placeholder="refMode === 'up' ? '例如 123456 或 space.bilibili.com/123456' : '例如 https://www.bilibili.com/video/BV... 或 BV...'">
+                </label>
+                <label v-if="refMode !== 'single'" class="ref-field">
+                  <span>{{ refMode === 'up' ? '最多抓取条数' : '抓取集数' }}</span>
+                  <input v-model.number="refCount" type="number" min="1" :max="refMode === 'up' ? 100 : undefined">
+                </label>
+                <label v-if="refMode === 'season'" class="ref-field">
+                  <span>从第几集开始</span>
+                  <input v-model.number="refStart" type="number" min="1">
+                </label>
+                <label v-if="refMode === 'up'" class="ref-check ref-field-wide">
+                  <input v-model="refListOnly" type="checkbox"> 只列出投稿，先不抓字幕
+                </label>
+              </div>
+              <div class="drama-actions ref-submit">
+                <button class="primary" :disabled="busy || !refTarget.trim()" @click="startReference">开始抓取</button>
+                <button v-if="refMode === 'up'" :disabled="busy || !refTarget.trim()" @click="listUpVideos">先看投稿列表</button>
+                <span class="muted">
+                  {{ refMode === 'single' ? '单集只抓 1 条。' : (refMode === 'season' ? '按合集顺序抓取。' : '按发布时间抓取。') }}
+                </span>
+              </div>
+              <div v-if="refUpVideos.length" class="ref-up">
+                <h4>UP 主投稿（勾选后抓取）</h4>
+                <label v-for="video in refUpVideos" :key="video.bvid" class="ref-up-row">
+                  <input type="checkbox" :value="video.bvid" :checked="refUpChecked.includes(video.bvid)" @change="toggleRef(video.bvid, refUpChecked)">
+                  <span>{{ video.title }}</span>
+                  <small>{{ video.bvid }} · {{ video.length }}</small>
+                </label>
+                <button class="primary" :disabled="busy || !refUpChecked.length" @click="fetchSelectedUp">抓取勾选的 {{ refUpChecked.length }} 条</button>
+              </div>
+            </div>
+
+            <div class="ref-block">
+              <h3>抓取记录 <small>{{ refTasks.length }} 条</small></h3>
+              <div v-if="!refTasks.length" class="drama-empty">还没有抓取记录。</div>
+              <article v-for="task in refTasks" :key="task.id" class="ref-task">
+                <div class="ref-task-head">
+                  <div class="ref-task-title">
+                    <strong>{{ humanRefMode(task.mode) }} · {{ niceRefTarget(task) }}</strong>
+                    <small>{{ formatRefTime(task.created) }}<span v-if="formatRefTime(task.created)"> · </span>进度 {{ task.done }}/{{ task.total || '—' }}{{ task.list_only ? ' · 只列投稿' : '' }}</small>
+                  </div>
+                  <span class="ref-badge" :class="statusTone(task.status)">{{ statusLabel(task.status) }}</span>
+                </div>
+                <p v-if="task.error" class="drama-error">{{ task.error }}</p>
+                <template v-if="task.list_only && (task.videos || []).length">
+                  <p class="muted">已列出 {{ (task.videos || []).length }} 条投稿，勾选后抓取：</p>
+                  <label v-for="video in task.videos" :key="video.bvid" class="ref-up-row">
+                    <input type="checkbox" :value="video.bvid" :checked="(refTaskChecked[task.id] || []).includes(video.bvid)" @change="toggleTaskBvid(task.id, video.bvid)">
+                    <span>{{ video.title }}</span>
+                    <small>{{ video.bvid }}{{ video.length ? ' · ' + video.length : '' }}</small>
+                  </label>
+                  <button class="primary" :disabled="busy || !(refTaskChecked[task.id] || []).length" @click="fetchTaskSelected(task)">
+                    抓取勾选的 {{ (refTaskChecked[task.id] || []).length }} 条
+                  </button>
+                </template>
+                <div v-else-if="(task.items || []).length" class="ref-items">
+                  <div v-for="item in task.items" :key="item.bvid" class="ref-item">
+                    <span class="ref-badge" :class="statusTone(item.status)">{{ statusLabel(item.status) }}</span>
+                    <span class="ref-item-main">
+                      <strong>{{ item.title || item.bvid }}</strong>
+                      <small>{{ item.bvid }}{{ item.segments ? ' · ' + item.segments + ' 段' : '' }}{{ item.reason ? ' · ' + item.reason : '' }}</small>
+                    </span>
+                    <button v-if="item.document_id" class="quiet" @click="openRefItemById(item.document_id)">打开</button>
+                    <button v-else-if="item.status !== 'skipped'" class="quiet" :disabled="busy" @click="retryTaskItem(task, item)">重试</button>
+                  </div>
+                </div>
+                <p v-else-if="task.status === 'completed'" class="muted">没有抓到新字幕：目标里没有未抓取的内容。</p>
+                <p v-else-if="task.status === 'queued'" class="muted">排队中，前面还有任务时会稍等。</p>
+                <p v-else class="muted">正在读取视频信息，结果会自动更新…</p>
+              </article>
+            </div>
+          </div>
+        </aside>
+      </template>
 
       <section v-if="module==='integration'" class="drama-panel">
         <div class="drama-heading">
@@ -2972,11 +3448,12 @@ watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
 
     <div v-if="editingKnowledge" class="drama-modal">
       <div class="drama-modal-card drama-modal-doc">
-        <header><div><small>知识库 · {{ editingKnowledge.type || '其他规则' }}</small><h2>{{ editingKnowledge.title }}</h2></div><button @click="editingKnowledge=null">✕</button></header>
+        <header><div><small>知识库 · {{ ruleTypeLabel(editingKnowledge.type) }}</small><h2>{{ editingKnowledge.title }}</h2></div><button @click="editingKnowledge=null">✕</button></header>
         <div class="modal-scroll">
         <div class="drama-grid">
           <label>标题<input v-model="knowledgeEdit.title"></label>
-          <label>类型<select v-model="knowledgeEdit.type"><option value="其他规则">其他规则</option><option value="skill">skill</option></select></label>
+          <label>类型<select v-model="knowledgeEdit.type"><option value="其他规则">主要规则</option><option value="skill">Skill</option></select></label>
+          <label v-if="knowledgeEdit.type!=='skill' && (knowledgeEdit.tasks || []).includes('最后检查')">审核线<select v-model="knowledgeEdit.line"><option value="rule">规则线</option><option value="suggestion">建议线</option></select></label>
           <label v-if="knowledgeEdit.type==='skill'">技能编号<input v-model="knowledgeEdit.skill_id" placeholder="例如 short-drama-h3-prompt"></label>
           <label v-if="knowledgeEdit.type==='skill'">父级 Skill<select v-model="knowledgeEdit.parent_skill_id"><option value="">无（主 Skill）</option><option v-for="item in skillParentOptions" :key="item.id" :value="field(item,'skill_id')">{{ item.title }}</option></select></label>
           <label v-if="knowledgeEdit.type==='skill'">状态<select v-model="knowledgeEdit.skill_status"><option value="enabled">启用</option><option value="draft">草稿</option><option value="disabled">停用</option></select></label>
@@ -2990,8 +3467,11 @@ watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
             <input type="checkbox" :value="stage" v-model="knowledgeEdit.stage_scope"> {{ stage }}
           </label>
         </div>
-          <label><span class="field-head">读取时机<span class="info-tip" tabindex="0" aria-label="读取时机说明"><span class="info-mark">i</span><span class="info-pop"><strong>读取时机</strong><span v-for="item in TIMING_HELP" :key="item[0]"><b>{{ item[0] }}</b>：{{ item[1] }}</span></span></span></span><select v-model="knowledgeEdit.timing"><option>创作前必读</option><option>执行前必读</option><option>按需参考</option><option>交付前检查</option></select></label>
-          <label>读取方式<select v-model="knowledgeEdit.read"><option v-for="item in READ_OPTIONS" :key="item[0]" :value="item[0]">{{ item[1] }}</option></select></label>
+          <template v-if="knowledgeEdit.type!=='skill'">
+            <label><span class="field-head">读取时机<span class="info-tip" tabindex="0" aria-label="读取时机说明"><span class="info-mark">i</span><span class="info-pop"><strong>读取时机</strong><span v-for="item in TIMING_HELP" :key="item[0]"><b>{{ item[0] }}</b>：{{ item[1] }}</span></span></span></span><select v-model="knowledgeEdit.timing"><option>创作前必读</option><option>执行前必读</option><option>按需参考</option><option>交付前检查</option></select></label>
+            <label>读取方式<select v-model="knowledgeEdit.read"><option v-for="item in READ_OPTIONS" :key="item[0]" :value="item[0]">{{ item[1] }}</option></select></label>
+          </template>
+          <label v-else>读取设置<output>默认：按需参考、摘要</output></label>
           <label>优先级<input v-model.number="knowledgeEdit.priority" type="number" min="1" max="5"></label>
         <div class="drama-inline">
           <strong>适用任务</strong>
@@ -3283,10 +3763,13 @@ watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
         <header><div><small>规则库</small><h2>新建规则</h2></div><button @click="closeRuleCreate">✕</button></header>
         <div class="drama-grid">
           <label>规则名称<input v-model="knowledgeTitle" placeholder="规则标题"></label>
-          <label>类型<select v-model="knowledgeType"><option value="其他规则">其他规则</option><option value="skill">skill</option></select></label>
+          <label>类型<select v-model="knowledgeType"><option value="其他规则">主要规则</option><option value="skill">Skill</option></select></label>
           <label v-if="knowledgeType==='skill'">技能编号<input v-model="knowledgeSkillId" placeholder="留空自动生成，例如 short-drama-h3-prompt"></label>
-          <label><span class="field-head">读取时机<span class="info-tip" tabindex="0" aria-label="读取时机说明"><span class="info-mark">i</span><span class="info-pop"><strong>读取时机</strong><span v-for="item in TIMING_HELP" :key="item[0]"><b>{{ item[0] }}</b>：{{ item[1] }}</span></span></span></span><select v-model="knowledgeTiming"><option>创作前必读</option><option>执行前必读</option><option>按需参考</option><option>交付前检查</option></select></label>
-          <label>读取方式<select v-model="knowledgeRead"><option v-for="item in READ_OPTIONS" :key="item[0]" :value="item[0]">{{ item[1] }}</option></select></label>
+          <template v-if="knowledgeType!=='skill'">
+            <label><span class="field-head">读取时机<span class="info-tip" tabindex="0" aria-label="读取时机说明"><span class="info-mark">i</span><span class="info-pop"><strong>读取时机</strong><span v-for="item in TIMING_HELP" :key="item[0]"><b>{{ item[0] }}</b>：{{ item[1] }}</span></span></span></span><select v-model="knowledgeTiming"><option>创作前必读</option><option>执行前必读</option><option>按需参考</option><option>交付前检查</option></select></label>
+            <label>读取方式<select v-model="knowledgeRead"><option v-for="item in READ_OPTIONS" :key="item[0]" :value="item[0]">{{ item[1] }}</option></select></label>
+          </template>
+          <label v-else>读取设置<output>默认：按需参考、摘要</output></label>
           <label>优先级<input v-model.number="knowledgePriority" type="number" min="1" max="5"></label>
         </div>
         <div class="drama-inline">
@@ -3299,6 +3782,14 @@ watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
             <input type="checkbox" :value="stage" v-model="knowledgeReviewStages"> {{ stage }}
           </label>
           <span v-if="!knowledgeReviewStages.length" class="drama-error">最后检查规则至少选择一个阶段</span>
+        </div>
+        <div v-if="knowledgeType!=='skill' && knowledgeTaskSelection.includes('最后检查')" class="drama-inline">
+          <strong>审核线</strong>
+          <select v-model="knowledgeLine">
+            <option value="rule">规则线</option>
+            <option value="suggestion">建议线</option>
+          </select>
+          <span class="muted">规则线含基础问题审核；建议线为表演提升审核</span>
         </div>
         <div class="drama-inline">
           <strong>适用题材分类</strong>
@@ -3596,6 +4087,10 @@ watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
           <label>检查阶段<select v-model="reviewStage" @change="previewReview">
             <option v-for="item in ['写剧本', '导演设计', '转分镜', '写提示词']" :key="item" :value="item">{{ item }}</option>
           </select></label>
+          <label>审核线<select v-model="reviewLine" @change="previewReview" :disabled="reviewStage==='写提示词'">
+            <option value="rule">规则线</option>
+            <option value="suggestion" :disabled="reviewStage==='写提示词'">建议线</option>
+          </select></label>
           <button @click="previewReview">重新组装</button>
           <span class="drama-tag">审核员不检索，资料一次发送</span>
         </div>
@@ -3665,7 +4160,7 @@ watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
         </p>
         <footer>
           <button @click="reviewOpen=false">关闭</button>
-          <button class="primary" :disabled="busy || !reviewTarget" @click="submitReview">提交审核</button>
+          <button class="primary" :disabled="busy || !reviewTarget" @click="submitReview">{{ reviewStage==='写提示词' ? '提交审核' : '提交两线审核' }}</button>
         </footer>
       </div>
     </div>
@@ -3874,6 +4369,69 @@ watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
 .review-issues{margin-top:10px;border-top:1px solid #edf1f1;padding-top:8px}
 .review-issues article{display:flex;flex-direction:column;gap:2px;border:1px solid #f0d9d6;background:#fffafa;border-radius:7px;padding:8px;margin-bottom:6px}
 .review-issues small{color:#8a5a00}
+.ref-toolbar{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;margin:4px 0 14px}
+.ref-toolbar-right{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.ref-toolbar-right input{min-width:220px}
+.ref-layout{display:grid;grid-template-columns:minmax(280px,350px) minmax(0,1fr);gap:16px;align-items:start}
+.ref-list{display:flex;flex-direction:column;gap:6px;max-height:calc(100vh - 270px);min-height:220px;overflow:auto;padding-right:4px}
+.ref-list .drama-row{cursor:pointer;margin:0}
+.ref-list .drama-row.active{border-color:#197a70;background:#f1f9f6;box-shadow:inset 3px 0 0 #197a70}
+.ref-detail-col{min-width:0}
+.ref-reader{border:1px solid #e0e8e8;border-radius:10px;padding:16px 18px;background:#fff;min-height:320px}
+.ref-reader-title{margin:0 0 4px;font-size:16px}
+.ref-empty-detail{border:1px dashed #d9e3e2;border-radius:10px;min-height:320px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:6px;color:#8c9b9c;text-align:center;padding:30px}
+.ref-empty-detail strong{color:#5d7276;font-size:14px}
+.ref-empty-detail p{margin:0;font-size:12px;max-width:320px;line-height:1.7}
+.ref-badge{flex-shrink:0;font-size:11px;padding:3px 9px;border-radius:999px;border:1px solid #d9e2e2;color:#5f7379;background:#fff;white-space:nowrap}
+.ref-badge.ok{border-color:#a8d9c8;background:#eaf6f0;color:#1f7358}
+.ref-badge.bad{border-color:#e8c1bd;background:#fdf0ef;color:#a33a3a}
+.ref-badge.busy{border-color:#c9dced;background:#eef6fc;color:#2f6489}
+.ref-badge.muted{opacity:.75}
+.ref-cookie-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ref-secret{display:flex;gap:6px;align-items:center;flex:1;min-width:280px}
+.ref-secret input{flex:1;min-width:0;border:1px solid #d5e0df;border-radius:7px;padding:8px 10px;background:#fff;font-family:Consolas,monospace;font-size:12px}
+.ref-secret button{border:0;background:transparent;color:#197a70;padding:4px 6px}
+.ref-help{margin-top:10px;font-size:12px;color:#788995}
+.ref-help summary{cursor:pointer;color:#526b7c}
+.ref-help p{margin:6px 0 0;line-height:1.7}
+.ref-modes{display:inline-flex;gap:4px;background:#edf2f1;border-radius:9px;padding:4px;margin-bottom:12px}
+.ref-modes button{border:0;background:transparent;border-radius:7px;padding:7px 18px;color:#5c7378}
+.ref-modes button.active{background:#fff;color:#1f5f56;font-weight:600;box-shadow:0 1px 3px #122e3b1a}
+.ref-form{display:grid;grid-template-columns:minmax(200px,2fr) minmax(110px,1fr);gap:12px;align-items:end}
+.ref-field{display:grid;gap:6px;font-size:12px;color:#627b81}
+.ref-field-wide{grid-column:1/-1}
+.ref-field input{border:1px solid #d5e0df;border-radius:7px;padding:8px 10px;background:#fff}
+.ref-check{display:flex;flex-direction:row;align-items:center;gap:7px;font-size:12px;color:#627b81}
+.ref-check input{width:auto}
+.ref-submit{margin-top:14px}
+.ref-up{margin-top:12px;border-top:1px solid #e8eeed;padding-top:10px}
+.ref-up h4{margin:0 0 8px}
+.ref-up-row{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:7px;font-size:13px;cursor:pointer}
+.ref-up-row:hover{background:#f2f8f6}
+.ref-up-row span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ref-up-row small{color:#849699;font-size:11px;white-space:nowrap;max-width:none}
+.ref-task{border:1px solid #e6edec;border-radius:10px;background:#fbfcfc;padding:12px 14px;margin-bottom:10px}
+.ref-task-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.ref-task-title{display:grid;gap:2px;min-width:0}
+.ref-task-title strong{font-size:13px}
+.ref-task-title small{color:#849699;font-size:11px}
+.ref-items{margin-top:10px;border-top:1px solid #eef3f2;padding-top:6px}
+.ref-item{display:flex;align-items:center;gap:9px;padding:7px 0;border-bottom:1px dashed #eef3f2}
+.ref-item:last-child{border-bottom:0}
+.ref-item-main{display:grid;gap:2px;flex:1;min-width:0}
+.ref-item-main strong{font-size:13px;font-weight:500}
+.ref-item-main small{color:#849699;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:none}
+.ref-drawer-mask{position:fixed;inset:0;background:#0b1f1a2e;z-index:60}
+.ref-drawer{position:fixed;top:0;right:0;bottom:0;width:min(620px,96vw);background:#f5f8f7;z-index:61;display:flex;flex-direction:column;box-shadow:-18px 0 44px #0d28362e}
+.ref-drawer-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:16px 18px;background:#fff;border-bottom:1px solid #e6edec}
+.ref-drawer-head h2{font-size:17px;margin:0 0 3px}
+.ref-drawer-head p{margin:0;font-size:12px;color:#788995}
+.ref-drawer-body{flex:1;overflow:auto;padding:16px 18px 28px}
+.ref-block{background:#fff;border:1px solid #e6edec;border-radius:10px;padding:14px;margin-bottom:12px}
+.ref-block h3{font-size:13px;margin:0 0 10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ref-block h3 small{color:#8c9b9c;font-weight:400}
+@media(max-width:1000px){.ref-layout{grid-template-columns:1fr}.ref-list{max-height:340px}}
+@media(max-width:900px){.ref-form{grid-template-columns:1fr}.ref-secret{min-width:100%}}
 @media(max-width:1200px){.flowdocs{grid-template-columns:1fr}.review-grid{grid-template-columns:1fr}}
 @media(max-width:900px){.drama-grid,.drama-split{grid-template-columns:1fr}.drama-row small{max-width:220px}.drama-modal-card.drama-modal-doc{width:calc(100vw - 32px);height:80vh}}
 </style>

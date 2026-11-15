@@ -6,11 +6,14 @@
 """
 from datetime import datetime, timedelta, timezone
 import hashlib
+import logging
 import re
 
 from ..database import Entity
 
 TZ = timezone(timedelta(hours=8))
+H3_SKILL_ID = 'short-drama-h3-prompt'
+STAGE_NAMES = ('写剧本', '导演设计', '转分镜', '写提示词')
 MODE_GENERAL = 'general'
 MODE_CATEGORIES = 'categories'
 MODE_PENDING = 'pending_migration'
@@ -338,3 +341,65 @@ def migrate(database, db):
     return {'migrated': migrated, 'pending': pending, 'skipped': skipped,
             'migrated_count': len(migrated), 'pending_count': len(pending),
             'skipped_count': skipped}
+
+
+def migrate_skill_documents(database, db):
+    """把 H3 提示词技能改为写提示词必读规则，正文和附属文件原样保留。
+
+    只处理 skill_id 为 short-drama-h3-prompt 的主技能及其直接子技能；
+    已转换的记录跳过，重复启动不会重复追加文件或改修订号。
+    """
+    from .service import knowledge_version
+    converted = []
+    for row in alive(database.list(db, 'drama_knowledge_item')):
+        if row.data.get('kind') != 'rule' or row.data.get('type') != 'skill':
+            continue
+        skill_id = str(row.data.get('skill_id') or row.id)
+        parent_id = str(row.data.get('parent_skill_id') or '')
+        if skill_id != H3_SKILL_ID and parent_id != H3_SKILL_ID:
+            continue
+        body = str(row.data.get('body') or '')
+        files = [dict(item) for item in (row.data.get('files') or [])
+                 if isinstance(item, dict)]
+        additions = []
+        for item in files:
+            name = str(item.get('name') or '').strip()
+            content = str(item.get('content') or '')
+            if content:
+                additions.append('\n\n## 附：%s\n\n%s' % (name or '子文件', content))
+        merged = body.rstrip() + ''.join(additions)
+        stages = [value for value in (row.data.get('stage_scope') or [])
+                  if value in STAGE_NAMES] or ['写提示词']
+        # 只有启用的技能转成必读；草稿或停用保持按需参考，避免迁移把停用内容重新启用。
+        timing = ('创作前必读' if str(row.data.get('skill_status') or 'enabled') == 'enabled'
+                  else '按需参考')
+        versions, number = knowledge_version(
+            dict(row.data), 'convert_skill_to_rule')
+        data = {**row.data, 'body': merged, 'type': '其他规则', 'line': 'rule',
+                'timing': timing, 'tasks': stages, 'review_stages': stages,
+                'revision': int(row.data.get('revision') or 1) + 1,
+                'versions': versions, 'version_no': number,
+                'converted_from_skill': {
+                    'skill_id': skill_id, 'title': row.data.get('title'),
+                    'revision': row.data.get('revision') or 1,
+                    'body': body, 'files': files,
+                    'stage_scope': list(row.data.get('stage_scope') or []),
+                    'keywords': list(row.data.get('keywords') or []),
+                    'skill_status': row.data.get('skill_status') or 'enabled',
+                    'parent_skill_id': row.data.get('parent_skill_id') or '',
+                    'skill_group_id': row.data.get('skill_group_id') or '',
+                    'group_iteration': row.data.get('group_iteration') or 1},
+                'converted_at': now_iso()}
+        for key in ('files', 'skill_status', 'keywords', 'stage_scope',
+                    'parent_skill_id', 'skill_group_id', 'group_iteration'):
+            data.pop(key, None)
+        # 保留 skill_id 供历史采用清单继续解析；类型已不是 skill，不再进入技能目录。
+        data['skill_id'] = skill_id
+        database.change(row, data, row.status)
+        converted.append({'id': row.id, 'skill_id': skill_id,
+                          'title': row.data.get('title'), 'stages': stages})
+    if converted:
+        logging.getLogger('drama.rules').info(
+            'converted skill documents to required rules: %s',
+            ', '.join(item['skill_id'] for item in converted))
+    return {'converted': converted, 'converted_count': len(converted)}

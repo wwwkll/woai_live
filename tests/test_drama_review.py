@@ -9,8 +9,8 @@ from backend.database import Entity
 from backend.drama.mcp_stdio import TOOLS
 from backend.drama.review import (PlatformReviewer, PromptReviewService, ReviewBypass,
                                   build_review_messages, parse_review_output,
-                                  parse_review_output_tolerant,
-                                  review_passed, snapshot_hash)
+                                  parse_review_output_tolerant, review_passed,
+                                  review_rules, snapshot_hash)
 
 
 def call(client, method, path, payload=None):
@@ -158,13 +158,21 @@ def test_review_output_invalid_level_bypasses():
 
 
 def test_review_input_includes_skill_full_content(client):
-    """审核输入包含项目适用技能的主文件和全部子文件。"""
+    """审核输入只包含提示词采用清单声明的技能，并带主文件和全部子文件。"""
     project, _, _, prompt, review = setup(client)
     ok(client, 'POST', '/knowledge', {
         'kind': 'rule', 'type': 'skill', 'skill_id': 'demo-skill',
         'title': '演示技能', 'body': '技能主文件正文', 'scope': [project['id']],
         'files': [{'name': 'references/notes.md', 'content': '子文件正文'}],
         'read': 'full', 'priority': 1})
+    ok(client, 'POST', '/knowledge', {
+        'kind': 'rule', 'type': 'skill', 'skill_id': 'unused-skill',
+        'title': '未采用技能', 'body': '未采用正文', 'scope': [project['id']],
+        'read': 'full', 'priority': 1})
+    with client.service.db.transaction() as db:
+        row = db.get(Entity, prompt['id'])
+        client.service.db.change(row, {**row.data, 'used_skills': [{
+            'skill_id': 'demo-skill', 'revision': 1}]}, row.status)
     reviewer = FakeReviewer([{'issues': []}])
     review.reviewer = reviewer
     mcp(client, {'action': 'submit_generation', 'wait': False, 'segment_id': prompt['parent'],
@@ -172,12 +180,14 @@ def test_review_input_includes_skill_full_content(client):
     review.process_one()
     snapshot = reviewer.calls[0]
     assert len(snapshot['skills']) == 1
+    assert snapshot['skills'][0]['skill_id'] == 'demo-skill'
     files = snapshot['skills'][0]['files']
     assert [item['name'] for item in files] == ['SKILL.md', 'references/notes.md']
     assert files[0]['content'] == '技能主文件正文'
     system, user = build_review_messages(snapshot)
     assert '技能资料' in system
     assert '技能主文件正文' in system and '子文件正文' in system
+    assert '未采用正文' not in system
     assert '技能主文件正文' not in user
 
 
@@ -827,3 +837,18 @@ def test_precheck_blocks_duration_and_missing_beat():
         'upstream_documents': [{'type': 'director_design', 'content': 'B3｜拍三'}],
     }
     assert check_prompt(ok_snapshot) == []
+
+
+def test_review_rules_only_use_rule_line(client):
+    project = ok(client, 'POST', '/projects', {'name': '审核线筛选剧'})
+    common = {
+        'kind': 'rule', 'type': '其他规则', 'body': '检查内容',
+        'scope': [project['id']], 'tasks': ['最后检查'], 'timing': '交付前检查',
+        'read': 'full', 'review_stages': ['写提示词'], 'priority': 1,
+    }
+    ok(client, 'POST', '/knowledge', {**common, 'title': '规则线检查', 'line': 'rule'})
+    ok(client, 'POST', '/knowledge',
+       {**common, 'title': '建议线检查', 'line': 'suggestion'})
+    with client.service.db.transaction() as db:
+        rows = review_rules(db, client.service.db, project['id'])
+    assert [row.data['title'] for row in rows] == ['规则线检查']

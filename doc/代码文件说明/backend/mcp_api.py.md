@@ -19,7 +19,7 @@
 
 - `skill` 是独立工具，不是 `query_materials` 的动作。不传 `skill_id` 时由 `backend.skill_library.catalog()` 返回 `backend/skills/README.md` 总体说明、全部可读取技能目录名及每个技能的文件清单，不签发凭证。
 - 传 `skill_id` 时由 `backend.skill_library.detail()` 读取该目录的 `SKILL.md` 主体与全部文本子文件，返回 `files`（逐文件 `name`/`bytes`/`content`/`main`）、汇总 `content`、`rules_digest`（正文 SHA256）和 `updated_at`；`planning_rules` 另返回硬校验清单 `checks` 与限制 `limits`。
-- 仅技能详情签发 `rules_token`，有效期 `RULES_TTL_SECONDS = 1200`（20 分钟），凭证保存 `skill_id`、版本和摘要于进程内字典，进程重启即失效；对应技能正文或版本变化时旧凭证立即失效。
+- 仅技能详情签发 `rules_token`，有效期 `RULES_TTL_SECONDS = 5400`（90 分钟），凭证保存 `skill_id`、版本和摘要于进程内字典，进程重启即失效；对应技能正文或版本变化时旧凭证立即失效。
 - 只有 `save_cards`（提示词内容有变化）、`edit_prompt`、`add_prompt` 和 `delete_prompt` 调用 `require_rules_token`，且凭证必须属于 `planning_rules`；其余动作不校验。缺少返回 `RULES_NOT_READ`，过期或规则更新返回 `RULES_TOKEN_EXPIRED` / `RULES_OUTDATED`。
 
 ## 关键处理

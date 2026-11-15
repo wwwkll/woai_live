@@ -215,7 +215,10 @@ def test_stage_review_package_quota_and_reuse(client):
     detail = ok(client, 'GET', '/stage-reviews/%s' % third['id'])
     assert detail['status'] == 'passed'
     assert detail['rounds_exhausted'] is True and detail['can_submit_review'] is False
-    assert '额度已用尽' in detail['reason'] and '不要再提交审核' in detail['next_action']
+    assert '额度已用尽' in detail['reason']
+    assert detail['released'] is True
+    assert '不会再触发审核' in detail['next_action']
+    assert '不会被自动关闭' in detail['next_action']
 
     # 额度用尽后再次提交只返回结束结论，不再新增审核、不再调用模型。
     finished = ok(client, 'POST', '/stage-reviews/submit', {

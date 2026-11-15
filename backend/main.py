@@ -110,6 +110,7 @@ def create_app(config=None, background=True):
         with service.db.transaction() as db:
             llm_services.migrate_legacy(db)
             drama_rules.migrate(service.db, db)
+            drama_rules.migrate_skill_documents(service.db, db)
         planning.initialize()
         comfy_queue.initialize(background=background)
         drama_queue.initialize(background=background)

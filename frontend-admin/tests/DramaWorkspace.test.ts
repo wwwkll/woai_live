@@ -510,14 +510,14 @@ describe('DramaWorkspace 页面功能', () => {
     await switchView(wrapper, 'knowledge')
     await wrapper.findAll('.drama-card').find(card => card.text().includes('参考资料'))!.trigger('click')
     await flushPromises()
+    await click(wrapper, '抓取字幕')
 
-    await wrapper.find('input[placeholder="视频/合集链接或 BV 号"]').setValue('BV1n7EvzYEyn')
-    await wrapper.find('input[placeholder="SESSDATA=...；留空则用本机已保存"]').setValue('SESSDATA=abc')
-    await wrapper.find('input[title="抓取数量"]').setValue('2')
+    await wrapper.find('input[placeholder^="例如 https://www.bilibili.com/video/BV"]').setValue('BV1n7EvzYEyn')
+    await wrapper.find('input[placeholder^="SESSDATA=..."]').setValue('SESSDATA=abc')
     await click(wrapper, '开始抓取')
     const taskCall = calls.find(call => call.path === '/drama/reference/tasks' && call.method === 'POST')
     expect(taskCall?.body).toMatchObject({
-      mode: 'single', target: 'BV1n7EvzYEyn', cookie: 'SESSDATA=abc', count: 2,
+      mode: 'single', target: 'BV1n7EvzYEyn', cookie: 'SESSDATA=abc',
     })
     expect(state.tasks.length).toBe(1)
 
@@ -745,19 +745,20 @@ describe('DramaWorkspace 页面功能', () => {
     await switchView(wrapper, 'knowledge')
     await wrapper.findAll('.drama-card').find(card => card.text().includes('参考资料'))!.trigger('click')
     await flushPromises()
-    const modeSelect = wrapper.findAll('select').find(item => item.text().includes('UP 主'))
-    expect(modeSelect).toBeTruthy()
-    await modeSelect!.setValue('up')
-    await wrapper.find('input[placeholder="UID 或空间链接"]').setValue('12345')
-    await wrapper.find('input[placeholder="SESSDATA=...；留空则用本机已保存"]').setValue('SESSDATA=abc')
-    await click(wrapper, '先列投稿')
+    await click(wrapper, '抓取字幕')
+    const upMode = wrapper.findAll('button').find(item => item.text() === 'UP 主')
+    expect(upMode).toBeTruthy()
+    await upMode!.trigger('click')
+    await wrapper.find('input[placeholder^="例如 123456 或 space.bilibili.com"]').setValue('12345')
+    await wrapper.find('input[placeholder^="SESSDATA=..."]').setValue('SESSDATA=abc')
+    await click(wrapper, '先看投稿列表')
     const up = calls.find(call => call.path === '/drama/reference/up-videos' && call.method === 'POST')
     expect(up?.body).toMatchObject({ target: '12345', cookie: 'SESSDATA=abc' })
     const checkbox = wrapper.findAll('input[type="checkbox"]')
       .find(item => item.element.parentElement?.textContent?.includes('投稿一'))
     expect(checkbox).toBeTruthy()
     await checkbox!.setValue(true)
-    await click(wrapper, '抓取勾选投稿')
+    await click(wrapper, '抓取勾选的 1 条')
     expect(calls.some(call => call.path === '/drama/reference/fetch-selected'
       && call.method === 'POST')).toBe(true)
 

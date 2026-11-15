@@ -20,7 +20,7 @@ python -m backend.mcp_stdio [--config 配置路径]
 - `TOOLS`：固定三个工具，`skill`（`readOnlyHint=true`）、`query_materials`（`readOnlyHint=true`）与 `write_materials`（`readOnlyHint=false`）。
 - `Bridge`：按配置拼出 `http://127.0.0.1:<port>`，先用 `GET /api/bootstrap` 取本地控制令牌，再带 `x-control-token` 按工具名分别调 `/api/mcp/skill`、`/api/mcp/query` 或 `/api/mcp/write`。
 - `handle(bridge, message)`：处理 `initialize`、`notifications/initialized`、`ping`、`tools/list`、`tools/call`；未知方法返回 JSON-RPC `-32601`。
-- `main()`：逐行读取 stdin 的 JSON-RPC，结果写回 stdout，每行一个 JSON 对象。
+- `main()`：逐行读取 stdin 的 JSON-RPC，结果写回 stdout，每行一个 JSON 对象。所有工具调用统一进入 8 路并发池执行，桥内不再按读/写串行；需要串行的事项由业务层队列控制，stdout 整行加锁写出。这样一次长时间写入或外部等待不会阻塞后续查询。
 
 ## 输入输出
 
@@ -33,6 +33,14 @@ python -m backend.mcp_stdio [--config 配置路径]
 - 不提供鉴权、不监听端口，只作为本机 stdio 子进程运行。
 - 不在桥内做业务校验、不落库、不记录提示词正文。
 - 工具入参字段与需求文档一致，新增动作需要同步修改 Schema 和 `mcp_api.py`。
+
+## 2026-11-12 增量（凭证有效期 90 分钟）
+
+`skill` 详情签发的 `rules_token` 有效期由 20 分钟改为 90 分钟；`SKILL_SCHEMA` 与 `skill` 工具说明同步改为“90 分钟”。后端常量 `RULES_TTL_SECONDS` 同步改为 5400。工具数量、schema 字段、转发路径和 stdio 行为不变。
+
+## 2026-11-14 增量（全并发）
+
+原实现按读 4、写 1 分池，长时间写入仍会占满写线程、拖慢后续查询；现改为所有工具调用统一进入 8 路并发池，桥内不排队。业务层需要串行的事项（同一素材、同一批次）仍由后端控制。协议、工具清单、转发路径和错误返回不变。
 
 ## 验证
 

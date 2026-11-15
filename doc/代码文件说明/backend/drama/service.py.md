@@ -79,6 +79,13 @@
 
 知识条目新增 `line=rule|suggestion|both`：普通规则默认规则线，技能默认两线都可用，建议规则保存为 `suggestion`。规则 `segments[]` 可保存每段 `skill_ids`，供审核按段装入固定参考 Skill，`segments` 与历史版本一起保存和恢复。技能状态、关键词、适用阶段、父子关系与组合迭代如上节；技能清单只把 enabled 纳入默认读取，draft/disabled 仍可通过状态过滤或详情查看。`create_knowledge`/`update_knowledge` 保存技能时强制写历史版本；`restore_knowledge` 同时恢复审核线、关键词、适用阶段、技能状态与父子/分组字段。相关验证见 `tests/test_drama_dual_line.py` 与 `tests/test_drama_api_full.py` 的技能附属文件与类型切换用例。
 
+### 规则库分类与 Skill 读取（2026-11-14）
+
+- 界面类型名称由“其他规则”改为“主要规则”，存储值仍保留 `其他规则`，旧数据与旧客户端不需要迁移；`skill` 名称保持不变。
+- Skill 不接受界面修改读取时机和读取方式：新建、保存和恢复时统一为 `按需参考` + `summary`；主要规则继续保留原有四类时机和三种读取方式。
+- `skill_description()` 从 Skill 正文解析描述：优先 front matter 的 `description:`，否则取第一个非标题段落，最多 200 字；解析不到返回空，列表仍可用名称。
+- `validate_skill_references()` 校验采用清单：Skill 必须存在、启用、适用当前阶段；指定修订号时必须是当前修订或历史版本中存在。编号不存在、停用或阶段不匹配抛 `INVALID_SKILL_REFERENCE`，由保存和阶段审核共用。
+
 ## v1.2 增量（2026-11-04）
 
 文档类型增加 `director_design`、`handover`，支持文档级 `required_reading`、`applies_to` 阶段、适用集范围与只改交接设置的局部更新。知识规则新增 `review_stages` 字段和四阶段归一化；旧“最后检查”规则读取时只映射为写提示词。服务层不新增数据库轮询。

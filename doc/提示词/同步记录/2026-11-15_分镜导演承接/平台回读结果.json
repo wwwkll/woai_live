@@ -1,0 +1,45 @@
+{
+  "status": "published_readback_verified",
+  "verified_at": "2026-11-15T16:19:49.395778+08:00",
+  "entries": [
+    {
+      "id": "123c12e214984c26abe327f9b0f6d587",
+      "title": "导演设计转分镜",
+      "version": 29,
+      "revision": 28,
+      "history_version": 7,
+      "sha256": "9c6e7519b4b420ad51e7ff8beb9073b9add7f1fc7fe8090df33bb078834a2c0b",
+      "exact_readback": true,
+      "selection_metadata_unchanged": true
+    },
+    {
+      "id": "228f9612dc0944acbe99bdbd727c6b8c",
+      "title": "分镜稿最后检查",
+      "version": 22,
+      "revision": 21,
+      "history_version": 8,
+      "sha256": "ddf2bf19bd85143124205ccc4d2bb2bd881567365056ec67db5e7918516b7589",
+      "exact_readback": true,
+      "selection_metadata_unchanged": true,
+      "matrix_labels": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ],
+      "matrix_enabled": true,
+      "segment_status": "ok"
+    },
+    {
+      "id": "ccac9d534ad04e48b27924225e9d5b0c",
+      "title": "分镜表演提升规则",
+      "version": 2,
+      "revision": 2,
+      "history_version": 1,
+      "sha256": "9ab3704c53e312f01c7e60c14ec3deb30759ef179a4e97dd97e8a474d1b6c8ac",
+      "exact_readback": true,
+      "selection_metadata_unchanged": true
+    }
+  ],
+  "suggestion_rule_unchanged": true
+}

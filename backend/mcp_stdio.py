@@ -10,6 +10,8 @@ import argparse
 import json
 import os
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 
@@ -96,13 +98,13 @@ SKILL_SCHEMA = {
     'additionalProperties': False,
     'properties': {
         'skill_id': {'type': 'string',
-                     'description': '不传返回技能清单；传目录名返回该技能主体与全部子文件并签发 20 分钟 rules_token'},
+                     'description': '不传返回技能清单；传目录名返回该技能主体与全部子文件并签发 90 分钟 rules_token'},
     },
 }
 
 TOOLS = [
     {'name': 'skill',
-     'description': '读取技能库。不传 skill_id 返回总体说明和全部技能目录；传 skill_id 返回该技能主体及全部子文件正文，并签发 20 分钟 rules_token。',
+     'description': '读取技能库。不传 skill_id 返回总体说明和全部技能目录；传 skill_id 返回该技能主体及全部子文件正文，并签发 90 分钟 rules_token。',
      'inputSchema': SKILL_SCHEMA, 'annotations': {'readOnlyHint': True}},
     {'name': 'query_materials',
      'description': '查询素材策划：人物/场景、批次、策略、历史版本、视频组、视频素材、生成任务及检查任务。action=grep 可按关键词和多个条件按行搜索人设、规则、提示词、素材说明等正文，返回命中行号和原文。',
@@ -196,6 +198,23 @@ def main(argv=None):
     parser.add_argument('--config')
     args = parser.parse_args(argv)
     bridge = Bridge(load(args.config, False))
+    out_lock = threading.Lock()
+    # MCP 只负责及时受理；业务层自行排队和串行。这里用并发池接收所有工具调用。
+    tool_pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix='material-tool')
+
+    def write(response):
+        if response is None:
+            return
+        with out_lock:
+            sys.stdout.write(json.dumps(response, ensure_ascii=False) + '\n')
+            sys.stdout.flush()
+
+    def run_call(message):
+        try:
+            write(handle(bridge, message))
+        except Exception:
+            write(failure(message.get('id'), -32603, '内部错误'))
+
     for line in sys.stdin:
         line = line.strip()
         if not line:
@@ -203,16 +222,16 @@ def main(argv=None):
         try:
             message = json.loads(line)
         except ValueError:
-            sys.stdout.write(json.dumps(failure(None, -32700, 'JSON 解析失败')) + '\n')
-            sys.stdout.flush()
+            write(failure(None, -32700, 'JSON 解析失败'))
+            continue
+        if message.get('method') == 'tools/call':
+            tool_pool.submit(run_call, message)
             continue
         try:
-            response = handle(bridge, message)
+            write(handle(bridge, message))
         except Exception:
-            response = failure(message.get('id'), -32603, '内部错误')
-        if response is not None:
-            sys.stdout.write(json.dumps(response, ensure_ascii=False) + '\n')
-            sys.stdout.flush()
+            write(failure(message.get('id'), -32603, '内部错误'))
+    tool_pool.shutdown(wait=False)
     return 0
 
 
