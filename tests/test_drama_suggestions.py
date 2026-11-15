@@ -222,11 +222,39 @@ def test_mcp_suggestion_errors(client):
     assert data['error']['code'] == 'INVALID_ARGUMENT'
 
 
+def test_batch_respond_updates_skips_and_fails(client):
+    first = create(client)
+    second = create(client)
+    third = create(client)
+    respond(client, third['code'], 'adopt', '')
+    confirm(client, third['code'], 'confirmed')
+    data = mcp(client, {'action': 'batch_respond', 'responses': [
+        {'code': first['code'], 'decision': 'adopt', 'note': '可以试'},
+        {'code': second['code'], 'decision': 'reject'},
+        {'code': third['code'], 'decision': 'adopt'},
+        {'code': 'SUG-999999', 'decision': 'adopt'}]})
+    assert data['ok']
+    batch = data['data']
+    assert (batch['updated'], batch['skipped'], batch['failed']) == (1, 1, 2)
+    assert batch['items'][0]['status'] == '已采纳待修改'
+    assert batch['items'][1]['reason'] == '不采纳必须填写理由'
+    assert batch['items'][2]['result'] == 'skipped'
+
+
+def test_batch_respond_rejects_duplicate_codes(client):
+    created = create(client)
+    data = mcp(client, {'action': 'batch_respond', 'responses': [
+        {'code': created['code'], 'decision': 'adopt'},
+        {'code': created['code'], 'decision': 'adopt'}]})
+    assert data['isError'] is True
+    assert data['error']['code'] == 'INVALID_ARGUMENT'
+
+
 def test_stdio_declares_suggestion_tool():
     from backend.drama.mcp_stdio import SUGGESTION_SCHEMA, TOOLS
     names = [tool['name'] for tool in TOOLS]
     assert names == ['skill', 'query_drama', 'write_drama', 'suggestion']
     assert SUGGESTION_SCHEMA['properties']['action']['enum'] == [
-        'query', 'respond', 'confirm']
+        'query', 'respond', 'batch_respond', 'confirm']
     assert SUGGESTION_SCHEMA['properties']['stage']['enum'] == [
         '写剧本', '导演设计', '转分镜']

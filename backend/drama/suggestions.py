@@ -31,6 +31,7 @@ FINAL_STATUSES = ('已确认', '保留原案', '目标已变更')
 DECISIONS = ('adopt', 'reject')
 CONFIRM_RESULTS = ('confirmed', 'rejected')
 RECORD_TYPES = ('finding', 'response', 'confirmation', 'manual')
+MAX_BATCH = 100
 
 # 建议线协议与用语清单：随每条建议记录版本，系统追加到提示词尾部（实施契约 5.2、6）。
 PROTOCOL_VERSION = 'suggestion-v1'
@@ -457,6 +458,53 @@ class SuggestionService:
             'note': note or data['change_note'],
         })
         return self.summary(row)
+
+    def respond_many(self, db, responses, operator='creator'):
+        """批量响应：逐条执行，已结束的跳过，单条失败不影响其他条目。"""
+        if not isinstance(responses, list) or not responses:
+            raise ValueError('批量响应需要 responses 数组')
+        if len(responses) > MAX_BATCH:
+            raise ValueError('批量响应最多 %d 条' % MAX_BATCH)
+        codes = [str((item or {}).get('code') or '').strip()
+                 for item in responses if isinstance(item, dict)]
+        if len(set(codes)) != len(codes):
+            raise ValueError('同一请求内建议编号不得重复')
+        items = []
+        for item in responses:
+            if not isinstance(item, dict):
+                items.append({'code': '', 'result': 'failed', 'status': '',
+                              'reason': '每条响应必须是对象'})
+                continue
+            code = str(item.get('code') or '').strip()
+            if not code:
+                items.append({'code': '', 'result': 'failed', 'status': '',
+                              'reason': '缺少建议编号 code'})
+                continue
+            try:
+                row = self._row(db, code)
+            except ValueError as exc:
+                items.append({'code': code, 'result': 'failed', 'status': '',
+                              'reason': str(exc)})
+                continue
+            if row.status in FINAL_STATUSES:
+                items.append({'code': code, 'result': 'skipped',
+                              'status': row.status,
+                              'reason': '建议已结束，不能再响应：%s' % row.status})
+                continue
+            try:
+                updated = self.respond(db, code, item.get('decision'),
+                                       item.get('note') or '',
+                                       item.get('change_note') or '', operator)
+                items.append({'code': code, 'result': 'updated',
+                              'status': updated.get('status'), 'reason': ''})
+            except ValueError as exc:
+                items.append({'code': code, 'result': 'failed',
+                              'status': row.status, 'reason': str(exc)})
+        return {'count': len(items),
+                'updated': len([item for item in items if item['result'] == 'updated']),
+                'skipped': len([item for item in items if item['result'] == 'skipped']),
+                'failed': len([item for item in items if item['result'] == 'failed']),
+                'items': items}
 
     def confirm(self, db, code, result, note='', operator='regression'):
         """回归审核确认：确认进入已确认；不采纳的确认保留原案；退回继续修改。"""

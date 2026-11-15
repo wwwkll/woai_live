@@ -19,7 +19,8 @@ from fastapi import APIRouter, Request
 
 from ..database import Database, Entity, dump
 from .service import (ASSET_UPLOAD_LIMIT, DOC_TYPE_ALIASES, DramaError, DramaService,
-                      GEN_MODE_LABELS, GEN_MODES, alive, normalize_tasks)
+                      GEN_MODE_LABELS, GEN_MODES, alive, normalize_tasks,
+                      skill_description)
 from .review import prompt_review as review_info, review_summary
 from .source import SourceService
 from .sound import SoundService
@@ -27,7 +28,7 @@ from .sound_prompt import SoundPromptService
 from . import rules as rule_scope
 
 SKILL_MAIN = 'SKILL.md'
-TOKEN_TTL = 2400
+TOKEN_TTL = 5400
 DELIVERY_WINDOW = 1800
 DELIVERY_LIMIT = 3
 MAX_UPLOAD_BYTES = 1024 * 1024
@@ -36,16 +37,25 @@ MAX_BATCH_DELETE = 100
 _TOKENS = {}
 _RULE_TOKENS = {}
 
-RULE_ACTIONS = {'create_document', 'edit_document', 'save_document', 'upload_document',
-                'sync_storyboard',
-                'create_prompt', 'create_prompts', 'edit_prompt', 'set_prompt_slots',
-                'save_prompt_version', 'restore_prompt_revision', 'link_asset_request',
+RULE_ACTIONS = {'create_document', 'save_document', 'upload_document',
+                'create_prompt', 'create_prompts', 'set_prompt_slots',
+                'save_prompt_version', 'link_asset_request',
                 'create_knowledge_item', 'restore_knowledge_revision'}
 DOCUMENT_ACTIONS = {'edit_document', 'save_document', 'archive_document',
                     'restore_document_revision', 'sync_storyboard'}
-SAVE_ACTIONS = {'create_document', 'edit_document', 'save_document', 'sync_storyboard',
-                'upload_document'}
+SAVE_ACTIONS = {'create_document', 'save_document', 'upload_document'}
 TASK_LABELS = {'script': '写剧本', 'storyboard': '转分镜', 'prompt': '写提示词'}
+# 四阶段正文只允许通过整篇上传覆盖；这些动作在 MCP 停用。
+STAGE_DOC_TYPES = {'script', 'director_design', 'storyboard'}
+UPLOAD_ONLY_ACTIONS = {
+    'edit_document': '文档正文局部编辑',
+    'sync_storyboard': '分镜稿正文同步',
+    'restore_document_revision': '文档正文历史回滚',
+    'edit_prompt': '提示词正文编辑',
+    'restore_prompt_revision': '提示词正文历史回滚',
+}
+UPLOAD_ONLY_HINT = ('四阶段正文只接受整篇上传覆盖：用 upload_document 指定 document_id 或 '
+                    'prompt_id，file_path 指向 .md/.txt 全文；新建记录只登记空壳，不带正文。')
 
 
 def now():
@@ -272,7 +282,7 @@ def _queue_wait_from(request):
 
 
 
-def _decode_markdown(raw):
+def _decode_text(raw):
     """按 BOM、UTF-8、GB18030 顺序解码；都失败时要求调用方先转码。"""
     if raw.startswith(codecs.BOM_UTF8):
         return raw.decode('utf-8-sig'), 'utf-8-sig'
@@ -286,16 +296,16 @@ def _decode_markdown(raw):
     raise DramaError('INVALID_ARGUMENT', '文件不是 UTF-8 或 GB18030 文本，请先转成 UTF-8')
 
 
-def read_markdown_file(file_path):
-    """读取本机 .md 文件：限制大小、统一换行、拒绝二进制和空内容。"""
+def read_text_file(file_path):
+    """读取本机 .md 或 .txt 文件：限制大小、统一换行、拒绝二进制和空内容。"""
     value = str(file_path or '').strip()
     if not value:
         raise DramaError('INVALID_ARGUMENT', 'file_path 不能为空')
     if '\x00' in value:
         raise DramaError('INVALID_ARGUMENT', 'file_path 不合法')
     path = Path(value).expanduser()
-    if path.suffix.lower() != '.md':
-        raise DramaError('INVALID_ARGUMENT', '只支持 .md 文件')
+    if path.suffix.lower() not in ('.md', '.txt'):
+        raise DramaError('INVALID_ARGUMENT', '只支持 .md 或 .txt 文件')
     try:
         if not path.is_file():
             raise DramaError('INVALID_ARGUMENT', '文件不存在或不是普通文件')
@@ -310,7 +320,7 @@ def read_markdown_file(file_path):
         raise DramaError('INVALID_ARGUMENT', '文件无法读取')
     if len(raw) > MAX_UPLOAD_BYTES:
         raise DramaError('PAYLOAD_TOO_LARGE', '文件不能超过 1MB，请拆分或精简后重试')
-    text, encoding = _decode_markdown(raw)
+    text, encoding = _decode_text(raw)
     text = text.replace('\r\n', '\n').replace('\r', '\n')
     if '\x7f' in text or any(ord(char) < 32 and char not in '\n\t' for char in text):
         raise DramaError('INVALID_ARGUMENT', '文件包含二进制控制字符，不是纯文本')
@@ -347,8 +357,8 @@ def upload_argument_issues(value):
         add('file_path', 'file_path 不合法')
     else:
         path = Path(path_text).expanduser()
-        if path.suffix.lower() != '.md':
-            add('file_path', '只支持 .md 文件')
+        if path.suffix.lower() not in ('.md', '.txt'):
+            add('file_path', '只支持 .md 或 .txt 文件')
         else:
             try:
                 exists = path.is_file()
@@ -459,6 +469,7 @@ def skill_catalog(database, db, project=None, stage=None, keywords=None, status=
         entries = _skill_entries(row)
         skills.append({'skill_id': row.data.get('skill_id') or row.id,
                        'name': row.data.get('title') or row.id,
+                       'description': skill_description(row.data.get('body')),
                        'parent_skill_id': row.data.get('parent_skill_id') or '',
                        'group_iteration': row.data.get('group_iteration') or 1,
                        'keywords': list(row.data.get('keywords') or []),
@@ -474,8 +485,20 @@ def skill_catalog(database, db, project=None, stage=None, keywords=None, status=
         if parent is not None:
             parent.setdefault('children', []).append(item)
     content = '# 短剧技能库\n\n按任务读取对应技能；写剧本、分镜、提示词或规则前必须先读取技能详情。'
+    digest = hashlib.sha256(
+        (content + json.dumps(skills, ensure_ascii=False, sort_keys=True)).encode('utf-8')
+    ).hexdigest()
+    token = 'rt_' + secrets.token_urlsafe(24)
+    expires = now() + TOKEN_TTL
+    _TOKENS[token] = {'expires': expires, 'skill_id': '', 'digest': digest,
+                      'project_id': project.id if project is not None else '',
+                      'category': (rule_scope.project_category(project)
+                                   if project is not None else '')}
     return {'content': content, 'skills': skills,
-            'roots': [item for item in skills if not item.get('parent_skill_id')]}
+            'roots': [item for item in skills if not item.get('parent_skill_id')],
+            'rules_token': token,
+            'expires_at': time.strftime('%Y-%m-%dT%H:%M:%S+08:00',
+                                        time.localtime(expires))}
 
 
 def skill_detail(database, db, skill_id, project=None):
@@ -526,6 +549,7 @@ def skill_detail(database, db, skill_id, project=None):
                           'created_at': item.data.get('created_at')})
     snapshots.sort(key=lambda item: int(item.get('group_iteration') or 0))
     return {'skill_id': name, 'name': row.data.get('title') or row.id,
+            'description': skill_description(row.data.get('body')),
             'parent_skill_id': row.data.get('parent_skill_id') or '',
             'children': children,
             'group_id': group_id,
@@ -610,13 +634,13 @@ def read_knowledge(row, payload):
 def require_rules_token(payload):
     token = payload.get('rules_token')
     if not token:
-        raise DramaError('RULES_NOT_READ', '请先调用 skill 工具读取短剧技能并获取 rules_token',
-                         extra={'how': '调用 skill 工具读取短剧技能，取 rules_token 放请求顶层',
+        raise DramaError('RULES_NOT_READ', '请先调用 skill 工具获取技能清单或详情并取得 rules_token',
+                         extra={'how': '调用 skill 工具（list 或 detail），取 rules_token 放请求顶层',
                                 'placement': 'rules_token 只放顶层'})
     value = _TOKENS.get(token)
     if value is None or value['expires'] <= now():
-        raise DramaError('RULES_TOKEN_EXPIRED', '规则凭证不存在或已过期，请重新读取技能',
-                         extra={'how': '重新调用 skill 工具读取短剧技能并获取新的 rules_token'})
+        raise DramaError('RULES_TOKEN_EXPIRED', '规则凭证不存在或已过期，请重新读取技能清单或详情',
+                         extra={'how': '重新调用 skill 工具获取新的 rules_token'})
     return value
 
 
@@ -1581,12 +1605,50 @@ class DramaMcp:
                                  'matches': matched, 'start': line.get('start'),
                                  'end': line.get('end'), **extra})
 
+        source_search = None
+        if 'source_document' in resources:
+            if not project_id:
+                raise DramaError('INVALID_ARGUMENT', '检索原文需要 project_id')
+            source_ids = (value('source_ids') or value('document_ids')
+                          or value('source_document_ids') or [])
+            if isinstance(source_ids, str):
+                source_ids = [source_ids]
+            source_search = self.sources.search_text(
+                db, project_id, matcher, source_ids=source_ids,
+                line_start=value('line_start'), line_end=value('line_end'),
+                episode=(value('episode') if value('episode') is not None
+                         else value('episode_no')),
+                context_lines=context_lines, title_contains=value('title_contains'))
+            scanned['source_document'] = source_search['scanned']['source_document']
+            scanned['source_lines'] = source_search['scanned']['source_lines']
+            for group in source_search['groups']:
+                for item in group['hits']:
+                    key = ('source_document', group['id'], 'body', item['line_no'], '')
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    hits.append({
+                        'resource': 'source_document', 'id': group['id'],
+                        'title': group['title'], 'field': 'body',
+                        'project_id': project_id, 'revision': group['revision'],
+                        'episode_start': group['episode_start'],
+                        'episode_end': group['episode_end'],
+                        'chapter': item.get('chapter') or '', **item})
+
         self._record_hits(db, payload, hits)
         total = len(hits)
-        return {'action': 'grep', 'keywords': matcher.keywords, 'mode': matcher.mode,
-                'resources': resources, 'total': total, 'offset': offset, 'limit': limit,
-                'has_more': offset + limit < total, 'scanned': scanned,
-                'hits': hits[offset:offset + limit]}
+        result = {'action': 'grep', 'keywords': matcher.keywords, 'mode': matcher.mode,
+                  'resources': resources, 'total': total, 'offset': offset, 'limit': limit,
+                  'has_more': offset + limit < total, 'scanned': scanned,
+                  'hits': hits[offset:offset + limit]}
+        if source_search is not None:
+            result['source_search'] = {
+                'total': source_search['total'],
+                'skipped_no_range': source_search['skipped_no_range'],
+                'not_found': source_search['not_found'],
+                'truncated': source_search['truncated'],
+                'empty_reason': source_search['empty_reason']}
+        return result
 
     def _record_hits(self, db, payload, hits):
         """grep 只记录实际返回的命中行与上下文，不冒充整篇已读。"""
@@ -1674,6 +1736,31 @@ class DramaMcp:
         result['scope_ids'] = list(scope.get('legacy_scope') or [])
         result['scope'] = ([scope['scope_label']] if scope['scope_label'] else ['通用'])
         return result
+
+    def _stage_document_type(self, db, value):
+        document_id = value.get('document_id') or value.get('id')
+        if not document_id:
+            return ''
+        dtype = str(self._document(db, document_id).data.get('type') or '')
+        return DOC_TYPE_ALIASES.get(dtype, dtype)
+
+    def _require_upload_only(self, db, action, value):
+        """四阶段正文只允许整篇上传；局部编辑、同步和历史回滚在 MCP 停用。"""
+        label = UPLOAD_ONLY_ACTIONS.get(action)
+        if not label:
+            return
+        if action in ('edit_prompt', 'restore_prompt_revision'):
+            raise DramaError('ACTION_DISABLED', label + '已停用。' + UPLOAD_ONLY_HINT)
+        if self._stage_document_type(db, value) in STAGE_DOC_TYPES:
+            raise DramaError('ACTION_DISABLED', label + '已停用。' + UPLOAD_ONLY_HINT)
+
+    @staticmethod
+    def _require_empty_prompt(value):
+        """新建提示词只登记空壳，正文必须走整篇上传。"""
+        if str(value.get('prompt') or '').strip():
+            raise DramaError('UPLOAD_REQUIRED',
+                             '新建提示词只登记空壳，提示词正文请用 upload_document 上传 .md/.txt 整篇覆盖。',
+                             field='prompt')
 
     def _task_for(self, db, action, value):
         """按写入动作解析任务和项目；不归入三类创作任务的动作返回空。"""
@@ -2048,7 +2135,7 @@ class DramaMcp:
             raise DramaError('INVALID_ARGUMENT', message, field=first['field'],
                              reason=first['reason'], extra={'errors': issues})
         targets = [key for key in UPLOAD_TARGETS if value.get(key)]
-        meta = read_markdown_file(value.get('file_path'))
+        meta = read_text_file(value.get('file_path'))
         text = meta['text']
         version = value.get('version')
         if version is None:
@@ -2131,10 +2218,11 @@ class DramaMcp:
 
     def write(self, db, payload):
         action = payload.get('action')
-        skill_token = require_rules_token(payload) if action in RULE_ACTIONS else None
         value = _merged(payload)
         if action in DOCUMENT_ACTIONS and value.get('id'):
             value.setdefault('document_id', value['id'])
+        self._require_upload_only(db, action, value)
+        skill_token = require_rules_token(payload) if action in RULE_ACTIONS else None
         task, project_id = self._task_for(db, action, value)
         if (skill_token and skill_token.get('project_id') and project_id
                 and skill_token['project_id'] != project_id):
@@ -2151,6 +2239,13 @@ class DramaMcp:
         if action == 'update_episode':
             return self.drama.update_episode(db, value.get('episode_id'), {**payload, **value})
         if action == 'create_document':
+            dtype = str(value.get('type') or 'script')
+            dtype = DOC_TYPE_ALIASES.get(dtype, dtype)
+            if dtype in STAGE_DOC_TYPES and str(
+                    value.get('draft') or value.get('body') or '').strip():
+                raise DramaError('UPLOAD_REQUIRED',
+                                 '新建四阶段文档只登记空壳，正文请用 upload_document 上传 .md/.txt 整篇覆盖。',
+                                 field='draft')
             return self._compact_document(self.drama.create_document(db, value))
         if action == 'edit_document':
             data = self.drama.update_document(db, value.get('document_id'), {**payload, **value})
@@ -2198,8 +2293,13 @@ class DramaMcp:
             return self.drama.update_segment(db, value.get('segment_id'),
                                               {**value, 'version': payload.get('expected_version')})
         if action == 'create_prompt':
+            self._require_empty_prompt(value)
             return self._warn_assets(db, self.drama.create_prompt(db, value.get('segment_id'), value))
         if action == 'create_prompts':
+            items = value.get('prompts', value.get('items'))
+            for item in items if isinstance(items, list) else []:
+                if isinstance(item, dict):
+                    self._require_empty_prompt(item)
             data = self.drama.create_prompts(db, value.get('segment_id'), value)
             return {**data, 'items': [self._warn_assets(db, item) for item in data['items']]}
         if action == 'edit_prompt':
@@ -2586,9 +2686,10 @@ class DramaMcp:
                 raise DramaError('NOT_IMPLEMENTED', '审核服务未启用')
             with self.db.transaction() as db:
                 value = self._prompt_segment(db, value)
-            if value.get('wait') is None and self._review_backlogged():
+            if value.get('wait') is None:
+                # MCP 默认及时返回；需要等待结论的调用方显式传 wait=true。
                 value = {**value, 'wait': False}
-            # 与四阶段审核一致：MCP 提交默认阻塞到审核出结论（默认 900 秒）。
+            # 与四阶段审核一致：显式 wait=true 时才阻塞到审核出结论。
             wait_started = time.monotonic()
             result = self.reviews.submit({
                 **value, 'review_only': True,
@@ -2600,7 +2701,8 @@ class DramaMcp:
             with self.db.transaction() as db:
                 value = self._prompt_segment(db, value)
             if self.reviews is not None:
-                if value.get('wait') is None and self._review_backlogged():
+                if value.get('wait') is None:
+                    # MCP 默认及时返回，审核结论由 review_id 后续查询。
                     value = {**value, 'wait': False}
                 wait_started = time.monotonic()
                 result = self.reviews.submit({
@@ -2643,8 +2745,8 @@ class DramaMcp:
                 result = self.stage_reviews.submit(db, value)
             if result.get('status') == 'queued':
                 self.stage_reviews.enqueue(result.get('id'))
-                # 与 submit_generation / submit_prompt_review 一致：wait 默认阻塞到出结论。
-                if value.get('wait', True):
+                # MCP 默认只入队返回审核编号；显式 wait=true 才等待结论。
+                if value.get('wait', False):
                     wait_seconds = int(value.get('wait_seconds') or 900)
                     wait_seconds = min(max(wait_seconds, 1), 1800)
                     wait_started = time.monotonic()
@@ -2655,6 +2757,8 @@ class DramaMcp:
             return self.issues_query(value)
         if action == 'issue_submit':
             return self.issue_submit(value)
+        if action == 'issue_batch_submit':
+            return self.issue_batch_submit(value)
         if action == 'issue_merge_request':
             return self.issue_merge_request(value)
         raise DramaError('INVALID_ARGUMENT', '不支持的写入动作：' + str(action))
@@ -2686,10 +2790,10 @@ class DramaMcp:
     def auto_stage_review(self, payload, result):
         """四阶段内容写入后按调用方的决定提交一次真实阶段审核。
 
-        整篇写入（新建带正文、保存版本、同步分镜稿、整篇上传）默认提交；
-        逐行编辑默认不提交；两者都可用 review=true/false 显式覆盖。
-        提交后按 wait/wait_seconds 决定是否挂起等待结论；提交失败只附加
-        stage_review 错误，不回滚已保存的正文。
+        所有写入（整篇、逐行）默认只保存、不提交审核；调用方显式传 review=true
+        才提交，用 review=false 或省略时只返回保存结果。需要审核时也可以不传
+        review，改用 submit_stage_review 显式提交本阶段。提交后按 wait/wait_seconds
+        决定是否挂起等待结论；提交失败只附加 stage_review 错误，不回滚已保存的正文。
         """
         if self.stage_reviews is None or not isinstance(result, dict):
             return result
@@ -2714,44 +2818,75 @@ class DramaMcp:
                         target = {'document_id': row.id}
         if not stage or not target:
             return result
-        whole = action in ('create_document', 'save_document', 'sync_storyboard',
-                           'upload_document')
         flag = payload.get('review')
-        if flag is None and not whole:
-            # 逐行编辑未明确要求审核时保持原行为，不占用轮次。
-            return result
-        if flag is False or (isinstance(flag, str)
-                             and flag.strip().lower() in ('false', '0', 'no')):
-            result['stage_review'] = {'stage': stage, 'skipped': True,
-                                      'reason': '调用方指定本次只保存，不提交审核'}
+        enabled = flag is True or (isinstance(flag, str)
+                                   and flag.strip().lower() in ('true', '1', 'yes'))
+        if not enabled:
+            result['stage_review'] = {
+                'stage': stage, 'skipped': True,
+                'reason': '默认只保存，不提交审核；需要审核时传 review=true 或调用 submit_stage_review'}
             return result
         wait = payload.get('wait')
-        wait = True if wait is None else bool(wait)
+        # MCP 默认只入队并返回编号；显式 wait=true 才挂起等待两线结论。
+        wait = False if wait is None else bool(wait)
         try:
             wait_seconds = int(payload.get('wait_seconds') or 900)
         except (TypeError, ValueError):
             wait_seconds = 900
         wait_seconds = min(max(wait_seconds, 1), 1800)
+        stage_lines = ['rule']
+        if stage in SUGGESTION_STAGES:
+            stage_lines.append('suggestion')
+        submitted = []
         try:
-            with self.db.transaction() as db:
-                review = self.stage_reviews.submit(db, {'stage': stage, **target})
-            if review.get('status') == 'queued':
-                self.stage_reviews.enqueue(review.get('id'))
-                if wait:
-                    wait_started = time.monotonic()
-                    waited = self.stage_reviews.wait_result(review.get('id'), wait_seconds)
-                    note_review_wait(wait_started, review.get('id'))
-                    if waited:
-                        review = waited
-            result['stage_review'] = {
-                'stage': stage, 'review_id': review.get('id'),
-                'status': review.get('status'), 'reused': bool(review.get('reused')),
-                'issues': list(review.get('issues') or []),
-                'reason': review.get('reason') or '',
-                'wait_timed_out': bool(review.get('wait_timed_out'))}
-        except DramaError as exc:
-            result['stage_review'] = {'stage': stage, 'error': {
-                'code': exc.code, 'message': exc.message, **exc.details()}}
+            for line in stage_lines:
+                try:
+                    with self.db.transaction() as db:
+                        review_request = {'stage': stage, **target}
+                        if line == 'suggestion':
+                            review_request['line'] = 'suggestion'
+                        review = self.stage_reviews.submit(db, review_request)
+                    if review.get('status') == 'queued':
+                        self.stage_reviews.enqueue(review.get('id'))
+                    submitted.append((line, review, None))
+                except DramaError as exc:
+                    submitted.append((line, None, exc))
+            if wait and submitted:
+                wait_started = time.monotonic()
+                waited_items = []
+                for line, review, exc in submitted:
+                    if exc is None and review.get('status') == 'queued':
+                        waited = self.stage_reviews.wait_result(review.get('id'), wait_seconds)
+                        if waited:
+                            review = waited
+                    waited_items.append((line, review, exc))
+                submitted = waited_items
+                first = next((item[1] for item in submitted if item[1] is not None), None)
+                note_review_wait(wait_started, first.get('id') if first else '')
+
+            def summary(item):
+                line, review, exc = item
+                if exc is not None:
+                    return {'stage': stage, 'line': line, 'error': {
+                        'code': exc.code, 'message': exc.message, **exc.details()}}
+                return {'stage': stage, 'line': line, 'review_id': review.get('id'),
+                        'status': review.get('status'),
+                        'reused': bool(review.get('reused')),
+                        'already_finished': bool(review.get('already_finished')),
+                        'issues': list(review.get('issues') or []),
+                        'suggestions': list(review.get('suggestions') or []),
+                        'open_suggestions': list(review.get('open_suggestions') or []),
+                        'suggestion_summary': review.get('suggestion_summary') or {},
+                        'rounds_exhausted': bool(review.get('rounds_exhausted')),
+                        'can_submit_review': review.get('can_submit_review'),
+                        'next_action': review.get('next_action') or '',
+                        'reason': review.get('reason') or '',
+                        'wait_timed_out': bool(review.get('wait_timed_out'))}
+
+            result['stage_review'] = summary(submitted[0])
+            if len(submitted) > 1:
+                # 写剧本、导演设计、转分镜默认同时唤起建议线；写提示词只有规则线。
+                result['stage_review_suggestion'] = summary(submitted[1])
         except Exception:
             result['stage_review'] = {'stage': stage, 'error': {
                 'code': 'INTERNAL_ERROR', 'message': '自动审核未提交，正文已保存'}}
@@ -2781,6 +2916,13 @@ class DramaMcp:
         with self.db.transaction() as db:
             row = self.issues.mark_submitted(db, issue_id, value.get('note') or '')
             return {'issue': row}
+
+    def issue_batch_submit(self, value):
+        """批量声明已提交修改；逐条返回结果，关闭仍由回归确认裁决。"""
+        if self.issues is None:
+            raise DramaError('NOT_IMPLEMENTED', '问题库未启用')
+        with self.db.transaction() as db:
+            return self.issues.mark_submitted_many(db, value.get('issue_items'))
 
     def issue_merge_request(self, value):
         """修复方提出合并申请；状态不变，等回归确认裁决。"""
@@ -2852,23 +2994,9 @@ class DramaMcp:
                             project)
 
     def attach_used_skills(self, db, payload, result):
-        """把采用清单写回文档或提示词；旧客户端不传时保持未使用。"""
+        """把采用清单写回文档或提示词；Skill 编号或阶段不合法时直接报错。"""
         values = payload.get('used_skills')
         if not isinstance(values, list):
-            return result
-        used = []
-        for item in values:
-            if not isinstance(item, dict):
-                continue
-            skill_id = str(item.get('skill_id') or '').strip()
-            if not skill_id:
-                continue
-            used.append({'skill_id': skill_id,
-                         'group_iteration': item.get('group_iteration'),
-                         'revision': item.get('revision'),
-                         'range': str(item.get('range') or '').strip(),
-                         'purpose': str(item.get('purpose') or '').strip()})
-        if not used:
             return result
         row = None
         if payload.get('prompt_id'):
@@ -2882,6 +3010,14 @@ class DramaMcp:
             if candidate is not None and candidate.kind == 'drama_document':
                 row = candidate
         if row is None or row.kind not in ('drama_document', 'drama_prompt'):
+            return result
+        stage_map = {'script': '写剧本', 'director_design': '导演设计',
+                     'storyboard': '转分镜'}
+        stage = str(payload.get('stage') or '').strip()
+        if not stage and row.kind == 'drama_document':
+            stage = stage_map.get(str(row.data.get('type') or ''), '')
+        used = self.drama.validate_used_skills(db, values, stage)
+        if not used:
             return result
         self.db.change(row, {**row.data, 'used_skills': used,
                              'used_skills_updated_at': time.strftime(
@@ -2902,6 +3038,8 @@ class DramaMcp:
             return self.suggestion_query(value)
         if action == 'respond':
             return self.suggestion_respond(value)
+        if action == 'batch_respond':
+            return self.suggestion_batch_respond(value)
         if action == 'confirm':
             return self.suggestion_confirm(value)
         raise DramaError('INVALID_ARGUMENT', '不支持的建议动作：' + (action or '空'))
@@ -2942,6 +3080,12 @@ class DramaMcp:
                 value.get('operator') or 'creator')
             return {'suggestion': row}
 
+    def suggestion_batch_respond(self, value):
+        """批量响应建议：逐条返回结果，已结束的跳过，拒绝仍必须写理由。"""
+        with self.db.transaction() as db:
+            return self.suggestions.respond_many(
+                db, value.get('responses'), value.get('operator') or 'creator')
+
     def suggestion_confirm(self, value):
         """回归审核确认；确认后才可放行，退回则继续修改。"""
         if not value.get('code'):
@@ -2960,13 +3104,14 @@ MANAGED_ACTIONS = {'submit_generation', 'generate_prompt', 'submit_prompt_review
                    'submit_sound_generations', 'cancel_sound_generation',
                    'second_pass', 'cancel_generation', 'pause_generation', 'export_episode',
                    'fetch_reference', 'compile_workflow', 'validate_workflow',
-                   'submit_stage_review', 'issues_query', 'issue_submit', 'issue_merge_request'}
-# 四阶段内容写入后的审核决策：整篇写入默认审核，逐行编辑默认不审；
-# 两者都可用 review=true/false 显式指定。
+                   'submit_stage_review', 'issues_query', 'issue_submit',
+                   'issue_batch_submit', 'issue_merge_request'}
+# 四阶段内容写入后的审核决策：所有写入默认只保存，显式 review=true 才提交审核。
 AUTO_REVIEW_ACTIONS = {'create_document', 'edit_document', 'save_document',
                        'sync_storyboard', 'upload_document'}
 STAGE_BY_DOCUMENT = {'script': '写剧本', 'director_design': '导演设计',
                      'storyboard': '转分镜'}
+SUGGESTION_STAGES = ('写剧本', '导演设计', '转分镜')
 
 
 def create_router(service, queue=None, reference=None, reviews=None, stage_reviews=None,

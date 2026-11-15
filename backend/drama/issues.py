@@ -29,6 +29,7 @@ OPEN_STATES = ('open', 'submitted', 'reopened', 'uncertain')
 RECORD_TYPES = ('finding', 'ruling', 'manual')
 SOURCE_TYPES = ('matrix', 'mcp', 'regression', 'merge_ruling')
 CONCLUSIONS = ('fixed', 'present', 'not_applicable', 'uncertain')
+MAX_BATCH = 100
 
 
 def now_iso():
@@ -204,6 +205,50 @@ class IssueService:
             'conclusion': 'submitted', 'note': note,
         })
         return self.summary(row)
+
+    def mark_submitted_many(self, db, items):
+        """批量声明已修改：逐条执行，已关闭或已合并的跳过，单条失败不影响其他条目。"""
+        if not isinstance(items, list) or not items:
+            raise ValueError('批量提交需要 items 数组')
+        if len(items) > MAX_BATCH:
+            raise ValueError('批量提交最多 %d 条' % MAX_BATCH)
+        ids = [str((item or {}).get('issue_id') or (item or {}).get('id') or '').strip()
+               for item in items if isinstance(item, dict)]
+        if len(set(ids)) != len(ids):
+            raise ValueError('同一请求内问题编号不得重复')
+        results = []
+        for item in items:
+            if not isinstance(item, dict):
+                results.append({'issue_id': '', 'result': 'failed', 'status': '',
+                                'reason': '每条提交必须是对象'})
+                continue
+            issue_id = str(item.get('issue_id') or item.get('id') or '').strip()
+            if not issue_id:
+                results.append({'issue_id': '', 'result': 'failed', 'status': '',
+                                'reason': '缺少问题编号 issue_id'})
+                continue
+            try:
+                row = self._row(db, issue_id)
+            except ValueError as exc:
+                results.append({'issue_id': issue_id, 'result': 'failed', 'status': '',
+                                'reason': str(exc)})
+                continue
+            if row.status in ('closed', 'merged'):
+                results.append({'issue_id': issue_id, 'result': 'skipped',
+                                'status': row.status,
+                                'reason': '问题已关闭或已合并，不能再声明修改'})
+                continue
+            updated = self.mark_submitted(db, issue_id, item.get('note') or '')
+            results.append({'issue_id': issue_id, 'result': 'updated',
+                            'status': updated.get('status'), 'reason': ''})
+        return {'count': len(results),
+                'updated': len([item for item in results
+                                if item['result'] == 'updated']),
+                'skipped': len([item for item in results
+                                if item['result'] == 'skipped']),
+                'failed': len([item for item in results
+                               if item['result'] == 'failed']),
+                'items': results}
 
     def ruling(self, db, issue_id, conclusion, evidence='', round_no=None):
         """回归确认的逐条结论；只有这里能把问题关闭。"""

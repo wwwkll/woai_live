@@ -25,7 +25,8 @@ from .issues import ISSUE_TYPES
 from .suggestions import (PROTOCOL_VERSION as SUGGESTION_PROTOCOL_VERSION,
                           SUGGESTION_PHRASES, SUGGESTION_PROTOCOL,
                           parse_suggestions_tolerant)
-from .service import DramaError, alive, normalize_tasks, now_iso, priority_value
+from .service import (DramaError, alive, normalize_tasks, now_iso, priority_value,
+                      validate_skill_references)
 from .source import SourceService, STAGES as SOURCE_STAGES
 
 TZ = timezone(timedelta(hours=8))
@@ -38,9 +39,21 @@ STAGE_LABELS = {'写剧本': '改编剧本', '导演设计': '导演设计', '�
                 '写提示词': '视频提示词'}
 LINES = ('rule', 'suggestion')
 SUGGESTION_STAGES = ('写剧本', '导演设计', '转分镜')
-# 矩阵最多两次；回归次数不设上限，修复不消耗矩阵轮次。
+# 矩阵最多两次；两轮矩阵后各只保留一次回归，减少空烧轮次。
+# 写提示词只保留一次矩阵和一次回归，回归通过即放行，不再进入第二次矩阵。
 MATRIX_LIMIT = 2
+PROMPT_STAGE = '写提示词'
+PROMPT_MATRIX_LIMIT = 1
+FIRST_REGRESSION_LIMIT = 1
+SECOND_REGRESSION_LIMIT = 1
 ATTEMPT_LIMIT = MATRIX_LIMIT
+
+
+def matrix_limit(stage):
+    """矩阵轮次上限：写提示词一次，其余阶段两次。"""
+    return PROMPT_MATRIX_LIMIT if stage == PROMPT_STAGE else MATRIX_LIMIT
+
+
 COUNTED_BYPASS = ('model_error', 'timeout', 'invalid_output')
 MAX_PREVIEW_CHARS = 1200
 ROUND_STRICT_LIMITS = {'P0': 0, 'P1': 0, 'P2': 3}
@@ -111,6 +124,18 @@ def work_key(project_id, episode_id, stage, identity, line='rule'):
     return '%s:%s:%s:%s:%s' % (project_id, episode_id, stage, identity, line)
 
 
+def review_lock_key(data, review_id=''):
+    """执行锁键：规则线沿用目标本身，建议线追加线名，使两条线可同时执行。"""
+    if data.get('prompt_id'):
+        base = 'prompt:' + str(data['prompt_id'])
+    elif data.get('document_id'):
+        base = 'document:' + str(data['document_id'])
+    else:
+        base = data.get('work_key') or review_id
+    line = data.get('line') or 'rule'
+    return base if line == 'rule' else '%s:%s' % (base, line)
+
+
 def round_limits(round_no):
     """矩阵第 1 轮严格，第 2 轮放宽；P0 始终 0 容忍。"""
     return ROUND_STRICT_LIMITS if int(round_no or 1) <= 1 else ROUND_RELAXED_LIMITS
@@ -132,6 +157,41 @@ def release_passed(items):
     """矩阵上限后的放行口径：P0/P1 未关闭阻断，P2 只列清单不阻断。"""
     return not any(str(item.get('severity') or '').strip().upper() in ('P0', 'P1')
                    for item in items or [] if isinstance(item, dict))
+
+
+def release_at_limit(items):
+    """额度用尽后的放行口径：只阻断 P0；P1/P2 只记录，不再要求继续收敛。"""
+    return not any(str(item.get('severity') or '').strip().upper() == 'P0'
+                   for item in items or [] if isinstance(item, dict))
+
+
+def rounds_state(data):
+    """本阶段轮次额度：矩阵与回归各用了几次、上限多少、是否已用尽。"""
+    limit = matrix_limit((data or {}).get('stage'))
+    matrix_used = int((data or {}).get('matrix_count') or 0)
+    regression_used = int((data or {}).get('regression_used') or 0)
+    regression_limit = int((data or {}).get('regression_limit') or 0)
+    exhausted = bool((data or {}).get('rounds_exhausted')) or (
+        matrix_used >= limit and regression_limit > 0
+        and regression_used >= regression_limit)
+    return {'matrix_used': matrix_used, 'matrix_limit': limit,
+            'regression_used': regression_used,
+            'regression_limit': regression_limit, 'exhausted': exhausted}
+
+
+def rounds_next_action(data):
+    """额度用尽后的下一步提示；未用尽返回空。"""
+    state = rounds_state(data)
+    if not state['exhausted']:
+        return ''
+    status = (data or {}).get('status')
+    if status == 'queued' or status == 'reviewing':
+        return '本阶段审核额度已用尽，本次提交仍会给出结论；之后不要再次提交审核。'
+    if status == 'passed':
+        return ('本阶段审核额度已用尽，已按放行处理。剩余问题只作记录，不再要求继续收敛；'
+                '正文仍可整篇上传，但不要再提交审核，直接进入下一步。')
+    return ('本阶段审核额度已用尽，仍有 P0 未关闭，不再自动审核，请转人工处理；'
+            '不要再提交审核。')
 
 
 def rule_role(item):
@@ -258,13 +318,20 @@ def call_source_keys(call):
 
 
 def _issue_line(item):
-    return '- %s [%s][%s] %s（位置：%s）' % (
+    """整行渲染问题：编号、等级、类型、状态、位置、问题、证据、最小必要修改。"""
+    parts = ['- %s [%s][%s]%s' % (
         item.get('code') or item.get('issue_id') or '', item.get('severity') or '',
-        item.get('type') or '', item.get('problem') or '', item.get('location') or '-')
+        item.get('type') or '', '[%s]' % item.get('status') if item.get('status') else '')]
+    for label, key in (('位置', 'location'), ('问题', 'problem'),
+                       ('证据', 'evidence'), ('最小必要修改', 'fix')):
+        value = str(item.get(key) or '').strip()
+        if value:
+            parts.append('%s：%s' % (label, value))
+    return '；'.join(parts)
 
 
 def render_open_issues(open_issues, mine_keys=None):
-    """问题清单只放编号、类型、一句话事实、位置；不带证据与建议。"""
+    """问题清单整行渲染：证据与最小必要修改一并给出，不用摘要代替。"""
     if not open_issues:
         return ''
     if mine_keys is None:
@@ -281,16 +348,27 @@ def render_open_issues(open_issues, mine_keys=None):
     return '\n\n'.join(parts)
 
 
+SUGGESTION_PROMPT_FIELDS = (
+    'code', 'original_code', 'stage', 'severity', 'status', 'observation', 'evidence',
+    'options', 'cost', 'keep_boundary', 'missing_inputs', 'verification', 'references',
+    'stage_fields', 'range_type', 'range_start', 'range_end', 'range_label',
+    'target_type', 'target_id', 'target_revision', 'round_no', 'response_by',
+    'responded_at', 'response_note', 'change_note', 'confirmed_by', 'confirmed_at',
+    'confirm_note',
+)
+
+
+def _suggestion_line(item):
+    data = {key: item[key] for key in SUGGESTION_PROMPT_FIELDS
+            if item.get(key) not in (None, '', [], {})}
+    return '- ' + json.dumps(data, ensure_ascii=False)
+
+
 def render_open_suggestions(items):
-    """建议清单只放编号、等级、状态、位置与一句话方向，不带完整方案。"""
+    """建议清单整行渲染：方案、证据、作者响应等字段一并给出，不做摘要。"""
     if not items:
         return ''
-    return '\n'.join(
-        '- %s [%s][%s] %s（位置：%s）' % (
-            item.get('code') or '', item.get('severity') or '未分级',
-            item.get('status') or '', item.get('observation') or '',
-            item.get('range_label') or '-')
-        for item in items)
+    return '\n'.join(_suggestion_line(item) for item in items)
 
 
 def build_call_messages(package, call, previous=None, rule_changes=None, open_issues=None,
@@ -344,10 +422,27 @@ REGRESSION_TASK = (
     '"approved": true, "reason": "一句话理由"}]}')
 
 
-def build_regression_messages(package, open_issues, references=None):
-    """回归确认：前 5 段与矩阵完全一致，第 6 段换成问题清单，最后是回归任务。"""
+def _stage_rules(package):
+    """本阶段本审核线的全部规则正文，回归验收与矩阵使用同一套规则。"""
+    return [item for item in package.get('required') or [] if item.get('kind') == 'rule']
+
+
+def _rules_block(rules, label):
+    return '\n\n%s：\n' % label + '\n\n'.join(_rule_text(item) for item in rules)
+
+
+def build_regression_messages(package, open_issues, references=None, rules=None,
+                              rule_changes=None):
+    """回归确认：前 5 段与矩阵一致，随后是全部规则、问题清单、合并申请与回归任务。"""
     system = _system_prompt(package, references or [])
     user = _package_for_prompt(package)
+    rules = _stage_rules(package) if rules is None else rules
+    ref_ids = {item.get('id') for item in references or []}
+    rules = [item for item in rules if item.get('id') not in ref_ids]
+    if rules:
+        user += _rules_block(rules, '本阶段审核规则全文')
+    if rule_changes:
+        user += '\n\n平台规则已更新，以本次为准：\n' + json.dumps(rule_changes, ensure_ascii=False)
     user += '\n\n未关闭问题清单：\n' + render_open_issues(open_issues)
     pending = []
     for item in open_issues:
@@ -411,10 +506,16 @@ SUGGESTION_REGRESSION_TASK = (
 )
 
 
-def build_suggestion_regression_messages(package, open_suggestions, skills=None):
-    """建议线回归：前段与建议矩阵一致，清单换成未确认建议，最后是回归任务。"""
+def build_suggestion_regression_messages(package, open_suggestions, skills=None, rules=None,
+                                         rule_changes=None):
+    """建议线回归：前段与建议矩阵一致，随后是建议规则、建议清单与回归任务。"""
     system = _system_prompt(package, [], skills, line='suggestion')
     user = _package_for_prompt(package)
+    rules = _stage_rules(package) if rules is None else rules
+    if rules:
+        user += _rules_block(rules, '本阶段建议线审核规则全文')
+    if rule_changes:
+        user += '\n\n平台规则已更新，以本次为准：\n' + json.dumps(rule_changes, ensure_ascii=False)
     user += '\n\n未确认建议清单：\n' + render_open_suggestions(open_suggestions)
     user += '\n\n' + SUGGESTION_REGRESSION_TASK
     return system, user
@@ -719,10 +820,11 @@ class StageReviewService:
                 skills.append(row)
                 continue
             if line == 'suggestion':
-                # 建议规则只按建议线进入；不要求现有读取时机，避免把建议规则
-                # 误当成规则线的必读条款。
+                # 建议规则只按建议线进入；兼容两种声明：适用任务直接写阶段，
+                # 或统一写“最后检查”并用检查阶段限定本阶段。
                 tasks = normalize_tasks(row.data.get('tasks'))
-                if tasks and stage not in tasks:
+                if tasks and stage not in tasks and not (
+                        '最后检查' in tasks and stage in rule_stages(row)):
                     continue
                 rules.append(row)
                 continue
@@ -851,6 +953,10 @@ class StageReviewService:
                              '建议线只覆盖写剧本、导演设计、转分镜，写提示词不建建议',
                              field='stage', allowed_values=list(SUGGESTION_STAGES))
         candidate = self._candidate(db, payload, stage)
+        body_key = 'prompt' if candidate['kind'] == 'prompt' else 'draft'
+        if not str(candidate['row'].data.get(body_key) or '').strip():
+            raise DramaError('EMPTY_CONTENT', '正文为空，不能提交送审；请先整篇上传正文',
+                             field='prompt_id' if body_key == 'prompt' else 'document_id')
         project, episode = candidate['project'], candidate['episode']
         creation_task_id = payload.get('creation_task_id')
         if creation_task_id:
@@ -865,6 +971,16 @@ class StageReviewService:
         rules, skills = self._rules(db, project, stage, line)
         from . import rules as rule_scope
         by_id, by_name = rule_scope.project_maps(self.db, db)
+        used_skills, used_items = self._used_skills(db, candidate['row'], stage)
+        # 只装入作者实际通过 MCP 读过的技能、采用清单里的技能和规则分段固定参考；
+        # 不再把阶段内全部 skill 默认塞进审核上下文。
+        referenced = self._referenced_skill_ids(db, creation_task_id, used_skills, rules)
+        skills = [row for row in skills
+                  if (row.data.get('skill_id') or row.id) in referenced]
+        skills = self._read_skill_rows(db, project, skills, referenced,
+                                       by_id, by_name, line)
+        skills.sort(key=lambda row: (priority_value(row.data.get('priority')),
+                                     row.created, row.id))
         required = []
         for row in rules:
             required.append({'role': 'required', 'kind': 'rule', 'id': row.id,
@@ -887,11 +1003,22 @@ class StageReviewService:
                              'stage_scope': list(row.data.get('stage_scope') or []),
                              **rule_scope.scope_public(row, by_id, by_name),
                              'files': self._skill_files(row)})
-        used_skills, used_items = self._used_skills(db, candidate['row'])
         if used_items:
+            known_rules = {item.get('id') for item in required
+                           if item.get('kind') == 'rule'}
             known = {item.get('skill_id'): item for item in required
                      if item.get('kind') == 'skill'}
             for item in used_items:
+                if item.get('converted_to_rule'):
+                    # 已从技能转为必读规则的采用项不再重复装一份；规则本身按必读进入。
+                    if item.get('id') not in known_rules:
+                        required.append({'role': 'required', 'kind': 'rule',
+                                         'id': item.get('id'), 'title': item.get('title'),
+                                         'revision': item.get('revision') or 1,
+                                         'timing': '创作前必读',
+                                         'content': item.get('content') or '',
+                                         'usage': 'used'})
+                    continue
                 current = known.get(item.get('skill_id'))
                 if current is not None:
                     current.update({'usage': 'used', 'range': item.get('range') or '',
@@ -905,10 +1032,13 @@ class StageReviewService:
                                      'files': item.get('files') or []})
 
         upstream = []
-        source_refs, stale = self._source_upstream(db, episode)
-        # 原文来源是四阶段的共同依据：导演、分镜和提示词审核也要能核对原文。
-        upstream.extend({'role': 'upstream', 'kind': 'source',
-                         **item} for item in source_refs)
+        stale = []
+        source_refs = []
+        # 原文只在写剧本审核中作为事实依据；导演、分镜、提示词以上游剧本或设计为准。
+        if stage == '写剧本':
+            source_refs, stale = self._source_upstream(db, episode)
+            upstream.extend({'role': 'upstream', 'kind': 'source',
+                             **item} for item in source_refs)
         if stage == '导演设计':
             script = self._pick_document(db, episode, 'script',
                                          payload.get('script_document_id'), '剧本')
@@ -944,7 +1074,7 @@ class StageReviewService:
                 upstream.append({'role': 'upstream', 'kind': 'exception',
                                  'title': '沿用既有制作稿，未补导演设计',
                                  'content': '用户明确标记旧项目沿用既有制作稿，本包未提供导演设计。'})
-        else:
+        elif stage == '写提示词':
             storyboard = self._pick_document(db, episode, 'storyboard',
                                              payload.get('storyboard_document_id'), '分镜稿')
             if storyboard is not None:
@@ -952,14 +1082,6 @@ class StageReviewService:
                                  'title': storyboard.data.get('title'),
                                  'revision': storyboard.data.get('revision') or 0,
                                  'content': storyboard.data.get('draft') or ''})
-            script = self._pick_document(db, episode, 'script', None, '剧本')
-            director = self._pick_document(db, episode, 'director_design', None, '导演设计')
-            for row in (script, director):
-                if row is not None:
-                    upstream.append({'role': 'upstream', 'kind': 'document', 'id': row.id,
-                                     'title': row.data.get('title'),
-                                     'revision': row.data.get('revision') or 0,
-                                     'content': row.data.get('draft') or ''})
 
         required_docs = self._required_project_docs(
             db, project, episode, stage,
@@ -1086,28 +1208,41 @@ class StageReviewService:
                 'rules': rules, 'skills': skills,
                 'project': project, 'episode': episode}
 
-    def _used_skills(self, db, candidate_row):
-        """解析文档或提示词的采用清单；按指定修订取历史正文，缺失不阻断组包。"""
+    def _used_skills(self, db, candidate_row, stage=''):
+        """解析并校验采用清单；Skill 编号不存在、未启用、不适用当前阶段或修订不存在时阻断组包。"""
         values = candidate_row.data.get('used_skills') or []
         public, items = [], []
         for value in values:
             if not isinstance(value, dict):
-                continue
+                raise DramaError('INVALID_SKILL_REFERENCE',
+                                 '采用清单每项必须是对象', field='used_skills')
             skill_id = str(value.get('skill_id') or '').strip()
             if not skill_id:
-                continue
+                raise DramaError('INVALID_SKILL_REFERENCE',
+                                 '采用清单缺少 skill_id', field='used_skills')
             row = next((item for item in alive(self.db.list(db, 'drama_knowledge_item'))
-                        if item.data.get('type') == 'skill'
+                        if item.data.get('kind') == 'rule'
                         and (item.data.get('skill_id') or item.id) == skill_id), None)
+            if row is None:
+                raise DramaError('INVALID_SKILL_REFERENCE',
+                                 '参考的 Skill 不存在：%s' % skill_id,
+                                 field='used_skills', extra={'skill_id': skill_id})
             meta = {'skill_id': skill_id, 'group_iteration': value.get('group_iteration'),
                     'revision': value.get('revision'), 'range': value.get('range') or '',
                     'purpose': value.get('purpose') or ''}
-            public.append(meta)
-            if row is None:
-                items.append({**meta, 'id': '', 'title': skill_id, 'status': 'missing',
-                              'line': 'rule', 'files': []})
+            if row.data.get('type') != 'skill':
+                # 技能已转为必读规则：保留采用声明，但不再作为技能重复装包。
+                public.append({**meta, 'converted_to_rule': True})
+                items.append({**meta, 'id': row.id,
+                              'title': row.data.get('title') or skill_id,
+                              'revision': row.data.get('revision') or 1,
+                              'converted_to_rule': True,
+                              'content': row.data.get('body') or '',
+                              'files': []})
                 continue
-            revision = int(value.get('revision') or 0)
+            normalized = validate_skill_references(self.service.db, db, [value], stage)[0]
+            public.append(normalized)
+            revision = int(normalized.get('revision') or 0)
             title = row.data.get('title') or skill_id
             body = row.data.get('body') or ''
             file_values = row.data.get('files') or []
@@ -1121,13 +1256,47 @@ class StageReviewService:
             items.append({'id': row.id, 'title': title, 'skill_id': skill_id,
                           'revision': revision or row.data.get('revision') or 1,
                           'line': line_of(row),
-                          'group_iteration': (value.get('group_iteration')
+                          'group_iteration': (normalized.get('group_iteration')
                                               or row.data.get('group_iteration') or 1),
-                          'range': value.get('range') or '',
-                          'purpose': value.get('purpose') or '',
+                          'range': normalized.get('range') or '',
+                          'purpose': normalized.get('purpose') or '',
                           'status': 'used',
                           'files': skill_files({'body': body, 'files': file_values})})
         return public, items
+
+    def _referenced_skill_ids(self, db, creation_task_id, used_skills, rules):
+        """本次审核真正需要的技能编号：采用清单、创作任务读取记录、分段固定参考。"""
+        ids = {str(item.get('skill_id')) for item in used_skills or []
+               if item.get('skill_id')}
+        if creation_task_id:
+            for row in self.sources.read_records(db, creation_task_id):
+                if row.get('resource_type') == 'skill' and row.get('resource_id'):
+                    ids.add(str(row['resource_id']))
+        for row in rules or []:
+            for values in segment_skill_map(row.data.get('segments')).values():
+                ids.update(values)
+        return ids
+
+    def _read_skill_rows(self, db, project, skills, referenced, by_id, by_name, line):
+        """补入作者通过 MCP 读过、但不在当前阶段过滤结果里的启用技能。"""
+        from . import rules as rule_scope
+        known = {(row.data.get('skill_id') or row.id) for row in skills}
+        missing = referenced - known
+        if not missing:
+            return skills
+        result = list(skills)
+        for row in alive(self.db.list(db, 'drama_knowledge_item')):
+            if row.data.get('kind') != 'rule' or row.data.get('type') != 'skill':
+                continue
+            skill_id = row.data.get('skill_id') or row.id
+            if skill_id not in missing or not skill_enabled(row):
+                continue
+            if line_of(row) not in (line, 'both'):
+                continue
+            if not rule_scope.applies(row, project, by_id, by_name):
+                continue
+            result.append(row)
+        return result
 
     def _trim_reference_skills(self, package):
         """超出字节上限时先裁非采用的参考 Skill；必读规则与采用清单保留。"""
@@ -1268,6 +1437,17 @@ class StageReviewService:
                 return row
         return None
 
+    @staticmethod
+    def _latest_exhausted(history_rows):
+        """额度用尽后已给出的结束结论；存在时再次提交直接返回它。"""
+        for row in reversed(history_rows):
+            data = row.data
+            if data.get('status') not in ('passed', 'failed'):
+                continue
+            if data.get('rounds_exhausted') or rounds_state(data)['exhausted']:
+                return row
+        return None
+
     def prepare(self, db, payload):
         built = self.build(db, payload)
         resolved = LLMServices(self.service).resolve(db, 'review')
@@ -1310,6 +1490,12 @@ class StageReviewService:
         if reused is not None:
             review = self.review_summary(reused)
             review['reused'] = True
+            if line == 'suggestion' and 'open_suggestions' not in reused.data:
+                review['open_suggestions'] = self._pending_suggestions(
+                    db, project.id, episode.id, stage)
+            if rounds_state(reused.data)['exhausted']:
+                # 额度已用尽时同一正文再次提交：明确告知这是结束结论，不用再提交。
+                review['already_finished'] = True
             return review
 
         history_rows = self._reviews(db, key)
@@ -1318,6 +1504,8 @@ class StageReviewService:
         matrix_count = len([row for row in history_rows
                             if row.data.get('counted')
                             and row.data.get('matrix_ran', True)])
+        limit = matrix_limit(stage)
+        first_regression, second_regression = self._regression_usage(history_rows, limit)
         queued_ahead = len([row for row in self.db.list(db, REVIEW_KIND)
                             if row.data.get('status') == 'queued'])
         common = {
@@ -1331,14 +1519,38 @@ class StageReviewService:
             'fingerprint': fingerprint, 'measure': measure,
             'created_at': now_iso(), 'attempt': attempts + 1,
             'matrix_count': matrix_count,
+            'skip_regression': False,
+            'regression_used': (first_regression if matrix_count == 1 else
+                                second_regression if matrix_count >= limit else 0),
+            'regression_limit': (FIRST_REGRESSION_LIMIT if matrix_count == 1 else
+                                 SECOND_REGRESSION_LIMIT if matrix_count >= limit else 0),
         }
         if not built['rules'] and not built['skills']:
             return self._finish_bypass(db, common, 'unconfigured_rules',
                                        '未配置该阶段检查规则，独立放行，不是审核通过',
                                        counted=False, package=package)
         coverage_ok = self._coverage_ok(db, key, '')
-        if matrix_count >= MATRIX_LIMIT:
+        if matrix_count >= limit and (second_regression >= SECOND_REGRESSION_LIMIT
+                                      or not coverage_ok):
+            finished = self._latest_exhausted(history_rows)
+            if finished is not None:
+                # 额度已用尽的再次提交：原样返回结束结论，不再新增审核、不再调模型。
+                result = self.review_summary(finished)
+                result['reused'] = True
+                result['already_finished'] = True
+                return result
             return self._finish_matrix_limit(db, common, package, line, coverage_ok)
+        if (limit > 1 and matrix_count == 1
+                and first_regression >= FIRST_REGRESSION_LIMIT):
+            # 还有第二轮矩阵时，第一轮回归次数用完才跳过逐条确认直接进第二次矩阵。
+            common['skip_regression'] = True
+        # 建议线在排队时就把未确认清单和统计带回，脚本不用再查建议库才知道要响应什么。
+        suggestion_state = {}
+        if line == 'suggestion':
+            suggestion_state = {
+                'open_suggestions': self._pending_suggestions(
+                    db, project.id, episode.id, stage),
+                'suggestion_summary': self.suggestion_summary(package, db)}
         row = self.db.add(db, REVIEW_KIND, {
             **common, 'status': 'queued', 'counted': True,
             'model': {'service_id': resolved['service_id'],
@@ -1351,7 +1563,8 @@ class StageReviewService:
                       'binding_revision': resolved['binding_revision'],
                       'params': resolved['params']},
             'package': package, 'issues': [], 'bypass': '', 'reason': '',
-            'session_id': new_session_id(),
+            'session_id': new_session_id(), 'suggestions': [],
+            **suggestion_state,
         }, 'queued', parent=identity)
         self._publish_stage(db, candidate, stage, row)
         if self.reviewer is None and self.service.simulation:
@@ -1365,32 +1578,44 @@ class StageReviewService:
         self.jobs.put(review_id)
 
     def _finish_matrix_limit(self, db, common, package, line, coverage_ok):
-        """矩阵已达两次上限：不再排队调用模型，直接按未关闭事项决定放行或失败。"""
+        """额度用尽：不再调用模型。P0 阻断；只剩 P1/P2 时按放行处理并结束该阶段。"""
         if line == 'suggestion':
             summary = self.suggestion_summary(package)
             opened = self._open_suggestions(package)
-            passed = coverage_ok and release_passed(opened)
+            passed = coverage_ok and release_at_limit(opened)
             reason = '' if passed else (
-                '矩阵已达两次上限，仍有从未成功审核的分段' if not coverage_ok
-                else '矩阵已达两次上限，未确认建议超过同轮阈值')
+                '审核额度已用尽，仍有从未成功审核的分段' if not coverage_ok
+                else '审核额度已用尽，仍有 P0 建议未确认，请转人工处理')
             data = {**common, 'status': 'passed' if passed else 'failed',
                     'counted': False, 'matrix_ran': False, 'regression_only': True,
                     'regression_passed': passed, 'released': passed,
                     'bypass': '', 'issues': [], 'suggestion_summary': summary,
+                    'suggestions': [], 'open_suggestions': list(opened),
+                    'rounds_exhausted': True,
+                    'released_with_issues': (list(opened) if passed else []),
                     'reason': reason, 'finished_at': now_iso()}
         else:
             opened = self._open_issues(package)
-            passed = coverage_ok and release_passed(opened)
+            passed = coverage_ok and release_at_limit(opened)
             issues = [{key: row.get(key) for key in
                        ('severity', 'type', 'location', 'problem', 'fix')}
                       for row in opened]
-            reason = '' if passed else (
-                '矩阵已达两次上限，仍有从未成功审核的分段' if not coverage_ok
-                else '；'.join(review_issue_text(item) for item in issues))
+            if passed:
+                reason = ('审核额度已用尽，剩余 %d 条问题只作记录、不再要求继续收敛；'
+                          '本阶段已放行，请直接进入下一步，不要再次提交审核'
+                          % len(issues))
+            elif not coverage_ok:
+                reason = '审核额度已用尽，仍有从未成功审核的分段，请转人工处理'
+            else:
+                reason = ('审核额度已用尽，仍有 P0 未关闭，请转人工处理；'
+                          '不要再提交审核')
             data = {**common, 'status': 'passed' if passed else 'failed',
                     'counted': False, 'matrix_ran': False, 'regression_only': True,
                     'regression_passed': passed, 'released': passed,
                     'bypass': '', 'issues': issues,
+                    'suggestions': [], 'open_suggestions': [],
+                    'rounds_exhausted': True,
+                    'released_with_issues': (issues if passed else []),
                     'suggestion_summary': self.suggestion_summary(package),
                     'reason': reason, 'finished_at': now_iso()}
         row = self.db.add(db, REVIEW_KIND, data, data['status'],
@@ -1412,6 +1637,12 @@ class StageReviewService:
         data = {**common, 'status': 'bypass', 'counted': bool(counted),
                 'bypass': code, 'reason': reason, 'issues': [], 'package': package,
                 'finished_at': now_iso()}
+        if (common.get('line') or 'rule') == 'suggestion':
+            data['suggestions'] = []
+            data['open_suggestions'] = self._pending_suggestions(
+                db, common.get('project_id'), common.get('episode_id'),
+                common.get('stage'))
+            data['suggestion_summary'] = self.suggestion_summary(package, db)
         if row is not None:
             self.db.change(row, {**row.data, **data}, 'bypass')
         else:
@@ -1455,6 +1686,7 @@ class StageReviewService:
 
     def review_summary(self, row):
         data = row.data
+        state = rounds_state(data)
         return {'id': row.id, 'work_key': data.get('work_key'),
                 'stage': data.get('stage'), 'stage_label': STAGE_LABELS.get(data.get('stage')),
                 'line': data.get('line') or 'rule',
@@ -1469,8 +1701,19 @@ class StageReviewService:
                 'matrix_round': data.get('matrix_round'),
                 'matrix_ran': bool(data.get('matrix_ran')),
                 'regression_only': bool(data.get('regression_only')),
+                'regression_used': int(data.get('regression_used') or 0),
+                'regression_limit': int(data.get('regression_limit') or 0),
+                'rounds': state,
+                'rounds_exhausted': state['exhausted'],
+                'can_submit_review': not state['exhausted'],
+                'next_action': rounds_next_action({
+                    **(data or {}),
+                    'status': data.get('status') or row.status}),
+                'skip_regression': bool(data.get('skip_regression')),
+                'released_with_issues': list(data.get('released_with_issues') or []),
                 'released': bool(data.get('released')),
                 'suggestions': list(data.get('suggestions') or []),
+                'open_suggestions': list(data.get('open_suggestions') or []),
                 'suggestion_summary': data.get('suggestion_summary') or {},
                 'partial': bool(data.get('partial')),
                 'failed_calls': list(data.get('failed_calls') or []),
@@ -1504,6 +1747,12 @@ class StageReviewService:
         if row is None or row.kind != REVIEW_KIND:
             raise DramaError('NOT_FOUND', '审核记录不存在', 404)
         result = self.review_summary(row)
+        if ((row.data.get('line') or 'rule') == 'suggestion'
+                and 'open_suggestions' not in row.data):
+            # 旧记录没有存过清单，读详情时补一次实时数据，避免再去建议库二次查询。
+            result['open_suggestions'] = self._pending_suggestions(
+                db, row.data.get('project_id'), row.data.get('episode_id'),
+                row.data.get('stage'))
         package = row.data.get('package') or {}
         result['package_preview'] = {
             'candidate': self.preview_item(package.get('candidate') or {}),
@@ -1522,12 +1771,7 @@ class StageReviewService:
         with self.db.transaction() as db:
             row = db.get(Entity, review_id)
             data = row.data if row is not None else {}
-            key = ''
-            if data.get('prompt_id'):
-                key = 'prompt:' + str(data['prompt_id'])
-            elif data.get('document_id'):
-                key = 'document:' + str(data['document_id'])
-            key = key or data.get('work_key') or review_id
+        key = review_lock_key(data, review_id)
         with self._target_lock(key):
             return self._run_locked(review_id)
 
@@ -1571,7 +1815,7 @@ class StageReviewService:
             coverage_ok = self._coverage_ok(db, data.get('work_key') or '', review_id)
             if matrix_count >= 1 and not coverage_ok:
                 result = self._reviewer_regression_only(data, package, False)
-            elif matrix_count >= MATRIX_LIMIT:
+            elif matrix_count >= matrix_limit(data.get('stage')):
                 result = self._reviewer_regression_only(data, package, True)
             else:
                 try:
@@ -1603,7 +1847,8 @@ class StageReviewService:
                 matrix_total=matrix_total,
                 line=data.get('line') or 'rule',
                 matrix_count=int(data.get('matrix_count') or 0),
-                coverage_ok=coverage_ok)
+                coverage_ok=coverage_ok,
+                skip_regression=bool(data.get('skip_regression')))
         with self.db.transaction() as db:
             row = db.get(Entity, review_id)
             if row is None or row.data.get('status') != 'reviewing':
@@ -1621,6 +1866,10 @@ class StageReviewService:
                 data['regression'] = result['regression']
             if result.get('regression_legacy'):
                 data['regression_legacy'] = result['regression_legacy']
+            if result.get('released_with_issues'):
+                data['released_with_issues'] = list(result['released_with_issues'])
+            if result.get('rounds_exhausted'):
+                data['rounds_exhausted'] = True
             round_no = int(data.get('attempt') or 1)
             data['round'] = round_no
             if 'counted' in result:
@@ -1653,10 +1902,18 @@ class StageReviewService:
                 if regression_only:
                     passed = bool(result.get('regression_passed'))
                     data['released'] = passed
+                    if passed and result.get('rounds_exhausted'):
+                        reason = ('审核额度已用尽，剩余问题只作记录、不再要求继续收敛；'
+                                  '本阶段已放行，请直接进入下一步，不要再次提交审核')
+                    elif passed:
+                        reason = ''
+                    else:
+                        reason = '；'.join(
+                            result.get('reasons') or ['回归未通过，仍有未关闭事项'])
                     data.update({'status': 'passed' if passed else 'failed',
-                                 'issues': [], 'bypass': '',
-                                 'reason': '' if passed else '；'.join(
-                                     result.get('reasons') or ['回归未通过，仍有未关闭事项']),
+                                 'issues': (list(result.get('issues') or [])
+                                            if line == 'rule' else []), 'bypass': '',
+                                 'reason': reason,
                                  'finished_at': now_iso()})
                     status = data['status']
                 else:
@@ -1684,6 +1941,11 @@ class StageReviewService:
                             data['status'] = 'failed'
                             data['reason'] = 'P0 建议未确认，不能放行'
                             status = 'failed'
+                if (data.get('line') or 'rule') == 'suggestion' and not data.get('bypass'):
+                    # 本轮结束时的未确认清单随审核记录保存，后续读详情无需再查建议库。
+                    data['open_suggestions'] = self._pending_suggestions(
+                        db, data.get('project_id'), data.get('episode_id'),
+                        data.get('stage'))
             stale = self._stale_reason(db, data)
             if stale and status in ('passed', 'failed'):
                 data.update({'status': 'stale', 'reason': stale})
@@ -1750,9 +2012,7 @@ class StageReviewService:
                     'model': model.get('model') or '',
                     'params': model.get('params') or {},
                 })
-                recorded.append({'code': row.get('code'), 'severity': row.get('severity'),
-                                 'status': row.get('status'),
-                                 'incomplete': row.get('incomplete')})
+                recorded.append(row)
             except ValueError as exc:
                 self.usage_log.write({
                     'time': now_iso(), 'event': 'suggestion.record_rejected',
@@ -1877,6 +2137,19 @@ class StageReviewService:
             'content': content[:200000],
         })
 
+    def _regression_usage(self, rows, limit=MATRIX_LIMIT):
+        """按矩阵阶段统计已执行的逐条回归次数；未实际跑回归的记录不计。"""
+        first = second = 0
+        for row in rows:
+            data = row.data
+            if not (data.get('regression') or data.get('regression_legacy')):
+                continue
+            if int(data.get('matrix_count') or 0) >= limit:
+                second += 1
+            else:
+                first += 1
+        return first, second
+
     def _coverage_ok(self, db, key, review_id):
         """矩阵分段是否都被成功审过；旧数据没有 matrix_ran 时按已消耗矩阵处理。"""
         history, max_total = set(), 0
@@ -1893,19 +2166,32 @@ class StageReviewService:
         line = data.get('line') or 'rule'
         if line == 'suggestion':
             opened = self._open_suggestions(package)
-            passed = release_passed(opened)
+            passed = release_at_limit(opened)
+            listed = []
         else:
             opened = self._open_issues(package)
-            passed = release_passed(opened)
+            passed = release_at_limit(opened)
+            listed = [{key: row.get(key) for key in
+                       ('severity', 'type', 'location', 'problem', 'fix')}
+                      for row in opened]
         passed = passed and coverage_ok
-        return {'issues': [], 'suggestions': [], 'calls': [],
+        if passed:
+            reasons = []
+        elif not coverage_ok:
+            reasons = ['审核额度已用尽，仍有从未成功审核的分段']
+        elif listed:
+            reasons = ['；'.join(review_issue_text(item) for item in listed)]
+        else:
+            reasons = ['审核额度已用尽，仍有 P0 未关闭']
+        return {'issues': [] if passed else listed, 'suggestions': [], 'calls': [],
                 'matrix_ran': False, 'regression_only': True,
                 'regression_passed': passed, 'released': passed,
-                'counted': False,
+                'counted': False, 'rounds_exhausted': bool(coverage_ok),
+                'open_suggestions': (list(opened) if line == 'suggestion' else []),
+                'released_with_issues': (list(opened) if passed and line == 'suggestion'
+                                         else listed if passed else []),
                 'suggestion_summary': self.suggestion_summary(package),
-                'reasons': [] if passed else [
-                    '矩阵已达两次上限，仍有从未成功审核的分段' if not coverage_ok
-                    else '矩阵已达两次上限，仍有未关闭事项']}
+                'reasons': reasons}
 
     def _open_issues(self, package):
         """读取本项目本集本阶段的未关闭问题；未接入问题库或库为空时返回空列表。"""
@@ -1919,19 +2205,23 @@ class StageReviewService:
         with self.db.transaction() as db:
             return self.issues.open_list(db, project_id, episode_id, stage)
 
+    def _pending_suggestions(self, db, project_id, episode_id, stage):
+        """读取本项目本集本阶段未确认建议；未接入建议库或参数不全时返回空列表。"""
+        if not self.suggestions or not (project_id and episode_id and stage):
+            return []
+        return self.suggestions.list(db, {
+            'project_id': project_id, 'episode_id': episode_id, 'stage': stage,
+            'status': list(self.suggestions.PENDING_STATUSES)})
+
     def _open_suggestions(self, package):
         """读取本项目本集本阶段未确认的建议；未接入建议库时返回空列表。"""
         if not self.suggestions:
             return []
-        project_id = (package.get('project') or {}).get('id') or ''
-        episode_id = (package.get('episode') or {}).get('id') or ''
-        stage = package.get('stage') or ''
-        if not (project_id and episode_id and stage):
-            return []
         with self.db.transaction() as db:
-            return self.suggestions.list(db, {
-                'project_id': project_id, 'episode_id': episode_id, 'stage': stage,
-                'status': list(self.suggestions.PENDING_STATUSES)})
+            return self._pending_suggestions(
+                db, (package.get('project') or {}).get('id') or '',
+                (package.get('episode') or {}).get('id') or '',
+                package.get('stage') or '')
 
     def suggestion_summary(self, package, db=None):
         """按项目、集、阶段统计建议；P0 未确认时标记放行受阻。"""
@@ -1950,11 +2240,12 @@ class StageReviewService:
             return self.suggestions.summary_counts(rows)
 
     def _run_suggestion_regression(self, package, opened, resolved, params, session_id,
-                                   review_id, round_no):
+                                   review_id, round_no, rule_changes=None):
         """建议线回归：逐条确认或退回，结论写回建议库；失败时不改状态。"""
         skills = [item for item in package.get('required') or []
                   if item.get('kind') == 'skill']
-        system, user = build_suggestion_regression_messages(package, opened, skills)
+        system, user = build_suggestion_regression_messages(
+            package, opened, skills, rule_changes=rule_changes)
         try:
             answer = self._call_once(resolved, params, system, user, FIRST_CALL_TIMEOUT,
                                      session_id=session_id)
@@ -1990,10 +2281,11 @@ class StageReviewService:
                 'usage': (answer or {}).get('usage')}
 
     def _run_regression(self, package, opened, plan, resolved, params, session_id,
-                        review_id, round_no):
+                        review_id, round_no, rule_changes=None):
         """回归确认：先验历史欠账，结论写回问题库；失败时不改任何状态。"""
         references = plan[0].get('references') if plan else []
-        system, user = build_regression_messages(package, opened, references)
+        system, user = build_regression_messages(
+            package, opened, references, rule_changes=rule_changes)
         try:
             answer = self._call_once(resolved, params, system, user, FIRST_CALL_TIMEOUT,
                                      session_id=session_id)
@@ -2037,12 +2329,15 @@ class StageReviewService:
     def _run_calls(self, package, rules, previous_calls, resolved, params, session_id=None,
                    rule_changes=None, review_id=None, round_no=None,
                    covered_history=None, matrix_total=0, line='rule', matrix_count=0,
-                   coverage_ok=True):
+                   coverage_ok=True, skip_regression=False):
         """回归确认先跑；随后矩阵派发：第 1 段完整返回后其余段并发发出。
 
-        矩阵最多两次；回归不通过不能进第二次矩阵。到达矩阵上限后只跑回归，
+        矩阵最多两次；写提示词只保留一次矩阵和一次回归。
+        回归按轮次限额：每轮矩阵后只保留一次回归。
+        第一轮回归用完后直接进入第二次矩阵；到达本阶段上限后只跑回归，
         回归通过即放行，不通过保留问题，不再消耗矩阵轮次。
         """
+        limit = matrix_limit(package.get('stage'))
         skills = [item for item in package.get('required') or []
                   if item.get('kind') == 'skill']
         plan = call_plan(rules, skills, line)
@@ -2059,7 +2354,7 @@ class StageReviewService:
         regression, regression_passed = None, True
         if line == 'suggestion':
             opened = self._open_suggestions(package)
-            if opened:
+            if opened and not skip_regression:
                 with self.db.transaction() as db:
                     pending = [item for item in opened
                                if item.get('status') != '待响应']
@@ -2068,29 +2363,31 @@ class StageReviewService:
                         regression = self.scheduler.run_one(
                             lambda: self._run_suggestion_regression(
                                 package, pending, resolved, params, session_id,
-                                review_id, round_no),
+                                review_id, round_no, rule_changes=rule_changes),
                             group=group)
                     else:
                         regression = self._run_suggestion_regression(
                             package, pending, resolved, params, session_id,
-                            review_id, round_no)
+                            review_id, round_no, rule_changes=rule_changes)
                     if regression.get('status') == 'done':
                         usages.append(regression.get('usage') or {})
                     opened = self._open_suggestions(package)
-            regression_passed = not any(
+            regression_passed = True if skip_regression else not any(
                 item.get('status') in ('待响应', '已采纳待修改', '已修改待比较', '已响应不采纳')
                 and item.get('severity') == 'P0' for item in opened)
         else:
             opened = self._open_issues(package)
-            if opened:
+            if opened and not skip_regression:
                 if self.scheduler is not None:
                     regression = self.scheduler.run_one(
                         lambda: self._run_regression(package, opened, plan, resolved, params,
-                                                     session_id, review_id, round_no),
+                                                     session_id, review_id, round_no,
+                                                     rule_changes=rule_changes),
                         group=group)
                 else:
                     regression = self._run_regression(package, opened, plan, resolved, params,
-                                                      session_id, review_id, round_no)
+                                                      session_id, review_id, round_no,
+                                                      rule_changes=rule_changes)
                 if regression.get('status') == 'done':
                     usages.append(regression.get('usage') or {})
                     # 回归可能已关闭部分问题，重新读取再注入，矩阵看到的是最新清单。
@@ -2102,28 +2399,46 @@ class StageReviewService:
         else:
             open_suggestions = []
         if matrix_count >= 1 and not regression_passed:
-            return {'issues': [], 'suggestions': [], 'calls': [],
+            remaining = self._open_issues(package) if line == 'rule' else []
+            return {'issues': [{key: row.get(key) for key in
+                                ('severity', 'type', 'location', 'problem', 'fix')}
+                               for row in remaining],
+                    'suggestions': [], 'calls': [],
                     'regression': regression, 'counted': False,
                     'matrix_ran': False, 'regression_only': True,
                     'regression_passed': False, 'released': False,
+                    'open_suggestions': (list(opened) if line == 'suggestion' else []),
                     'suggestion_summary': self.suggestion_summary(package),
-                    'reasons': ['回归未通过，不能进入下一次矩阵']}
-        if matrix_count >= MATRIX_LIMIT:
-            passed = regression_passed and coverage_ok
+                    'reasons': ['回归未通过，不能进入下一次矩阵' if matrix_count < limit
+                                else '回归未通过，本轮不放行']}
+        if matrix_count >= limit:
             if line == 'suggestion':
-                passed = coverage_ok and release_passed(
-                    self._open_suggestions(package))
+                opened_now = self._open_suggestions(package)
+                passed = coverage_ok and release_at_limit(opened_now)
+                released_with_issues = list(opened_now) if passed else []
+                issues = []
             else:
-                passed = coverage_ok and release_passed(self._open_issues(package))
-            return {'issues': [], 'suggestions': [], 'calls': [],
+                opened_now = self._open_issues(package)
+                passed = coverage_ok and release_at_limit(opened_now)
+                released_with_issues = (
+                    [{key: row.get(key) for key in
+                      ('severity', 'type', 'location', 'problem', 'fix')}
+                     for row in opened_now] if passed else [])
+                issues = [] if passed else [
+                    {key: row.get(key) for key in
+                     ('severity', 'type', 'location', 'problem', 'fix')}
+                    for row in opened_now]
+            return {'issues': issues, 'suggestions': [], 'calls': [],
                     'regression': regression, 'counted': False,
                     'matrix_ran': False, 'regression_only': True,
                     'regression_passed': passed,
-                    'released': passed,
+                    'released': passed, 'rounds_exhausted': True,
+                    'open_suggestions': opened_now if line == 'suggestion' else [],
+                    'released_with_issues': released_with_issues,
                     'suggestion_summary': self.suggestion_summary(package),
                     'reasons': [] if passed else (
-                        ['矩阵已达两次上限，仍有从未成功审核的分段'] if not coverage_ok
-                        else ['矩阵已达两次上限，仍有未关闭事项'])}
+                        ['审核额度已用尽，仍有从未成功审核的分段'] if not coverage_ok
+                        else ['审核额度已用尽，仍有 P0 未关闭，请转人工处理'])}
         messages = {index: build_call_messages(
             package, call, previous.get(call['call_id']), rule_changes,
             open_issues=opened if line == 'rule' else None,

@@ -4,6 +4,7 @@ import pytest
 from test_core import client  # noqa: F401
 from test_drama_v12 import _review_model, _rule, ok
 from backend.database import Entity
+from backend.drama.mcp_api import DramaMcp
 
 
 def failed(client, method, path, payload=None, params=None):
@@ -40,7 +41,8 @@ def test_suggestion_line_uses_only_suggestion_rules(client):
                    'review_stages': ['写剧本'], 'scope': ['通用'],
                    'body': '规则线正文。'})
     _rule(client, {'kind': 'rule', 'title': '建议规则', 'type': '其他规则',
-                   'line': 'suggestion', 'tasks': ['写剧本'], 'scope': ['通用'],
+                   'line': 'suggestion', 'timing': '创作前必读',
+                   'tasks': ['最后检查'], 'review_stages': ['写剧本'], 'scope': ['通用'],
                    'body': '建议线正文。'})
     script = script_document(client, project, episode)
     suggestion = ok(client, 'POST', '/stage-reviews/prepare', {
@@ -61,6 +63,41 @@ def test_suggestion_line_uses_only_suggestion_rules(client):
     assert error['error']['code'] == 'INVALID_ARGUMENT'
 
 
+def test_suggestion_result_exposes_items_without_extra_query(client):
+    """提交和审核结果都直接带建议条目，脚本不需要再查建议库。"""
+    project, episode = _review_model(client)
+    _rule(client, {'kind': 'rule', 'title': '建议规则', 'type': '其他规则',
+                   'line': 'suggestion', 'timing': '创作前必读',
+                   'tasks': ['最后检查'], 'review_stages': ['写剧本'], 'scope': ['通用'],
+                   'body': '从表演与调度给出可选方向。'})
+    script = script_document(client, project, episode)
+    with client.service.db.transaction() as db:
+        pending = client.app.state.suggestions.create(db, {
+            'project_id': project['id'], 'episode_id': episode['id'],
+            'stage': '写剧本', 'severity': 'P2',
+            'observation': '上一轮留下的可选方向'})
+    stage = client.app.state.stage_reviews
+    stage.reviewer = SuggestionReviewer([{
+        'observation': '转身前可以留半拍，让犹豫被看见',
+        'severity': 'P2', 'range_type': 'beat', 'range_start': 'B1',
+        'range_end': 'B2', 'range_label': '第一场 B1-B2',
+        'options': [{'name': '方案一', 'change': '增加一次呼吸'}],
+        'keep_boundary': '不改变台词', 'verification': '文本与成片都看停顿'}])
+    submitted = ok(client, 'POST', '/stage-reviews/submit', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'stage': '写剧本', 'document_id': script['id'], 'line': 'suggestion'})
+    assert submitted['status'] == 'queued', submitted
+    assert [item['code'] for item in submitted['open_suggestions']] == [pending['code']]
+    assert submitted['suggestion_summary']['total'] == 1
+    stage.run(submitted['id'])
+    detail = ok(client, 'GET', '/stage-reviews/%s' % submitted['id'])
+    assert [item['observation'] for item in detail['suggestions']] == [
+        '转身前可以留半拍，让犹豫被看见']
+    codes = [item['code'] for item in detail['open_suggestions']]
+    assert pending['code'] in codes and detail['suggestions'][0]['code'] in codes
+    assert detail['suggestion_summary']['total'] == 2
+
+
 class SuggestionReviewer:
     def __init__(self, items):
         self.items = items
@@ -72,7 +109,8 @@ class SuggestionReviewer:
 def test_suggestion_matrix_records_and_p0_blocks(client):
     project, episode = _review_model(client)
     _rule(client, {'kind': 'rule', 'title': '建议规则', 'type': '其他规则',
-                   'line': 'suggestion', 'tasks': ['写剧本'], 'scope': ['通用'],
+                   'line': 'suggestion', 'timing': '创作前必读',
+                   'tasks': ['最后检查'], 'review_stages': ['写剧本'], 'scope': ['通用'],
                    'body': '从表演与调度给出可选方向。'})
     script = script_document(client, project, episode)
     stage = client.app.state.stage_reviews
@@ -140,7 +178,8 @@ def test_used_skills_and_segment_skill_selection(client):
     project, episode = _review_model(client)
     make_skill(client, skill_id='skill-root', name='主技能', line='both')
     _rule(client, {'kind': 'rule', 'title': '建议规则', 'type': '其他规则',
-                   'line': 'suggestion', 'tasks': ['写剧本'], 'scope': ['通用'],
+                   'line': 'suggestion', 'timing': '创作前必读',
+                   'tasks': ['最后检查'], 'review_stages': ['写剧本'], 'scope': ['通用'],
                    'body': '【A段开始】\n检查A\n【A段结束】\n【B段开始】\n检查B\n【B段结束】',
                    'segments': [{'label': 'A', 'skill_ids': ['skill-root']}]})
     script = script_document(client, project, episode)
@@ -163,6 +202,108 @@ def test_used_skills_and_segment_skill_selection(client):
     plan = call_plan([rule], [used[0]], 'suggestion')
     assert [item['skill_id'] for item in plan[0]['skills']] == ['skill-root']
     assert plan[1]['skills'] == []
+
+
+def test_stage_review_only_includes_referenced_skills(client):
+    """没有被采用、没有读取记录、也没被分段配置的技能，不再默认装入审核。"""
+    project, episode = _review_model(client)
+    make_skill(client, skill_id='skill-used', name='采用技能', line='both')
+    make_skill(client, skill_id='skill-unused', name='未用技能', line='both')
+    _rule(client, {'kind': 'rule', 'title': '写剧本检查', 'type': '其他规则',
+                   'timing': '交付前检查', 'tasks': ['最后检查'],
+                   'review_stages': ['写剧本'], 'scope': ['通用'],
+                   'body': '核对正文。'})
+    script = script_document(client, project, episode)
+    with client.service.db.transaction() as db:
+        row = db.get(Entity, script['id'])
+        client.service.db.change(row, {**row.data, 'used_skills': [{
+            'skill_id': 'skill-used', 'revision': 1}]}, row.status)
+    package = ok(client, 'POST', '/stage-reviews/prepare', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'stage': '写剧本', 'document_id': script['id']})
+    ids = [item.get('skill_id') for item in package['required']
+           if item.get('kind') == 'skill']
+    assert ids == ['skill-used']
+
+
+def test_stage_review_includes_skill_read_via_mcp(client):
+    """创作任务通过 MCP 读过、但没有写进采用清单的技能，也要进入审核。"""
+    project, episode = _review_model(client)
+    make_skill(client, skill_id='skill-read', name='读取技能', line='both')
+    make_skill(client, skill_id='skill-unused', name='未用技能', line='both')
+    _rule(client, {'kind': 'rule', 'title': '写剧本检查', 'type': '其他规则',
+                   'timing': '交付前检查', 'tasks': ['最后检查'],
+                   'review_stages': ['写剧本'], 'scope': ['通用'],
+                   'body': '核对正文。'})
+    script = script_document(client, project, episode)
+    stage = client.app.state.stage_reviews
+    with client.service.db.transaction() as db:
+        task = client.service.db.add(db, 'drama_creation_task', {
+            'project_id': project['id'], 'episode_id': episode['id'],
+            'stage': '写剧本', 'status': 'active'}, 'active')
+        stage.sources.record_read(db, task.id, 'skill', 'skill-read', 1,
+                                  [{'start': 1, 'end': 10}], title='读取技能',
+                                  text='技能正文')
+    package = ok(client, 'POST', '/stage-reviews/prepare', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'stage': '写剧本', 'document_id': script['id'],
+        'creation_task_id': task.id})
+    ids = [item.get('skill_id') for item in package['required']
+           if item.get('kind') == 'skill']
+    assert ids == ['skill-read']
+
+
+def test_h3_skill_converts_to_required_rule(client):
+    """H3 提示词规范从技能改为写提示词必读规则，正文和附属文件不丢失。"""
+    from backend.drama import rules as drama_rules
+    project, episode = _review_model(client)
+    make_skill(client, skill_id='short-drama-h3-prompt', name='短剧H3提示词',
+               body='H3主体正文', stage_scope=['写提示词'],
+               files=[{'name': 'references/template.md', 'content': '模板正文'}])
+    with client.service.db.transaction() as db:
+        result = drama_rules.migrate_skill_documents(client.service.db, db)
+    assert result['converted_count'] == 1
+    with client.service.db.transaction() as db:
+        row = next(item for item in client.service.db.list(
+            db, 'drama_knowledge_item')
+            if item.data.get('skill_id') == 'short-drama-h3-prompt')
+        assert row.data['type'] == '其他规则'
+        assert row.data['timing'] == '创作前必读'
+        assert row.data['tasks'] == ['写提示词']
+        assert row.data['review_stages'] == ['写提示词']
+        assert 'H3主体正文' in row.data['body']
+        assert '模板正文' in row.data['body']
+        assert 'files' not in row.data
+        assert row.data['converted_from_skill']['files'][0]['content'] == '模板正文'
+        revision = row.data['revision']
+        assert drama_rules.migrate_skill_documents(client.service.db, db)[
+            'converted_count'] == 0
+        assert db.get(Entity, row.id).data['revision'] == revision
+        from backend.drama.review import review_references
+        refs = review_references(db, client.service.db, project['id'])
+        assert any(item.data.get('skill_id') == 'short-drama-h3-prompt'
+                   for item in refs)
+    script = script_document(client, project, episode)
+    with client.service.db.transaction() as db:
+        row = db.get(Entity, script['id'])
+        client.service.db.change(row, {**row.data, 'used_skills': [{
+            'skill_id': 'short-drama-h3-prompt', 'revision': revision}]}, row.status)
+    package = ok(client, 'POST', '/stage-reviews/prepare', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'stage': '写剧本', 'document_id': script['id']})
+    assert package['used_skills'][0]['converted_to_rule'] is True
+    used_rules = [item for item in package['required']
+                  if item.get('kind') == 'rule' and item.get('usage') == 'used']
+    assert used_rules and '模板正文' in used_rules[0]['content']
+
+
+def test_skill_list_issues_rules_token_without_skill(client):
+    """技能清单为空或不再包含写作技能时，仍能取得写前 rules_token。"""
+    from backend.drama.mcp_api import require_rules_token
+    catalog = skill_call(client, {'action': 'list'})
+    assert catalog['rules_token']
+    value = require_rules_token({'rules_token': catalog['rules_token']})
+    assert value['expires'] > 0
 
 
 def test_capacity_trim_keeps_used_skill(client):
@@ -251,10 +392,42 @@ def test_record_issues_handles_rule_entities(client):
     assert rows and detail['events'][0]['source_key'] == '写剧本检查#1'
 
 
+def test_invalid_used_skill_reference_blocks_prepare(client):
+    project, episode = _review_model(client)
+    make_skill(client, skill_id='skill-ok', name='可用技能', line='both')
+    script = script_document(client, project, episode)
+    with client.service.db.transaction() as db:
+        row = db.get(Entity, script['id'])
+        client.service.db.change(row, {**row.data, 'used_skills': [{
+            'skill_id': 'skill-missing', 'revision': 1}]}, row.status)
+    error = failed(client, 'POST', '/stage-reviews/prepare', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'stage': '写剧本', 'document_id': script['id']})
+    assert error['error']['code'] == 'INVALID_SKILL_REFERENCE'
+    assert 'skill-missing' in error['error']['message']
+
+
+def test_skill_defaults_reading_and_description(client):
+    make_skill(client, skill_id='skill-desc', name='描述技能',
+               body='# 描述技能\n\n这是从正文解析出的描述。\n\n## 正文\n更多内容。')
+    catalog = skill_call(client, {'action': 'list'})
+    item = next(skill for skill in catalog['skills']
+                if skill['skill_id'] == 'skill-desc')
+    assert item['description'] == '这是从正文解析出的描述。'
+    with client.service.db.transaction() as db:
+        row = next(row for row in client.service.db.list(
+            db, 'drama_knowledge_item')
+            if row.data.get('skill_id') == 'skill-desc')
+        assert row.data['timing'] == '按需参考'
+        assert row.data['read'] == 'summary'
+
+
 def test_two_round_limits_and_regression_gate(client):
-    from backend.drama.stage_review import (MATRIX_LIMIT, round_limits, work_key,
-                                            StageReviewService)
+    from backend.drama.stage_review import (MATRIX_LIMIT, matrix_limit, round_limits,
+                                            work_key, StageReviewService)
     assert MATRIX_LIMIT == 2
+    assert matrix_limit('写剧本') == 2
+    assert matrix_limit('写提示词') == 1
     assert round_limits(1)['P1'] == 0 and round_limits(2)['P1'] == 1
     assert work_key('p', 'e', '写剧本', 'd', 'rule') != work_key(
         'p', 'e', '写剧本', 'd', 'suggestion')
@@ -274,3 +447,171 @@ def test_two_round_limits_and_regression_gate(client):
     finally:
         stage._open_issues = original_open
         stage._run_regression = original_regression
+
+
+def test_prompt_stage_uses_one_matrix_then_releases(client):
+    """写提示词只跑一次矩阵：矩阵后跑一次回归，回归通过即放行。"""
+    stage = client.app.state.stage_reviews
+    original_open = stage._open_issues
+    original_regression = stage._run_regression
+    opened = [{'code': 'ISS-000001', 'severity': 'P2',
+               'problem': '一处可读性问题', 'location': '场一'}]
+    runs = []
+    opens = []
+    try:
+        def fake_open(package):
+            opens.append(1)
+            return list(opened) if len(opens) == 1 else []
+        stage._open_issues = fake_open
+        stage._run_regression = lambda *args, **kwargs: (
+            runs.append(1) or {'status': 'done', 'rulings': []})
+        result = stage._run_calls({'stage': '写提示词'}, [], [], {}, {},
+                                  matrix_count=1, line='rule')
+        assert len(runs) == 1
+        assert result['regression_only'] is True
+        assert result['released'] is True and result['matrix_ran'] is False
+        assert len(stage._open_issues({'stage': '写提示词'})) == 0
+        # 下一轮仍按未关闭事项做最终判定，不再进入第二次矩阵。
+        stage._open_issues = lambda package: []
+        result = stage._run_calls({'stage': '写提示词'}, [], [], {}, {},
+                                  matrix_count=1, line='rule')
+        assert result['regression_only'] is True and result['released'] is True
+    finally:
+        stage._open_issues = original_open
+        stage._run_regression = original_regression
+
+
+def test_rounds_exhausted_releases_and_tells_agent_to_stop(client):
+    """额度用尽后只阻断 P0：剩 P1/P2 直接放行，并明确告知不要再提交审核。"""
+    from backend.drama.stage_review import (release_at_limit, rounds_next_action,
+                                            rounds_state)
+    assert release_at_limit([{'severity': 'P1'}, {'severity': 'P2'}]) is True
+    assert release_at_limit([{'severity': 'P0'}]) is False
+    state = rounds_state({'stage': '转分镜', 'matrix_count': 2,
+                          'regression_used': 1, 'regression_limit': 1})
+    assert state['exhausted'] is True and state['matrix_limit'] == 2
+    assert rounds_state({'stage': '转分镜', 'matrix_count': 1,
+                         'regression_used': 0, 'regression_limit': 1})['exhausted'] is False
+    assert '不要再提交审核' in rounds_next_action(
+        {'stage': '转分镜', 'matrix_count': 2, 'regression_used': 1,
+         'regression_limit': 1, 'status': 'passed'})
+    stage = client.app.state.stage_reviews
+    original_open = stage._open_issues
+    try:
+        stage._open_issues = lambda package: [
+            {'code': 'ISS-000001', 'severity': 'P1', 'problem': '机位不在枚举区',
+             'location': 'S97'}]
+        result = stage._run_calls({'stage': '转分镜'}, [], [], {}, {},
+                                  matrix_count=2, line='rule', skip_regression=True)
+        assert result['rounds_exhausted'] is True
+        assert result['released'] is True and result['issues'] == []
+        assert len(result['released_with_issues']) == 1
+        # 只剩 P0 时仍然阻断，交人工处理。
+        stage._open_issues = lambda package: [
+            {'code': 'ISS-000002', 'severity': 'P0', 'problem': '信息权限错误',
+             'location': 'S10'}]
+        result = stage._run_calls({'stage': '转分镜'}, [], [], {}, {},
+                                  matrix_count=2, line='rule', skip_regression=True)
+        assert result['released'] is False and result['rounds_exhausted'] is True
+    finally:
+        stage._open_issues = original_open
+
+
+def test_exhausted_submission_reuses_finished_result(client):
+    """额度用尽后的再次提交直接返回结束结论，不再新增审核记录。"""
+    from backend.drama.stage_review import StageReviewService
+
+    class Row:
+        def __init__(self, **data):
+            self.data = data
+
+    finished = Row(status='passed', stage='转分镜', matrix_count=2,
+                   regression_used=1, regression_limit=1, rounds_exhausted=True)
+    running = Row(status='queued', stage='转分镜', matrix_count=1,
+                  regression_used=0, regression_limit=0)
+    assert StageReviewService._latest_exhausted([running, finished]) is finished
+    assert StageReviewService._latest_exhausted([running]) is None
+
+
+def test_regression_caps_per_matrix_round(client):
+    from backend.drama.stage_review import (FIRST_REGRESSION_LIMIT, MATRIX_LIMIT,
+                                            SECOND_REGRESSION_LIMIT)
+    assert (MATRIX_LIMIT, FIRST_REGRESSION_LIMIT, SECOND_REGRESSION_LIMIT) == (2, 1, 1)
+    stage = client.app.state.stage_reviews
+
+    class Row:
+        def __init__(self, **data):
+            self.data = data
+
+    first_rows = [Row(matrix_count=1, regression={'status': 'done'}) for _ in range(3)]
+    second_rows = [Row(matrix_count=2, regression={'status': 'done'}) for _ in range(4)]
+    assert stage._regression_usage(first_rows) == (3, 0)
+    assert stage._regression_usage(second_rows) == (0, 4)
+    assert stage._regression_usage(
+        first_rows + second_rows + [Row(matrix_count=2, regression_only=True)]) == (3, 4)
+    # 写提示词只跑一轮矩阵：矩阵后的那次回归按“最后一轮”计数。
+    prompt_rows = [Row(matrix_count=1, regression={'status': 'done'})]
+    assert stage._regression_usage(prompt_rows, 1) == (0, 1)
+
+
+def test_rule_and_suggestion_lines_use_independent_target_locks(client):
+    from backend.drama.stage_review import review_lock_key
+
+    document = {'document_id': 'doc-1', 'line': 'rule'}
+    suggestion = {'document_id': 'doc-1', 'line': 'suggestion'}
+    # 同一份文档的两条线互不等待；规则线保持原锁键，继续与提示词最后检查互斥。
+    assert review_lock_key(document) == 'document:doc-1'
+    assert review_lock_key(suggestion) == 'document:doc-1:suggestion'
+    assert review_lock_key(document) != review_lock_key(suggestion)
+    assert review_lock_key({'document_id': 'doc-1'}) == 'document:doc-1'
+    assert review_lock_key({'prompt_id': 'p-1', 'line': 'suggestion'}) == 'prompt:p-1:suggestion'
+
+
+class FakeStageReviews:
+    def __init__(self):
+        self.submitted = []
+
+    def submit(self, db, payload):
+        self.submitted.append(dict(payload))
+        return {'id': 'review-%d' % len(self.submitted), 'status': 'queued'}
+
+    def enqueue(self, review_id):
+        pass
+
+    def wait_result(self, review_id, seconds):
+        return None
+
+
+def test_auto_review_submits_rule_and_suggestion(client):
+    project = ok(client, 'POST', '/projects', {'name': '自动双线审核剧'})
+    episode = ok(client, 'POST', '/projects/%s/episodes' % project['id'], {'no': 1})
+    doc = ok(client, 'POST', '/documents', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'type': 'script', 'title': '第1集', 'draft': '第一场。'})
+    fake = FakeStageReviews()
+    mcp = DramaMcp(client.service, stage_reviews=fake)
+    result = mcp.auto_stage_review(
+        {'action': 'create_document', 'review': True, 'wait': False},
+        {'resource': 'document', 'id': doc['id'], 'draft': '第一场。',
+         'chars': 4, 'lines': 1})
+    assert [item.get('line', 'rule') for item in fake.submitted] == [
+        'rule', 'suggestion']
+    assert result['stage_review']['line'] == 'rule'
+    assert result['stage_review_suggestion']['line'] == 'suggestion'
+
+
+def test_auto_review_skipped_without_explicit_flag(client):
+    """整篇保存省略 review 时只保存，不默认提交审核。"""
+    project = ok(client, 'POST', '/projects', {'name': '默认不审核剧'})
+    episode = ok(client, 'POST', '/projects/%s/episodes' % project['id'], {'no': 1})
+    doc = ok(client, 'POST', '/documents', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'type': 'script', 'title': '第1集', 'draft': '第一场。'})
+    fake = FakeStageReviews()
+    mcp = DramaMcp(client.service, stage_reviews=fake)
+    result = mcp.auto_stage_review(
+        {'action': 'upload_document', 'wait': True},
+        {'resource': 'document', 'id': doc['id'], 'draft': '第一场。',
+         'chars': 4, 'lines': 1})
+    assert fake.submitted == []
+    assert result['stage_review']['skipped'] is True

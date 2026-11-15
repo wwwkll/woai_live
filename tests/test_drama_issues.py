@@ -158,6 +158,25 @@ def test_mcp_issue_actions(client):
         'finding', 'manual', 'manual']
 
 
+def test_mcp_issue_batch_submit(client):
+    first = create(client, stage='写剧本', type='文本与可读性', severity='P2',
+                   problem='动作行出现乱码')
+    second = create(client, stage='写剧本', type='文本与可读性', severity='P2',
+                    problem='标题行残字')
+    closed = create(client, stage='写剧本', type='文本与可读性', severity='P2',
+                    problem='已处理的问题')
+    with client.service.db.transaction() as db:
+        client.app.state.issues.ruling(db, closed['id'], 'fixed', '已核对', 2)
+    data = mcp(client, {'action': 'issue_batch_submit', 'issue_items': [
+        {'issue_id': first['code'], 'note': '已改'},
+        {'id': second['code']},
+        {'issue_id': closed['code']}]})
+    assert data['ok']
+    batch = data['data']
+    assert (batch['updated'], batch['skipped'], batch['failed']) == (2, 1, 0)
+    assert batch['items'][2]['result'] == 'skipped'
+
+
 def test_mcp_missing_merge_target_rejected(client):
     data = mcp(client, {'action': 'issue_merge_request', 'issue_id': 'ISS-999999',
                         'into': 'ISS-999998'})

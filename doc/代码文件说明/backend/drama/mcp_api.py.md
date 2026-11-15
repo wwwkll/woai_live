@@ -8,12 +8,12 @@
 
 短剧 MCP 的业务实现，向本机 MCP 桥提供四个工具：
 
-- `skill`：从规则库读取当前项目题材分类适用的 `type=skill` 知识条目，返回技能主体和子文件，签发 40 分钟 `rules_token`，有效期内可重复使用；分类技能必须携带 `project_id`；
+- `skill`：从规则库读取当前项目题材分类适用的 `type=skill` 知识条目，返回技能主体和子文件；清单与详情都签发 90 分钟 `rules_token`，有效期内可重复使用，技能清单为空时也能取得写前凭证；分类技能必须携带 `project_id`；
 - `query_drama`：查询项目、集、文档、分镜、提示词、素材需求、角色、素材、知识条目和工作流档案；
-- `write_drama`：新建、修改、行级编辑、选中提示词、素材需求回填、知识绑定、工作流档案、运行模式和整篇 `.md` 上传；
+- `write_drama`：新建、保存、选中提示词、素材需求回填、知识绑定、工作流档案、运行模式和整篇 `.md`/`.txt` 上传；
 - `suggestion`：审核建议线的查询、响应与确认，与缺陷问题库分开。
 
-除 `upload_document` 只读本机 `.md` 外，不接收文件、不写文件、不执行脚本，不修改直播 MCP 的工具面。
+除 `upload_document` 只读本机 `.md` 或 `.txt` 外，不接收文件、不写文件、不执行脚本，不修改直播 MCP 的工具面。
 
 依据：[v1.1 MCP 接口规划](../../../版本/v1.1/技术方案/MCP接口规划.md)。
 
@@ -57,9 +57,9 @@ MCP 不能关闭问题、不能裁决合并；裁决入口只在后台 REST `/ap
 
 接入 [suggestions.py](suggestions.py.md) 的建议库，新增独立工具 `suggestion`（不由 `query_drama`/`write_drama` 承载，与“提交方式分开”一致）：`query` 按项目、集、阶段、状态、等级、目标对象与轮次过滤，返回按阶段和状态分组的建议、总数与放行统计；`respond` 由修改方采纳（adopt）或不采纳（reject，必须写理由）；`confirm` 由回归审核确认（confirmed）或退回修改（rejected）。建议库实例由 [main.py](../main.py.md) 注入，未启用时返回 `NOT_IMPLEMENTED`。建议与问题分开统计，`issues_query` 不会返回建议；P0 未确认时统计标记放行受阻。建议线提示词、建议回归与两轮矩阵已接入阶段审核；confirm 的调用方身份仍未做凭据校验，只记录 operator。
 
-`skill` 工具增加 `list`、`detail`、`upload`、`versions` 四个动作（不传 action 时保持旧行为）：清单支持阶段、题材分类、关键词与状态过滤，默认只返回 enabled，并返回 `roots`/`children` 父子摘要；详情返回父级、子技能、关键词、适用阶段、审核线、状态、条目历史版本与组合快照；`upload` 新建或更新技能，支持 `parent_skill_id`、`keywords`、`stage_scope`、`line`、`skill_status`，主或子任意编辑触发组合迭代；`versions` 返回条目修订与组合快照。技能编号不允许通过上传改名。
+`skill` 工具增加 `list`、`detail`、`upload`、`versions` 四个动作（不传 action 时保持旧行为）：清单支持阶段、题材分类、关键词与状态过滤，默认只返回 enabled，并返回 `roots`/`children` 父子摘要；列表同时返回从正文解析的 `description`（优先 front matter，其次第一段），详情返回父级、子技能、关键词、适用阶段、审核线、状态、条目历史版本与组合快照；`upload` 新建或更新技能，支持 `parent_skill_id`、`keywords`、`stage_scope`、`line`、`skill_status`，主或子任意编辑触发组合迭代；`versions` 返回条目修订与组合快照。技能编号不允许通过上传改名。Skill 保存时读取时机和方式固定为按需参考 + 摘要，不接受界面覆盖。
 
-`write_drama` 的文档/提示词保存动作新增 `used_skills`：每项 `skill_id`、`group_iteration`、`revision`、`range`、`purpose`，保存后写入文档或提示词，供审核装配按采用清单取版本；旧客户端不传按未使用处理。`submit_stage_review` 支持 `line=rule|suggestion`，建议线不含写提示词，审核摘要返回 `suggestion_summary`、`matrix_ran`、`regression_only`、`released` 与两轮矩阵计数。矩阵最多两次，回归不通过不进入第二次矩阵，达上限后只跑回归。
+`write_drama` 的文档/提示词保存动作新增 `used_skills`：每项 `skill_id`、`group_iteration`、`revision`、`range`、`purpose`，保存后写入文档或提示词，供审核装配按采用清单取版本；旧客户端不传按未使用处理。2026-11-14 起保存时即校验 Skill 编号、启用状态、适用阶段和修订号，不合法返回 `INVALID_SKILL_REFERENCE`，不再静默丢弃或继续写入。`submit_stage_review` 支持 `line=rule|suggestion`，建议线不含写提示词，审核摘要返回 `suggestion_summary`、`matrix_ran`、`regression_only`、`released` 与两轮矩阵计数。矩阵最多两次，回归不通过不进入第二次矩阵，达上限后只跑回归。
 
 ## v1.3 生图增量（2026-11-08）
 
@@ -80,7 +80,7 @@ MCP 不能关闭问题、不能裁决合并；裁决入口只在后台 REST `/ap
 
 素材列表默认过滤生成视频和没有一级分类的素材，可按 `filters.type`、`filters.cat1`、`filters.owner` 分类读取；素材详情额外返回 `file_url`、`preview_url` 和 `media`（大小、图片宽高或音频时长/采样率/声道），角色详情返回 `ref_assets`。知识条目的适用范围按题材分类返回分类名和适用标签（通用/分类/待迁移确认），不再把项目名称当作规则范围；带 `project_id` 查询规则时只返回该项目分类可用的规则，分类规则详情缺少项目返回 `PROJECT_REQUIRED`，不适用返回 `RULE_NOT_APPLICABLE`。知识条目详情按条目的读取方式返回正文：强制全文返回整篇；摘要只返回前 300 字并标记 `body_truncated`/`body_length`；按章节读取先返回章节目录，调用方再用 `chapter` 读取指定章节。`knowledge_revision` 可列出版本摘要或读取指定历史版本，同样校验项目分类；写入动作 `restore_knowledge_revision` 需要规则凭证。
 
-读取普通规则详情时额外返回 `rule_token`，只对当前条目和当前修订号有效，有效期 40 分钟，有效期内可重复使用；读取技能、参考资料或只做行级搜索不发写前凭证。
+读取普通规则详情时额外返回 `rule_token`，只对当前条目和当前修订号有效，有效期 90 分钟，有效期内可重复使用；读取技能、参考资料或只做行级搜索不发写前凭证。
 
 `grep` 按行搜索正文，返回命中行号和原文；支持 `keywords`/`q`、`mode=all|any`、`regex`、`case_sensitive`、`context_lines`、`limit`/`offset`，并可用 `resources`、`project_id`、`episode_id`、`segment_id`、`prompt_id`、`status`、`type`、`kind`、`archived`、`owner`、`cat1`、`cat2`、`tasks`、`title_contains` 混用筛选。默认资源包括项目、集、文档、分镜、提示词、角色、素材和知识条目；可显式加入 `document_revision` 和 `reference_episode`，后者返回字幕时间轴命中行。未显式指定 `status=deleted` 时跳过已删除的分镜段、提示词和知识条目。
 
@@ -107,7 +107,7 @@ MCP 不能关闭问题、不能裁决合并；裁决入口只在后台 REST `/ap
 ## 处理流程与依赖
 
 - `DramaMcp` 包装 `DramaService`；普通读写走 `service.db.transaction()`，生成、导出、参考抓取和工作流编译走 `managed` 独立事务。
-- `skill` 从规则库筛选 `type=skill` 的未删除知识条目，按项目题材分类过滤后按 `skill_id` 返回主体和子文件；主体取条目正文，子文件取条目里的 `files`，拼接内容摘要写入规则凭证。分类技能不带项目返回 `PROJECT_REQUIRED`，不适用返回 `RULE_NOT_APPLICABLE`；技能凭证记录项目编号和分类，不能跨项目复用。新建和修改技能条目时可通过 `files` 一并维护附属文件，保存前由服务层校验；技能读取不依赖后端文件目录。
+- `skill` 从规则库筛选 `type=skill` 的未删除知识条目，按项目题材分类过滤后按 `skill_id` 返回主体和子文件；主体取条目正文，子文件取条目里的 `files`，拼接内容摘要写入规则凭证。清单和详情都签发 `rules_token`，清单凭证覆盖本次返回的技能集合；技能清单为空时仍签发写前凭证，避免 H3 转为必读规则后没有技能可读而阻塞写提示词。分类技能不带项目返回 `PROJECT_REQUIRED`，不适用返回 `RULE_NOT_APPLICABLE`；技能凭证记录项目编号和分类，不能跨项目复用。新建和修改技能条目时可通过 `files` 一并维护附属文件，保存前由服务层校验；技能读取不依赖后端文件目录。
 - 写文档、分镜稿、提示词、提示词槽位和版本、知识正文前必须携带有效 `rules_token`；缺失返回 `RULES_NOT_READ`，过期返回 `RULES_TOKEN_EXPIRED`。删除提示词、删除分镜段不受凭证门控。
 - 读取普通规则详情时签发该规则当前修订号的 `rule_token`；写剧本、转分镜或写提示词时，先按动作解析所属项目和任务，再校验该任务全部“创作前必读”规则的凭证，缺一条即拒绝并返回标题，同时附带缺失规则清单、获取方式和顶层放置提示。规则修订号变化后旧凭证自动失效。
 - 删除分镜段、提示词和生成视频支持批量：`delete_segments` 读 `segment_ids`，`delete_prompts` 读 `prompt_ids`，`delete_prompt_videos` 同时支持单条 `prompt_id` 和数组 `prompt_ids`。一次最多 100 个编号，重复编号去重，`force` 整批生效；逐条执行，单条失败不影响其他项，返回成功、跳过（如提示词没有生成视频）和失败清单。批量删除不校验规则凭证；本轮批量能力只新增在删除上，已有批量新建保留，单条修改仍逐条处理。
@@ -115,20 +115,21 @@ MCP 不能关闭问题、不能裁决合并；裁决入口只在后台 REST `/ap
 - 保存文档版本后读取“交付前检查”规则，用 `drama_delivery_check` 实体按文档记录内容密钥、提醒次数和 30 分钟窗口；新内容首次返回检查全文，同内容只提示，满 3 次后抑制。
 - 查询列表只返回摘要；详情返回当前正文、版本数量、引用和规则凭证。知识条目的历史版本正文不随普通详情返回，统一走 `knowledge_revision` 资源读取，避免长规则的历史内容撑大上下文。已删除的分镜段和提示词不返回。
 - `upload_document` 先读文件和校验版本，再替换正文并生成历史版本；文件、格式或版本校验失败时不写库。历史版本保存正文快照，不保存文件路径，原文件后续改动或删除不影响已保存内容。
+- 四个阶段（剧本、导演设计、分镜稿、提示词）的正文只接受整篇上传覆盖。`create_document` 与 `create_prompt`/`create_prompts` 只登记空壳，带正文分别返回 `UPLOAD_REQUIRED`；`edit_document`（限这三类文档）、`sync_storyboard`、`restore_document_revision`、`edit_prompt`、`restore_prompt_revision` 返回 `ACTION_DISABLED` 并提示改用上传。非四阶段文档（如设定、交接）仍可局部编辑；知识条目行级编辑不受影响。
 - `edit_reference_summary` 和 `edit_reference_episode` 复用参考库的编辑函数，统一追加历史版本并同步字幕时间轴。
 - 参考来源按参考文档的来源字段聚合；总结文档按是否有来源引用或总结类型区分；剪辑映射返回平台时间线的采用状态，不包含外部软件状态。
 - 写入失败统一转成 `DramaError` 错误码，不返回堆栈或路径；错误对象按情况带上字段、原因和允许值。
 
 ## 约束、异常与日志
 
-- 技能凭证和规则凭证只存在进程内，重启后失效；有效期均为 40 分钟，有效期内可重复使用。规则凭证按条目和修订号校验，规则更新后必须重新读取。
+- 技能凭证和规则凭证只存在进程内，重启后失效；有效期均为 90 分钟，有效期内可重复使用。规则凭证按条目和修订号校验，规则更新后必须重新读取。
 - 不缓存查询结果。
-- 除 `upload_document` 只读本机 `.md` 外，不接收文件上传；图片、音频和视频仍由页面或本机导入。上传不写文件、不复制、不遍历目录，路径只支持单个 `.md`。
+- 除 `upload_document` 只读本机 `.md` 或 `.txt` 外，不接收文件上传；图片、音频和视频仍由页面或本机导入。上传不写文件、不复制、不遍历目录，路径只支持单个 `.md` 或 `.txt`。
 - 审计和幂等键尚未接入，留待后续阶段。
 
 ## 验证与限制
 
-`tests/test_drama_mcp.py` 覆盖规则库技能清单与详情、MCP 新建和编辑 skill 条目、重复技能编号拒绝、规则凭证、任务必读规则逐条凭证与缺项拒绝、规则修订后旧凭证失效、交付前检查首次全文/同内容提示/三次上限、写操作只回成功摘要、项目/集/文档创建、无凭证拒绝、行级编辑、保存历史版本、提示词槽位与版本、提示词和分镜段删除、删除免规则凭证、批量删除分镜段/提示词/生成视频及部分失败与跳过、知识条目版本与删除、知识读取方式分流、素材目录过滤、参考来源/总结/队列/剪辑查询、工具描述与处理分支一致性、素材需求绑定与应用、列表查询和搜索，以及整篇 `.md` 上传：文档/提示词/规则/参考总结/字幕替换与历史版本、CRLF 归一、GB18030 自动转码、非 `.md`、空文件、超限和版本冲突拒绝、`dry_run` 不落库；`tests/test_drama_runtime.py` 覆盖队列查询、提交生成和取消；`tests/test_drama_api_full.py` 覆盖全部 MCP 路由、工作流档案写读、运行模式、批量生成动作和参考文档项目隔离；`tests/test_mcp_grep.py` 覆盖短剧文档和提示词按行搜索、类型/项目/资源筛选和 all/any 多关键词。
+`tests/test_drama_mcp.py` 覆盖规则库技能清单与详情、MCP 新建和编辑 skill 条目、重复技能编号拒绝、规则凭证、任务必读规则逐条凭证与缺项拒绝、规则修订后旧凭证失效、交付前检查首次全文/同内容提示/三次上限、写操作只回成功摘要、项目/集/文档创建、无凭证拒绝、建壳后整篇上传正文、保存历史版本、提示词槽位与版本、提示词和分镜段删除、删除免规则凭证、批量删除分镜段/提示词/生成视频及部分失败与跳过、知识条目版本与删除、知识读取方式分流、素材目录过滤、参考来源/总结/队列/剪辑查询、工具描述与处理分支一致性、素材需求绑定与应用、列表查询和搜索，以及整篇 `.md`/`.txt` 上传：文档/提示词/规则/参考总结/字幕替换与历史版本、CRLF 归一、GB18030 自动转码、其他后缀、空文件、超限和版本冲突拒绝、`dry_run` 不落库、停用动作返回 `ACTION_DISABLED`；`tests/test_drama_runtime.py` 覆盖队列查询、提交生成和取消；`tests/test_drama_api_full.py` 覆盖全部 MCP 路由、工作流档案写读、运行模式、批量生成动作和参考文档项目隔离；`tests/test_mcp_grep.py` 覆盖短剧文档和提示词按行搜索、类型/项目/资源筛选和 all/any 多关键词。
 
 尚未实现：真实二采、片段替换和外部剪辑工程写入；幂等与审计尚未接入。
 
@@ -168,4 +169,34 @@ MCP 不能关闭问题、不能裁决合并；裁决入口只在后台 REST `/ap
 
 - `/query`、`/write` 和独立事务动作的内部异常不再静默：服务端把异常与完整堆栈写入本地日志（logger `woai_live.drama_mcp`），返回给调用方仍是脱敏的 `INTERNAL_ERROR`，不返回堆栈或路径。此前只返回通用内部错误，无法定位审核提交故障。
 - 知识条目列表补齐过滤：`kind`、`type`、`status`、`title_contains` 以及 `keywords`/`q`（可配 `mode`、`regex`、`case_sensitive`，匹配标题与正文）均生效，不再恒返回全量；`filters` 对象内的同名字段同样可用。
-- 四阶段内容的写入自动触发真实阶段审核：新建带正文、保存版本、同步分镜稿、整篇上传文档或提示词默认提交对应阶段（写剧本、导演设计、转分镜、写提示词）；逐行编辑默认不提交，但传 `review=true` 可以强制提交，传 `review=false` 表示本次只保存。提交后按 `wait`/`wait_seconds` 决定是否挂起等待结论，默认等待（上限 1800 秒），完成后把 `stage_review`（编号、状态、问题项、原因、是否复用、是否等待超时）附加在写入结果里。审核未配置、缺少上游或已有审核进行中时只在 `stage_review.error` 中说明，不回滚已保存的正文。
+- 四阶段内容的写入不再默认触发阶段审核：新建带正文、保存版本、同步分镜稿、整篇上传文档或提示词省略 `review` 时只保存，返回 `stage_review.skipped` 说明；传 `review=true` 才提交对应阶段（写剧本、导演设计、转分镜、写提示词），也可改用 `submit_stage_review` 显式提交。提交后按 `wait`/`wait_seconds` 决定是否挂起等待结论，完成后把 `stage_review`（编号、状态、问题项、原因、是否复用、是否等待超时）附加在写入结果里。审核未配置、缺少上游或已有审核进行中时只在 `stage_review.error` 中说明，不回滚已保存的正文。
+
+
+## 2026-11-14 增量（自动审核同时唤起两线）
+
+- 新建带正文、保存版本、同步分镜稿、整篇上传文档或提示词时默认只保存；显式传 `review=true` 提交时，写剧本、导演设计、转分镜同时提交规则线与建议线，写提示词只提交规则线。
+- 两条线先入队再等待结论，保持并发；写入结果分别返回 `stage_review`（规则线）和 `stage_review_suggestion`（建议线），单线失败只在对应字段报错，不回滚已保存正文。
+- 页面阶段审核弹窗增加审核线预览，提交时对三个阶段同时提交两线，对写提示词只提交规则线。
+
+## 2026-11-14 增量（默认及时返回与四阶段正文只收上传）
+
+- 阶段审核、自动审核、单独提示词审核和提交生成在调用方未传 `wait` 时改为只入队并立即返回 `queued`/`reviewing` 与审核编号；显式传 `wait=true` 才挂起等待结论。批量接口原本默认 `wait=false`，保持一致。
+- 四个阶段正文入口收敛为 `upload_document`：支持 `.md` 和 `.txt`，仍要求版本号和修订号防覆盖；新建只建空壳，带正文返回 `UPLOAD_REQUIRED`。`edit_document`（限三类阶段文档）、`sync_storyboard`、`restore_document_revision`、`edit_prompt`、`restore_prompt_revision` 停用，返回 `ACTION_DISABLED`。规则凭证门控随之落在上传、保存版本、建壳和槽位等仍可用的动作上。
+- `tests/test_drama_mcp.py` 已同步改为“建壳 + 上传正文”的写法，并断言停用动作返回 `ACTION_DISABLED`、`.txt` 可上传。
+
+## 2026-11-14 增量（全文查找支持原文）
+
+- `grep` 的资源清单新增 `source_document`，默认不扫描，只有调用方显式指定时才查原文，避免现有检索变慢。
+- 新增参数：`source_ids`（也可用 `document_ids`/`source_document_ids`，支持单个编号或数组）、`line_start`/`line_end`（1 基闭区间，必须成对）、`episode`（也接受 `episode_no`）、`title_contains`。关键词、任一/全部模式、上限与分页沿用原有规则。
+- 原文命中并入统一 `hits`，带文件编号、标题、版本、覆盖集范围与章节；顶层新增 `source_search` 汇总：命中总数、未登记集范围的文件数、指定但未找到的文件、是否截断、空结果原因。
+- 空结果原因区分“项目无原文、文件不存在、未登记集范围、扫描后无命中”，不再返回无法解释的空列表。跨项目隔离由项目编号强制保证。
+- `tests/test_mcp_grep.py` 新增 `test_drama_grep_source_documents_lines_episodes_and_empty_reasons` 覆盖上述路径。
+
+## 2026-11-15 增量（建议可见性与批量响应）
+
+对应[审核建议可见性与批量响应需求](../../../后续规划/审核建议可见性与批量响应/审核建议可见性与批量响应需求.md)：
+
+- 自动阶段审核返回的规则线与建议线摘要都带 `suggestions`、`open_suggestions`、`suggestion_summary`。建议线在排队返回时即可看到未确认建议清单，完成后还能看到本轮新建议的完整正文与位置；脚本不需要再调一次建议查询才知道要响应什么。规则线对应字段为空列表或空对象。
+- `suggestion` 工具新增 `batch_respond` 动作：`responses` 数组每项传 `code`、`decision`、`note`（可带 `change_note`），一次最多 100 条，编号不得重复；逐条返回 `updated`、`skipped`、`failed` 和原因，拒绝仍必须写理由，已进入终态的建议跳过，单条失败不影响其他条目。单条 `respond` 行为不变。
+- `write_drama` 新增 `issue_batch_submit` 动作：`issue_items` 数组每项传 `issue_id`（或 `id`）和可选 `note`，一次最多 100 条，编号不得重复；逐条返回结果，已关闭或已合并的问题跳过，单条失败不影响其他条目。语义仍是声明已修改，关闭由回归确认裁决。单条 `issue_submit` 行为不变。
+- 验证：`tests/test_drama_dual_line.py` 覆盖排队与完成结果的建议条目；`tests/test_drama_suggestions.py` 覆盖批量响应；`tests/test_drama_issues.py` 覆盖批量声明修改。

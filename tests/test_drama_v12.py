@@ -211,26 +211,18 @@ def test_stage_review_package_quota_and_reuse(client):
         'project_id': project['id'], 'episode_id': episode['id'],
         'stage': '写剧本', 'document_id': script['id']})
     app.state.stage_reviews.run(third['id'])
-    assert ok(client, 'GET', '/stage-reviews/%s' % third['id'])['status'] == 'failed'
+    # 额度用尽后只剩 P1 不再阻断：直接放行，并明确提示不要再提交审核。
+    detail = ok(client, 'GET', '/stage-reviews/%s' % third['id'])
+    assert detail['status'] == 'passed'
+    assert detail['rounds_exhausted'] is True and detail['can_submit_review'] is False
+    assert '额度已用尽' in detail['reason'] and '不要再提交审核' in detail['next_action']
 
-    script_now = ok(client, 'GET', '/documents/%s' % script['id'])
-    ok(client, 'PUT', '/documents/%s' % script['id'], {
-        'revision': script_now['revision'], 'content': '第一场第四次修改。人物转身离开。'})
-    # 两轮矩阵后仍有未解决问题时保持失败并保留问题，不再自动放行。
-    app.state.stage_reviews.reviewer = Reviewer([
-        {'segment': '第一场', 'location': '动作', 'severity': 'P1',
-         'type': '动作与道具连续性',
-         'problem': '动作链断裂', 'fix': '补交接'},
-        {'segment': '第一场', 'location': '台词', 'severity': 'P1',
-         'type': '台词与声音',
-         'problem': '台词与正文不符', 'fix': '逐字对齐'}])
-    fourth = ok(client, 'POST', '/stage-reviews/submit', {
+    # 额度用尽后再次提交只返回结束结论，不再新增审核、不再调用模型。
+    finished = ok(client, 'POST', '/stage-reviews/submit', {
         'project_id': project['id'], 'episode_id': episode['id'],
         'stage': '写剧本', 'document_id': script['id']})
-    app.state.stage_reviews.run(fourth['id'])
-    detail = ok(client, 'GET', '/stage-reviews/%s' % fourth['id'])
-    assert detail['status'] == 'failed'
-    assert detail['issues']
+    assert finished['status'] == 'passed' and finished['already_finished'] is True
+    assert finished['id'] == third['id']
 
 
 def test_stage_review_api_failure_does_not_consume_attempt(client):
@@ -399,7 +391,7 @@ def test_stage_review_only_includes_stage_rules(client):
     assert '提示词规则' not in titles and '审核必读' not in titles
 
 
-def test_stage_review_package_includes_source_for_every_stage(client):
+def test_stage_review_package_limits_upstream_by_stage(client):
     project, episode = _review_model(client)
     source = ok(client, 'POST', '/projects/%s/source-documents' % project['id'],
                 {'title': '原文', 'body': BODY})
@@ -419,17 +411,24 @@ def test_stage_review_package_includes_source_for_every_stage(client):
         'duration': 5, 'intro': '开场', 'storyboard': '中景'})
     prompt = ok(client, 'POST', '/segments/%s/prompts' % segment['id'], {
         'pid': 'A', 'intro': '开场', 'prompt': '人物站在门口'})
-    cases = [('导演设计', {'document_id': director['id']}),
-             ('转分镜', {'document_id': storyboard['id']}),
-             ('写提示词', {'prompt_id': prompt['id']})]
-    for stage, extra in cases:
+    # 原文只进写剧本审核；导演设计带剧本；转分镜带剧本和导演设计；写提示词只带分镜稿。
+    cases = [('写剧本', {'document_id': script['id']}, set(), True),
+             ('导演设计', {'document_id': director['id']}, {'第01集剧本'}, False),
+             ('转分镜', {'document_id': storyboard['id']},
+              {'第01集剧本', '导演设计'}, False),
+             ('写提示词', {'prompt_id': prompt['id']}, {'分镜稿'}, False)]
+    for stage, extra, expected_titles, has_source in cases:
         package = ok(client, 'POST', '/stage-reviews/prepare', {
             'project_id': project['id'], 'episode_id': episode['id'],
             'stage': stage, **extra})
         sources = [item for item in package['upstream'] if item['kind'] == 'source']
-        assert sources, stage
-        assert sources[0]['purpose'] == 'main'
-        assert '第001行' in sources[0]['content']
+        titles = {item.get('title') for item in package['upstream']
+                  if item['kind'] == 'document'}
+        assert titles == expected_titles, (stage, titles)
+        assert bool(sources) is has_source, stage
+        if has_source:
+            assert sources[0]['purpose'] == 'main'
+            assert '第001行' in sources[0]['content']
 
 
 def test_stage_review_three_p2_fails(client):
