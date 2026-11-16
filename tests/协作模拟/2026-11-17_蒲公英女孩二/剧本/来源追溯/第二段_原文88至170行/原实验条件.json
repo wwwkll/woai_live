@@ -1,0 +1,27 @@
+{
+  "date": "2026-11-16",
+  "project_id": "a16060d0ac1f49c4a086d05a38f15240",
+  "episode_id": "b6e9874ac5424359a22596a14c687fbe",
+  "source": {
+    "document_id": "87635366eb484492805d50e71f5bb731",
+    "title": "001",
+    "revision": 1,
+    "total_lines": 237,
+    "requested_start": 88,
+    "requested_end": 170,
+    "start": 88,
+    "end": 170,
+    "lines": 83,
+    "truncated": false,
+    "at_end": false,
+    "next_start": 171,
+    "sha256": "74005433b577ba24f1ac18390bcf3291ede760b7b94c245d58c27f051fdbc95c"
+  },
+  "baseline": {
+    "id": "74686f803705454bb3292eb66aa0e85c",
+    "revision": 1,
+    "version": 1
+  },
+  "model_requested": "gpt-6-luna",
+  "scope": "独立第二段；不提供旧稿或历史问题；不返修实验产物"
+}

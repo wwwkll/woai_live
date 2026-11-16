@@ -1,0 +1,29 @@
+{
+  "date": "2026-11-16",
+  "project_id": "a16060d0ac1f49c4a086d05a38f15240",
+  "project_name": "蒲公英女孩二",
+  "episode_id": "b6e9874ac5424359a22596a14c687fbe",
+  "source": {
+    "document_id": "87635366eb484492805d50e71f5bb731",
+    "title": "001",
+    "revision": 1,
+    "start": 1,
+    "end": 87,
+    "total_lines": 237,
+    "sha256_from_platform": "b94339cb80361d340a60f335faeeb0c8a9973326d1e8ebfaeb7d108a8bc4d397"
+  },
+  "baseline": {
+    "document_id": "74686f803705454bb3292eb66aa0e85c",
+    "revision": 1,
+    "version": 1,
+    "comparison_range": "场一全文"
+  },
+  "model_requested": "gpt-6-luna",
+  "trial": "单次独立生成；不提供旧剧本、聊天讨论或预先缺陷清单；不返修实验稿",
+  "notes": [
+    "现行剧本正文自引的原文ID与本次系统实际原文ID不同，保留原样；比较以本次读取的实际文本为准。",
+    "使用原文1—87行，覆盖初见至第一日道别；1—5行为标题及作者译者信息。",
+    "不将全篇约880秒时长强加到这一摘录，不提供不存在的已确认人物卡或声音成果。",
+    "本地对照实验，不创建平台创作任务，不提交平台审核，不生成视频。"
+  ]
+}

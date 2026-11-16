@@ -1,0 +1,33 @@
+{
+  "checks": {
+    "creative_rules": 52,
+    "core_review_items": 52,
+    "creative_without_review": [],
+    "review_without_creative": [],
+    "input_files_unchanged": true,
+    "live_creative_unchanged": true,
+    "live_review_matches_frozen": true,
+    "package_snapshot_files": 28,
+    "all_package_snapshot_hashes_match": true,
+    "first_script_preserved": true,
+    "second_script_preserved": true,
+    "links_checked": 88,
+    "broken_links": [],
+    "no_director_run": true
+  },
+  "sha256": {
+    "Luna审核乙_补读后报告.md": "8b5d9a923d03e6d651f24d87b0f20b1ba75c5e8f8247fe17ce4b36663cafdbdf",
+    "Luna审核乙_首次报告.md": "511c417fc5057bc725cb19b91e93ef784a040cd05db4b2823c2a8354a81fc671",
+    "Luna审核甲_首次报告.md": "c641eb953ce1ddb2d36b2592b0d09fb721879633c0097e2e9edd722bf907272e",
+    "创作提示词.md": "9c63b6478b25057352fdc63a71ad8d57c9cfd61e50ff5ac6cbaebb1430119f7f",
+    "原创作任务.md": "03e588f314b3e645d01b5ce1d742fef86243fdb5adf25f6d63af62d52967492f",
+    "原文摘录.txt": "abc95c02636fd8aca24bb8dd34ec2eff858e94f3ef50b692917e2645eb281bad",
+    "双Luna审核结果比较.md": "d7467e13a700a60271edec9095204edf7dd91127ec36db8b338cccfe2b12e3ca",
+    "实验说明.md": "70771c126a0be6b5cabedebe701ea581fe7e9cc317150e9e3d283ac5640ca51d",
+    "审核任务说明.md": "df6670b63b7a0689dab3aa9f87393702fc031929e6351f9dd368ffacf0d20ca4",
+    "审核提示词.md": "596ce1f6b07b62ab9fdee67e20b29b885dcb3d6b817891c5650e05a62afcc010",
+    "待审剧本.md": "80354a81679d4c5a7d76bfb41cbf72a17909baf2371547140ae3e7034017acc5",
+    "执行核查摘要.json": "971810406d0d397e7ace7afcfb9b48488ea82495acab30deac883a456588a5a7",
+    "输入冻结与实验条件.json": "b6fce68c09e69c95768e24890640e6229e7b79c8a3bca040b3c71a48139384aa"
+  }
+}

@@ -1,0 +1,223 @@
+# 外采技能包评估
+
+整理日期：2026-11-16。评估对象：用户提供的 5 份外部 Skill / 提示词材料。
+评估目的：判断对「蒲公英女孩」系列（1961 年初秋文艺爱情短片，193 镜 / 138 生成段 / 959 秒，H3 模型生成）有哪些可用内容。
+
+---
+
+## 一、文件地址
+
+| 材料 | 原始位置 | 解压后位置 |
+|---|---|---|
+| 导演助理 V2 | `C:\Users\j\Downloads\【最新】导演助理director-assistant-V2.zip` | `D:\数字人控制中心\tools\temp\skill_review_20261116\导演助理V2\` |
+| 3D 最佳风格导演 | `C:\Users\j\Downloads\内有说明书3D最佳风格导演SKILL，推荐配合gemini.zip` | `D:\数字人控制中心\tools\temp\skill_review_20261116\3D导演\` |
+| h3 提示词 | `C:\Users\j\Downloads\h3-prompt-writing-必须配合该SKILL.zip` | `D:\数字人控制中心\tools\temp\skill_review_20261116\h3提示词\` |
+| SKILL 使用范例 | `C:\Users\j\Downloads\用过的SKILL提示词模板供参考使用.txt` | 原处（无需解压） |
+| 文戏模板 | `C:\Users\j\Downloads\文戏剧情SKILL使用模板.txt` | 原处（无需解压） |
+
+### 导演助理 V2 文件清单（20 个）
+
+```
+导演助理V2\SKILL.md                                    主文件
+导演助理V2\references\acting-library.md                表演候选索引（P/R/M 三级编号）
+导演助理V2\references\acting-performance.md            微表情与表演控制
+导演助理V2\references\aesthetic-benchmark.md           审美对照题
+导演助理V2\references\aesthetic-examples.md            审美实例（含 A1 站台等人）
+导演助理V2\references\art-direction.md                 美术六项决定
+导演助理V2\references\camera-controls.md               机位档位与五种具名机位
+导演助理V2\references\cg-look.md                       画面质感三档（3DCG/三渲二/真人）
+导演助理V2\references\continuity-ledger.md             跨镜连续性台账
+导演助理V2\references\film-grammar.md                  电影语法与切点
+导演助理V2\references\h3-delivery.md                   交付格式与切镜承接
+导演助理V2\references\look-vocabulary.md               画面词表
+导演助理V2\references\quality-gate.md                  三轮验收闸门
+导演助理V2\references\rhythm-camera.md                 节奏与机位功能
+导演助理V2\references\scene-playbooks.md               场景手册（含文戏节）
+导演助理V2\references\scene-research.md                场景研究流程
+导演助理V2\references\sources.md                       出处
+导演助理V2\references\vfx-design.md                   特效设计
+导演助理V2\references\vfx-families.md                  特效族
+导演助理V2\references\vfx-sources.md                   特效出处
+```
+
+### h3 提示词包文件清单
+
+```
+h3提示词\h3-prompt-writing\SKILL.md                    主文件（5 种输入模式）
+h3提示词\h3-prompt-writing\references\base-en.txt      base 模式（三字段）与句式
+h3提示词\h3-prompt-writing\references\ref-en.txt       Ref2VA 模式（六字段）规范
+h3提示词\h3-prompt-writing\agents\openai.yaml          UI 元数据，可忽略
+```
+
+---
+
+## 二、逐包概括
+
+### 1. 导演助理 V2（最新版）
+
+**是什么**：面向 3DCG 游戏过场与战斗特效的商业向导演提示词包。默认档是《FF7RE》半写实 3DCG，另有「三渲二」和「真人电影档」。文风是硬规则清单体，满篇「必须/严禁/【高危】」，每节自带验收标准。
+
+**主要写什么**：
+
+- 表演：面部上/中/下三区控制（锁法令纹、放眼部）、3–4 秒近景必须 3–4 个递进微表情节拍、三类高张力情境的四拍演进链
+- 动作库：P（表演情境 130 个）/ R（情绪路线）/ M（可见动作链，按部位分）
+- 机位：1–5 档角度表、五种具名机位（贴地仰看、陡俯斜看、沿纵深看、掠过前景、偏位倾斜）
+- 节奏：固定/推近/拉远各自的功能，切点表，拍法表
+- 验收：三轮闸门、跨镜台账、审美对照题
+
+**对我们的帮助（详见第三节）**：表演两条、节奏一条、动作库一套、文戏场景手册一节、切镜承接一条。
+
+**不要**：CG/三渲二整节、特效三件套、打斗追车持械、`ARRI Alexa 65`（2015 年数字机，1961 年不成立）、「重度去饱和」会压掉秋日暖黄。
+
+### 2. 3D 最佳风格导演（旧版）
+
+**是什么**：和导演助理 V2 是同一套的两个版本，技能名同为 `director-assistant`。
+`film-grammar.md`、`vfx-design.md`、`vfx-families.md`、`vfx-sources.md` 四个文件字节完全相同；V2 是超集，多 8 个文件，`SKILL.md`、`cg-look.md`、`rhythm-camera.md` 都明显更完整。
+
+**结论**：以 V2 为准，旧版只有一处 V2 没有价值的补充——`h3-delivery.md` 里「连续切镜必须写末态→初态可见承接」这一条（V2 的同名文件也有，但表述略简）。
+
+### 3. h3-prompt-writing
+
+**是什么**：**我们当前「六字段」提示词格式的原始说明书**。定义 5 种输入模式（T2VA / I2VA / FL2VA / L2VA / Ref2VA）。
+
+- 我们用的六字段 = 它的 **Ref2VA** 模式：`subject_definitions`、`summary`、`retention_analysis`、`detailed_description`、`overall_soundscape`、`non_diegetic_music`
+- 另一套 **base 模式**是三字段：`integrated_multimodal_description`、`overall_soundscape`、`non_diegetic_music`
+
+**关键结论**：格式不是我们自己编的，平台与这份 Skill 一致。**不需要换格式**，但可以借它的句式规范改提示词写法。
+
+**它明确要求的写法**：
+
+> Avoid plot summaries, unresolved reference labels, and timing that does not match the requested duration.
+> Prefer concrete visual and audio details over abstract words like "cinematic" or "beautiful".
+> Always match the total duration of the description to the requested video length (4–15 seconds).
+
+**可直接借用的句式**（base-en.txt）：
+
+> `The camera pushes in with small amplitude at slow speed toward the folded letter in her hands.`
+> `The camera holds a static shot as the runner exits the frame.`
+> `[Shot 2] At 00:03.500, the camera cuts to...`
+> `She folds the letter along its existing crease.`
+> `Her annoyance softens as she looks toward the Samoyed.`
+> `Steady rain taps against the café windows while low room ambience continues underneath.`
+
+运镜写法 = **类型 + 幅度 + 速度 + 目标**，比只写 `static camera` 具体。
+
+### 4. 两份 txt（实际使用范例）
+
+**是什么**：5 个真实使用案例 —— 滑板公园初遇、花滑、城市上空对打、白空间对打，两份 txt 其实是同一套模板的填写版与空白版。
+
+**写法特征**：
+
+- 先声明素材槽位（`<Picture 1> 是 A 的四视图，脸部镜头必须调用 A 的面部特写`）
+- 用一段自然语言讲完整剧情，不分镜
+- 末尾附加质感与表演底线：`自然的微表情表演，没有夸张的法令纹和油腻的AI面部，正确的轴线和充满情绪的分镜设计。调度灵活。写实真人。电影感。柔光，低对比度，低饱和度。`
+- 调用方式：`@h3-prompt-writing @director-assistant`
+- 时长约束：`H3最高支持15秒，每段提示词不能超过15秒`
+
+**对我们的帮助**：证实「段落式剧情 + 质感底线句」是实践中的有效写法；三句底线可直接改写进我们的提示词。
+
+**注意**：这套模板面向的是「从零让 AI 设计分镜」，我们是「已有分镜、只写提示词」，流程不同，不能整段照搬。
+
+---
+
+## 三、分类总结
+
+### A. 可直接用（原句或原结构照搬）
+
+| 内容 | 出处 | 怎么用 |
+|---|---|---|
+| 固定/推近/拉远的功能定义 | `rhythm-camera.md` | 补进转分镜规则「机位为什么这么选」 |
+| 3–4 秒近景必须 3–4 个递进微表情节拍 | `acting-performance.md` | 治「反应镜 2 秒」 |
+| 面部三区控制表 + 禁用词 | `acting-performance.md` | 提示词写近景表演时照此拆解 |
+| M 类动作链（按部位） | `acting-library.md` | 人物「自处动作」的现成词库 |
+| P 类表演情境（130 个） | `acting-library.md` | 逐镜标注「这一镜在演什么」 |
+| 文戏节：「反应镜拍听懂后的变化」 | `scene-playbooks.md` | 治「轮流机械反打」 |
+| 切镜末态→初态承接 | `h3-delivery.md` | 提示词段首衔接句 |
+| 运镜句式（类型+幅度+速度+目标） | `base-en.txt` | 提示词 detailed_description |
+
+### B. 改造后用（借结构，换内容）
+
+| 内容 | 出处 | 改造方式 |
+|---|---|---|
+| 美术六项决定表 | `art-direction.md` | 改成逐镜六问，去掉 CG 项 |
+| 三轮验收闸门 | `quality-gate.md` | 保留骨架，条目换成本地规则 |
+| 跨镜连续性台账 11 列 | `continuity-ledger.md` | 和我们段块对照，取缺失列 |
+| 五种具名机位 | `camera-controls.md` | 只取可在实拍山顶实现的 |
+| 审美实例 A1「站台等人」 | `aesthetic-examples.md` | 对照我们开场，看它怎么处理等待 |
+
+### C. 不要
+
+| 内容 | 原因 |
+|---|---|
+| cg-look.md 的 3DCG / 三渲二整节 | 游戏专用；且明文禁止 photorealistic / live-action / shot on film |
+| vfx-design / vfx-families / vfx-sources | 能量束、法阵、召唤、破坏，与文戏无关 |
+| scene-playbooks 打斗、追车、持械节 | 无关 |
+| 「边走边追→拉手急停→抓手落泪→甩手」五段式 | 商业剧套路，与内敛文艺片冲突 |
+| ARRI Alexa 65 / Kodak 35mm 器材词 | 年代不符（2015 年数字机） |
+| aesthetic-benchmark 六道对照题 | 自述「尚无用户盲评」，不能当标准 |
+| 重度去饱和低对比 | 会压掉 1961 秋日暖黄 |
+| 防 AI 脸崩的「零法令纹」全套 | 方向相反，按需只取「禁 FACS 编号入正文」 |
+
+---
+
+## 四、表演词句摘录（原文，可直接改写使用）
+
+### 1. 三个核心判断
+
+> 严禁只写一句「他看起来很悲伤但很克制」或仅写单一微动作！在 3–4 秒的关键近景/特写镜头中，必须用 first... second... third... fourth... 串联 3–4 个连续递进的微表情节拍。
+
+> 先确定触发事件、人物此刻想取得/避免什么、对谁反应，以及本段结束时的情绪与行动选择。
+
+> 反应镜拍「听懂后的变化」，不按说话人数轮流机械反打。镜头可留在听者，台词在画外继续；静默也有具体关注对象。
+
+### 2. 面部三区（承担情绪比例）
+
+| 区 | 承担 | 允许的可见微动作 | 严禁 |
+|---|---|---|---|
+| 上脸（眼眶/眼睑/泪腺/视线） | **70%** | 瞳孔微扩、视线提前躲闪、下眼睑 1 毫米收紧、眼眶水光积蓄、单滴泪越过睫毛线缓慢滚落、闭眼忍耐 0.3–0.6 秒 | 眼球乱转、瞪裂眼眶、整镜眼神死板无眨眼 |
+| 眉额（内眉/眉心） | 10% | 内眉心 1 毫米极轻聚拢或微提 | 双眉大幅跳动、拧八字眉、刻出川字纹 |
+| 中脸（鼻翼/颧骨/鼻唇沟） | **绝对禁区** | 仅鼻翼毫厘级轻张、急促鼻息 | 挤鼻、掀上唇、大幅提拉苹果肌 |
+| 下脸与颈部（唇/下巴/喉） | 20% | 极小下颌开合、下唇缘微颤两次、双唇抿紧、喉结一次明显吞咽 | 咧大嘴假笑、撇大嘴嚎啕、咬牙切齿腮帮鼓起 |
+
+### 3. 可直接写进英文提示词的句式
+
+> `his inner brows draw slightly together`
+> `a millimeter tightening of her lower eyelids`
+> `a single clear teardrop overflows the lower lash line and rolls slowly down the smooth cheek`
+> `throat contracts in a tight swallow`
+> `nostrils flare subtly`
+> `minimal jaw opening`
+> `lower lip margin quivers twice`
+
+### 4. 严禁写入提示词的
+
+> 严禁把内部 FACS 或 AU1/AU7 编号直接写进最终 H3 提示词正文！所有微肌肉控制必须转化为自然、具象的英文解剖微动作描述，防止触发视频生成模型的面部抽动伪影。
+
+### 5. 动作链样例（M 类，按部位）
+
+> M001. 下眼睑轻收→视线偏开→半拍后回看
+> M002. 上眼睑发重→眨眼延迟→焦点落空
+> M003. 视线先靠近→头部不动→眼尾先退
+> M036. 指尖压紧杯沿→松开又握住
+> M041. 把纸抚平多次→话说不出口
+> M056. 身体重心偏移→头部保持原位
+
+### 6. 表演情境样例（P 类，共 130 个）
+
+> 克制内伤：P001 忍住眼泪、P002 吞回告白、P007 欲言又止、P013 最后一次回头
+> 亲密拉扯：P014 靠近又退开、P015 想触碰却收手、P016 对视后逃开、P025 借道具掩饰
+> 释然回温：P105 长呼气、P106 肩膀晚放松、P107 终于抬眼、P117 轻轻点头
+> 麻木抽离：P118 眨眼变慢、P119 反应延迟、P122 看着却没看见
+
+### 7. 三处物理状态必须区分并跨镜承接
+
+> 眼眶湿润（glistening tear film）、正在滑落的泪滴（teardrop rolling slowly down the cheek）和面颊已形成的湿痕（wet tear track）是三个必须区分并跨镜承接的物理状态；眨眼或切镜绝不能让已落下的泪痕凭空消失。
+
+---
+
+## 五、落地建议
+
+1. **转分镜规则新增「观看节奏」一节**：每场首镜空镜、人物首次出场先有自处动作、反应镜 ≥3 秒、固定机位 ≤85%、原文关键质感须有近景承载。
+2. **分镜镜头表增设一列「表演情境」**：填 P 类编号或短名，逼着每镜回答「这一镜在演什么」，避免功能性镜头。
+3. **提示词写法**：运镜按「类型+幅度+速度+目标」写；近景按三区拆微表情；段首写上一镜末态承接。
+4. **本地检查工具新增三项机检**：反应镜时长、固定机位占比、每场首镜是否空镜。

@@ -1,0 +1,36 @@
+{
+  "agent": "/root/luna_script_trial",
+  "requested_model": "gpt-6-luna",
+  "fork_context": "none",
+  "first_output_preserved": true,
+  "feedback_revision_rounds": 0,
+  "platform_writes": false,
+  "prompt_modified_after_trial": true,
+  "checks": {
+    "frozen_prompt_matches_current_draft": false,
+    "first_output_hash_unchanged": true,
+    "top_level_output_parts": 3,
+    "actual_scene_headers": 1,
+    "references_to_nonexistent_scene_two": 19,
+    "local_links_checked": 67
+  },
+  "sha256": {
+    "Luna新版剧本_首次产物.md": "d34b217ffff9518fd3df55ad6ba2d96d1f17e9200be919b31fe2baf6ace259c2",
+    "Luna首次落盘稿_执行记录恢复.md": "ac61274e657e99d9d9b2079737ad9b9119a41af2d76cc5925a3c6167a66b6e0c",
+    "交给Luna的任务.md": "5d6f5e7e9027d536e4b8a50ea6cfd334e1984227094bbf0d2364499ec7310d77",
+    "原文摘录.txt": "9ad2d1939d248c6f566821e06cd540d6328d5a6525802332d0351ee9eab16a2d",
+    "取材与实验条件.json": "d0e1f536d8d7d81f06795f0812029edb6893ff0ff412728ba5e0ac6e7d99fd8b",
+    "实验说明.md": "f640b572fd708f308b5dedc1512cc6ec2a59ec128cbe06d71b9d5f6a7395a12b",
+    "对照方法.md": "670af28541029f72ba3d823ca72fb5a4a00eb4ecc3db1f854302ce0b195566db",
+    "执行核查摘要.json": "e25735420c9fdb3033574ebc08dfd4366d840804ddcfc34ace3e2e732cfb37e0",
+    "执行核查记录.md": "df5bf239f8d93fe406521da10d02b7c31f4c2656f843bf125498dd0b8f60c14f",
+    "新旧剧本对照报告.md": "3e6b0b05f4f67699b6b2732ad7416f74d874f491dbb952c10dbe392285c66c1e",
+    "本次使用的创作提示词.md": "6f9ad5ae869a27384251cd270c65e6d521b68d22d1990dab92f53144bde70cce",
+    "系统现有剧本完整快照.txt": "b8371bbd6e1299e80ecb018f1cd6d5b74286b38f330df72320d7d32ee052802c",
+    "系统现有场一.md": "e026264deff0db6c6d5a77f8929df409869354a831abe23a610a2649f519e75d"
+  },
+  "execution_audit": "执行核查摘要.json",
+  "first_output_meaning": "首次对外交付稿原样保留，模型内部交付前曾删除第二个场头；首次落盘文本另从工具记录恢复。",
+  "current_draft_sha256": "9c63b6478b25057352fdc63a71ad8d57c9cfd61e50ff5ac6cbaebb1430119f7f",
+  "latest_note": "用户授权后当前创作稿已局部修订；冻结输入与Luna首次交付稿未改，旧实验不验证当前修订效果。报告完整引文已核，并记录新发现的大声问道遗漏。"
+}

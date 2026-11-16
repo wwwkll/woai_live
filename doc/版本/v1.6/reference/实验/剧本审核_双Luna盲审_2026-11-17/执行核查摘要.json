@@ -1,0 +1,109 @@
+{
+  "agents": [
+    {
+      "reviewer": "甲",
+      "agent": "/root/luna_review_a",
+      "actual_models": [
+        "gpt-6-luna"
+      ],
+      "fork_turns": "none",
+      "input_coverage": [
+        {
+          "file": "审核任务说明.md",
+          "nonempty_line_count": 18,
+          "lines_not_found_in_returned_input": []
+        },
+        {
+          "file": "创作提示词.md",
+          "nonempty_line_count": 366,
+          "lines_not_found_in_returned_input": []
+        },
+        {
+          "file": "审核提示词.md",
+          "nonempty_line_count": 100,
+          "lines_not_found_in_returned_input": []
+        },
+        {
+          "file": "原文摘录.txt",
+          "nonempty_line_count": 41,
+          "lines_not_found_in_returned_input": []
+        },
+        {
+          "file": "待审剧本.md",
+          "nonempty_line_count": 129,
+          "lines_not_found_in_returned_input": []
+        },
+        {
+          "file": "原创作任务.md",
+          "nonempty_line_count": 5,
+          "lines_not_found_in_returned_input": []
+        }
+      ],
+      "truncated_input_responses": 1,
+      "actual_input_read_call_count": 14,
+      "report_write_calls": 1,
+      "other_file_reads": false,
+      "platform_or_web_calls": false,
+      "log": "C:\\Users\\j\\.codex\\sessions\\2026\\11\\17\\rollout-2026-11-17T00-11-55-01a1e521-1e4d-7360-96ef-e5c89d9bc875.jsonl",
+      "note": "仅核查实际工具返回文本，不导出内部推理；完整返回不等于实际逐条核验到位。"
+    },
+    {
+      "reviewer": "乙",
+      "agent": "/root/luna_review_b",
+      "actual_models": [
+        "gpt-6-luna"
+      ],
+      "fork_turns": "none",
+      "input_coverage": [
+        {
+          "file": "审核任务说明.md",
+          "nonempty_line_count": 18,
+          "lines_not_found_in_returned_input": []
+        },
+        {
+          "file": "创作提示词.md",
+          "nonempty_line_count": 366,
+          "lines_not_found_in_returned_input": []
+        },
+        {
+          "file": "审核提示词.md",
+          "nonempty_line_count": 100,
+          "lines_not_found_in_returned_input": []
+        },
+        {
+          "file": "原文摘录.txt",
+          "nonempty_line_count": 41,
+          "lines_not_found_in_returned_input": []
+        },
+        {
+          "file": "待审剧本.md",
+          "nonempty_line_count": 129,
+          "lines_not_found_in_returned_input": []
+        },
+        {
+          "file": "原创作任务.md",
+          "nonempty_line_count": 5,
+          "lines_not_found_in_returned_input": []
+        }
+      ],
+      "truncated_input_responses": 6,
+      "actual_input_read_call_count": 14,
+      "report_write_calls": 2,
+      "other_file_reads": false,
+      "platform_or_web_calls": false,
+      "log": "C:\\Users\\j\\.codex\\sessions\\2026\\11\\17\\rollout-2026-11-17T00-12-03-01a1e521-3f50-7bc3-ae06-7769b7ee4bfb.jsonl",
+      "note": "仅核查实际工具返回文本，不导出内部推理；完整返回不等于实际逐条核验到位。"
+    }
+  ],
+  "input_isolation": "实际调用只读取六份允许输入及各自报告，没有互读或平台调用；工具能力并非物理移除。",
+  "neutral_execution_repair": "乙首次审核稿返回缺22个非空行；仅通知截断并要求补读，未提供缺陷、对方结果或内容反馈。补读后报告另存，首次报告保留。",
+  "report_sha256": {
+    "Luna审核甲_首次报告.md": "c641eb953ce1ddb2d36b2592b0d09fb721879633c0097e2e9edd722bf907272e",
+    "Luna审核乙_首次报告.md": "511c417fc5057bc725cb19b91e93ef784a040cd05db4b2823c2a8354a81fc671",
+    "Luna审核乙_补读后报告.md": "8b5d9a923d03e6d651f24d87b0f20b1ba75c5e8f8247fe17ce4b36663cafdbdf"
+  },
+  "first_report_hashes_unchanged": {
+    "甲": true,
+    "乙": true
+  }
+}

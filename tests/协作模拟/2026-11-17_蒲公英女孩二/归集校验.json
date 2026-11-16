@@ -1,0 +1,20 @@
+{
+  "date": "2026-11-17",
+  "checks": {
+    "creative_rules": 52,
+    "core_review_items": 52,
+    "creative_without_review": [],
+    "review_without_creative": [],
+    "input_files_unchanged": true,
+    "live_creative_unchanged": true,
+    "live_review_matches_frozen": true,
+    "package_snapshot_files": 28,
+    "all_package_snapshot_hashes_match": true,
+    "first_script_preserved": true,
+    "second_script_preserved": true,
+    "links_checked": 88,
+    "broken_links": [],
+    "no_director_run": true
+  },
+  "note": "只验证归集、链接和输入完整性，不代表剧本、审核或导演效果达标；历史快照内部链接按原样保留。"
+}

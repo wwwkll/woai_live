@@ -1,0 +1,52 @@
+{
+  "date": "2026-11-17",
+  "project": "蒲公英女孩二",
+  "episode": "01",
+  "model_requested": "gpt-6-luna",
+  "agents": [
+    {
+      "name": "/root/luna_review_a",
+      "fork_turns": "none",
+      "report": "Luna审核甲_首次报告.md"
+    },
+    {
+      "name": "/root/luna_review_b",
+      "fork_turns": "none",
+      "report": "Luna审核乙_首次报告.md"
+    }
+  ],
+  "source_range": [
+    88,
+    170
+  ],
+  "input_files": {
+    "审核任务说明.md": {
+      "sha256": "df6670b63b7a0689dab3aa9f87393702fc031929e6351f9dd368ffacf0d20ca4",
+      "bytes": 2902
+    },
+    "创作提示词.md": {
+      "sha256": "9c63b6478b25057352fdc63a71ad8d57c9cfd61e50ff5ac6cbaebb1430119f7f",
+      "bytes": 54923
+    },
+    "审核提示词.md": {
+      "sha256": "596ce1f6b07b62ab9fdee67e20b29b885dcb3d6b817891c5650e05a62afcc010",
+      "bytes": 29002
+    },
+    "原文摘录.txt": {
+      "sha256": "abc95c02636fd8aca24bb8dd34ec2eff858e94f3ef50b692917e2645eb281bad",
+      "bytes": 12735
+    },
+    "待审剧本.md": {
+      "sha256": "80354a81679d4c5a7d76bfb41cbf72a17909baf2371547140ae3e7034017acc5",
+      "bytes": 19737
+    },
+    "原创作任务.md": {
+      "sha256": "03e588f314b3e645d01b5ce1d742fef86243fdb5adf25f6d63af62d52967492f",
+      "bytes": 1063
+    }
+  },
+  "history_defect_list_provided": false,
+  "other_reviewer_report_provided": false,
+  "candidate_matches_previous_delivery": true,
+  "mode": "两个独立同稿全审；非分工，不返修，不写平台"
+}

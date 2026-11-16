@@ -1,0 +1,792 @@
+{
+  "captured_at": "2026-11-16T21:02:03+08:00",
+  "copied_files": [
+    {
+      "source": "C:\\woai_live\\doc\\提示词\\当前\\01_小说到剧本\\剧本建议审核.md",
+      "path": "reference/现行规则基线/本地镜像/当前/01_小说到剧本/剧本建议审核.md.txt",
+      "sha256": "ada5f8638ced09ce25fa65e430aae0a1816c17aab3635095ec36a37145d56eea",
+      "bytes": 15631
+    },
+    {
+      "source": "C:\\woai_live\\doc\\提示词\\当前\\01_小说到剧本\\剧本表演提升.md",
+      "path": "reference/现行规则基线/本地镜像/当前/01_小说到剧本/剧本表演提升.md.txt",
+      "sha256": "95b6d9a17d670e5dc8daade9e177fe85b0f64bbf1d86baad5a6a86b6d6f050cf",
+      "bytes": 54912
+    },
+    {
+      "source": "C:\\woai_live\\doc\\提示词\\当前\\01_小说到剧本\\小说正文转改编剧本.md",
+      "path": "reference/现行规则基线/本地镜像/当前/01_小说到剧本/小说正文转改编剧本.md.txt",
+      "sha256": "fbc3c49ba11416200fe51bcf3ec9742e49808179e822114b9b9289e13ee14566",
+      "bytes": 24769
+    },
+    {
+      "source": "C:\\woai_live\\doc\\提示词\\当前\\01_小说到剧本\\改编剧本最后检查.md",
+      "path": "reference/现行规则基线/本地镜像/当前/01_小说到剧本/改编剧本最后检查.md.txt",
+      "sha256": "8ccc28ba4c8dc573ec70e6f34fd97a12f811d330013c67abcd6c3691894668d4",
+      "bytes": 26405
+    },
+    {
+      "source": "C:\\woai_live\\doc\\提示词\\当前\\01_小说到剧本\\编剧要求与创作技巧.md",
+      "path": "reference/现行规则基线/本地镜像/当前/01_小说到剧本/编剧要求与创作技巧.md.txt",
+      "sha256": "8091db1560bcf6d414aeaa2ea94cc2937314b0e58318906a7d17a467b84fbece",
+      "bytes": 23661
+    },
+    {
+      "source": "C:\\woai_live\\doc\\提示词\\当前\\01_小说到剧本\\编剧要求与创作技巧_喜剧.md",
+      "path": "reference/现行规则基线/本地镜像/当前/01_小说到剧本/编剧要求与创作技巧_喜剧.md.txt",
+      "sha256": "5a88e64fb50bc4512bbe87380bbf72dfcba49cc4d54632f9daa6515c6597de19",
+      "bytes": 15452
+    },
+    {
+      "source": "C:\\woai_live\\doc\\提示词\\当前\\02_导演设计\\剧本转导演设计.md",
+      "path": "reference/现行规则基线/本地镜像/当前/02_导演设计/剧本转导演设计.md.txt",
+      "sha256": "b4f491cbfbcd65c699ff1fbddfb86ad77cfe6961d49b0157720ceb2d61c1a40d",
+      "bytes": 48592
+    },
+    {
+      "source": "C:\\woai_live\\doc\\提示词\\当前\\02_导演设计\\导演建议审核.md",
+      "path": "reference/现行规则基线/本地镜像/当前/02_导演设计/导演建议审核.md.txt",
+      "sha256": "f24cc750ab94bad680caa8ee1d37caeab3b77f40b9b607809a90586a4693581f",
+      "bytes": 11039
+    },
+    {
+      "source": "C:\\woai_live\\doc\\提示词\\当前\\02_导演设计\\导演表演提升.md",
+      "path": "reference/现行规则基线/本地镜像/当前/02_导演设计/导演表演提升.md.txt",
+      "sha256": "a0dd9050a2fb420f1b4cdf0ccd93a9e2ecc2d82fa240f55bda127b62c3cd062b",
+      "bytes": 42573
+    },
+    {
+      "source": "C:\\woai_live\\doc\\提示词\\当前\\02_导演设计\\导演设计最后检查.md",
+      "path": "reference/现行规则基线/本地镜像/当前/02_导演设计/导演设计最后检查.md.txt",
+      "sha256": "dc1dd7a21fe2a68a3682551f079eb6809c68701b71b655435a458e3d252a0f24",
+      "bytes": 27672
+    },
+    {
+      "source": "C:\\woai_live\\doc\\提示词\\当前\\03_分镜\\分镜建议审核.md",
+      "path": "reference/现行规则基线/本地镜像/当前/03_分镜/分镜建议审核.md.txt",
+      "sha256": "7f5382be13e7060aed5cb8bd6aeaa48420b08d8a664b96a0837813f99558d833",
+      "bytes": 12068
+    },
+    {
+      "source": "C:\\woai_live\\doc\\提示词\\当前\\03_分镜\\分镜稿最后检查.md",
+      "path": "reference/现行规则基线/本地镜像/当前/03_分镜/分镜稿最后检查.md.txt",
+      "sha256": "e10c4699a34c9041310694e6495bb6631e23ffd69f816b8f13aa43c9a9b41e26",
+      "bytes": 40136
+    },
+    {
+      "source": "C:\\woai_live\\doc\\提示词\\当前\\03_分镜\\分镜表演提升.md",
+      "path": "reference/现行规则基线/本地镜像/当前/03_分镜/分镜表演提升.md.txt",
+      "sha256": "34c8fd62c0dccfb8bf3777d630c8565bff0b29f19abf2fc626751977fceac248",
+      "bytes": 37012
+    },
+    {
+      "source": "C:\\woai_live\\doc\\提示词\\当前\\03_分镜\\导演设计转分镜.md",
+      "path": "reference/现行规则基线/本地镜像/当前/03_分镜/导演设计转分镜.md.txt",
+      "sha256": "1d1251fab111a3caf4d0fa8e6c090a8634e6c59b7c480601dc57782c52620c04",
+      "bytes": 80409
+    },
+    {
+      "source": "C:\\woai_live\\doc\\提示词\\当前\\04_视频提示词\\分镜与ComfyUI工作流生成规范（已停用）.md",
+      "path": "reference/现行规则基线/本地镜像/当前/04_视频提示词/分镜与ComfyUI工作流生成规范（已停用）.md.txt",
+      "sha256": "5387c210ec5584815c09f1699005b4c59b5917d9a5e16a7b13254c823772346d",
+      "bytes": 127425
+    },
+    {
+      "source": "C:\\woai_live\\doc\\提示词\\当前\\04_视频提示词\\短剧H3技能原文.md",
+      "path": "reference/现行规则基线/本地镜像/当前/04_视频提示词/短剧H3技能原文.md.txt",
+      "sha256": "caa23438662eeb4fe3ed03666b245c9662f949cc90c4580ed7cd269266af612e",
+      "bytes": 14036
+    },
+    {
+      "source": "C:\\woai_live\\doc\\提示词\\当前\\04_视频提示词\\视频提示词最后检查.md",
+      "path": "reference/现行规则基线/本地镜像/当前/04_视频提示词/视频提示词最后检查.md.txt",
+      "sha256": "e8ef1ddc8111e7c9477d2681c4cd46be1f2158274d4cdeb52867d4b75ffd5b6b",
+      "bytes": 40229
+    },
+    {
+      "source": "C:\\woai_live\\doc\\提示词\\当前\\生图提示词规范.md",
+      "path": "reference/现行规则基线/本地镜像/当前/生图提示词规范.md.txt",
+      "sha256": "afd960a1ca8bac932b52a532d955668d4d5f3e3988f5e3589d62cd54b1883ca3",
+      "bytes": 20706
+    },
+    {
+      "source": "C:\\woai_live\\doc\\提示词\\全局要求.md",
+      "path": "reference/现行规则基线/本地镜像/全局要求.md.txt",
+      "sha256": "8f20322a3d49fae20f066f41ba0e48a954958c3ac8ec81c65b56785c2784fb80",
+      "bytes": 73186
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\共用执行稿\\表演修改任务_共用草稿.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/共用执行稿/表演修改任务_共用草稿.md.txt",
+      "sha256": "eb1d9214cd64a27a716c4a288401a2c1b3eecf98c58b6c075e9f520f850ac97d",
+      "bytes": 4570
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\共用执行稿\\表演审看与建议记录_共用草稿.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/共用执行稿/表演审看与建议记录_共用草稿.md.txt",
+      "sha256": "c95ae20d7abf14876c3f6d70d545403452d92bac41b9a86957639d130f1db330",
+      "bytes": 5920
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\分镜\\分镜基础创作规则_草稿.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/分镜/分镜基础创作规则_草稿.md.txt",
+      "sha256": "f0ef10f1684995d3684ee66906b225e627350318434fbf7a8a6fe1f8b81fc8d2",
+      "bytes": 69980
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\分镜\\分镜表演审看_草稿.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/分镜/分镜表演审看_草稿.md.txt",
+      "sha256": "da76119e21f28b15216b238dfc66a7feb795b669b2d53b3e57f5cfbbafa57084",
+      "bytes": 12177
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\分镜\\分镜表演提升规则_草稿.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/分镜/分镜表演提升规则_草稿.md.txt",
+      "sha256": "4c6ea991e09ce0db48e3eea391041fb21e489177aa17cc8ab6d67ea5b427f5ce",
+      "bytes": 36164
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\分镜\\分镜问题审核_草稿.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/分镜/分镜问题审核_草稿.md.txt",
+      "sha256": "994504fb40fb04818edae0e965296b19513c72c91f35d3b25754f161ae8200af",
+      "bytes": 26123
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\分镜\\技能\\drama-shot-continuity-repair\\SKILL.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/分镜/技能/drama-shot-continuity-repair/SKILL.md.txt",
+      "sha256": "7da327642934d09d0ab6456d5dfa9f1efce7afaa0a68c5229dc5d9367ba53ffb",
+      "bytes": 7478
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\分镜\\技能\\drama-shot-geometry\\SKILL.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/分镜/技能/drama-shot-geometry/SKILL.md.txt",
+      "sha256": "82a4d67d99c84b6099be2d3c7bbdc4364866f1b09dbd492b895c4e5d7a994b23",
+      "bytes": 6698
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\分镜\\技能\\drama-shot-timing\\SKILL.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/分镜/技能/drama-shot-timing/SKILL.md.txt",
+      "sha256": "a52a912361c3a6577f58c102a3eedaf95482d961ed9586ab622eaafd6b0f107f",
+      "bytes": 6024
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\分镜\\技能\\目录.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/分镜/技能/目录.md.txt",
+      "sha256": "f4e15ba89b19fc9dd38c1c0242d6ccf640194d93d8ff0ecaad2d14278293b720",
+      "bytes": 3215
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\分镜\\过程资料\\共享Skill与分镜专用方法说明.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/分镜/过程资料/共享Skill与分镜专用方法说明.md.txt",
+      "sha256": "d36036ede428a977849821cad4b0d888004a7e19feee68c7830c3182c05b0218",
+      "bytes": 7056
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\分镜\\过程资料\\共享Skill与分镜方法局部补丁.json",
+      "path": "reference/现行规则基线/v1.5候选与方法/分镜/过程资料/共享Skill与分镜方法局部补丁.json.txt",
+      "sha256": "1bd64ead660d4b86d30bf8d69bf575ef4b3b9f12b7e4277207c0cb66939b23dd",
+      "bytes": 16884
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\分镜\\过程资料\\分镜四稿局部补丁与原文去向.json",
+      "path": "reference/现行规则基线/v1.5候选与方法/分镜/过程资料/分镜四稿局部补丁与原文去向.json.txt",
+      "sha256": "b09a125a644b5f9a1164c96a77284a18c7219fbcd44e2fcd4798d1d5231ac05d",
+      "bytes": 234653
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\分镜\\过程资料\\导演承接、输出结构与四稿拆分说明.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/分镜/过程资料/导演承接、输出结构与四稿拆分说明.md.txt",
+      "sha256": "3b856409a3ac3c388dc8e46d531bbd778a34fb8527cc76ffa3727ed9e5ebb1cb",
+      "bytes": 14888
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\分镜\\过程资料\\案例独立性复核与局部修正.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/分镜/过程资料/案例独立性复核与局部修正.md.txt",
+      "sha256": "66b5125f0e9bdf618ba69886319f2adee97243e6f1060f60c9cc7e99110a0a66",
+      "bytes": 4982
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\分镜\\过程资料\\案例独立性局部补丁.json",
+      "path": "reference/现行规则基线/v1.5候选与方法/分镜/过程资料/案例独立性局部补丁.json.txt",
+      "sha256": "b3459d65aba8672e82917fb274b81b8d0be3b12b8910a5c97c81916544ee76a8",
+      "bytes": 111747
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\剧本\\剧本基础创作规则_草稿.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/剧本/剧本基础创作规则_草稿.md.txt",
+      "sha256": "5a092e32d6461a52cd7425a6e423decac09052a54f43262de3c996c20eeac5f3",
+      "bytes": 48767
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\剧本\\剧本表演审看_草稿.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/剧本/剧本表演审看_草稿.md.txt",
+      "sha256": "179d06c0aa873ff4a9d4c12e5c12b9321f2059db5545314e9d58e5165045357d",
+      "bytes": 15761
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\剧本\\剧本表演提升规则_草稿.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/剧本/剧本表演提升规则_草稿.md.txt",
+      "sha256": "86934d37b7154787772c9416f53d00a5d544c15e622798731bfc01036816bce7",
+      "bytes": 55537
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\剧本\\剧本问题审核_草稿.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/剧本/剧本问题审核_草稿.md.txt",
+      "sha256": "6dcb74966ffaa6c254396a5856af2c033d021a1860cd55dac7744eb00ae78535",
+      "bytes": 26624
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\剧本\\技能\\目录说明.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/剧本/技能/目录说明.md.txt",
+      "sha256": "9bba25b71205eee71d03a18344027cacd7b8b648101c4bd326581cee2e0c2c37",
+      "bytes": 394
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\剧本\\过程资料\\修改记录\\典型案例补充局部补丁.json",
+      "path": "reference/现行规则基线/v1.5候选与方法/剧本/过程资料/修改记录/典型案例补充局部补丁.json.txt",
+      "sha256": "670882d8ea3c1898b33e254f119a9859c97d41527bdd93694d187ca198c4227d",
+      "bytes": 17980
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\剧本\\过程资料\\修改记录\\内心活动与场一局部补丁.json",
+      "path": "reference/现行规则基线/v1.5候选与方法/剧本/过程资料/修改记录/内心活动与场一局部补丁.json.txt",
+      "sha256": "a1c967afd4b0e59732001ede6ffc18146942f57dfacb1bae52f54b0775b5132c",
+      "bytes": 16043
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\剧本\\过程资料\\修改记录\\原文评估与表演方法局部补丁.json",
+      "path": "reference/现行规则基线/v1.5候选与方法/剧本/过程资料/修改记录/原文评估与表演方法局部补丁.json.txt",
+      "sha256": "12ac87efa2230c21cfcfa8413aac3c1264379a70fdc3005bfa99c9d97243a144",
+      "bytes": 18428
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\剧本\\过程资料\\修改记录\\本轮完整性补丁.json",
+      "path": "reference/现行规则基线/v1.5候选与方法/剧本/过程资料/修改记录/本轮完整性补丁.json.txt",
+      "sha256": "0068148244c14159e5ba5e2a3c76a44aabf336ee6d44920cf3d3061b01ce6d3c",
+      "bytes": 1757
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\剧本\\过程资料\\对照资料\\剧本创作拆分对照.json",
+      "path": "reference/现行规则基线/v1.5候选与方法/剧本/过程资料/对照资料/剧本创作拆分对照.json.txt",
+      "sha256": "a9f232879636cdb855caecb9e454029c5100c93c3a76406d5cb18d53a80c162c",
+      "bytes": 17163
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\剧本\\过程资料\\对照资料\\原文逐项去向对照.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/剧本/过程资料/对照资料/原文逐项去向对照.md.txt",
+      "sha256": "fa2497f8752b6cbe2b4054492a6eca132ce7f4831959007a1de4dc061fc243ba",
+      "bytes": 141953
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\剧本\\过程资料\\核对报告\\剧本四文件核对记录.json",
+      "path": "reference/现行规则基线/v1.5候选与方法/剧本/过程资料/核对报告/剧本四文件核对记录.json.txt",
+      "sha256": "f295f1895eb1b75570f3dc40326ef498155f87f14ec65aa918a8d67acb6d3f75",
+      "bytes": 493
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\剧本\\过程资料\\核对报告\\原文完整性复核说明.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/剧本/过程资料/核对报告/原文完整性复核说明.md.txt",
+      "sha256": "306afba04335ec7d4515f1651e170aa455d723d817e59a03d1e4ace2536cb691",
+      "bytes": 6864
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\剧本\\过程资料\\核对报告\\原文完整性核对.json",
+      "path": "reference/现行规则基线/v1.5候选与方法/剧本/过程资料/核对报告/原文完整性核对.json.txt",
+      "sha256": "62e26882ee4a9c5b77de769dab25bd81354e1571bd801d2d1dc6f53ded98053a",
+      "bytes": 2815
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\剧本\\过程资料\\目录整理核对记录.json",
+      "path": "reference/现行规则基线/v1.5候选与方法/剧本/过程资料/目录整理核对记录.json.txt",
+      "sha256": "e457d8ab649adf1210f3f108bd007646a8e93272c936be68e515ddc374c24105",
+      "bytes": 2576
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\剧本\\过程资料\\目录说明.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/剧本/过程资料/目录说明.md.txt",
+      "sha256": "58e8e08e14fd76f7810f1810d062082474bfa313a72f3e107441245542d76248",
+      "bytes": 3043
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\剧本\\过程资料\\调研评估\\剧本适用表演素材筛选与融合说明.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/剧本/过程资料/调研评估/剧本适用表演素材筛选与融合说明.md.txt",
+      "sha256": "c1fdeb5b36a3c5b37f094d8687ad2dbb7a78818ad0e27fd9a96655590a1b0311",
+      "bytes": 13942
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\导演\\导演基础创作规则_草稿.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/导演/导演基础创作规则_草稿.md.txt",
+      "sha256": "28f8583fa8b3b8e9a219ff9a58b185d789371dac705cd3c830ab9cd674af6e5a",
+      "bytes": 48866
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\导演\\导演表演审看_草稿.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/导演/导演表演审看_草稿.md.txt",
+      "sha256": "c31644c509e144b7ae58f3bd49e71c7ec52b207777f6b33a8db1b16e8b304094",
+      "bytes": 11156
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\导演\\导演表演提升规则_草稿.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/导演/导演表演提升规则_草稿.md.txt",
+      "sha256": "a0dd9050a2fb420f1b4cdf0ccd93a9e2ecc2d82fa240f55bda127b62c3cd062b",
+      "bytes": 42573
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\导演\\导演问题审核_草稿.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/导演/导演问题审核_草稿.md.txt",
+      "sha256": "37ad3d089ad354c976480510234d33ad1a92ce9a220bfc13539e3a127491bed3",
+      "bytes": 27684
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\导演\\技能\\目录.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/导演/技能/目录.md.txt",
+      "sha256": "a0958630d568e26dc671861f759a38e5a254db6c87fb23d6dfa8c83c96b883a0",
+      "bytes": 3237
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\导演\\过程资料\\方案\\导演技能深化与审核衔接方案.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/导演/过程资料/方案/导演技能深化与审核衔接方案.md.txt",
+      "sha256": "9e557a8f0bee09064a16269ca7c3365135737e25e4ea6e579f6c2d8f193c2bb7",
+      "bytes": 26289
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\导演\\过程资料\\核对记录\\基础与表演职责整理补丁.json",
+      "path": "reference/现行规则基线/v1.5候选与方法/导演/过程资料/核对记录/基础与表演职责整理补丁.json.txt",
+      "sha256": "059e049bc36ee2514d9cfa5c6a1e0eaaa176b17777bf4e5c8d6451f9e3fd8b4f",
+      "bytes": 29131
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\导演\\过程资料\\核对记录\\导演创作拆分对照.json",
+      "path": "reference/现行规则基线/v1.5候选与方法/导演/过程资料/核对记录/导演创作拆分对照.json.txt",
+      "sha256": "60dbd1c854cc8cf7f716475ce26bce2d48b2cf600ca38ee54e9028f50c8badd5",
+      "bytes": 19589
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\导演\\过程资料\\核对记录\\导演四文件核对记录.json",
+      "path": "reference/现行规则基线/v1.5候选与方法/导演/过程资料/核对记录/导演四文件核对记录.json.txt",
+      "sha256": "ab7c0db81cd4c0ff72543b0c9a4e22cb59e1fb2921338887e5f07d3aa6a5f6dd",
+      "bytes": 748
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\导演\\过程资料\\核对记录\\导演完整性核对记录.json",
+      "path": "reference/现行规则基线/v1.5候选与方法/导演/过程资料/核对记录/导演完整性核对记录.json.txt",
+      "sha256": "0615fa25a6c84595cd3911c8b70da7c2dba45bea2ed823ab8f6bb3d70ca10190",
+      "bytes": 3300
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\导演\\过程资料\\核对记录\\技能方法深化补丁.json",
+      "path": "reference/现行规则基线/v1.5候选与方法/导演/过程资料/核对记录/技能方法深化补丁.json.txt",
+      "sha256": "4041fdb513d6b5c0fa65cd759884528b0ce5361ded2a36bf68f45995dfd50d8f",
+      "bytes": 31065
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\导演\\过程资料\\核对记录\\本轮完整性复核补丁.json",
+      "path": "reference/现行规则基线/v1.5候选与方法/导演/过程资料/核对记录/本轮完整性复核补丁.json.txt",
+      "sha256": "af0ffb90824c13a40b855a5fd24358810529d66980ac174bac5ad92c68ed17c8",
+      "bytes": 9237
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\导演\\过程资料\\核对记录\\现行原文与两份创作规则合并核对.json",
+      "path": "reference/现行规则基线/v1.5候选与方法/导演/过程资料/核对记录/现行原文与两份创作规则合并核对.json.txt",
+      "sha256": "4cf872c06b9b66f5d18db7acb7c7d98fc8883a67e5ef4a9b87af149ca61401b6",
+      "bytes": 141059
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\导演\\过程资料\\核对记录\\目录归类核对.json",
+      "path": "reference/现行规则基线/v1.5候选与方法/导演/过程资料/核对记录/目录归类核对.json.txt",
+      "sha256": "29fe4d2db83746ccae9b550fd46765816041ca12699fba5428fa38743cf200a8",
+      "bytes": 680
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\导演\\过程资料\\调研与复核\\基础与表演职责整理结果.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/导演/过程资料/调研与复核/基础与表演职责整理结果.md.txt",
+      "sha256": "17999e621bc0a228618005ae8109178ebec10779689f9c55d00558d534dba481",
+      "bytes": 2794
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\导演\\过程资料\\调研与复核\\完整性复核报告.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/导演/过程资料/调研与复核/完整性复核报告.md.txt",
+      "sha256": "803873f322b4865f90febd3acf878ed078446004d1b31ca3516c4deae9610a15",
+      "bytes": 7316
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\导演\\过程资料\\调研与复核\\导演基础创作规则复核与整理建议.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/导演/过程资料/调研与复核/导演基础创作规则复核与整理建议.md.txt",
+      "sha256": "a3bfb35a8eb8cd6569b4624c3f272f55942c8d4cbbf377d3c7b6655c2cb85049",
+      "bytes": 9544
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\导演\\过程资料\\调研与复核\\导演技能方法深化与来源说明.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/导演/过程资料/调研与复核/导演技能方法深化与来源说明.md.txt",
+      "sha256": "db23e8dbb5e13511ed17bab581d00f833bf49fedda4c4032e260741713b833c0",
+      "bytes": 96777
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\导演\\过程资料\\调研与复核\\导演职责与分镜交接梳理.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/导演/过程资料/调研与复核/导演职责与分镜交接梳理.md.txt",
+      "sha256": "cd8098098612bd4f797d77d753920a22e79b90949492c24f82742e6a5f7109c4",
+      "bytes": 11747
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\导演\\过程资料\\调研与复核\\导演能力全貌与现有规则缺口调研.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/导演/过程资料/调研与复核/导演能力全貌与现有规则缺口调研.md.txt",
+      "sha256": "4d52230afbf7a46f991cdd03b397c95c8a121bbd12bbafacebdac83f36eadfe0",
+      "bytes": 14985
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\导演\\过程资料\\调研与复核\\现行原文与两份创作规则合并核对.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/导演/过程资料/调研与复核/现行原文与两份创作规则合并核对.md.txt",
+      "sha256": "0b3af8a7112f10543e65c8a133044cc5324a30b3231fce9d530e0a504510797d",
+      "bytes": 1732
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\导演\\过程资料\\调研与复核\\表演职责与外部素材融合评估.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/导演/过程资料/调研与复核/表演职责与外部素材融合评估.md.txt",
+      "sha256": "c5634e1c626e8c0ce74bf4d0d7cf23d59b03fcc0f4b97fdeb47acb88089f2aae",
+      "bytes": 16818
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\技能\\公共\\drama-acting-dialogue\\SKILL.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/技能/公共/drama-acting-dialogue/SKILL.md.txt",
+      "sha256": "5e92d5b038f6d535661c81586df104c2e780421a6819bb5e3ea12de315a713fd",
+      "bytes": 32110
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\技能\\公共\\drama-camera-focus\\SKILL.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/技能/公共/drama-camera-focus/SKILL.md.txt",
+      "sha256": "3471c522c250eab1ce1b491ae31dc984c5887a4d3a215783c1d733b14407a108",
+      "bytes": 42989
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\技能\\公共\\drama-editing-rhythm\\SKILL.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/技能/公共/drama-editing-rhythm/SKILL.md.txt",
+      "sha256": "94c1e409f0ef09c0e1ce6ba1d26c5a239087c6402a65f07629e5e881ebcfd86e",
+      "bytes": 25867
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\技能\\公共\\drama-sound-style\\SKILL.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/技能/公共/drama-sound-style/SKILL.md.txt",
+      "sha256": "af6fc4b9e14ed19b2550996571a0d2a88f4a4401e7c6d10e839aa9c7bc724dd2",
+      "bytes": 20121
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\技能\\公共\\drama-staging-composition\\SKILL.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/技能/公共/drama-staging-composition/SKILL.md.txt",
+      "sha256": "e43c6e4c1f91721d1e334ee32c431e092b715127207b3cb06b730f1b71436669",
+      "bytes": 18690
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\技能\\公共\\drama-story-viewpoint\\SKILL.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/技能/公共/drama-story-viewpoint/SKILL.md.txt",
+      "sha256": "5ba47a4d707792f12774fdc8e1d8d4e474df09ce6097fc31164d564b56c8e65c",
+      "bytes": 16229
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\技能\\公共\\image-prompt-spec\\SKILL.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/技能/公共/image-prompt-spec/SKILL.md.txt",
+      "sha256": "afd960a1ca8bac932b52a532d955668d4d5f3e3988f5e3589d62cd54b1883ca3",
+      "bytes": 20706
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\技能\\目录.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/技能/目录.md.txt",
+      "sha256": "4420ce35294a2e375bd6bb075132347770415a11493a4d78174f0c9f27969645",
+      "bytes": 3649
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\拆分说明与证据.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/拆分说明与证据.md.txt",
+      "sha256": "28033c586b5a399eccdbf2a75b5fb8bb612f52acadf6aba0df4b9edc333c1e14",
+      "bytes": 23452
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\拆分逐项对照.json",
+      "path": "reference/现行规则基线/v1.5候选与方法/拆分逐项对照.json.txt",
+      "sha256": "2fba992a64e503895415202ea70c49709549f32797007808fe4541802d180ae8",
+      "bytes": 20566
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\核对记录.json",
+      "path": "reference/现行规则基线/v1.5候选与方法/核对记录.json.txt",
+      "sha256": "0118f01e5a90d2ee7a9c28c9d2e929bd4123f5c5acda34e8308bbe9eba347dc3",
+      "bytes": 467
+    },
+    {
+      "source": "C:\\woai_live\\doc\\版本\\v1.5\\需求说明\\表演提升\\提示词\\视频提示词\\目录说明.md",
+      "path": "reference/现行规则基线/v1.5候选与方法/视频提示词/目录说明.md.txt",
+      "sha256": "b7b44c98dc2920124f398f86de1f205f11fe47c2813d3f1da9e0073d6cc0b71f",
+      "bytes": 1041
+    },
+    {
+      "source": "C:\\Users\\j\\Downloads\\【最新】导演助理director-assistant-V2.zip",
+      "path": "reference/外采技能包/原始附件/【最新】导演助理director-assistant-V2.zip",
+      "sha256": "8cec198b234268cfb7ad244f5813455192a796d8dd256abf126c97bef46bab33",
+      "bytes": 141034
+    },
+    {
+      "source": "C:\\Users\\j\\Downloads\\用过的SKILL提示词模板供参考使用.txt",
+      "path": "reference/外采技能包/原始附件/用过的SKILL提示词模板供参考使用.txt",
+      "sha256": "732e846babd8b878588dddb8088c3daddce81573db508af7d48be9a3148089bc",
+      "bytes": 5933
+    },
+    {
+      "source": "C:\\Users\\j\\Downloads\\文戏剧情SKILL使用模板.txt",
+      "path": "reference/外采技能包/原始附件/文戏剧情SKILL使用模板.txt",
+      "sha256": "70e4413ae7f891ea12919a6aead2a84bbb4d9087a3406163cc05b246acb42a05",
+      "bytes": 1024
+    },
+    {
+      "source": "C:\\Users\\j\\Downloads\\内有说明书3D最佳风格导演SKILL，推荐配合gemini.zip",
+      "path": "reference/外采技能包/原始附件/内有说明书3D最佳风格导演SKILL，推荐配合gemini.zip",
+      "sha256": "6734fe25e89cda91edf0a67ba5fc3d1e69fe8ebd9503d6794e3337683cc726f5",
+      "bytes": 6307030
+    },
+    {
+      "source": "C:\\Users\\j\\Downloads\\h3-prompt-writing-必须配合该SKILL.zip",
+      "path": "reference/外采技能包/原始附件/h3-prompt-writing-必须配合该SKILL.zip",
+      "sha256": "30a289f6e1e2126a8161f6d1cf6a0cf493576b2581d5bdcf9460e41efe5c26c0",
+      "bytes": 16249
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\导演助理V2\\references\\acting-library.md",
+      "path": "reference/外采技能包/展开正文/导演助理V2/references/acting-library.md",
+      "sha256": "0f601012f223b170017ff2534fc31617b25fa306f3ae251ddd1476f048159451",
+      "bytes": 13389
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\导演助理V2\\references\\acting-performance.md",
+      "path": "reference/外采技能包/展开正文/导演助理V2/references/acting-performance.md",
+      "sha256": "b486dbe6b0bc23da0ebc9e06c066d333166aed341a08a7ff5cdd80a3d91f2f1f",
+      "bytes": 12364
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\导演助理V2\\references\\aesthetic-benchmark.md",
+      "path": "reference/外采技能包/展开正文/导演助理V2/references/aesthetic-benchmark.md",
+      "sha256": "f18b77d76cd9d7d1976cb7939e5e1420f2b52147116013c24e1f73106343fe5d",
+      "bytes": 4875
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\导演助理V2\\references\\aesthetic-examples.md",
+      "path": "reference/外采技能包/展开正文/导演助理V2/references/aesthetic-examples.md",
+      "sha256": "79468f0131ab6e62f0da1105501dad911ac156332c135105a16372692558ae30",
+      "bytes": 8539
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\导演助理V2\\references\\art-direction.md",
+      "path": "reference/外采技能包/展开正文/导演助理V2/references/art-direction.md",
+      "sha256": "49c024b5b0714314b0b7a1b68ae5c2debee0ba1790ef6ce0a76f456f8c84a5e0",
+      "bytes": 5344
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\导演助理V2\\references\\camera-controls.md",
+      "path": "reference/外采技能包/展开正文/导演助理V2/references/camera-controls.md",
+      "sha256": "9cf77b890986472b7c818830dbc3d76a978906d11d629ed0f271c22826321d74",
+      "bytes": 4365
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\导演助理V2\\references\\cg-look.md",
+      "path": "reference/外采技能包/展开正文/导演助理V2/references/cg-look.md",
+      "sha256": "be6fce42525a4e2432584ca14d41c53f0d757fe33ca64f5d8ed2d2b923aed7da",
+      "bytes": 29318
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\导演助理V2\\references\\continuity-ledger.md",
+      "path": "reference/外采技能包/展开正文/导演助理V2/references/continuity-ledger.md",
+      "sha256": "c16691820f420964d11c19fac67af571a7e47cb74146a652b2231a9452d6d348",
+      "bytes": 20785
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\导演助理V2\\references\\film-grammar.md",
+      "path": "reference/外采技能包/展开正文/导演助理V2/references/film-grammar.md",
+      "sha256": "25632d84852de1c0615c5bf0bf0de599becc44e5502a531377d6fc3c7ede7598",
+      "bytes": 5591
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\导演助理V2\\references\\h3-delivery.md",
+      "path": "reference/外采技能包/展开正文/导演助理V2/references/h3-delivery.md",
+      "sha256": "8ede6e8c3e701440161a15fe05dbde951d3f7c69833f590e069705ebf53000c8",
+      "bytes": 13641
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\导演助理V2\\references\\look-vocabulary.md",
+      "path": "reference/外采技能包/展开正文/导演助理V2/references/look-vocabulary.md",
+      "sha256": "b2da1c505d5652e3a7c5ee8bb8642d359b61462929ae3908c78ece4ad5cd8b50",
+      "bytes": 16714
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\导演助理V2\\references\\quality-gate.md",
+      "path": "reference/外采技能包/展开正文/导演助理V2/references/quality-gate.md",
+      "sha256": "13ead2760d6c53b1dc2316dcda2929e534305d3bc13a947210ab728f8f533895",
+      "bytes": 10124
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\导演助理V2\\references\\rhythm-camera.md",
+      "path": "reference/外采技能包/展开正文/导演助理V2/references/rhythm-camera.md",
+      "sha256": "b4989ca62f1b29378f8de636c16dc5ca9c9c5a901fd9f743bdfba2f5a11bbdc7",
+      "bytes": 11451
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\导演助理V2\\references\\scene-playbooks.md",
+      "path": "reference/外采技能包/展开正文/导演助理V2/references/scene-playbooks.md",
+      "sha256": "c3d5bf3568e6f2c9ec9388fd773ebfc1b1206f0dfd8d6b90554cf93e0e5990fd",
+      "bytes": 22179
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\导演助理V2\\references\\scene-research.md",
+      "path": "reference/外采技能包/展开正文/导演助理V2/references/scene-research.md",
+      "sha256": "af50d06f9db9bf180ff33c5a2f96c720e46ee37b9b89144b6365d6a379e49982",
+      "bytes": 8230
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\导演助理V2\\references\\sources.md",
+      "path": "reference/外采技能包/展开正文/导演助理V2/references/sources.md",
+      "sha256": "e492f2672d8cb77c0c90b9d7c42ac30770cbb8540bbc7afe760df94d4d7b7b02",
+      "bytes": 8721
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\导演助理V2\\references\\vfx-design.md",
+      "path": "reference/外采技能包/展开正文/导演助理V2/references/vfx-design.md",
+      "sha256": "006e7ade79e2f87c51ebdde57e1cfa6e036f234eafacb0827eca5785b518073a",
+      "bytes": 11655
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\导演助理V2\\references\\vfx-families.md",
+      "path": "reference/外采技能包/展开正文/导演助理V2/references/vfx-families.md",
+      "sha256": "65fb02718113c9d35c0a5d20d0ff35fff36517d945b0a0ba1a73361294eac365",
+      "bytes": 17896
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\导演助理V2\\references\\vfx-sources.md",
+      "path": "reference/外采技能包/展开正文/导演助理V2/references/vfx-sources.md",
+      "sha256": "338e53555ea5c412fc4eab989ab9628749f31952dfa8a8167f4704417c5b6b18",
+      "bytes": 9798
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\导演助理V2\\SKILL.md",
+      "path": "reference/外采技能包/展开正文/导演助理V2/SKILL.md",
+      "sha256": "600f83ea78f19587b82d8881b0a3f43c8bebb36da077f2bfad98412734cdeb00",
+      "bytes": 19525
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\3D导演\\director-assistant\\references\\cg-look.md",
+      "path": "reference/外采技能包/展开正文/3D导演/director-assistant/references/cg-look.md",
+      "sha256": "a312e088fb93985d583fabbb83245588515b6415d36ba9a71839ef4651f1f6b6",
+      "bytes": 17704
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\3D导演\\director-assistant\\references\\continuity-ledger.md",
+      "path": "reference/外采技能包/展开正文/3D导演/director-assistant/references/continuity-ledger.md",
+      "sha256": "6bded786df96a6b4d2b7fc6ee63668dc0f1132a314766ea6a55d0764d3f93997",
+      "bytes": 14265
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\3D导演\\director-assistant\\references\\film-grammar.md",
+      "path": "reference/外采技能包/展开正文/3D导演/director-assistant/references/film-grammar.md",
+      "sha256": "25632d84852de1c0615c5bf0bf0de599becc44e5502a531377d6fc3c7ede7598",
+      "bytes": 5591
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\3D导演\\director-assistant\\references\\h3-delivery.md",
+      "path": "reference/外采技能包/展开正文/3D导演/director-assistant/references/h3-delivery.md",
+      "sha256": "23d7bd6a86480052baa768c9dff2af875a1d7ff7fd736562e06faaa9c60c8df5",
+      "bytes": 11361
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\3D导演\\director-assistant\\references\\quality-gate.md",
+      "path": "reference/外采技能包/展开正文/3D导演/director-assistant/references/quality-gate.md",
+      "sha256": "cee39c6f00ab4bbc1cfd2436f103596968f9c4f289ec6721cf71068284661c7d",
+      "bytes": 11875
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\3D导演\\director-assistant\\references\\rhythm-camera.md",
+      "path": "reference/外采技能包/展开正文/3D导演/director-assistant/references/rhythm-camera.md",
+      "sha256": "81b537425fda3c3d97f2113ba2a3546d2d0e1bca2c0b2305ac7927f686679b18",
+      "bytes": 4975
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\3D导演\\director-assistant\\references\\scene-playbooks.md",
+      "path": "reference/外采技能包/展开正文/3D导演/director-assistant/references/scene-playbooks.md",
+      "sha256": "d38077c47153916c3e5133c522773ae12186f370221d117ac005214a147a6236",
+      "bytes": 13099
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\3D导演\\director-assistant\\references\\sources.md",
+      "path": "reference/外采技能包/展开正文/3D导演/director-assistant/references/sources.md",
+      "sha256": "8f451cab34ccb90016e3f141ee3096465474e35c61a8fcf90310148bf15e7788",
+      "bytes": 7085
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\3D导演\\director-assistant\\references\\vfx-design.md",
+      "path": "reference/外采技能包/展开正文/3D导演/director-assistant/references/vfx-design.md",
+      "sha256": "006e7ade79e2f87c51ebdde57e1cfa6e036f234eafacb0827eca5785b518073a",
+      "bytes": 11655
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\3D导演\\director-assistant\\references\\vfx-families.md",
+      "path": "reference/外采技能包/展开正文/3D导演/director-assistant/references/vfx-families.md",
+      "sha256": "65fb02718113c9d35c0a5d20d0ff35fff36517d945b0a0ba1a73361294eac365",
+      "bytes": 17896
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\3D导演\\director-assistant\\references\\vfx-sources.md",
+      "path": "reference/外采技能包/展开正文/3D导演/director-assistant/references/vfx-sources.md",
+      "sha256": "338e53555ea5c412fc4eab989ab9628749f31952dfa8a8167f4704417c5b6b18",
+      "bytes": 9798
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\3D导演\\director-assistant\\SKILL.md",
+      "path": "reference/外采技能包/展开正文/3D导演/director-assistant/SKILL.md",
+      "sha256": "e948d04a758e0fa99868451227eaf065b3756ce846f81102a372d2cabe705e99",
+      "bytes": 8298
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\3D导演\\人物参考图排版.png",
+      "path": "reference/外采技能包/展开正文/3D导演/人物参考图排版.png",
+      "sha256": "70e3481412856ca21aeb0188e8eb671a447f742857f0ba35a872593a530bae9b",
+      "bytes": 6231804
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\3D导演\\导演助理技能模板.txt",
+      "path": "reference/外采技能包/展开正文/3D导演/导演助理技能模板.txt",
+      "sha256": "027e48034e6b68c80350b084b2a049bf90c28cfa40849be47128f88fc7027048",
+      "bytes": 1430
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\h3提示词\\h3-prompt-writing\\agents\\openai.yaml",
+      "path": "reference/外采技能包/展开正文/h3提示词/h3-prompt-writing/agents/openai.yaml",
+      "sha256": "7770c9d784b7251ab882ee29a738219a3f01811e57ba7fc7822fa83eb8438c1a",
+      "bytes": 240
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\h3提示词\\h3-prompt-writing\\references\\base-en.txt",
+      "path": "reference/外采技能包/展开正文/h3提示词/h3-prompt-writing/references/base-en.txt",
+      "sha256": "2cfebc096a6e08370f288d468d90b60f7f9bcb938f94bf090816e910e48e75fc",
+      "bytes": 15773
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\h3提示词\\h3-prompt-writing\\references\\ref-en.txt",
+      "path": "reference/外采技能包/展开正文/h3提示词/h3-prompt-writing/references/ref-en.txt",
+      "sha256": "1e574f356716ad55612247ffb7bbccbcdb484ad96599d63c7dca1af186b1fab7",
+      "bytes": 23553
+    },
+    {
+      "source": "D:\\数字人控制中心\\tools\\temp\\skill_review_20261116\\h3提示词\\h3-prompt-writing\\SKILL.md",
+      "path": "reference/外采技能包/展开正文/h3提示词/h3-prompt-writing/SKILL.md",
+      "sha256": "a7000443588ca3f145e3b3fd8900f14e0325dc460bd811268fac89a9dc8e56d0",
+      "bytes": 2623
+    },
+    {
+      "source": "D:\\数字人控制中心\\共享\\外采技能包评估.md",
+      "path": "reference/外采技能包/外采技能包评估_原始记录.md.txt",
+      "sha256": "33da3e24bb503497398ab23a9f5e7931137bcb69e15dfdd38b7cefa84d9f652b",
+      "bytes": 13751
+    },
+    {
+      "source": "C:\\woai_live\\doc\\后续规划\\导演与剧本表演提升\\导演与剧本表演提升需求.md",
+      "path": "reference/讨论记录/前期讨论记录_截至2026-11-16.md.txt",
+      "sha256": "aa9dad6df74992413146eae8596f74880f877c469cbd257980b29ae10abe0ef8",
+      "bytes": 15707
+    }
+  ],
+  "platform_snapshot_sha256": "45677145bd7b95c376b7faae5dc43f60f5c8c75fbfc335a20f57879ec43c81ff"
+}

@@ -1,0 +1,50 @@
+{
+  "started_date": "2026-11-16",
+  "completed_date": "2026-11-17",
+  "agent": "/root/luna_script_trial_next",
+  "model_verified": "gpt-6-luna",
+  "fork_context": "none",
+  "source_start": 88,
+  "source_end": 170,
+  "first_delivery_preserved": true,
+  "external_feedback_revision_rounds": 0,
+  "platform_writes": false,
+  "prompt_modified_for_this_trial": false,
+  "checks": {
+    "current_prompt_matches_frozen": true,
+    "first_delivery_sha256_matches": true,
+    "source_line_count": 83,
+    "source_text_normalized_sha256_matches_platform": false,
+    "verbatim_quote_blocks_checked": 18,
+    "quote_mismatches": 0,
+    "top_level_output_parts": 3,
+    "actual_scene_headers": 9,
+    "references_to_nonexistent_scenes": 0,
+    "source_refrain_count": 2,
+    "output_body_refrain_count": 1,
+    "previous_trial_prompt_and_output_unchanged": true,
+    "local_links_checked": 62,
+    "broken_links": [],
+    "source_text_matches_platform_except_added_final_newline": true
+  },
+  "sha256": {
+    "Luna新版剧本_首次交付稿.md": "80354a81679d4c5a7d76bfb41cbf72a17909baf2371547140ae3e7034017acc5",
+    "Luna首次落盘稿_执行记录恢复.md": "e9519ed82b3437bb97b7257973d059da3235b63581d9ab2c5d240d7fbd20cbb4",
+    "交给Luna的任务.md": "03e588f314b3e645d01b5ce1d742fef86243fdb5adf25f6d63af62d52967492f",
+    "原文摘录.txt": "abc95c02636fd8aca24bb8dd34ec2eff858e94f3ef50b692917e2645eb281bad",
+    "取材与实验条件.json": "9cb3b9eaf1468140da18d7e9a949ca03a1e84dd1f770a8fa8c2539bce1800bb0",
+    "实验说明.md": "ff8a0bd214690497b9844f1084a4f7d8f4d59bd2dc8a6f90ae97085c7825f6fc",
+    "对照方法.md": "dc1b5cb44fcb4874415f27f7c97cc5c42474a95cedc5367d2d5b5cde25a36388",
+    "执行核查摘要.json": "527e8bd99c28e68c60f9f17b5503835c9cdb93576e8a5632dabbd43cad26df04",
+    "执行核查记录.md": "904082570a5ac18ed021d2e2089fce9821b1daa1e94ba4ee256d9bba376afa73",
+    "新旧剧本对照报告.md": "248765a5195d9d0e0c0e9eba2c9a9a508a8ce2629a251cece3f3aa3bbd04f31c",
+    "本次使用的创作提示词.md": "9c63b6478b25057352fdc63a71ad8d57c9cfd61e50ff5ac6cbaebb1430119f7f",
+    "系统现有剧本完整快照.txt": "b8371bbd6e1299e80ecb018f1cd6d5b74286b38f330df72320d7d32ee052802c",
+    "系统现有对应段落.md": "b28000a9a2d1c7fd288e9878e786e47be702fa46810c3d6978cef160fe9d6d4a"
+  },
+  "notes": [
+    "首次落盘稿从工具写入记录恢复，首次交付稿原文件未修改。",
+    "检查到的明确缺项与矛盾见对照报告，校验通过不等于剧本内容验收通过。",
+    "原文摘录写入时比接口content多一个文末换行；删除该单个文件结束换行后SHA-256与平台一致。没有增删任何非空原文，行号定位未改变；输入冻结保留，不为使字节一致事后改写。"
+  ]
+}

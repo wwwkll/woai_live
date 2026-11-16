@@ -1,0 +1,26 @@
+{
+  "model_recorded": "gpt-6-luna",
+  "child_session": "01a1e4da-52d0-7613-9375-b251375388f3",
+  "agent_path": "/root/luna_script_trial",
+  "read_tool_calls": 4,
+  "initial_write_tool_calls": 1,
+  "local_self_edit_tool_calls": 2,
+  "platform_tool_calls": 0,
+  "read_files": [
+    "交给Luna的任务.md",
+    "本次使用的创作提示词.md",
+    "原文摘录.txt"
+  ],
+  "initial_scene_headers": [
+    "场一｜外景｜山上｜午后",
+    "场二｜外景｜山上｜午后"
+  ],
+  "delivered_scene_headers": [
+    "场一｜外景｜山上｜午后"
+  ],
+  "second_scene_removed_before_delivery": true,
+  "handoff_references_not_updated": true,
+  "delivered_sha256": "d34b217ffff9518fd3df55ad6ba2d96d1f17e9200be919b31fe2baf6ace259c2",
+  "initial_recovered_sha256": "ac61274e657e99d9d9b2079737ad9b9119a41af2d76cc5925a3c6167a66b6e0c",
+  "scope": "仅记录可见工具调用、输入路径、模型与落盘差异；不导出内部推理或整份会话日志。"
+}

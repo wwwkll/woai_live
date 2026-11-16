@@ -1,0 +1,43 @@
+{
+  "date": "2026-11-17",
+  "agent": "/root/terra_review_blind",
+  "model_requested": "gpt-6.1-terra",
+  "models_in_runtime": [
+    "gpt-6.1-terra"
+  ],
+  "fork_turns": "none",
+  "same_six_frozen_inputs": true,
+  "input_file_names": [
+    "审核任务说明.md",
+    "创作提示词.md",
+    "审核提示词.md",
+    "原文摘录.txt",
+    "待审剧本.md",
+    "原创作任务.md"
+  ],
+  "input_lines_missing_from_returned_content": {
+    "审核任务说明.md": [],
+    "创作提示词.md": [],
+    "审核提示词.md": [],
+    "原文摘录.txt": [],
+    "待审剧本.md": [],
+    "原创作任务.md": []
+  },
+  "input_truncation_responses": 3,
+  "truncation_recovered": true,
+  "scope_audit": "实际工具调用只读取六份输入及自己的报告，未列目录、读取其他报告、联网或调用平台；仅核工具执行，不导出内部推理。",
+  "tool_names": [
+    "exec",
+    "exec",
+    "exec",
+    "exec",
+    "exec",
+    "exec",
+    "exec",
+    "exec"
+  ],
+  "first_report_sha256": "69e39d3c598c4eef66f09efdee22643ccd49b54e6bda45786db74a8d88d21b78",
+  "content_feedback_rounds": 0,
+  "no_model_substitution": true,
+  "runtime_log": "C:\\Users\\j\\.codex\\sessions\\2026\\11\\17\\rollout-2026-11-17T00-31-23-01a1e532-f20c-7dc0-b12a-13f15f5754dd.jsonl"
+}
