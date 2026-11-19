@@ -1,0 +1,88 @@
+{
+  "task": "条件B：视听交付任务",
+  "task_instruction_file": {
+    "path": "任务/B_作业2.md",
+    "read_lines": "1-17",
+    "sha256": "CCD9B5D7085170BACC7C8260684E45097A3100803ECCF95D1C17AC6D6AAAD767"
+  },
+  "shared_instruction": {
+    "path": "输入/视听交付作业.md",
+    "read_lines": "1-49",
+    "sha256": "21C976F47983F73D42B6641676CB63F2AC5379A4699F32ABFAA4DA4357CFD986"
+  },
+  "samples": [
+    {
+      "name": "盛夏_树荫讲述",
+      "input_files": [
+        {
+          "path": "样本/盛夏_树荫讲述/原稿全文.txt",
+          "read_lines": "1-100",
+          "chunk_reads": ["1-100", "81-100复核"],
+          "context_used_for_fact_check": "49-51；全文已读",
+          "sha256": "D4672E3A33C58FA09081D2F61AB637B500E19367601B3B9BDB05DA9BC63668AF"
+        },
+        {
+          "path": "样本/盛夏_树荫讲述/本次原稿摘录.txt",
+          "read_lines": "1-15",
+          "sha256": "8DEB0416FE2280A8C12519346E4AECDEB481B812C13AD79B3166DD0A46A0B5C9"
+        },
+        {
+          "path": "样本/盛夏_树荫讲述/首次剧本.md",
+          "read_lines": "1-49",
+          "sha256": "B8E2810DB4FF9E45093C68D0B89D28EBCE28578F1875B2D2743D4B451898EC0C"
+        },
+        {
+          "path": "条件/B/盛夏_树荫讲述_场面创作.md",
+          "read_lines": "1-50",
+          "read_processes_and_candidates": true,
+          "sha256": "B48B98F0AF35DBE585DF73CE12A89E7ECB79CFAA47F8A7B29CE6ECF098FC3E2A"
+        }
+      ],
+      "output": "条件/B/盛夏_树荫讲述_视听交付.md",
+      "unresolved": [
+        "目标时长、演员与未晴对白录音、造型和各闪回场景素材未提供。",
+        "现实及闪回环境声来源和后期混音待制作确认。"
+      ]
+    },
+    {
+      "name": "异界_工作协商",
+      "input_files": [
+        {
+          "path": "样本/异界_工作协商/原稿全文.txt",
+          "read_lines": "1-233",
+          "chunk_reads": ["1-80", "81-160", "161-233"],
+          "adaptation_scope_context": "78-146；全文已读",
+          "sha256": "01D8C7A825562DCF9B9B50DE57057B438530145F6BC67389C570F63D77102EC1"
+        },
+        {
+          "path": "样本/异界_工作协商/本次原稿摘录.txt",
+          "read_lines": "1-69",
+          "sha256": "D6BBF3E1F548E94AB3F5A5CC62FC3ECADE0EF385592C283BC7C3B726B26A4D4D"
+        },
+        {
+          "path": "样本/异界_工作协商/首次剧本.md",
+          "read_lines": "1-64",
+          "sha256": "F5DCF49850F724D9DC379E34EF008981DC8EA018784C415380A37974829A767C"
+        },
+        {
+          "path": "条件/B/异界_工作协商_场面创作.md",
+          "read_lines": "1-77",
+          "read_processes_and_candidates": true,
+          "sha256": "632C3805E786439E8AC72B353A6B59F831C86618179808F14CB773D84A7999DB"
+        }
+      ],
+      "output": "条件/B/异界_工作协商_视听交付.md",
+      "unresolved": [
+        "目标时长、演员与对白录音、场景、道具、造型、法阵视听实现和环境声素材未提供。"
+      ]
+    }
+  ],
+  "reference_reads": [],
+  "access_boundary": "只读取本记录列出的任务、共同输入及两样本指定文件和冻结采用稿；未读取其他条件、历史、参考文件或平台资料，未联网，未调用Agent。",
+  "outputs": [
+    "条件/B/盛夏_树荫讲述_视听交付.md",
+    "条件/B/异界_工作协商_视听交付.md"
+  ],
+  "requested_model": "GPT-6 Luna",
+  "model_identity_verification": "当前执行工具未提供核验或切换模型身份的接口，无法在读取记录中确认运行时具体型号。"
+}

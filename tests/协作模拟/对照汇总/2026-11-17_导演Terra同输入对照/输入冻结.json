@@ -1,0 +1,49 @@
+{
+  "time": "2026-11-17T16:49:37.520315",
+  "model": "gpt-6.1-terra",
+  "fork_turns": "none",
+  "comparator": "双因素验证条件A，GPT-6 Luna；不加载其产物或评价",
+  "changes": "只变执行型号、根目录与输出路径；创作提示词、六份故事输入、两样本顺序、摄影设置、素材条件均相同",
+  "files": [
+    {
+      "path": "输入/一次交付导演提示词.md",
+      "sha256": "5d0667aa89da7e2d600449f8d4fbd272868550dccd190f3d3b9dba59e0c0a4e5",
+      "lines": 344
+    },
+    {
+      "path": "样本/异界_工作协商/原稿全文.txt",
+      "sha256": "01d8c7a825562dcf9b9b50de57057b438530145f6bc67389c570f63d77102ec1",
+      "lines": 233
+    },
+    {
+      "path": "样本/异界_工作协商/本次原稿摘录.txt",
+      "sha256": "d6bbf3e1f548e94ab3f5a5cc62fc3ecade0ef385592c283bc7c3b726b26a4d4d",
+      "lines": 69
+    },
+    {
+      "path": "样本/异界_工作协商/首次剧本.md",
+      "sha256": "f5dcf49850f724d9dc379e34ef008981dc8ea018784c415380a37974829a767c",
+      "lines": 64
+    },
+    {
+      "path": "样本/盛夏_树荫讲述/原稿全文.txt",
+      "sha256": "d4672e3a33c58fa09081d2f61ab637b500e19367601b3b9bdb05da9bc63668af",
+      "lines": 100
+    },
+    {
+      "path": "样本/盛夏_树荫讲述/本次原稿摘录.txt",
+      "sha256": "8deb0416fe2280a8c12519346e4aecdeb481b812c13ad79b3166dd0a46a0b5c9",
+      "lines": 15
+    },
+    {
+      "path": "样本/盛夏_树荫讲述/首次剧本.md",
+      "sha256": "b8e2810db4ff9e45093c68d0b89d28ebce28578f1875b2d2743d4b451898ec0c",
+      "lines": 49
+    },
+    {
+      "path": "任务/导演完整交付任务.md",
+      "sha256": "dd53101b1dd0de28b937eccd968204c248f3d6092f01c4209bf3874119d57aa9",
+      "lines": 17
+    }
+  ]
+}

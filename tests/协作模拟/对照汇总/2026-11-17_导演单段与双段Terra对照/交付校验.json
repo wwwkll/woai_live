@@ -1,0 +1,21 @@
+{
+  "frozen_checks": [
+    {
+      "directory": "tests/协作模拟/对照汇总/2026-11-17_导演有限改编权Terra验证",
+      "frozen_input_count": 8,
+      "frozen_output_count": 3,
+      "all_unchanged": true
+    },
+    {
+      "directory": "tests/协作模拟/对照汇总/2026-11-17_导演单段与双段Terra对照",
+      "frozen_input_count": 9,
+      "frozen_output_count": 4,
+      "all_unchanged": true
+    }
+  ],
+  "checked_link_documents": 12,
+  "broken_links": [],
+  "patch_records_match_current": 12,
+  "platform_writes": false,
+  "generated_video": false
+}

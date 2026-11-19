@@ -1,0 +1,14 @@
+{
+  "templates": 4,
+  "formal_parts": 2,
+  "creative_sections": 31,
+  "rule_judgments": 64,
+  "suggestion_judgments": 31,
+  "formal_shot_and_handoff_content_preserved": true,
+  "skill_methods_and_examples_unchanged": 8,
+  "frozen_experiment_preserved": true,
+  "code_changed": false,
+  "platform_access": false,
+  "model_run": false,
+  "new_type_or_scope_implemented": false
+}

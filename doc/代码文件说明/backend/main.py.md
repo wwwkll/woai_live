@@ -255,3 +255,7 @@ GET /api/assets/update-queue新增request_key查询持久回执；POST /api/asse
 启动时创建 `SuggestionService`，注册 `/api/drama/suggestions*` 后台 REST 入口，并把同一实例以 `suggestions` 注入短剧 MCP 的独立 `suggestion` 工具和 `StageReviewService`。阶段审核据此写入建议线矩阵产出、读取未确认清单、执行建议回归并统计 P0 放行阻断。建议复用 `entities` 表不建新表，与问题库分开统计。专项测试 `tests/test_drama_suggestions.py`、`tests/test_drama_dual_line.py`。
 
 同一启动阶段在语言模型迁移后执行一次规则题材分类迁移：旧项目范围按迁移时点项目分类去重转换，异常关联整条标为待迁移确认，已保存新分类的规则跳过。该迁移幂等，只在启动时读取一次，不新增定时查库。随后执行一次 H3 提示词技能转文档迁移：把 `short-drama-h3-prompt` 及其直接子技能改为写提示词必读规则，正文与附属文件原样合并保留，原技能快照写入历史；已转换记录跳过，重复启动不重复追加。
+
+## v1.6 审核流程配置注入（2026-11-18）
+
+`create_app` 启动时调用 `review_flow.load_review_flow(config)` 读取 `config/review-flow.json`，再 `stage_review.set_active_flow(flow)` 设为活动流程，并把同一实例以 `flow=` 注入 `StageReviewService`。文件缺失时使用内置默认并告警；配置非法时抛出 `ValueError`，启动直接失败，不静默回退；只在启动时读取一次，不做热加载或定时查库。测试 `tests/test_review_flow.py` 覆盖加载、校验与默认值。

@@ -1,0 +1,200 @@
+[
+  {
+    "line": "规则线",
+    "session": "rollout-2026-11-17T22-26-44-01a1e9e7-2cce-7de3-89c8-c18e08b812ba.jsonl",
+    "actual_models": [
+      "gpt-6-luna"
+    ],
+    "meta": {
+      "session_id": "01a1e9e7-2cce-7de3-89c8-c18e08b812ba",
+      "source": {
+        "subagent": {
+          "thread_spawn": {
+            "parent_thread_id": "01a1e488-0abf-7963-91e5-9b0a69583252",
+            "depth": 1,
+            "agent_path": "/root/director_rule_review_luna",
+            "agent_nickname": "Pascal",
+            "agent_role": null
+          }
+        }
+      }
+    },
+    "user_messages": 1,
+    "events": [
+      {
+        "event": "task_started",
+        "time": "2026-11-17T14:26:44.692Z"
+      },
+      {
+        "event": "task_complete",
+        "time": "2026-11-17T14:31:54.798Z"
+      }
+    ],
+    "visible_input_coverage": [
+      {
+        "file": "输入/导演候选_首次原稿.md",
+        "lines": 333,
+        "missing_nonblank_lines_in_visible_returns": [],
+        "missing_nonblank_lines_in_file_scoped_returns": []
+      },
+      {
+        "file": "输入/采用首次剧本.md",
+        "lines": 132,
+        "missing_nonblank_lines_in_visible_returns": [],
+        "missing_nonblank_lines_in_file_scoped_returns": []
+      },
+      {
+        "file": "输入/原文摘录.txt",
+        "lines": 87,
+        "missing_nonblank_lines_in_visible_returns": [],
+        "missing_nonblank_lines_in_file_scoped_returns": []
+      },
+      {
+        "file": "输入/原导演任务.md",
+        "lines": 14,
+        "missing_nonblank_lines_in_visible_returns": [],
+        "missing_nonblank_lines_in_file_scoped_returns": []
+      },
+      {
+        "file": "输入/导演创作提示词_当前.md",
+        "lines": 398,
+        "missing_nonblank_lines_in_visible_returns": [],
+        "missing_nonblank_lines_in_file_scoped_returns": []
+      },
+      {
+        "file": "输入/导演创作提示词_生成时.md",
+        "lines": 362,
+        "missing_nonblank_lines_in_visible_returns": [],
+        "missing_nonblank_lines_in_file_scoped_returns": [
+          93,
+          95,
+          97,
+          99,
+          101,
+          103,
+          105,
+          107,
+          109,
+          111,
+          113,
+          115,
+          117,
+          119,
+          121,
+          123,
+          125,
+          127,
+          129,
+          131,
+          133
+        ]
+      },
+      {
+        "file": "输入/规则审核提示词.md",
+        "lines": 172,
+        "missing_nonblank_lines_in_visible_returns": [],
+        "missing_nonblank_lines_in_file_scoped_returns": []
+      },
+      {
+        "file": "输入/规则线输出协议.txt",
+        "lines": 4,
+        "missing_nonblank_lines_in_visible_returns": [],
+        "missing_nonblank_lines_in_file_scoped_returns": []
+      }
+    ],
+    "truncated_tool_returns": 4,
+    "tool_call_count": 15,
+    "actual_skills_read": [],
+    "no_collaboration_or_network_calls": true,
+    "coverage_method": "按实际读取调用及文件段标记核工具返回原文行；排除写产物和日志回读，不导出内部推理；不能证明理解。",
+    "full_required_inputs_verified": false
+  },
+  {
+    "line": "建议线",
+    "session": "rollout-2026-11-17T22-26-51-01a1e9e7-4a18-7d70-aff1-8948495b11e6.jsonl",
+    "actual_models": [
+      "gpt-6-luna"
+    ],
+    "meta": {
+      "session_id": "01a1e9e7-4a18-7d70-aff1-8948495b11e6",
+      "source": {
+        "subagent": {
+          "thread_spawn": {
+            "parent_thread_id": "01a1e488-0abf-7963-91e5-9b0a69583252",
+            "depth": 1,
+            "agent_path": "/root/director_suggestion_review_luna",
+            "agent_nickname": "Zeno",
+            "agent_role": null
+          }
+        }
+      }
+    },
+    "user_messages": 1,
+    "events": [
+      {
+        "event": "task_started",
+        "time": "2026-11-17T14:26:52.099Z"
+      },
+      {
+        "event": "task_complete",
+        "time": "2026-11-17T14:34:21.355Z"
+      }
+    ],
+    "visible_input_coverage": [
+      {
+        "file": "输入/导演候选_首次原稿.md",
+        "lines": 333,
+        "missing_nonblank_lines_in_visible_returns": [],
+        "missing_nonblank_lines_in_file_scoped_returns": []
+      },
+      {
+        "file": "输入/采用首次剧本.md",
+        "lines": 132,
+        "missing_nonblank_lines_in_visible_returns": [],
+        "missing_nonblank_lines_in_file_scoped_returns": []
+      },
+      {
+        "file": "输入/原文摘录.txt",
+        "lines": 87,
+        "missing_nonblank_lines_in_visible_returns": [],
+        "missing_nonblank_lines_in_file_scoped_returns": []
+      },
+      {
+        "file": "输入/原导演任务.md",
+        "lines": 14,
+        "missing_nonblank_lines_in_visible_returns": [],
+        "missing_nonblank_lines_in_file_scoped_returns": []
+      },
+      {
+        "file": "输入/导演创作提示词_当前.md",
+        "lines": 398,
+        "missing_nonblank_lines_in_visible_returns": [],
+        "missing_nonblank_lines_in_file_scoped_returns": []
+      },
+      {
+        "file": "输入/导演创作提示词_生成时.md",
+        "lines": 362,
+        "missing_nonblank_lines_in_visible_returns": [],
+        "missing_nonblank_lines_in_file_scoped_returns": []
+      },
+      {
+        "file": "输入/建议审核提示词.md",
+        "lines": 179,
+        "missing_nonblank_lines_in_visible_returns": [],
+        "missing_nonblank_lines_in_file_scoped_returns": []
+      },
+      {
+        "file": "输入/建议线输出协议.txt",
+        "lines": 6,
+        "missing_nonblank_lines_in_visible_returns": [],
+        "missing_nonblank_lines_in_file_scoped_returns": []
+      }
+    ],
+    "truncated_tool_returns": 0,
+    "tool_call_count": 21,
+    "actual_skills_read": [],
+    "no_collaboration_or_network_calls": true,
+    "coverage_method": "按实际读取调用及文件段标记核工具返回原文行；排除写产物和日志回读，不导出内部推理；不能证明理解。",
+    "full_required_inputs_verified": true
+  }
+]

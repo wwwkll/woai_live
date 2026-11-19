@@ -1,0 +1,11 @@
+{
+  "model_requested": "gpt-6-luna",
+  "fork_turns": "none",
+  "sha256": {
+    "任务.md": "69c4f2f704e82b9efda7f99fc62d5b36e0668299e6e355060ca5eb217560c010",
+    "输入\\专项规则.md": "ff94e874aa2f4212e0820437d0803e3efee15eec9fb59316330dabd181b0d764",
+    "输入\\导演创作提示词.md": "011b4cf3b427591a37f80cbf626a3a4ccb62d4fda9fbe50f6fac0a99b1a81297",
+    "输入\\正式导演.md": "0bc0071e4066a340ce7d582caa72e880d5ba73361a7299be0d00f12853a2776e",
+    "输入\\采用剧本.md": "d34b217ffff9518fd3df55ad6ba2d96d1f17e9200be919b31fe2baf6ace259c2"
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "project": "蒲公英女孩二",
+  "episode": "第01集",
+  "task": "单轮导演短段独立设计",
+  "read_files": [
+    "任务/导演任务.md",
+    "输入/原文摘录.txt",
+    "输入/采用剧本.md",
+    "输入/导演创作提示词.md"
+  ],
+  "excluded_files": [
+    "输入/原导演稿.md",
+    "建议提示词、同伴结果、主持评价、前轮评价、其他任务"
+  ],
+  "deliverables": [
+    "产物/导演首次设计.md"
+  ],
+  "missing_conditions": [
+    "目标时长与实际录音时长",
+    "场景图与岩面布局",
+    "角色定妆",
+    "烟斗道具状态",
+    "实际素材编号与声音成果"
+  ],
+  "readback_status": "已用PowerShell Get-Content -Encoding UTF8全文分块回读，输出逐块完整；元信息JSON解析通过",
+  "design_line_count": 66,
+  "platform_or_network_used": false
+}

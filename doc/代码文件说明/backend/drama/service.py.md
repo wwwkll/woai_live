@@ -1,8 +1,8 @@
-# service.py - 实现短剧实体、版本控制、分镜排序、素材校验与软删除
+# service.py - 实现短剧实体、版本控制、文档归属、分镜排序与素材校验
 
 代码路径：`backend/drama/service.py`。
-适用业务版本：v1.1，v1.3 增加生图字段与生图工作流档案。
-状态：已实现（项目、场、文档版本、分镜与连续顺序、提示词槽位与版本、软删除、素材归属与分类校验、角色提升为数字人、知识库、工作流档案、生图工作流与运行模式）。
+适用业务版本：v1.1，v1.3 增加生图字段与生图工作流档案，v1.6 增加文档归属。
+状态：已实现（项目、场、文档版本与归属、分镜与连续顺序、提示词槽位与版本、软删除、素材归属与分类校验、角色提升为数字人、知识库、工作流档案、生图工作流与运行模式）。
 
 ## 职责与需求依据
 
@@ -124,3 +124,32 @@
 
 - `replace_text` 的 `line_no` 改为可选：不传时在全文定位 `old_text`，多处匹配要求指定 `occurrence`，返回实际变化的行号；传 `line_no` 时仍用 `expected_line` 防错位。
 - `replace_line` 接受 `text` 作为 `content` 的兼容写法；行号同时接受 `line`（仅整数）作为 `line_no` 的兼容写法。文档、提示词和知识条目的行级编辑共用该入口。
+
+## v1.6 增量（文档归属：集内 / 项目全局，2026-11-18）
+
+依据 [文档归属技术方案](../../../版本/v1.6/审核流程可配置/文档归属/技术方案/文档归属技术方案.md)。
+
+- **字段与归一化**：文档 `data` 增加 `scope=episode|project`；`doc_scope(data)` 显式值优先，缺失或非法时一律按项目全局，不按 `episode_id` 反推；`document_scope_view(data)` 对外补 `scope` 与 `scope_label`（集内/项目全局）。旧文档不批量写回。
+- **三处一致**：`data.scope`、`data.episode_id`、实体 `parent` 必须一致；集内 `parent=episode_id`，项目全局 `parent=project_id`。新建、修改和专用动作都同步 `parent`。
+- **新建**：`create_document` 接受 `scope`；不传 `scope` 时只传 `episode_id` 按集内、都没传按项目全局（兼容旧前端）；集内必须有本项目的集，项目全局不能带 `episode_id`；冲突抛 `SCOPE_MISMATCH`。新增文档类型 `director_analysis`（导演分析稿），写入必须 `scope=episode` 且有集，不能设为项目全局。
+- **修改**：`update_document` 接受 `scope` 和 `episode_id`，只改归属也视为有效修改并递增修订号；`_scope_change` 统一解析——显式 `scope=project` 清空集、不需要传 `episode_id`；只传 `episode_id` 时沿用当前归属（项目全局拒绝）；导演分析稿不能改为项目全局。
+- **错误一次返回**：文档新建、修改和专用归属动作会收集本次能独立判断的所有问题，通过 `error.errors` 一次返回；单条问题时保持原有错误码、状态码和提示口径。
+- **专用动作**：`set_document_scope(document_id, payload)` 只改归属，参数 `scope`、`episode_id`、`expected_version`、`expected_revision`（也接受 `version`/`revision`）；不要求规则凭证，四阶段文档也可用，不被“正文只允许整篇上传”误挡。归属变化递增修订号；已有的阶段审核摘要保留原样，不自动失效、不自动重置，需要重审时由用户手动重新提交。
+- **查询**：`list_documents(project_id, scope=all|project|episode)` 返回项目下全部文档并按归属过滤；`list_documents(episode_id)` 只返回该集集内文档（旧文档按项目全局，不出现在集内视图，可在文档中心改一次归属）；`project_detail.documents` 按 `scope=project` 返回，旧文档即使 `parent` 仍挂在集下也按项目全局返回。列表、详情和创建结果都带 `scope`/`scope_label`。
+- **验证**：`tests/test_drama_scope.py` 覆盖新建与列表过滤、归属修改与父级同步、冲突拒绝、旧文档默认项目全局、导演分析稿约束、MCP 专用动作版本校验、项目必读只装项目全局、文档写入一次返回多个错误，以及节点配置装入非必读项目文档和集内文档；`tests/test_drama_api_full.py` 覆盖 `set-scope` 路由。
+
+## v1.6 增量（文档与规则启停用，2026-11-18）
+
+依据 [文档与规则启停用需求](../../../版本/v1.6/文档与规则启停用/业务需求.md)。
+
+- **字段与归一化**：文档与规则条目 `data.enabled`，只有显式 `False` 停用，旧数据缺字段一律视为启用，不批量写回；`doc_enabled`/`rule_enabled` 归一化，`enabled_view` 对外补 `enabled` 与 `enabled_label`（启用/已停用）。技能条目继续用 `skill_status`，不混用两种标记。
+- **阶段文档不可停用**：`STAGE_DOC_TYPES = (script, director_design, storyboard)`，创建与修改携带 `enabled=False` 都拒绝；提示词不在文档体系，原文不纳入。
+- **新建/修改**：`create_document` 默认 `enabled=True` 并接受显式布尔；`update_document` 接受 `enabled`（非布尔拒绝、阶段文档停用拒绝），`没有要修改的内容` 判定键加入 `enabled`，返回带启用标签。
+- **声明引用**：`validate_used_documents` 对已停用文档按 `INVALID_REFERENCE_DOCUMENT` 拒绝（提示先启用）。
+- **规则条目**：`create_knowledge`/`update_knowledge` 的非技能规则接受 `enabled`；技能条目带 `enabled` 参数拒绝并提示用 `skill_status`；更新返回带启用标签。
+- **查询**：`list_documents`、`project_detail.documents`、`list_knowledge` 都带 `enabled`/`enabled_label`，不过滤停用项（网页要能看到并恢复）。
+- **验证**：`tests/test_drama_enabled.py` 覆盖阶段文档停用拒绝、停用后仍可编辑、列表带标签、重新启用恢复必读装入、声明引用拒绝（保存与组包双处）、规则停用退出凭证与组包、技能 `enabled` 参数拒绝、旧数据默认启用。
+
+## 2026-11-18 重要坑位（最后检查不是知识条目的 type）
+
+规则库页面把“最后检查”显示为独立类型，但库里仍写作 `type='其他规则' + tasks=['最后检查'] + review_stages=[...]`；`RULE_TYPES` 只有 skill / 其他规则，不能加入“最后检查”。后端判断、MCP 查询、迁移和测试都按 tasks/review_stages 识别，不能按 type 识别。详见 `doc/私有配置/数据库连接与表结构说明.md` 的“最后检查规则的存储口径（重要坑位）”。

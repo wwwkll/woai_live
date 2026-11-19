@@ -1,0 +1,73 @@
+{
+  "agent": "/root/director_adaptation_terra",
+  "session_file": "rollout-2026-11-17T17-40-43-01a1e8e1-547e-7a30-8bf6-780d3652fa5a.jsonl",
+  "actual_models": [
+    "gpt-6.1-terra"
+  ],
+  "actual_effort": [
+    "low"
+  ],
+  "user_messages": 1,
+  "input_line_presence": [
+    {
+      "path": "样本/异界_工作协商/原稿全文.txt",
+      "lines": 233,
+      "missing_nonblank_line_numbers": []
+    },
+    {
+      "path": "样本/异界_工作协商/本次原稿摘录.txt",
+      "lines": 69,
+      "missing_nonblank_line_numbers": []
+    },
+    {
+      "path": "样本/异界_工作协商/首次剧本.md",
+      "lines": 64,
+      "missing_nonblank_line_numbers": []
+    },
+    {
+      "path": "样本/盛夏_树荫讲述/原稿全文.txt",
+      "lines": 100,
+      "missing_nonblank_line_numbers": []
+    },
+    {
+      "path": "样本/盛夏_树荫讲述/本次原稿摘录.txt",
+      "lines": 15,
+      "missing_nonblank_line_numbers": []
+    },
+    {
+      "path": "样本/盛夏_树荫讲述/首次剧本.md",
+      "lines": 49,
+      "missing_nonblank_line_numbers": []
+    },
+    {
+      "path": "输入/一次交付导演提示词.md",
+      "lines": 344,
+      "missing_nonblank_line_numbers": []
+    },
+    {
+      "path": "任务/导演完整交付任务.md",
+      "lines": 17,
+      "missing_nonblank_line_numbers": []
+    }
+  ],
+  "tool_calls": 15,
+  "truncation_notices": 4,
+  "note": "仅核可见执行元数据及工具返回文字，不导出内部推理；正文已返回不证明理解，截断后的补读按逐非空行核查。",
+  "output_readback_line_presence": [
+    {
+      "path": "产物/异界_工作协商_导演完整交付.md",
+      "lines": 72,
+      "missing_nonblank_line_numbers": []
+    },
+    {
+      "path": "产物/盛夏_树荫讲述_导演完整交付.md",
+      "lines": 63,
+      "missing_nonblank_line_numbers": []
+    },
+    {
+      "path": "产物/读取记录_作业1.json",
+      "lines": 16,
+      "missing_nonblank_line_numbers": []
+    }
+  ]
+}

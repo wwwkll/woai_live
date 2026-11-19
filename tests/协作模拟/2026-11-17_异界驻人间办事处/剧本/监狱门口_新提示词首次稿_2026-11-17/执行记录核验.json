@@ -1,0 +1,44 @@
+{
+  "agent": "/root/prison_common_writer_terra",
+  "session_file": "rollout-2026-11-17T18-09-56-01a1e8fc-10f7-7fc2-a2d2-60188ab541d9.jsonl",
+  "models": [
+    "gpt-6.1-terra"
+  ],
+  "efforts": [
+    "low"
+  ],
+  "user_message_count": 1,
+  "input_line_presence": [
+    {
+      "path": "输入/剧本新提示词.md",
+      "lines": 614,
+      "missing_nonblank_line_numbers": []
+    },
+    {
+      "path": "输入/原稿全文.txt",
+      "lines": 336,
+      "missing_nonblank_line_numbers": []
+    },
+    {
+      "path": "输入/本次原稿摘录.txt",
+      "lines": 22,
+      "missing_nonblank_line_numbers": []
+    },
+    {
+      "path": "任务/剧本整理任务.md",
+      "lines": 15,
+      "missing_nonblank_line_numbers": []
+    }
+  ],
+  "output_readback_line_presence": [
+    {
+      "path": "产物/读取记录.json",
+      "missing_nonblank_line_numbers": []
+    },
+    {
+      "path": "产物/首次剧本.md",
+      "missing_nonblank_line_numbers": []
+    }
+  ],
+  "note": "核可见元数据与工具返回全文，不导出内部推理；返回不证明理解。"
+}

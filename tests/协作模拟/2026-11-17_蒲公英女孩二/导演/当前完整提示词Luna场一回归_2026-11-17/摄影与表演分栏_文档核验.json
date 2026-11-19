@@ -1,0 +1,42 @@
+{
+  "checks": [
+    {
+      "file": "doc/版本/v1.6/提示词/导演/剧本转导演设计.md",
+      "diff_blocks": 3,
+      "combined_field_remaining": false
+    },
+    {
+      "file": "doc/版本/v1.6/提示词/导演/方法对照/有限改编权补正/剧本转导演设计.md",
+      "diff_blocks": 3,
+      "combined_field_remaining": false
+    },
+    {
+      "file": "doc/版本/v1.6/reference/讨论记录/导演新稿逐条阅读版.md",
+      "diff_blocks": 5,
+      "combined_field_remaining": false
+    },
+    {
+      "file": "doc/版本/v1.6/提示词/导演/方法对照/有限改编权补正/导演设计核验清单.md",
+      "diff_blocks": 1,
+      "combined_field_remaining": false
+    },
+    {
+      "file": "doc/版本/v1.6/reference/讨论记录/导演规则审核逐条阅读版.md",
+      "diff_blocks": 1,
+      "combined_field_remaining": false
+    }
+  ],
+  "frozen_experiment_files": [
+    {
+      "file": "输入冻结.json",
+      "unchanged": true
+    },
+    {
+      "file": "首次产物冻结.json",
+      "unchanged": true
+    }
+  ],
+  "broken_links": [],
+  "platform_synced": false,
+  "new_model_run": false
+}

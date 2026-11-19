@@ -1,0 +1,131 @@
+{
+  "time": "2026-11-17T15:16:26.100422",
+  "files": [
+    {
+      "path": "输入/一次交付导演提示词.md",
+      "sha256": "5d0667aa89da7e2d600449f8d4fbd272868550dccd190f3d3b9dba59e0c0a4e5",
+      "bytes": 46640,
+      "lines": 344
+    },
+    {
+      "path": "输入/剧本新提示词.md",
+      "sha256": "4372d724df2a32a3f60d375f601117afb390f2995114cefc13957e49b27dd1d0",
+      "bytes": 55688,
+      "lines": 614
+    },
+    {
+      "path": "输入/场面创作作业.md",
+      "sha256": "df2ddcdc09356750d9fa08dc03bc611857142e2921b82b42b69ddaf4202628a3",
+      "bytes": 4714,
+      "lines": 41
+    },
+    {
+      "path": "输入/完整场面参考.md",
+      "sha256": "bc9471d9fe952468ad1f9c2721cfd7f9ec73f4ea703341ef143cb91f1802c7b5",
+      "bytes": 5202,
+      "lines": 41
+    },
+    {
+      "path": "输入/视听交付作业.md",
+      "sha256": "21c976f47983f73d42b6641676cb63f2ac5379a4699f32abfaa4da4357cfd986",
+      "bytes": 8143,
+      "lines": 49
+    },
+    {
+      "path": "任务/A_作业1.md",
+      "sha256": "1cbd080d1705add4fa4009ff1f8f7a92f1a5861a3c76c025fb6eb91c24ab7139",
+      "bytes": 2713,
+      "lines": 17
+    },
+    {
+      "path": "任务/B_作业1.md",
+      "sha256": "d1f6d1a5c8f556cd359fdaf5e3e26012c4f736b9b6f3737dffaf12b5de81e431",
+      "bytes": 2734,
+      "lines": 17
+    },
+    {
+      "path": "任务/B_作业2.md",
+      "sha256": "ccd9b5d7085170bacc7c8260684e45097a3100803eccf95d1c17ac6d6aaad767",
+      "bytes": 2924,
+      "lines": 17
+    },
+    {
+      "path": "任务/C_作业1.md",
+      "sha256": "0f07b08692a7729594f280ea275a2426840c455819290c05eef0512d8380c904",
+      "bytes": 2762,
+      "lines": 17
+    },
+    {
+      "path": "任务/D_作业1.md",
+      "sha256": "75e44476347a272562eacfd47ea2927a54cb52fa76e14aeb923b27b1603a7273",
+      "bytes": 2783,
+      "lines": 17
+    },
+    {
+      "path": "任务/D_作业2.md",
+      "sha256": "509511e2db066705935ac40f0904be274488676cf687f15a2aef4b0ccaa058b5",
+      "bytes": 2973,
+      "lines": 17
+    },
+    {
+      "path": "任务/剧本_异界_工作协商.md",
+      "sha256": "a282ee79f3a02085e2bbc90bfbb6cc5b7cd4f178bf25dc496df009871a6a5158",
+      "bytes": 1570,
+      "lines": 10
+    },
+    {
+      "path": "任务/剧本_盛夏_树荫讲述.md",
+      "sha256": "34ebb9faa94f5761a7f65559383831de352eef9b4d199be4a0a6810f5ceeeefb",
+      "bytes": 1552,
+      "lines": 10
+    },
+    {
+      "path": "样本/异界_工作协商/剧本读取记录.json",
+      "sha256": "360b58f7aaedff03bb243f5757cfcff1bf60e0a2594182f75d5e5c5c2b00d9ef",
+      "bytes": 1943,
+      "lines": 67
+    },
+    {
+      "path": "样本/异界_工作协商/原稿全文.txt",
+      "sha256": "01d8c7a825562dcf9b9b50de57057b438530145f6bc67389c570f63d77102ec1",
+      "bytes": 4305,
+      "lines": 233
+    },
+    {
+      "path": "样本/异界_工作协商/本次原稿摘录.txt",
+      "sha256": "d6bbf3e1f548e94ab3f5a5cc62fc3ecade0ef385592c283bc7c3b726b26a4d4d",
+      "bytes": 1302,
+      "lines": 69
+    },
+    {
+      "path": "样本/异界_工作协商/首次剧本.md",
+      "sha256": "f5dcf49850f724d9dc379e34ef008981dc8ea018784c415380a37974829a767c",
+      "bytes": 5456,
+      "lines": 64
+    },
+    {
+      "path": "样本/盛夏_树荫讲述/剧本读取记录.json",
+      "sha256": "a02375a452b0f17d9d7e2b84bb9e8ca0f802984147dfe2720aeeafe1509d214c",
+      "bytes": 1687,
+      "lines": 32
+    },
+    {
+      "path": "样本/盛夏_树荫讲述/原稿全文.txt",
+      "sha256": "d4672e3a33c58fa09081d2f61ab637b500e19367601b3b9bdb05da9bc63668af",
+      "bytes": 5113,
+      "lines": 100
+    },
+    {
+      "path": "样本/盛夏_树荫讲述/本次原稿摘录.txt",
+      "sha256": "8deb0416fe2280a8c12519346e4aecdeb481b812c13ad79b3166dd0a46a0b5c9",
+      "bytes": 735,
+      "lines": 15
+    },
+    {
+      "path": "样本/盛夏_树荫讲述/首次剧本.md",
+      "sha256": "b8e2810db4ff9e45093c68d0b89d28ebce28578f1875b2d2743d4b451898ec0c",
+      "bytes": 3767,
+      "lines": 49
+    }
+  ]
+}

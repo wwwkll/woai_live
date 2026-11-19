@@ -185,6 +185,11 @@ def test_document_lifecycle_and_storyboard_sync(client):
         'project_id': project['id'], 'episode_id': episode['id'], 'type': 'director',
         'title': '导演设计', 'draft': '观众先看到门。'})
     assert director['type'] == 'director_design'
+    scoped = ok(client, 'POST', '/documents/%s/set-scope' % director['id'], {
+        'scope': 'episode', 'episode_id': episode['id'],
+        'expected_version': director['version'],
+        'expected_revision': director['revision']})
+    assert scoped['scope'] == 'episode' and scoped['parent'] == episode['id']
     unknown = call(client, 'POST', '/documents', {
         'project_id': project['id'], 'type': 'unknown', 'title': '未知'})
     assert unknown.status_code == 400
@@ -217,7 +222,7 @@ def test_document_lifecycle_and_storyboard_sync(client):
     detail = ok(client, 'GET', '/documents/%s' % storyboard['id'])
     assert detail['segment_snapshot'] == [{'no': 1, 'duration': 7}]
     rejected = call(client, 'POST', '/documents/%s/sync-storyboard' % director['id'], {
-        'version': director['version'], 'revision': director['revision'],
+        'version': scoped['version'], 'revision': scoped['revision'],
         'content': '不适用'})
     assert rejected.status_code == 400
     assert '分镜稿' in rejected.json()['error']['message']
@@ -570,8 +575,24 @@ def test_image_workflows_and_generation_routes(client):
         'gen_mode': 'text_to_image', 'source_prompt': '原始画面提示词'})
     assert first['gen_mode'] == 'text_to_image'
     assert first['source_prompt'] == '原始画面提示词'
+    with client.service.lock, client.service.db.transaction() as db:
+        stored = client.service.store.put(BytesIO(b'ref-image'), 1024)
+        reference = client.service.db.add(db, 'drama_asset', {
+            'type': '场景', 'name': '主参考图', 'cat1': '山丘', 'desc': '参考',
+            'image_no': 'gm-ref-1', 'media_key': stored['key'], 'mime': 'image/png'},
+            'active', parent=project['id'])
+    referenced = ok(client, 'POST', '/segments/%s/asset-requests' % segment['id'], {
+        'type': '场景', 'cat1': '山丘', 'need': '参考生图测试', 'desc': '参考生图测试',
+        'gen_prompt': 'A hill at dusk, 16:9', 'image_no': 'gm-ref-2',
+        'gen_mode': 'reference_to_image', 'main_image': 'gm-ref-1',
+        'negative_prompt': 'no text'})
     queue = client.app.state.drama_queue
     queue.config['enabled'] = True
+    ref_job = ok(client, 'POST', '/asset-requests/%s/generate' % referenced['id'])
+    assert ref_job['kind'] == 'image' and ref_job['gen_mode'] == 'reference_to_image'
+    with client.service.db.transaction() as db:
+        assert db.get(Entity, ref_job['id']).data['reference_asset_id'] == reference.id
+    ok(client, 'POST', '/queue/%s/cancel' % ref_job['id'])
     job = ok(client, 'POST', '/asset-requests/%s/generate' % first['id'])
     assert job['kind'] == 'image' and job['gen_mode'] == 'text_to_image'
     batch = ok(client, 'POST', '/asset-requests/generate-batch', {

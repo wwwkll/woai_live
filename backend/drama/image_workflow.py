@@ -169,6 +169,20 @@ _CONNECTION_TYPES = {
 _NO_VALUE_TYPES = {'RESOLUTION_PREVIEW'}
 
 
+def _dynamic_inputs(spec, selected, required_only=False):
+    """返回动态下拉选中项下的嵌套控件规格，按画布保存顺序。"""
+    options = (spec[1] if isinstance(spec, list) and len(spec) > 1
+               and isinstance(spec[1], dict) else {}).get('options') or []
+    option = next((item for item in options if item.get('key') == selected), None)
+    if option is None:
+        return []
+    inputs = option.get('inputs') or {}
+    items = list(inputs.get('required', {}).items())
+    if not required_only:
+        items += list(inputs.get('optional', {}).items())
+    return items
+
+
 def _node_widgets(node, schema, incoming, node_id):
     """优先使用命名控件值；旧画布只有 widgets_values 时按 schema 顺序回填。"""
     named = node.get('widgets_values_named') or {}
@@ -207,6 +221,19 @@ def _node_widgets(node, schema, incoming, node_id):
         if options.get('control_after_generate') and cursor < len(values) \
                 and values[cursor] in ('fixed', 'randomize', 'increment', 'decrement'):
             cursor += 1
+        # 动态下拉选中项下的嵌套控件紧跟下拉值保存，API 图用“下拉名.子控件名”承接。
+        if kind == 'COMFY_DYNAMICCOMBO_V3':
+            for sub_key, sub_spec in _dynamic_inputs(spec, result.get(key)):
+                sub_kind = sub_spec[0] if isinstance(sub_spec, list) and sub_spec else None
+                if isinstance(sub_kind, str) and (
+                        sub_kind in _CONNECTION_TYPES
+                        or sub_kind.startswith('COMFY_AUTOGROW')
+                        or sub_kind in _NO_VALUE_TYPES):
+                    continue
+                if cursor >= len(values):
+                    break
+                result['%s.%s' % (key, sub_key)] = values[cursor]
+                cursor += 1
     return result
 
 
@@ -271,6 +298,26 @@ def compile_image(workflow, info, overrides=None, output_types=('SaveImage',)):
                 if 'default' not in options:
                     raise ImageWorkflowError('节点%s缺少已确认参数：%s' % (node_id, key))
                 inputs[key] = copy.deepcopy(options['default'])
+            # 动态下拉选中“resize”等分支时，分支内的必填控件不能漏，否则 ComfyUI 拒收。
+            for key, spec in specs.items():
+                input_type = spec[0] if isinstance(spec, list) and spec else None
+                if input_type != 'COMFY_DYNAMICCOMBO_V3' or key not in inputs:
+                    continue
+                for sub_key, sub_spec in _dynamic_inputs(spec, inputs[key], required_only=True):
+                    name = key + '.' + sub_key
+                    if name in inputs:
+                        continue
+                    sub_type = sub_spec[0] if isinstance(sub_spec, list) and sub_spec else None
+                    if isinstance(sub_type, str) and (
+                            sub_type in _CONNECTION_TYPES
+                            or sub_type.startswith('COMFY_AUTOGROW')
+                            or sub_type in _NO_VALUE_TYPES):
+                        continue
+                    sub_options = sub_spec[1] if len(sub_spec) > 1 \
+                        and isinstance(sub_spec[1], dict) else {}
+                    if 'default' not in sub_options:
+                        raise ImageWorkflowError('节点%s缺少已确认参数：%s' % (node_id, name))
+                    inputs[name] = copy.deepcopy(sub_options['default'])
             for key, value in inputs.items():
                 spec = specs.get(key)
                 if not spec or not isinstance(value, str):

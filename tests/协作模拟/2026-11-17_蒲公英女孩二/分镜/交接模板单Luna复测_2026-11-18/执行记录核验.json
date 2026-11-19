@@ -1,0 +1,26 @@
+{
+  "source": "rollout-2026-11-18T10-03-45-01a1ec65-510f-76c3-b118-f3bb9ed784a3.jsonl",
+  "actual_models": [
+    "gpt-6-luna"
+  ],
+  "events": [
+    "task_started",
+    "task_complete"
+  ],
+  "fork_turns": "none",
+  "unmatched_complete_lines_by_literal_check": {
+    "任务/分镜任务.md": [],
+    "输入/分镜创作提示词.md": [
+      69,
+      115,
+      161,
+      226
+    ],
+    "输入/采用导演正式正文与交接.md": [
+      54,
+      103,
+      128,
+      251
+    ]
+  }
+}

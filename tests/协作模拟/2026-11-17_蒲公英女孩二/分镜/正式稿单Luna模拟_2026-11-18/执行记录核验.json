@@ -1,0 +1,59 @@
+{
+  "session": "rollout-2026-11-18T00-41-24-01a1ea62-77c1-7b91-af40-f3084919773c.jsonl",
+  "actual_models": [
+    "gpt-6-luna"
+  ],
+  "user_messages": 1,
+  "source": {
+    "subagent": {
+      "thread_spawn": {
+        "parent_thread_id": "01a1ea19-584b-7453-93e8-42cdd32d2443",
+        "depth": 1,
+        "agent_path": "/root/storyboard_luna_first",
+        "agent_nickname": "Lovelace",
+        "agent_role": null
+      }
+    }
+  },
+  "events": [
+    {
+      "timestamp": "2026-11-17T16:41:24.647Z",
+      "type": "task_started"
+    },
+    {
+      "timestamp": "2026-11-17T17:05:54.998Z",
+      "type": "task_complete"
+    }
+  ],
+  "visible_read_coverage": [
+    {
+      "file": "任务/分镜任务.md",
+      "char_length": 1020,
+      "matched_nonspace_ratio": 1.0,
+      "lines_not_fully_matched_by_24char_blocks": [],
+      "selected_read_returns": 1,
+      "method": "对该文件实际读取调用的可见返回做字符块匹配；短标题/分块边缘可能未匹配，不把未匹配直接认作未读"
+    },
+    {
+      "file": "输入/分镜创作提示词.md",
+      "char_length": 8694,
+      "matched_nonspace_ratio": 1.0,
+      "lines_not_fully_matched_by_24char_blocks": [],
+      "selected_read_returns": 5,
+      "method": "对该文件实际读取调用的可见返回做字符块匹配；短标题/分块边缘可能未匹配，不把未匹配直接认作未读"
+    },
+    {
+      "file": "输入/采用导演正式正文与交接.md",
+      "char_length": 11643,
+      "matched_nonspace_ratio": 1.0,
+      "lines_not_fully_matched_by_24char_blocks": [],
+      "selected_read_returns": 7,
+      "method": "对该文件实际读取调用的可见返回做字符块匹配；短标题/分块边缘可能未匹配，不把未匹配直接认作未读"
+    }
+  ],
+  "truncated_returns": 1,
+  "status": "任务已完成，实际型号与输入可见返回已核；一次截断后分段补读覆盖全文；主持仅问进度，没有内容反馈或返修要求，不导出内部推理",
+  "observed_tool_names": [
+    "exec"
+  ]
+}

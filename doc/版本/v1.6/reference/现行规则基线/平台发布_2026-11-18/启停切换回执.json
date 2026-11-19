@@ -1,0 +1,162 @@
+[
+  {
+    "version": 12,
+    "id": "907b4c5f378b4389b1397a3ab2d0c35d",
+    "action": "disable_old",
+    "enabled": false,
+    "revision": 9,
+    "title": "编剧要求与创作技巧"
+  },
+  {
+    "version": 6,
+    "id": "bb046129f5694d84aeb21719182b1161",
+    "action": "disable_old",
+    "enabled": false,
+    "revision": 6,
+    "title": "小说正文转改编剧本"
+  },
+  {
+    "version": 28,
+    "id": "78a8d8b82c414162a44d278fa93d0253",
+    "action": "disable_old",
+    "enabled": false,
+    "revision": 27,
+    "title": "剧本转导演设计"
+  },
+  {
+    "version": 35,
+    "id": "123c12e214984c26abe327f9b0f6d587",
+    "action": "disable_old",
+    "enabled": false,
+    "revision": 34,
+    "title": "导演设计转分镜"
+  },
+  {
+    "version": 11,
+    "id": "4567d86d47614da892291057ff46ba82",
+    "action": "disable_old",
+    "enabled": false,
+    "revision": 10,
+    "title": "改编剧本最后检查"
+  },
+  {
+    "version": 20,
+    "id": "e7d9c092a31f47179e55fcf1cfe98894",
+    "action": "disable_old",
+    "enabled": false,
+    "revision": 19,
+    "title": "导演设计最后检查"
+  },
+  {
+    "version": 27,
+    "id": "228f9612dc0944acbe99bdbd727c6b8c",
+    "action": "disable_old",
+    "enabled": false,
+    "revision": 26,
+    "title": "分镜稿最后检查"
+  },
+  {
+    "version": 2,
+    "id": "5818659224a34a7f9cfb83d53157c6c7",
+    "action": "disable_old",
+    "enabled": false,
+    "revision": 2,
+    "title": "剧本表演提升规则"
+  },
+  {
+    "version": 2,
+    "id": "4ba44d587d8c488886808bfc730c5e21",
+    "action": "disable_old",
+    "enabled": false,
+    "revision": 2,
+    "title": "导演表演提升规则"
+  },
+  {
+    "version": 5,
+    "id": "ccac9d534ad04e48b27924225e9d5b0c",
+    "action": "disable_old",
+    "enabled": false,
+    "revision": 5,
+    "title": "分镜表演提升规则"
+  },
+  {
+    "version": 3,
+    "id": "807ecec2b9264112bfb2e2e27f35e35b",
+    "action": "disable_old",
+    "enabled": false,
+    "revision": 3,
+    "title": "剧本表演审看"
+  },
+  {
+    "version": 3,
+    "id": "0e1164c7d2ac4bf0ad264c31bcbf36eb",
+    "action": "disable_old",
+    "enabled": false,
+    "revision": 3,
+    "title": "导演表演审看"
+  },
+  {
+    "version": 3,
+    "id": "1074d0c547e446e981c1acbe87f65eb9",
+    "action": "disable_old",
+    "enabled": false,
+    "revision": 3,
+    "title": "分镜表演审看"
+  },
+  {
+    "version": 2,
+    "id": "007068d177224c05a2b982335b7a70c7",
+    "action": "enable_new",
+    "enabled": true,
+    "revision": 2,
+    "title": "v1.6 小说正文转剧本"
+  },
+  {
+    "version": 2,
+    "id": "796ecc7273aa494588c47493f1af7a69",
+    "action": "enable_new",
+    "enabled": true,
+    "revision": 2,
+    "title": "v1.6 小说正文转剧本审核"
+  },
+  {
+    "version": 2,
+    "id": "67e1b70bae824328bd76965b1ad6b5e4",
+    "action": "enable_new",
+    "enabled": true,
+    "revision": 2,
+    "title": "v1.6 剧本转导演设计"
+  },
+  {
+    "version": 2,
+    "id": "79d04cc73a934cabac650a75466e30a2",
+    "action": "enable_new",
+    "enabled": true,
+    "revision": 2,
+    "title": "v1.6 导演设计规则审核"
+  },
+  {
+    "version": 2,
+    "id": "8bf65d6be7d84ecfb0f35f499b1687ec",
+    "action": "enable_new",
+    "enabled": true,
+    "revision": 2,
+    "title": "v1.6 导演提升建议审核"
+  },
+  {
+    "version": 2,
+    "id": "52f2423d6a364270929d0688f3b77700",
+    "action": "enable_new",
+    "enabled": true,
+    "revision": 2,
+    "title": "v1.6 导演设计转分镜"
+  },
+  {
+    "version": 2,
+    "id": "e289ae21bdfa4333a251145272235dba",
+    "action": "enable_new",
+    "enabled": true,
+    "revision": 2,
+    "title": "v1.6 分镜稿最后检查"
+  }
+]

@@ -1,0 +1,21 @@
+{
+  "files": [
+    {
+      "file": "导演设计规则审核.md",
+      "judgments_preserved": 64,
+      "case_locations_verified": true,
+      "sources_unchanged": true
+    },
+    {
+      "file": "导演提升建议审核.md",
+      "judgments_preserved": 31,
+      "case_locations_verified": true,
+      "sources_unchanged": true
+    }
+  ],
+  "migrated_cases": 11,
+  "shared_protocol_example_unchanged": true,
+  "frozen_experiment_unchanged": true,
+  "platform_split_config_changed": false,
+  "model_rerun": false
+}

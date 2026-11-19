@@ -180,14 +180,16 @@ def create_router(service):
 
     # ---------------------------------------------------------------- 文档
     @api.get('/projects/{project_id}/documents')
-    def list_project_documents(project_id: str):
+    def list_project_documents(project_id: str, scope: str | None = None):
         with service.db.transaction() as db:
-            return {'ok': True, 'data': drama.list_documents(db, project_id=project_id)}
+            return {'ok': True, 'data': drama.list_documents(db, project_id=project_id,
+                                                             scope=scope)}
 
     @api.get('/episodes/{episode_id}/documents')
-    def list_episode_documents(episode_id: str):
+    def list_episode_documents(episode_id: str, scope: str | None = None):
         with service.db.transaction() as db:
-            return {'ok': True, 'data': drama.list_documents(db, episode_id=episode_id)}
+            return {'ok': True, 'data': drama.list_documents(db, episode_id=episode_id,
+                                                             scope=scope)}
 
     @api.post('/documents')
     def create_document(payload: dict):
@@ -228,6 +230,11 @@ def create_router(service):
     def archive_document(document_id: str, payload: dict | None = None):
         with service.db.transaction() as db:
             return {'ok': True, 'data': drama.archive_document(db, document_id, body(payload))}
+
+    @api.post('/documents/{document_id}/set-scope')
+    def set_document_scope(document_id: str, payload: dict):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.set_document_scope(db, document_id, payload)}
 
     # ---------------------------------------------------------------- 场
     @api.get('/episodes/{episode_id}/scenes')

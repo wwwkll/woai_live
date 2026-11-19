@@ -1,0 +1,9 @@
+{
+  "session": "rollout-2026-11-18T10-46-31-01a1ec8c-777a-73e1-b63d-41c2c942e490.jsonl",
+  "actual_models": [
+    "gpt-6-luna"
+  ],
+  "phase_1_sha256": "a037634aab02e7a2c74f54394c1dbe309937b60ba39d18038cc810ca9701a198",
+  "phase_2_sha256": "d7190fee5ee5bc05c7fc7189761b429cd7eb57eaa7876302fa88e82dc42b88ac",
+  "phase1_then_script": true
+}

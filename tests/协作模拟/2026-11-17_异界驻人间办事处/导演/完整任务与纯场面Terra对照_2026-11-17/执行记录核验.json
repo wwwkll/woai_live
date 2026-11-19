@@ -1,0 +1,118 @@
+[
+  {
+    "group": "完整组",
+    "agent": "/root/prison_full_director_terra",
+    "session_file": "rollout-2026-11-17T18-16-15-01a1e901-d927-7513-ad80-5c94915ac919.jsonl",
+    "models": [
+      "gpt-6.1-terra"
+    ],
+    "efforts": [
+      "low"
+    ],
+    "user_message_count": 1,
+    "input_line_presence": [
+      {
+        "path": "任务/完整组任务.md",
+        "lines": 26,
+        "missing_nonblank_line_numbers": []
+      },
+      {
+        "path": "输入/完整导演提示词.md",
+        "lines": 344,
+        "missing_nonblank_line_numbers": []
+      },
+      {
+        "path": "输入/原稿全文.txt",
+        "lines": 336,
+        "missing_nonblank_line_numbers": []
+      },
+      {
+        "path": "输入/本次原稿摘录.txt",
+        "lines": 22,
+        "missing_nonblank_line_numbers": []
+      },
+      {
+        "path": "输入/采用首次剧本.md",
+        "lines": 47,
+        "missing_nonblank_line_numbers": []
+      }
+    ],
+    "output_readback_line_presence": [
+      {
+        "path": "产物/完整组_导演设计.md",
+        "lines": 70,
+        "missing_nonblank_line_numbers": []
+      },
+      {
+        "path": "产物/完整组_读取交接记录.json",
+        "lines": 47,
+        "missing_nonblank_line_numbers": []
+      }
+    ],
+    "other_condition_tool_mentions": [],
+    "tool_names": [
+      "exec"
+    ],
+    "truncation_notices": 2,
+    "seconds": 352.024,
+    "note": "仅记录元数据和可见工具返回，不导出内部推理；返回不证明理解。耗时是本次任务运行时间，含工具往返，不是模型性能基准。"
+  },
+  {
+    "group": "纯场面组",
+    "agent": "/root/prison_pure_scene_terra",
+    "session_file": "rollout-2026-11-17T18-16-25-01a1e902-019e-7441-bec0-1342445f5548.jsonl",
+    "models": [
+      "gpt-6.1-terra"
+    ],
+    "efforts": [
+      "low"
+    ],
+    "user_message_count": 1,
+    "input_line_presence": [
+      {
+        "path": "任务/纯场面组任务.md",
+        "lines": 26,
+        "missing_nonblank_line_numbers": []
+      },
+      {
+        "path": "输入/纯场面创作提示词.md",
+        "lines": 45,
+        "missing_nonblank_line_numbers": []
+      },
+      {
+        "path": "输入/原稿全文.txt",
+        "lines": 336,
+        "missing_nonblank_line_numbers": []
+      },
+      {
+        "path": "输入/本次原稿摘录.txt",
+        "lines": 22,
+        "missing_nonblank_line_numbers": []
+      },
+      {
+        "path": "输入/采用首次剧本.md",
+        "lines": 47,
+        "missing_nonblank_line_numbers": []
+      }
+    ],
+    "output_readback_line_presence": [
+      {
+        "path": "产物/纯场面组_连续场面.md",
+        "lines": 27,
+        "missing_nonblank_line_numbers": []
+      },
+      {
+        "path": "产物/纯场面组_读取交接记录.json",
+        "lines": 35,
+        "missing_nonblank_line_numbers": []
+      }
+    ],
+    "other_condition_tool_mentions": [],
+    "tool_names": [
+      "exec"
+    ],
+    "truncation_notices": 0,
+    "seconds": 148.136,
+    "note": "仅记录元数据和可见工具返回，不导出内部推理；返回不证明理解。耗时是本次任务运行时间，含工具往返，不是模型性能基准。"
+  }
+]

@@ -19,8 +19,9 @@ from fastapi import APIRouter, Request
 
 from ..database import Database, Entity, dump
 from .service import (ASSET_UPLOAD_LIMIT, DOC_TYPE_ALIASES, DramaError, DramaService,
-                      GEN_MODE_LABELS, GEN_MODES, alive, normalize_tasks,
-                      skill_description)
+                      GEN_MODE_LABELS, GEN_MODES, alive, doc_enabled, doc_scope,
+                      document_scope_view, enabled_view, normalize_tasks,
+                      rule_enabled, skill_description)
 from .review import prompt_review as review_info, review_summary
 from .source import SourceService
 from .sound import SoundService
@@ -56,6 +57,11 @@ UPLOAD_ONLY_ACTIONS = {
 }
 UPLOAD_ONLY_HINT = ('四阶段正文只接受整篇上传覆盖：用 upload_document 指定 document_id 或 '
                     'prompt_id，file_path 指向 .md/.txt 全文；新建记录只登记空壳，不带正文。')
+# 文档正文/属性编辑键：edit_document 只有这些键改动时仍受整篇上传限制；
+# 仅带 enabled、version、revision 的启停用请求放行到服务层，给精确的拒绝提示。
+CONTENT_EDIT_KEYS = ('title', 'content', 'draft', 'body', 'operation', 'scope',
+                     'episode_id', 'required_reading', 'applies_to', 'episode_from',
+                     'episode_to', 'used_documents', 'segment_snapshot', 'force', 'save')
 
 
 def now():
@@ -726,6 +732,7 @@ class DramaMcp:
     def document_summary(self, row):
         return {'id': row.id, 'type': row.data.get('type'), 'title': row.data.get('title'),
                 'episode_id': row.data.get('episode_id'), 'revision': row.data.get('revision', 0),
+                **document_scope_view(row.data), **enabled_view(row.data),
                 'saved_versions': len(row.data.get('versions') or []),
                 'preview': (row.data.get('draft') or '')[:200],
                 'archived': bool(row.data.get('archived')), 'status': row.status,
@@ -1066,12 +1073,20 @@ class DramaMcp:
                                   row.data.get('revision') or 0,
                                   [{'start': 1, 'end': max(1, len(draft.split('\n')))}],
                                   row.data.get('title'), draft)
-                return dump(row)
+                return {**dump(row), **document_scope_view(row.data),
+                        **enabled_view(row.data)}
+            scope = payload.get('scope')
+            if scope is not None and scope not in ('all', 'episode', 'project'):
+                raise DramaError('INVALID_ARGUMENT', 'scope 只能是 all、episode 或 project',
+                                 field='scope', allowed_values=['all', 'episode', 'project'])
             if payload.get('episode_id'):
                 rows = self.db.list(db, 'drama_document', payload['episode_id'])
             else:
                 rows = [x for x in self.db.list(db, 'drama_document')
                         if x.data.get('project_id') == project_id]
+            if scope and scope != 'all':
+                rows = [x for x in rows if doc_scope(x.data) == scope]
+            rows = [x for x in rows if doc_enabled(x.data)]
             return [self.document_summary(x) for x in rows]
         if resource == 'document_revision':
             row = self._document(db, payload.get('document_id'))
@@ -1259,6 +1274,8 @@ class DramaMcp:
             if project is not None:
                 rows = [x for x in rows if x.data.get('kind') != 'rule'
                         or rule_scope.applies(x, project, by_id, by_name)]
+            # 停用条目不进上下文；按编号详情仍可读并标注已停用。
+            rows = [x for x in rows if rule_enabled(x.data)]
             if action == 'detail':
                 row = self.drama._row(db, payload.get('id') or payload.get('knowledge_id'),
                                       'drama_knowledge_item')
@@ -1278,7 +1295,9 @@ class DramaMcp:
                 data.update(rule_scope.scope_public(row, by_id, by_name))
                 data['scope_ids'] = list(data.get('legacy_scope') or [])
                 data['scope'] = [data['scope_label']] if data.get('scope_label') else ['通用']
-                if row.data.get('kind') == 'rule' and row.data.get('type') != 'skill':
+                data.update(enabled_view(row.data))
+                if (row.data.get('kind') == 'rule' and row.data.get('type') != 'skill'
+                        and rule_enabled(row.data)):
                     data['rule_token'] = issue_rule_token(row)
                 body = row.data.get('body') or ''
                 if row.data.get('type') == 'skill':
@@ -1735,6 +1754,7 @@ class DramaMcp:
         result.update(scope)
         result['scope_ids'] = list(scope.get('legacy_scope') or [])
         result['scope'] = ([scope['scope_label']] if scope['scope_label'] else ['通用'])
+        result.update(enabled_view(row.data))
         return result
 
     def _stage_document_type(self, db, value):
@@ -1745,12 +1765,18 @@ class DramaMcp:
         return DOC_TYPE_ALIASES.get(dtype, dtype)
 
     def _require_upload_only(self, db, action, value):
-        """四阶段正文只允许整篇上传；局部编辑、同步和历史回滚在 MCP 停用。"""
+        """四阶段正文只允许整篇上传；局部编辑、同步和历史回滚在 MCP 停用。
+
+        仅改启停用的 edit_document 放行到服务层：由服务层给出“阶段文档不可停用”
+        的精确提示，而不是笼统的“局部编辑已停用”。
+        """
         label = UPLOAD_ONLY_ACTIONS.get(action)
         if not label:
             return
         if action in ('edit_prompt', 'restore_prompt_revision'):
             raise DramaError('ACTION_DISABLED', label + '已停用。' + UPLOAD_ONLY_HINT)
+        if action == 'edit_document' and not any(key in value for key in CONTENT_EDIT_KEYS):
+            return
         if self._stage_document_type(db, value) in STAGE_DOC_TYPES:
             raise DramaError('ACTION_DISABLED', label + '已停用。' + UPLOAD_ONLY_HINT)
 
@@ -1765,6 +1791,10 @@ class DramaMcp:
     def _task_for(self, db, action, value):
         """按写入动作解析任务和项目；不归入三类创作任务的动作返回空。"""
         if action == 'create_document' or action in DOCUMENT_ACTIONS:
+            if action == 'edit_document' and not any(
+                    key in value for key in CONTENT_EDIT_KEYS):
+                # 仅启停用不改变创作正文，不要求创作前必读规则凭证。
+                return None, None
             if action == 'create_document':
                 dtype = value.get('type') or 'script'
                 dtype = DOC_TYPE_ALIASES.get(dtype, dtype)
@@ -1829,6 +1859,8 @@ class DramaMcp:
         rows = []
         for row in alive(self.db.list(db, 'drama_knowledge_item')):
             if row.data.get('kind') != 'rule' or row.data.get('type') == 'skill':
+                continue
+            if not rule_enabled(row.data):
                 continue
             if row.data.get('timing') != timing:
                 continue
@@ -1927,12 +1959,20 @@ class DramaMcp:
             next_actions.append('处理未响应素材需求（%d 条）' % len(requests))
         if not next_actions:
             next_actions.append('五层资料齐备，可以继续审核或生成')
+        project_documents = [self.document_summary(row)
+                             for row in self.db.list(db, 'drama_document')
+                             if row.data.get('project_id') == project.id
+                             and row.status not in ('deleted', 'archived')
+                             and not row.data.get('archived')
+                             and doc_enabled(row.data)
+                             and doc_scope(row.data) == 'project']
         return {
             'project': {'id': project.id, 'name': project.data.get('name'),
                         'style': project.data.get('style') or '',
                         'category': rule_scope.project_category(project)},
             'source': {'document_count': len(source_docs)},
             'episodes': episodes,
+            'project_documents': project_documents,
             'assets': {'roles': len(roles), 'assets': len(assets),
                        'pending_requests': len(requests)},
             'missing': missing,
@@ -2059,6 +2099,7 @@ class DramaMcp:
         draft = data.get('draft') or ''
         result = {'id': data.get('id'), 'type': data.get('type'), 'title': data.get('title'),
                   'project_id': data.get('project_id'), 'episode_id': data.get('episode_id'),
+                  **document_scope_view(data), **enabled_view(data),
                   'revision': data.get('revision', 1),
                   'version_no': data.get('version_no', 0), 'version': data.get('version'),
                   'status': data.get('status'), 'chars': len(draft),
@@ -2079,6 +2120,7 @@ class DramaMcp:
                   'previous_revision': (data.get('revision') or 1) - 1,
                   'version': data.get('version'),
                   'version_no': data.get('version_no', 0),
+                  **(enabled_view(data) if resource == 'document' else {}),
                   'chars': len(text), 'lines': len(text.split('\n')),
                   'content_sha256': hashlib.sha256(text.encode('utf-8')).hexdigest(),
                   'encoding': meta['encoding'], 'bytes': meta['bytes'],
@@ -2238,6 +2280,14 @@ class DramaMcp:
             return self.drama.create_episode(db, value.get('project_id'), value)
         if action == 'update_episode':
             return self.drama.update_episode(db, value.get('episode_id'), {**payload, **value})
+        if action == 'set_document_scope':
+            document_id = value.get('document_id') or value.get('id')
+            if not document_id:
+                raise DramaError('INVALID_ARGUMENT',
+                                 'set_document_scope 需要 document_id',
+                                 field='document_id', reason='不能为空',
+                                 allowed_values=[])
+            return self.drama.set_document_scope(db, document_id, {**payload, **value})
         if action == 'create_document':
             dtype = str(value.get('type') or 'script')
             dtype = DOC_TYPE_ALIASES.get(dtype, dtype)
@@ -2834,9 +2884,7 @@ class DramaMcp:
         except (TypeError, ValueError):
             wait_seconds = 900
         wait_seconds = min(max(wait_seconds, 1), 1800)
-        stage_lines = ['rule']
-        if stage in SUGGESTION_STAGES:
-            stage_lines.append('suggestion')
+        stage_lines = ['rule', 'suggestion']
         submitted = []
         try:
             for line in stage_lines:
@@ -2885,7 +2933,7 @@ class DramaMcp:
 
             result['stage_review'] = summary(submitted[0])
             if len(submitted) > 1:
-                # 写剧本、导演设计、转分镜默认同时唤起建议线；写提示词只有规则线。
+                # 各阶段都尝试两线；没有该线最后检查规则时，该线返回未触发，不调模型。
                 result['stage_review_suggestion'] = summary(submitted[1])
         except Exception:
             result['stage_review'] = {'stage': stage, 'error': {
@@ -3111,7 +3159,6 @@ AUTO_REVIEW_ACTIONS = {'create_document', 'edit_document', 'save_document',
                        'sync_storyboard', 'upload_document'}
 STAGE_BY_DOCUMENT = {'script': '写剧本', 'director_design': '导演设计',
                      'storyboard': '转分镜'}
-SUGGESTION_STAGES = ('写剧本', '导演设计', '转分镜')
 
 
 def create_router(service, queue=None, reference=None, reviews=None, stage_reviews=None,

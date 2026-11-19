@@ -11,8 +11,32 @@ from . import rules
 
 TZ = timezone(timedelta(hours=8))
 DOC_TYPES = ('script', 'director_design', 'storyboard', 'handover', 'setting', 'character',
-             'world', 'character_visual', 'plot_plan', 'operations', 'decision', 'research')
+             'world', 'character_visual', 'plot_plan', 'operations', 'decision', 'research',
+             'director_analysis')
 DOC_TYPE_ALIASES = {'director': 'director_design'}
+# 文档归属：scope=episode 集内 / project 项目全局；旧文档没有 scope 时按项目全局。
+DOC_SCOPES = ('episode', 'project')
+SCOPE_LABELS = {'episode': '集内', 'project': '项目全局'}
+# 阶段候选文档是审核对象与上游事实，不允许停用。
+STAGE_DOC_TYPES = ('script', 'director_design', 'storyboard')
+
+
+def doc_enabled(data):
+    """文档启用状态归一化：只有显式 False 停用；旧数据缺字段一律视为启用。"""
+    return (data or {}).get('enabled') is not False
+
+
+def enabled_view(data):
+    """对外返回补启用状态与中文标签。"""
+    enabled = doc_enabled(data)
+    return {'enabled': enabled, 'enabled_label': '启用' if enabled else '已停用'}
+
+
+def rule_enabled(data):
+    """规则条目启用状态归一化；技能条目继续用 skill_status，不用本字段。"""
+    return (data or {}).get('enabled') is not False
+
+
 IMAGE_ASSET_TYPES = ('人物参考', '场景', '道具', '姿态')
 ASSET_TYPES = ('人物参考', '场景', '道具', '声音')
 ASSET_CATEGORIES = {
@@ -30,6 +54,8 @@ GEN_MODE_LABELS = {'text_to_image': '文生图', 'image_to_image': '图生图',
 # 素材需求只登记角色声线和配音；配乐、底声、音效和同步事件声走声音设计或视频提示词。
 REQUEST_SOUND_CATEGORIES = ('角色声音', '配音')
 KNOWLEDGE_TIMINGS = ('创作前必读', '执行前必读', '按需参考', '交付前检查')
+# 重要坑位：知识条目的 type 只允许 skill 或其他规则。页面上的“最后检查”是分类展示，
+# 不是这里的枚举值；不要为了页面改叫法而把“最后检查”加进 RULE_TYPES。
 RULE_TYPES = ('skill', '其他规则')
 # Skill 状态只在清单读取时使用；行状态仍由实体 status 表示（active/deleted）。
 SKILL_STATUSES = ('draft', 'enabled', 'disabled')
@@ -135,11 +161,20 @@ def slot_asset_type_ok(slot, asset_type):
     return False
 
 
+# 重要坑位（2026-11-18）：规则库页面把“最后检查”显示为独立类型，只是为了少一层筛选；
+# 存储上并没有 type='最后检查'，仍写作 type='其他规则' + tasks=['最后检查']
+# + review_stages=['写剧本'/'导演设计'/'转分镜'/'写提示词'] + line='rule'/'suggestion'。
+# 后端判断、MCP 查询、迁移和测试都必须按 tasks/review_stages 识别，不能按 type 识别；
+# 若以后要改成真正的类型，必须同时迁移数据、MCP 字段、审核组包和页面，不能只改展示。
 REVIEW_STAGES = ('写剧本', '导演设计', '转分镜', '写提示词')
 
 
 def primary_review_stages(values):
-    """检查阶段只保留四阶段内的值；未提供时返回 None，交由调用处保持原数据。"""
+    """检查阶段只保留四阶段内的值；未提供时返回 None，交由调用处保持原数据。
+
+    注意：这是“最后检查”规则的阶段字段，不是知识条目的 type。页面把最后检查
+    显示成类型后，保存时仍必须写回 tasks=['最后检查'] 和本字段。
+    """
     if values is None:
         return None
     result = []
@@ -196,11 +231,39 @@ class DramaError(Exception):
                   'allowed_values': self.allowed_values}
         result = {key: value for key, value in values.items() if value is not None}
         result.update(self.extra)
+        result.setdefault('errors', [{
+            'code': self.code, 'message': self.message, 'field': self.field,
+            'reason': self.reason or self.message,
+            'allowed_values': self.allowed_values}])
         return result
 
 
 def now_iso():
     return datetime.now(TZ).isoformat(timespec='seconds')
+
+
+def error_issue(code, message, field=None, reason=None, allowed_values=None, status=400):
+    """一条可一次性返回的校验问题；多个问题放在 error.errors 数组里。"""
+    return {'code': code, 'message': message, 'field': field,
+            'reason': reason or message, 'allowed_values': allowed_values,
+            'status': status}
+
+
+def raise_issues(issues):
+    """把本次能独立判断的问题一次抛出；单条时保持原有提示口径。"""
+    issues = [item for item in issues if item]
+    if not issues:
+        return
+    first = issues[0]
+    if len(issues) == 1:
+        message = first['message']
+    else:
+        message = ('参数校验未通过，共 %d 处：%s'
+                   % (len(issues), '；'.join(item['reason'] for item in issues)))
+    raise DramaError(first['code'], message, status=first.get('status') or 400,
+                     field=first.get('field'),
+                     reason=first.get('reason'), allowed_values=first.get('allowed_values'),
+                     extra={'errors': issues})
 
 
 def knowledge_version(data, reason='save'):
@@ -351,6 +414,55 @@ def validate_skill_references(database, db, values, stage=''):
                        'revision': revision or current,
                        'range': str(raw.get('range') or '').strip(),
                        'purpose': str(raw.get('purpose') or '').strip()})
+    return result
+
+
+def doc_scope(data):
+    """文档归属归一化：显式 scope 优先；旧文档没有归属时一律按项目全局，不按所属集推导。"""
+    value = str((data or {}).get('scope') or '').strip()
+    return value if value in DOC_SCOPES else 'project'
+
+
+def document_scope_view(data):
+    """对外返回文档时补上归一化归属与中文标签。"""
+    scope = doc_scope(data)
+    return {'scope': scope, 'scope_label': SCOPE_LABELS[scope]}
+
+
+def validate_used_documents(db, values, project_id, episode_id):
+    """校验参考文档清单（声明制）：文档必须存在、未删除、属于同一项目；集内文档必须同集。"""
+    if values is None:
+        return []
+    if not isinstance(values, list):
+        raise DramaError('INVALID_ARGUMENT', '参考文档清单必须是文档编号数组',
+                         field='used_documents')
+    result, seen = [], set()
+    for raw in values:
+        doc_id = str(raw or '').strip()
+        if not doc_id or doc_id in seen:
+            continue
+        seen.add(doc_id)
+        row = db.get(Entity, doc_id)
+        if row is None or row.kind != 'drama_document' or row.status == 'deleted':
+            raise DramaError('INVALID_REFERENCE_DOCUMENT',
+                             '参考文档不存在或已删除：%s' % doc_id, 404,
+                             field='used_documents', extra={'document_id': doc_id})
+        if (row.data or {}).get('project_id') != project_id:
+            raise DramaError('INVALID_REFERENCE_DOCUMENT',
+                             '参考文档不属于本项目：%s' % doc_id, 409,
+                             field='used_documents', extra={'document_id': doc_id})
+        doc_episode = (row.data or {}).get('episode_id')
+        if episode_id and doc_episode and doc_episode != episode_id:
+            raise DramaError('INVALID_REFERENCE_DOCUMENT',
+                             '参考文档属于其他集，不能跨集引用：%s' % doc_id, 409,
+                             field='used_documents', extra={'document_id': doc_id})
+        if not doc_enabled(row.data):
+            raise DramaError('INVALID_REFERENCE_DOCUMENT',
+                             '参考文档已停用，请先启用后再引用：%s' % doc_id, 409,
+                             field='used_documents',
+                             extra={'document_id': doc_id,
+                                    'title': (row.data or {}).get('title')})
+        result.append(doc_id)
     return result
 
 
@@ -749,7 +861,10 @@ class DramaService:
     def project_detail(self, db, project_id):
         row = self._require_project(db, project_id)
         episodes = [dump(x) for x in self.db.list(db, 'drama_episode', project_id)]
-        documents = [dump(x) for x in self.db.list(db, 'drama_document', project_id)]
+        documents = [{**dump(x), **document_scope_view(x.data), **enabled_view(x.data)}
+                     for x in self.db.list(db, 'drama_document')
+                     if x.data.get('project_id') == project_id
+                     and doc_scope(x.data) == 'project']
         return {**dump(row), 'episodes': episodes, 'documents': documents}
 
     # ---------------------------------------------------------------- 集
@@ -818,32 +933,88 @@ class DramaService:
         return dump(row)
 
     # ---------------------------------------------------------------- 文档
-    def list_documents(self, db, project_id=None, episode_id=None):
+    def list_documents(self, db, project_id=None, episode_id=None, scope=None):
+        """文档查询：按集返回该集集内文档；按项目返回全部文档并可按归属过滤。"""
+        if scope is not None and scope not in ('all',) + DOC_SCOPES:
+            raise DramaError('INVALID_ARGUMENT', 'scope 只能是 all、episode 或 project',
+                             field='scope', allowed_values=['all', *DOC_SCOPES])
         if episode_id:
             self._row(db, episode_id, 'drama_episode')
-            return [dump(x) for x in self.db.list(db, 'drama_document', episode_id)]
+            rows = self.db.list(db, 'drama_document', episode_id)
+            if scope == 'project':
+                rows = []
+            elif scope != 'all':
+                rows = [x for x in rows if doc_scope(x.data) == 'episode']
+            return [{**dump(x), **document_scope_view(x.data), **enabled_view(x.data)}
+                    for x in rows]
         self._require_project(db, project_id)
-        rows = [x for x in self.db.list(db, 'drama_document') if x.data.get('project_id') == project_id]
-        return [dump(x) for x in rows]
+        rows = [x for x in self.db.list(db, 'drama_document')
+                if x.data.get('project_id') == project_id
+                and (not scope or scope == 'all' or doc_scope(x.data) == scope)]
+        return [{**dump(x), **document_scope_view(x.data), **enabled_view(x.data)}
+                for x in rows]
 
     def create_document(self, db, payload):
         project_id = _text(payload.get('project_id'), 'project_id', required=True)
         self._require_project(db, project_id)
-        episode_id = payload.get('episode_id')
-        if episode_id:
-            episode = self._row(db, episode_id, 'drama_episode')
-            if episode.parent != project_id:
-                raise DramaError('SCOPE_MISMATCH', '集不属于指定项目')
+        issues = []
         dtype = str(payload.get('type') or 'script')
         dtype = DOC_TYPE_ALIASES.get(dtype, dtype)
         if dtype not in DOC_TYPES:
-            raise DramaError('INVALID_ARGUMENT', '未知文档类型：' + str(dtype),
-                             field='type', allowed_values=list(DOC_TYPES))
-        title = _text(payload.get('title'), 'title') or '未命名文档'
-        draft = _text(payload.get('draft', payload.get('body')), 'draft')
+            issues.append(error_issue('INVALID_ARGUMENT', '未知文档类型：' + str(dtype),
+                                      field='type', allowed_values=list(DOC_TYPES)))
+        scope_issues, scope_change = self._scope_change(db, dtype, {}, payload, project_id)
+        issues.extend(scope_issues)
+        if (dtype == 'director_analysis' and not payload.get('scope')
+                and not payload.get('episode_id')):
+            issues.append(error_issue(
+                'SCOPE_MISMATCH',
+                '导演分析稿只能归属某一集，请提供 scope=episode 和 episode_id',
+                field='scope', allowed_values=['episode']))
+        scope, episode_id = scope_change or (
+            'episode' if payload.get('episode_id') else 'project', payload.get('episode_id') or '')
+        enabled = payload.get('enabled')
+        if enabled is not None and not isinstance(enabled, bool):
+            issues.append(error_issue('INVALID_ARGUMENT', 'enabled 必须是布尔值',
+                                      field='enabled'))
+        if dtype in STAGE_DOC_TYPES and enabled is False:
+            issues.append(error_issue('INVALID_ARGUMENT',
+                                      '阶段文档（改编剧本、导演设计、分镜稿）不可停用',
+                                      field='enabled'))
+        try:
+            title = _text(payload.get('title'), 'title') or '未命名文档'
+            draft = _text(payload.get('draft', payload.get('body')), 'draft')
+        except DramaError as exc:
+            issues.append(error_issue(exc.code, exc.message, field=exc.field,
+                                      reason=exc.reason, allowed_values=exc.allowed_values))
+            title, draft = payload.get('title') or '', payload.get('draft') or ''
+        stage_map = {'script': '写剧本', 'director_design': '导演设计',
+                     'storyboard': '转分镜'}
+        used_skills = payload.get('used_skills')
+        skills_value = []
+        if isinstance(used_skills, list):
+            try:
+                skills_value = validate_skill_references(
+                    self.db, db, used_skills, stage_map.get(dtype, ''))
+            except DramaError as exc:
+                issues.append(error_issue(exc.code, exc.message, field=exc.field,
+                                          reason=exc.reason,
+                                          allowed_values=exc.allowed_values,
+                                          status=exc.status))
+        documents_value = []
+        try:
+            documents_value = validate_used_documents(
+                db, payload.get('used_documents'), project_id, episode_id or '')
+        except DramaError as exc:
+            issues.append(error_issue(exc.code, exc.message, field=exc.field,
+                                      reason=exc.reason,
+                                      allowed_values=exc.allowed_values,
+                                      status=exc.status))
+        raise_issues(issues)
         row = self.db.add(db, 'drama_document', {
             'project_id': project_id,
             'episode_id': episode_id or '',
+            'scope': scope,
             'type': dtype,
             'title': title,
             'draft': draft,
@@ -851,19 +1022,22 @@ class DramaService:
             'version_no': 0,
             'versions': [],
             'archived': False,
+            'enabled': True if enabled is None else enabled,
             'required_reading': bool(payload.get('required_reading')),
             'applies_to': list(payload.get('applies_to') or []),
             'episode_from': payload.get('episode_from'),
             'episode_to': payload.get('episode_to'),
+            'used_skills': skills_value,
+            'used_documents': documents_value,
         }, status='draft', parent=episode_id or project_id)
-        return dump(row)
+        return {**dump(row), **document_scope_view(row.data), **enabled_view(row.data)}
 
     def _document(self, db, document_id):
         return self._row(db, document_id, 'drama_document')
 
     def document_detail(self, db, document_id):
         row = self._document(db, document_id)
-        result = dump(row)
+        result = {**dump(row), **document_scope_view(row.data), **enabled_view(row.data)}
         if row.data.get('type') == 'storyboard':
             result['segment_snapshot'] = self._segment_snapshot(db, row.data.get('episode_id'))
         return result
@@ -896,16 +1070,111 @@ class DramaService:
     def _same_snapshot(cls, left, right):
         return cls._snapshot_mismatch(left, right) is None
 
+    def _scope_change(self, db, dtype, data, payload, project_id):
+        """解析归属变更；返回 (问题列表, (scope, episode_id) 或 None)。
+
+        payload 没有 scope/episode_id 时返回无问题、无变更。
+        """
+        issues = []
+        has_scope = bool(str(payload.get('scope') or '').strip())
+        explicit_episode = (str(payload.get('episode_id') or '').strip()
+                            if 'episode_id' in payload else '')
+        if not has_scope and not explicit_episode:
+            return issues, None
+        if has_scope:
+            scope = str(payload.get('scope') or '').strip()
+        elif data:
+            scope = doc_scope(data)
+        else:
+            # 新建时旧前端只传 episode_id：按集内处理，与既有兼容口径一致。
+            scope = 'episode' if explicit_episode else 'project'
+        if scope not in DOC_SCOPES:
+            issues.append(error_issue('INVALID_ARGUMENT', '文档归属只能是 episode 或 project',
+                                      field='scope', allowed_values=list(DOC_SCOPES)))
+            return issues, None
+        if str(dtype or '') == 'director_analysis' and scope == 'project':
+            issues.append(error_issue(
+                'INVALID_ARGUMENT', '导演分析稿只能归属某一集，不能设为项目全局',
+                field='scope', allowed_values=['episode']))
+            return issues, None
+        if scope == 'project':
+            if explicit_episode:
+                issues.append(error_issue(
+                    'SCOPE_MISMATCH',
+                    '项目全局文档不能指定集，请去掉 episode_id 或改为集内',
+                    field='episode_id'))
+            return issues, (scope, '')
+        episode_id = explicit_episode or str((data or {}).get('episode_id') or '').strip()
+        if not episode_id:
+            issues.append(error_issue('SCOPE_MISMATCH', '集内文档必须指定所属集',
+                                      field='episode_id'))
+            return issues, None
+        try:
+            episode = self._row(db, episode_id, 'drama_episode')
+        except DramaError as exc:
+            issues.append(error_issue(exc.code, exc.message, field='episode_id',
+                                      reason=exc.reason, allowed_values=exc.allowed_values,
+                                      status=exc.status))
+            return issues, None
+        if episode.parent != project_id:
+            issues.append(error_issue('SCOPE_MISMATCH', '集不属于指定项目',
+                                      field='episode_id'))
+        return issues, (scope, episode_id)
+
     def update_document(self, db, document_id, payload):
         row = self._document(db, document_id)
         self._check_version(row, payload)
         self._check_revision(row, payload)
         data = {**row.data}
+        issues = []
+        scope_issues, scope_change = self._scope_change(
+            db, data.get('type'), data, payload, data.get('project_id') or '')
+        issues.extend(scope_issues)
+        new_title = None
         if 'title' in payload:
-            data['title'] = _text(payload.get('title'), 'title', required=True)
+            try:
+                new_title = _text(payload.get('title'), 'title', required=True)
+            except DramaError as exc:
+                issues.append(error_issue(exc.code, exc.message, field=exc.field,
+                                          reason=exc.reason,
+                                          allowed_values=exc.allowed_values))
+        new_documents = None
+        if 'used_documents' in payload:
+            target_episode = (scope_change[1] if scope_change is not None
+                              else data.get('episode_id') or '')
+            try:
+                new_documents = validate_used_documents(
+                    db, payload.get('used_documents'), data.get('project_id') or '',
+                    target_episode)
+            except DramaError as exc:
+                issues.append(error_issue(exc.code, exc.message, field=exc.field,
+                                          reason=exc.reason,
+                                          allowed_values=exc.allowed_values,
+                                          status=exc.status))
+        enabled = payload.get('enabled')
+        if 'enabled' in payload:
+            if not isinstance(enabled, bool):
+                issues.append(error_issue('INVALID_ARGUMENT', 'enabled 必须是布尔值',
+                                          field='enabled'))
+            elif enabled is False and (data.get('type') or '') in STAGE_DOC_TYPES:
+                issues.append(error_issue(
+                    'INVALID_ARGUMENT', '阶段文档（改编剧本、导演设计、分镜稿）不可停用',
+                    field='enabled'))
+        raise_issues(issues)
+        if scope_change is not None:
+            scope, episode_id = scope_change
+            data['scope'] = scope
+            data['episode_id'] = episode_id
+            row.parent = episode_id or (data.get('project_id') or '')
+        if new_title is not None:
+            data['title'] = new_title
         for key in ('required_reading', 'applies_to', 'episode_from', 'episode_to'):
             if key in payload:
                 data[key] = payload[key]
+        if new_documents is not None:
+            data['used_documents'] = new_documents
+        if 'enabled' in payload:
+            data['enabled'] = enabled
         if payload.get('operation'):
             text, changed = apply_line_edit(data.get('draft', ''), payload['operation'], payload)
             data['draft'] = text
@@ -914,11 +1183,45 @@ class DramaService:
             data['draft'] = _text(payload.get('content'), 'content')
             data['last_changed_lines'] = []
         elif not any(key in payload for key in (
-                'title', 'required_reading', 'applies_to', 'episode_from', 'episode_to')):
+                'title', 'required_reading', 'applies_to', 'episode_from', 'episode_to',
+                'used_documents', 'scope', 'episode_id', 'enabled')):
             raise DramaError('INVALID_ARGUMENT', '没有要修改的内容')
         data['revision'] = data.get('revision', 0) + 1
         self.db.change(row, data)
-        return {**dump(row), 'changed_lines': data.get('last_changed_lines', [])}
+        return {**dump(row), 'changed_lines': data.get('last_changed_lines', []),
+                **document_scope_view(data), **enabled_view(data)}
+
+    def set_document_scope(self, db, document_id, payload):
+        """专用动作：只改文档归属；要求版本/修订校验，不要求规则凭证。
+
+        四阶段文档也能用本动作改归属，不被“正文只允许整篇上传”限制误挡；
+        归属变更记入修订，使该文档已有的阶段审核摘要按现行规则失效。
+        """
+        row = self._document(db, document_id)
+        version = payload.get('version')
+        if version is None:
+            version = payload.get('expected_version')
+        revision = payload.get('revision')
+        if revision is None:
+            revision = payload.get('expected_revision')
+        payload = {**payload, 'version': version, 'revision': revision}
+        self._check_version(row, payload)
+        self._check_revision(row, payload)
+        data = {**row.data}
+        issues, scope_change = self._scope_change(
+            db, data.get('type'), data, payload, data.get('project_id') or '')
+        raise_issues(issues)
+        if scope_change is None:
+            raise DramaError('INVALID_ARGUMENT',
+                             '没有要修改的内容：需要 scope，集内文档还要 episode_id',
+                             field='scope')
+        scope, episode_id = scope_change
+        data['scope'] = scope
+        data['episode_id'] = episode_id
+        data['revision'] = data.get('revision', 0) + 1
+        row.parent = episode_id or (data.get('project_id') or '')
+        self.db.change(row, data)
+        return {**dump(row), **document_scope_view(data)}
 
     def save_document(self, db, document_id, payload):
         row = self._document(db, document_id)
@@ -2635,7 +2938,8 @@ class DramaService:
             item = {**dump(x), 'type': x.data.get('type')
                     or ('其他规则' if x.data.get('kind') == 'rule' else ''),
                     'tasks': normalize_tasks(x.data.get('tasks')),
-                    'timing': normalize_timing(x.data.get('timing'))}
+                    'timing': normalize_timing(x.data.get('timing')),
+                    **enabled_view(x.data)}
             if x.data.get('kind') == 'rule':
                 item.update(rules.scope_public(x, by_id, by_name))
                 item.update(rules.segment_public(x.data.get('body')))
@@ -2773,6 +3077,11 @@ class DramaService:
                 data['read'] = 'summary'
             else:
                 data.pop('files', None)
+                if payload.get('enabled') is not None:
+                    if not isinstance(payload.get('enabled'), bool):
+                        raise DramaError('INVALID_ARGUMENT', 'enabled 必须是布尔值',
+                                         field='enabled')
+                    data['enabled'] = payload.get('enabled')
         row = self.db.add(db, 'drama_knowledge_item', data,
                           status=payload.get('status') or 'active', id=knowledge_id)
         if kind == 'rule' and data.get('type') == 'skill':
@@ -2887,6 +3196,15 @@ class DramaService:
                 # Skill 不接受界面上的读取时机/方式修改，统一按需参考与摘要。
                 data['timing'] = '按需参考'
                 data['read'] = 'summary'
+        if 'enabled' in payload:
+            if not isinstance(payload.get('enabled'), bool):
+                raise DramaError('INVALID_ARGUMENT', 'enabled 必须是布尔值',
+                                 field='enabled')
+            if row.data.get('kind') == 'rule' and row.data.get('type') == 'skill':
+                raise DramaError('INVALID_ARGUMENT',
+                                 '技能启停用请用 skill_status，不用 enabled',
+                                 field='enabled')
+            data['enabled'] = payload.get('enabled')
         if 'files' in payload:
             if data.get('type') != 'skill':
                 raise DramaError('INVALID_ARGUMENT', '只有 skill 类型可以维护附属文件', field='files')
@@ -2900,7 +3218,8 @@ class DramaService:
                 or any(key in payload for key in
                        ('scope', 'scope_mode', 'categories', 'tasks', 'timing', 'read',
                         'priority', 'type', 'skill_id', 'files', 'line', 'skill_status',
-                        'keywords', 'stage_scope', 'parent_skill_id', 'segments'))):
+                        'keywords', 'stage_scope', 'parent_skill_id', 'segments',
+                        'enabled'))):
             raise DramaError('INVALID_ARGUMENT', '没有要修改的内容')
         data['revision'] = data.get('revision', 1) + 1
         if payload.get('save') or data.get('type') == 'skill':
@@ -2918,6 +3237,7 @@ class DramaService:
             by_id, by_name = rules.project_maps(self.db, db)
             result.update(rules.scope_public(row, by_id, by_name))
             result.update(rules.segment_public(result.get('body')))
+        result.update(enabled_view(row.data))
         return result
 
     def upload_knowledge(self, db, knowledge_id, payload, text):

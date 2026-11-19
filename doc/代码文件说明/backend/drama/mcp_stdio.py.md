@@ -1,7 +1,7 @@
 # mcp_stdio.py - 把短剧 MCP 工具调用桥接到本机控制服务
 
 代码路径：`backend/drama/mcp_stdio.py`。
-适用业务版本：v1.1。
+适用业务版本：v1.1；v1.6 增加文档归属 schema 与动作。
 状态：已实现（stdio 桥）。
 
 ## 职责与需求依据
@@ -88,6 +88,8 @@ python -m backend.drama.mcp_stdio [--config 配置路径]
 
 素材需求：`write_drama` 增加 `link_asset_request` 动作，把未响应的素材需求链接到一条提示词并指定槽位；`create_asset_request` 的说明补充写剧本、导演设计、转分镜可先登记需求且槽位可暂不填，写提示词时可直接带 `prompt_ids` 挂到提示词，或链接已有未响应需求。工具说明同时提示：未响应占位素材没有文件，生成前会提示，不能编造参考图；写提示词前可先按项目和 `status=pending` 查询未响应需求。
 
+声音素材需求的工具说明与现有业务分类一致。新增前先按项目查素材和待响应需求，按角色、用途、文本和镜头覆盖复用。可复用的声线参考选「角色声音」，独立音频文件仍可作为「配音」素材，两类均需指定所属角色。逐句后配时间安排在「本集声音设计」维护，心声用「旁白」，补角色、原句、演法、音色引用和时间锚点。配乐、环境底声和后配音效也在此登记，后配对白与旁白不提交当前音频生成工作流。待响应记录可原位修正分类，已有覆盖的重复需求可用取消动作保留记录。本次只调整工具说明和分类字段提示，服务端校验与处理方式沿用现有实现。
+
 ## 2026-11-07 增量
 
 `write_drama` 动作枚举增加 `submit_prompt_review`，工具说明单独描述“单独提交审核，只审不生成”及其与 `submit_generation` 的复用关系：提交生成前会先核对审核状态并自动补审，单独审核通过且内容未变时提交生成直接入队。未改真实 MCP 客户端联调边界。
@@ -137,3 +139,21 @@ python -m backend.drama.mcp_stdio [--config 配置路径]
 - `write_drama` 动作枚举增加 `issue_batch_submit`，新增 `issue_items` 数组（最多 100 条，每项 `issue_id` 或 `id`、可选 `note`）；工具说明写明逐条返回结果、已关闭或已合并的问题跳过，语义仍是声明已修改，不直接关闭问题。
 - `write_drama` 与 `query_drama` 的工具说明补充：阶段审核提交和建议线结果直接带本轮建议、未确认建议清单与统计，读 `stage_review` 单条同样直接返回这些字段，不需要再查建议库。
 - schema 与业务处理分支的一致性由 `tests/test_drama_suggestions.py`、`tests/test_drama_issues.py` 和 `test_tool_schema_matches_dispatch` 校验。
+
+## 2026-11-18 重要坑位（最后检查不是知识条目的 type）
+
+`review_stages` 参数说明已明确：最后检查没有独立 type，写入时仍须同时提交 `tasks=['最后检查']`；页面把最后检查显示为类型只是展示层映射，MCP 字段和存储口径不变。详见 `doc/私有配置/数据库连接与表结构说明.md` 的“最后检查规则的存储口径（重要坑位）”。
+
+## v1.6 增量（文档归属参数，2026-11-18）
+
+- `QUERY_SCHEMA` 新增 `scope`（`all`/`episode`/`project`），用于文档列表按归属筛选；工具说明写明与 `episode_id` 同传时先按集收窄再按归属过滤，摘要和详情带 `scope`/`scope_label`。
+- `WRITE_SCHEMA` 的动作枚举增加 `set_document_scope`，新增 `scope` 字段（`episode` 集内 / `project` 项目全局），`episode_id` 说明补充“项目全局时不传”。
+- `write_drama` 工具说明局部补充：归属用 `set_document_scope`（`document_id`、`scope`、集内再传 `episode_id`、`expected_version`、`expected_revision`）修改，不要求规则凭证，四阶段文档也可用，归属变更不触发新审核。
+- schema 与业务处理分支的一致性由 `tests/test_drama_scope.py`、`tests/test_drama_api_full.py` 和 `test_tool_schema_matches_dispatch` 校验。
+
+## v1.6 增量（文档与规则启停用，2026-11-18）
+
+- `WRITE_SCHEMA` 新增 `enabled` 布尔字段：文档与规则编辑可传，说明写清停用后不进列表/流程状态/审核资料包、详情仍可读并标注、阶段文档不可停用、技能条目用 `skill_status`。
+- `query_drama` 工具说明局部补充：停用的文档和规则不出现在列表，按编号详情仍可读并带 `enabled`/`enabled_label`。
+- `write_drama` 工具说明局部补充：`edit_document` / `edit_knowledge_item` 传 `enabled` 启停用。
+- 校验见 `tests/test_drama_enabled.py`。

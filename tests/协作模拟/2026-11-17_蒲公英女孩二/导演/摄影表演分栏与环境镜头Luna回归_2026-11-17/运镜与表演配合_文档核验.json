@@ -1,0 +1,10 @@
+{
+  "main_and_working_identical": true,
+  "frozen_inputs_and_outputs_unchanged": {
+    "输入冻结.json": true,
+    "首次产物冻结.json": true
+  },
+  "broken_links": [],
+  "new_agent_run": false,
+  "platform_synced": false
+}

@@ -396,6 +396,10 @@ def test_stage_review_only_includes_stage_rules(client):
 
 def test_stage_review_package_limits_upstream_by_stage(client):
     project, episode = _review_model(client)
+    _rule(client, {'kind': 'rule', 'title': '四阶段检查', 'type': '其他规则',
+                   'line': 'rule', 'timing': '创作前必读', 'tasks': ['最后检查'],
+                   'review_stages': ['写剧本', '导演设计', '转分镜', '写提示词'],
+                   'scope': ['通用'], 'body': '检查正文。'})
     source = ok(client, 'POST', '/projects/%s/source-documents' % project['id'],
                 {'title': '原文', 'body': BODY})
     ok(client, 'POST', '/episodes/%s/source-refs' % episode['id'], {
@@ -414,11 +418,11 @@ def test_stage_review_package_limits_upstream_by_stage(client):
         'duration': 5, 'intro': '开场', 'storyboard': '中景'})
     prompt = ok(client, 'POST', '/segments/%s/prompts' % segment['id'], {
         'pid': 'A', 'intro': '开场', 'prompt': '人物站在门口'})
-    # 原文只进写剧本审核；导演设计带剧本；转分镜带剧本和导演设计；写提示词只带分镜稿。
+    # 原文只进写剧本审核；导演设计带剧本；转分镜只带导演设计；写提示词只带分镜稿。
     cases = [('写剧本', {'document_id': script['id']}, set(), True),
              ('导演设计', {'document_id': director['id']}, {'第01集剧本'}, False),
              ('转分镜', {'document_id': storyboard['id']},
-              {'第01集剧本', '导演设计'}, False),
+              {'导演设计'}, False),
              ('写提示词', {'prompt_id': prompt['id']}, {'分镜稿'}, False)]
     for stage, extra, expected_titles, has_source in cases:
         package = ok(client, 'POST', '/stage-reviews/prepare', {
@@ -464,6 +468,10 @@ def test_stage_review_three_p2_fails(client):
 
 def test_stage_review_capacity_and_missing_upstream(client):
     project, episode = _review_model(client)
+    _rule(client, {'kind': 'rule', 'title': '写剧本检查', 'type': '其他规则',
+                   'line': 'rule', 'timing': '创作前必读', 'tasks': ['最后检查'],
+                   'review_stages': ['写剧本', '导演设计'], 'scope': ['通用'],
+                   'body': '检查正文。'})
     # 输出预留跟随模型档案；把档案容量压到很小，资料包必须本地阻断且不创建记录。
     bindings = client.get('/api/llm/bindings').json()['data']
     review = next(item for item in bindings if item['scene'] == 'review')
@@ -573,6 +581,22 @@ def test_workflow_status_required_credentials_and_prerequisites(client):
         'episode_id': episode['id'], 'stage': '写提示词'})
     assert prompt_blocked.get('isError')
     assert prompt_blocked['error']['code'] == 'PREREQUISITE_MISSING'
+
+
+def test_begin_creation_task_storyboard_needs_only_director(client):
+    """转分镜只以导演设计为前置；没有剧本也能开始，缺导演设计才阻断。"""
+    project, episode = project_episode(client)
+    blocked = mcp(client, 'write', {
+        'action': 'begin_creation_task', 'project_id': project['id'],
+        'episode_id': episode['id'], 'stage': '转分镜'})
+    assert blocked.get('isError') and blocked['error']['code'] == 'PREREQUISITE_MISSING'
+    ok(client, 'POST', '/documents', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'type': 'director_design', 'title': '导演设计', 'draft': '观众先看到门。'})
+    started = mcp(client, 'write', {
+        'action': 'begin_creation_task', 'project_id': project['id'],
+        'episode_id': episode['id'], 'stage': '转分镜'})
+    assert started.get('ok'), started
 
 
 def test_mcp_source_task_recording_and_sound_plan(client):

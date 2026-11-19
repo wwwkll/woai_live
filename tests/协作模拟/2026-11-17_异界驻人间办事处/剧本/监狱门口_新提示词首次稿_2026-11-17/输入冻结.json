@@ -1,0 +1,21 @@
+[
+  {
+    "path": "输入/剧本新提示词.md",
+    "sha256": "4372d724df2a32a3f60d375f601117afb390f2995114cefc13957e49b27dd1d0",
+    "lines": 614
+  },
+  {
+    "path": "输入/原稿全文.txt",
+    "sha256": "081a3890dbd6a95304f5c6f46c754ba6e801d967a7d18f8f618d006d07dd5851",
+    "lines": 336
+  },
+  {
+    "path": "输入/本次原稿摘录.txt",
+    "sha256": "f6aca1209e8835f2a21bcea775002e49cfcc66a07ce5ef9388aa839f181907ce",
+    "lines": 22
+  },
+  {
+    "path": "任务/剧本整理任务.md",
+    "sha256": "24e81de44bd8cd351068a85857ed057f6742750e7c1ec6513d3975eede23b89b"
+  }
+]

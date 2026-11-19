@@ -1,0 +1,18 @@
+[
+  {
+    "文件": "第一段_建议首次交付.json",
+    "SHA256": "18bba69a9e8138dd13d743783783937fd7e30c74b1b69cb753b9ad40caa62fb9"
+  },
+  {
+    "文件": "第一段_执行元信息.json",
+    "SHA256": "c7fa78b5ea71fe4525b935bf69d2dc709a8d311adb0fd965b079b8ee89dbbe35"
+  },
+  {
+    "文件": "第二段_建议首次交付.json",
+    "SHA256": "7110d19d55eeaa83747ddbf1017417c129c3e90d1e453d931ef46279c8f3ed7f"
+  },
+  {
+    "文件": "第二段_执行元信息.json",
+    "SHA256": "aad349f6fddcc4b4fe76626d752eee9fdf566984a169eef0eca359069d6e65d8"
+  }
+]

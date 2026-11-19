@@ -23,6 +23,9 @@ from ..database import Entity, dump
 from .review_scheduler import ReviewTargetLocks, retry_settings, retryable_status
 from .service import DramaError, alive, normalize_tasks, now_iso, priority_value
 
+# 重要坑位：REVIEW_TASK 是知识条目的任务名，不是 type。规则库页面把“最后检查”
+# 显示成类型，但数据仍按 tasks=['最后检查'] + review_stages 存储；这里及所有查询
+# 都不能改成按 type='最后检查' 过滤。详细说明见 doc/私有配置/数据库连接与表结构说明.md。
 REVIEW_TASK = '最后检查'
 REVIEW_STAGE = '写提示词'
 REVIEW_LIMIT = 2

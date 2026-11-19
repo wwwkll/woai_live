@@ -1,0 +1,103 @@
+{
+  "核查": [
+    {
+      "审核段": "第一段_来源内容承接",
+      "Agent": "/root/terra_matrix_coverage",
+      "实际模型": [
+        "gpt-6.1-terra"
+      ],
+      "执行日志": "C:\\Users\\j\\.codex\\sessions\\2026\\11\\17\\rollout-2026-11-17T10-43-59-01a1e763-ca7a-79a3-aa37-89e6e7aeb3c6.jsonl",
+      "输入非空行未匹配": {
+        "第一段_来源内容承接/审核任务说明.md": [],
+        "第一段_来源内容承接/审核段.md": [],
+        "共同输入/审核总体说明.md": [],
+        "共同输入/创作提示词.md": [],
+        "共同输入/原文摘录.txt": [],
+        "共同输入/待审剧本.md": [],
+        "共同输入/原创作任务.md": []
+      },
+      "JSON符合六字段": true,
+      "首次问题条数": 5,
+      "输出SHA256": "b75a2c8388e51c3f2ba7efcd394fe1314e5444b318ef6ded930c3a7a55f6df79",
+      "调用概览": [
+        "const r = await tools.exec_command({cmd:\"$p='C:/woai_live/doc/版本/v1.6/reference/实验/剧本审核_三段矩阵_Terra_2026-11-17'; @('第一段_来源内容承接/审核任务说明.md','第一段_来源内容承接/审核段.md','共同输入/审核总体说明.",
+        "const p=\"C:/woai_live/doc/版本/v1.6/reference/实验/剧本审核_三段矩阵_Terra_2026-11-17/共同输入/创作提示词.md\"; for(let i=1;i<=614;i+=40){let r=await tools.exec_command({cmd:`Get-Content -Lite",
+        "const p=\"C:/woai_live/doc/版本/v1.6/reference/实验/剧本审核_三段矩阵_Terra_2026-11-17/共同输入/创作提示词.md\"; for(let i=201;i<=400;i+=40){let r=await tools.exec_command({cmd:`Get-Content -Li",
+        "const p=\"C:/woai_live/doc/版本/v1.6/reference/实验/剧本审核_三段矩阵_Terra_2026-11-17/共同输入/创作提示词.md\"; let r=await tools.exec_command({cmd:`Get-Content -LiteralPath '${p}' -Encoding U",
+        "const p=\"C:/woai_live/doc/版本/v1.6/reference/实验/剧本审核_三段矩阵_Terra_2026-11-17/共同输入\"; for(const f of [\"原文摘录.txt\",\"待审剧本.md\"]){let r=await tools.exec_command({cmd:`$x=Get-Conten",
+        "const p=\"C:/woai_live/doc/版本/v1.6/reference/实验/剧本审核_三段矩阵_Terra_2026-11-17/第一段_来源内容承接/Terra首次审核结果.json\"; const data={issues:[ {segment:\"场一\",location:\"开头与3.2非现场理解依据\",severi",
+        "const data={issues:[ {segment:\"场一\",location:\"开头与3.2非现场理解依据\",severity:\"P1\",type:\"信息权限与因果\",problem:\"《审核段.md》1.1、1.3、1.14，对应创作1.1、3.2、1.3。原文摘录第2行在假期补叙末写“今年他也许只能独自一人度过那两个礼拜了。"
+      ]
+    },
+    {
+      "审核段": "第二段_事实动作与心理",
+      "Agent": "/root/terra_matrix_facts",
+      "实际模型": [
+        "gpt-6.1-terra"
+      ],
+      "执行日志": "C:\\Users\\j\\.codex\\sessions\\2026\\11\\17\\rollout-2026-11-17T10-44-11-01a1e763-f92f-7222-ab76-6aa8dd769582.jsonl",
+      "输入非空行未匹配": {
+        "第二段_事实动作与心理/审核任务说明.md": [],
+        "第二段_事实动作与心理/审核段.md": [],
+        "共同输入/审核总体说明.md": [],
+        "共同输入/创作提示词.md": [],
+        "共同输入/原文摘录.txt": [],
+        "共同输入/待审剧本.md": [],
+        "共同输入/原创作任务.md": []
+      },
+      "JSON符合六字段": true,
+      "首次问题条数": 3,
+      "输出SHA256": "c4d7cb43af97094ab43b995ce5a5ea4948b1052a06ca4338eb3fa232ecaec437",
+      "调用概览": [
+        "const r = await tools.exec_command({cmd:\"$p='C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Terra_2026-11-17'; $files=@('第二段_事实动作与心理\\\\审核任务说明.md','第二段_事实动作与心理\\\\审核段",
+        "const p=\"C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Terra_2026-11-17\"; for (const [f,a,b] of [[\"共同输入\\\\创作提示词.md\",1,200],[\"共同输入\\\\创作提示词.md\",201,400],[\"共同输入\\\\创作提示",
+        "{\"cell_id\":\"2\",\"yield_time_ms\":20000}",
+        "{\"cell_id\":\"2\",\"yield_time_ms\":20000}",
+        "const p=\"C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Terra_2026-11-17\\\\共同输入\\\\创作提示词.md\"; for(let a=201;a<=614;a+=40){let b=Math.min(a+39,614);let r=await tools.",
+        "{\"cell_id\":\"3\",\"yield_time_ms\":20000}",
+        "{\"cell_id\":\"3\",\"yield_time_ms\":20000}",
+        "{\"cell_id\":\"3\",\"yield_time_ms\":20000}",
+        "{\"cell_id\":\"3\",\"yield_time_ms\":20000}",
+        "const r=await tools.exec_command({cmd:\"@'\\nimport json\\nfrom pathlib import Path\\np=Path(r'C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Terra_2026-11-17\\\\第二段_事实",
+        "const d={issues:[{segment:\"场六\",location:\"女孩询问明天与两人分手处\",severity:\"P2\",type:\"动作与道具连续性\",problem:\"《审核段.md》1.6，对应创作5.3。原文摘录第67、69行：“当他们分手时，女孩问道：‘明天你还会来吗？’……这句话却在马克的耳边不断萦绕，一直伴着",
+        "const d={issues:[{segment:\"场六\",location:\"女孩询问明天与两人分手处\",severity:\"P2\",type:\"动作与道具连续性\",problem:\"《审核段.md》1.6，对应创作5.3。原文摘录第67、69行：“当他们分手时，女孩问道：‘明天你还会来吗？’……这句话却在马克的耳边不断萦绕，一直伴着",
+        "const d={issues:[{segment:\"场六\",location:\"女孩询问明天与两人分手处\",severity:\"P2\",type:\"动作与道具连续性\",problem:\"《审核段.md》1.6，对应创作5.3。原文摘录第67、69行：“当他们分手时，女孩问道：‘明天你还会来吗？’……这句话却在马克的耳边不断萦绕，一直伴着",
+        "const d={issues:[{segment:\"场六\",location:\"女孩询问明天与两人分手处\",severity:\"P2\",type:\"动作与道具连续性\",problem:\"《审核段.md》1.6，对应创作5.3。原文摘录第67、69行：“当他们分手时，女孩问道：‘明天你还会来吗？’……这句话却在马克的耳边不断萦绕，一直伴着"
+      ]
+    },
+    {
+      "审核段": "第三段_交付状态与权限",
+      "Agent": "/root/terra_matrix_delivery",
+      "实际模型": [
+        "gpt-6.1-terra"
+      ],
+      "执行日志": "C:\\Users\\j\\.codex\\sessions\\2026\\11\\17\\rollout-2026-11-17T10-44-20-01a1e764-1d99-7b23-b744-90d4232b44ab.jsonl",
+      "输入非空行未匹配": {
+        "第三段_交付状态与权限/审核任务说明.md": [],
+        "第三段_交付状态与权限/审核段.md": [],
+        "共同输入/审核总体说明.md": [],
+        "共同输入/创作提示词.md": [],
+        "共同输入/原文摘录.txt": [],
+        "共同输入/待审剧本.md": [],
+        "共同输入/原创作任务.md": []
+      },
+      "JSON符合六字段": true,
+      "首次问题条数": 3,
+      "输出SHA256": "54c7b63b287edd7bfacc247718b93ca477883ced7a7ec7fcbbfb47647ee5ff0a",
+      "调用概览": [
+        "const r = await tools.exec_command({cmd:\"$p='C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Terra_2026-11-17'; $files=@('第三段_交付状态与权限\\\\审核任务说明.md','第三段_交付状态与权限\\\\审核段",
+        "const r=await tools.exec_command({cmd:\"$p='C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Terra_2026-11-17'; foreach($f in @('共同输入\\\\审核总体说明.md','共同输入\\\\创作提示词.md','共",
+        "const p=\"C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Terra_2026-11-17\"; for(let start=1;start<=614;start+=40){const end=Math.min(start+39,614);let r=await tool",
+        "const p=\"C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Terra_2026-11-17\\\\共同输入\\\\创作提示词.md\"; for(let s=201;s<=440;s+=40){let e=s+39;let r=await tools.exec_command({",
+        "const p=\"C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Terra_2026-11-17\\\\共同输入\\\\创作提示词.md\"; for(let s=321;s<=440;s+=40){let e=s+39;let r=await tools.exec_command({",
+        "const p=\"C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Terra_2026-11-17\\\\共同输入\"; for(const [f,n] of [[\"原文摘录.txt\",83],[\"待审剧本.md\",144],[\"审核总体说明.md\",56],[\"原创作任务.md\",",
+        "const p=\"C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Terra_2026-11-17\\\\共同输入\\\\待审剧本.md\"; for(let s=41;s<=120;s+=40){let e=s+39;let r=await tools.exec_command({cm",
+        "const patch = \"*** Begin Patch\\n*** Add File: C:/woai_live/doc/版本/v1.6/reference/实验/剧本审核_三段矩阵_Terra_2026-11-17/第三段_交付状态与权限/Terra首次审核结果.json\\n+{\\n+ \\\"issues\\\": [\\n+ {\\n+ \\",
+        "const r=await tools.exec_command({cmd:\"$p='C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Terra_2026-11-17\\\\第三段_交付状态与权限\\\\Terra首次审核结果.json'; $s=Get-Content -Litera"
+      ]
+    }
+  ],
+  "冻结输入被修改": [],
+  "限制": "取得文本不等于全部正确理解；引用行号另行复核。",
+  "核查方法补充": "汇总首次保存结果之前的全部工具返回（含yield后的wait续返），避免只按读取命令筛选遗漏续返内容；不把报告自述或写出结果当读取证据。"
+}

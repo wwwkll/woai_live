@@ -1,0 +1,106 @@
+[
+  {
+    "agent": "/root/factorial_script_summer",
+    "models": [
+      "gpt-6-luna"
+    ],
+    "start": "2026-11-17T07:02:46.364Z",
+    "first_final": "2026-11-17T07:05:49.184Z",
+    "seconds_to_first_final": 182.8,
+    "cumulative_input_tokens": 537659,
+    "cumulative_cached_input_tokens": 505984,
+    "cumulative_output_tokens": 6522,
+    "note": "会话多次工具往返的累计记录，含缓存及执行环境；不是单次提示词长度，不是实际账单。"
+  },
+  {
+    "agent": "/root/factorial_script_comedy",
+    "models": [
+      "gpt-6-luna"
+    ],
+    "start": "2026-11-17T07:02:55.775Z",
+    "first_final": "2026-11-17T07:06:21.639Z",
+    "seconds_to_first_final": 205.9,
+    "cumulative_input_tokens": 606890,
+    "cumulative_cached_input_tokens": 569088,
+    "cumulative_output_tokens": 7276,
+    "note": "会话多次工具往返的累计记录，含缓存及执行环境；不是单次提示词长度，不是实际账单。"
+  },
+  {
+    "agent": "/root/factorial_director_a",
+    "models": [
+      "gpt-6-luna"
+    ],
+    "start": "2026-11-17T07:14:39.305Z",
+    "first_final": "2026-11-17T07:22:34.126Z",
+    "seconds_to_first_final": 474.8,
+    "cumulative_input_tokens": 1300775,
+    "cumulative_cached_input_tokens": 1236480,
+    "cumulative_output_tokens": 18126,
+    "note": "会话多次工具往返的累计记录，含缓存及执行环境；不是单次提示词长度，不是实际账单。"
+  },
+  {
+    "agent": "/root/factorial_director_b1",
+    "models": [
+      "gpt-6-luna"
+    ],
+    "start": "2026-11-17T07:14:47.033Z",
+    "first_final": "2026-11-17T07:17:16.108Z",
+    "seconds_to_first_final": 149.1,
+    "cumulative_input_tokens": 294439,
+    "cumulative_cached_input_tokens": 274304,
+    "cumulative_output_tokens": 5849,
+    "note": "会话多次工具往返的累计记录，含缓存及执行环境；不是单次提示词长度，不是实际账单。"
+  },
+  {
+    "agent": "/root/factorial_director_d1",
+    "models": [
+      "gpt-6-luna"
+    ],
+    "start": "2026-11-17T07:14:56.427Z",
+    "first_final": "2026-11-17T07:18:25.075Z",
+    "seconds_to_first_final": 208.6,
+    "cumulative_input_tokens": 460807,
+    "cumulative_cached_input_tokens": 429056,
+    "cumulative_output_tokens": 8520,
+    "note": "会话多次工具往返的累计记录，含缓存及执行环境；不是单次提示词长度，不是实际账单。"
+  },
+  {
+    "agent": "/root/factorial_director_b2",
+    "models": [
+      "gpt-6-luna"
+    ],
+    "start": "2026-11-17T07:17:52.004Z",
+    "first_final": "2026-11-17T07:32:11.920Z",
+    "seconds_to_first_final": 859.9,
+    "cumulative_input_tokens": 2300443,
+    "cumulative_cached_input_tokens": 2220160,
+    "cumulative_output_tokens": 36912,
+    "note": "会话多次工具往返的累计记录，含缓存及执行环境；不是单次提示词长度，不是实际账单。"
+  },
+  {
+    "agent": "/root/factorial_director_d2",
+    "models": [
+      "gpt-6-luna"
+    ],
+    "start": "2026-11-17T07:18:52.680Z",
+    "first_final": "2026-11-17T07:27:00.197Z",
+    "seconds_to_first_final": 487.5,
+    "cumulative_input_tokens": 1012299,
+    "cumulative_cached_input_tokens": 951168,
+    "cumulative_output_tokens": 21355,
+    "note": "会话多次工具往返的累计记录，含缓存及执行环境；不是单次提示词长度，不是实际账单。"
+  },
+  {
+    "agent": "/root/factorial_director_c",
+    "models": [
+      "gpt-6-luna"
+    ],
+    "start": "2026-11-17T07:22:51.129Z",
+    "first_final": "2026-11-17T07:38:45.230Z",
+    "seconds_to_first_final": 954.1,
+    "cumulative_input_tokens": 1699551,
+    "cumulative_cached_input_tokens": 1605376,
+    "cumulative_output_tokens": 18204,
+    "note": "会话多次工具往返的累计记录，含缓存及执行环境；不是单次提示词长度，不是实际账单。"
+  }
+]

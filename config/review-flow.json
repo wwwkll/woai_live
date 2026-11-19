@@ -1,0 +1,108 @@
+{
+  "version": 2,
+  "stages": {
+    "写剧本": {
+      "rule": {
+        "judge": "thresholds",
+        "rounds": [
+          [{"type": "matrix", "round": 1}],
+          [{"type": "regression", "when": "open_items", "on_fail": "block"},
+           {"type": "matrix", "round": 2}],
+          [{"type": "regression", "when": "open_items"}]
+        ],
+        "thresholds": {
+          "1": {"P0": 0, "P1": 0, "P2": 3},
+          "2": {"P0": 0, "P1": 1, "P2": 4}
+        },
+        "release": {"blocking": ["P0"], "record": ["P1", "P2"]}
+      },
+      "suggestion": {
+        "judge": "p0_pending",
+        "rounds": [
+          [{"type": "matrix", "round": 1}],
+          [{"type": "regression", "when": "open_items", "on_fail": "block"},
+           {"type": "matrix", "round": 2}],
+          [{"type": "regression", "when": "open_items"}]
+        ],
+        "release": {"blocking": ["P0"], "record": ["P1", "P2"]}
+      }
+    },
+    "导演设计": {
+      "rule": {
+        "judge": "thresholds",
+        "rounds": [
+          [{"type": "matrix", "round": 1}],
+          [{"type": "regression", "when": "open_items", "on_fail": "block"},
+           {"type": "matrix", "round": 2}],
+          [{"type": "regression", "when": "open_items"}]
+        ],
+        "thresholds": {
+          "1": {"P0": 0, "P1": 0, "P2": 3},
+          "2": {"P0": 0, "P1": 1, "P2": 4}
+        },
+        "release": {"blocking": ["P0"], "record": ["P1", "P2"]}
+      },
+      "suggestion": {
+        "judge": "p0_pending",
+        "rounds": [
+          [{"type": "matrix", "round": 1}],
+          [{"type": "regression", "when": "open_items", "on_fail": "block"},
+           {"type": "matrix", "round": 2}],
+          [{"type": "regression", "when": "open_items"}]
+        ],
+        "release": {"blocking": ["P0"], "record": ["P1", "P2"]}
+      }
+    },
+    "转分镜": {
+      "rule": {
+        "judge": "thresholds",
+        "rounds": [
+          [{"type": "matrix", "round": 1}],
+          [{"type": "regression", "when": "open_items", "on_fail": "block"},
+           {"type": "matrix", "round": 2}],
+          [{"type": "regression", "when": "open_items"}]
+        ],
+        "thresholds": {
+          "1": {"P0": 0, "P1": 0, "P2": 3},
+          "2": {"P0": 0, "P1": 1, "P2": 4}
+        },
+        "release": {"blocking": ["P0"], "record": ["P1", "P2"]}
+      },
+      "suggestion": {
+        "judge": "p0_pending",
+        "rounds": [
+          [{"type": "matrix", "round": 1}],
+          [{"type": "regression", "when": "open_items", "on_fail": "block"},
+           {"type": "matrix", "round": 2}],
+          [{"type": "regression", "when": "open_items"}]
+        ],
+        "release": {"blocking": ["P0"], "record": ["P1", "P2"]}
+      }
+    },
+    "写提示词": {
+      "rule": {
+        "judge": "thresholds",
+        "rounds": [
+          [{"type": "matrix", "round": 1}],
+          [{"type": "regression", "when": "open_items"}]
+        ],
+        "thresholds": {
+          "1": {"P0": 0, "P1": 0, "P2": 3}
+        },
+        "release": {"blocking": ["P0"], "record": ["P1", "P2"]}
+      }
+    }
+  },
+  "nodes": {
+    "转分镜": {
+      "rule": {
+        "matrix": {"upstream": ["director_design", "handover"]},
+        "regression": {"upstream": ["director_design", "handover"]}
+      },
+      "suggestion": {
+        "matrix": {"upstream": ["director_design", "handover"]},
+        "regression": {"upstream": ["director_design", "handover"]}
+      }
+    }
+  }
+}

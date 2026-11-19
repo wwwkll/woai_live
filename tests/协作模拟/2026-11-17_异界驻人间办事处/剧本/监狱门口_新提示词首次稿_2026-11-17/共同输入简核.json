@@ -1,0 +1,11 @@
+{
+  "original_utterances": 8,
+  "missing_utterances": [],
+  "main_action_exact_presence": {
+    "电话接通，主任直接把摄像头转向大门。": true,
+    "主任看向高墙，又看看手里的书。": true,
+    "主任放下手机，往远处走。": true
+  },
+  "unresolved": "本段时间和真实素材未给；上游仍把编剧操作写进已确认约束，两导演任务明确该项不限制导演。不改首次稿。",
+  "not_a_full_audit": true
+}

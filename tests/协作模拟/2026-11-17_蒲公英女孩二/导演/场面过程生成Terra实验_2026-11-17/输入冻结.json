@@ -1,0 +1,68 @@
+{
+  "status": "冻结待运行",
+  "model_requested": "gpt-6.1-terra",
+  "fork_turns": "none",
+  "inputs": [
+    {
+      "path": "C:/woai_live/tests/协作模拟/2026-11-17_蒲公英女孩二/剧本/第二段_原文88至170行/原文摘录.txt",
+      "sha256": "abc95c02636fd8aca24bb8dd34ec2eff858e94f3ef50b692917e2645eb281bad",
+      "bytes": 12735,
+      "lines": 83
+    },
+    {
+      "path": "C:/woai_live/tests/协作模拟/2026-11-17_蒲公英女孩二/剧本/第二段_原文88至170行/Luna首次交付剧本.md",
+      "sha256": "80354a81679d4c5a7d76bfb41cbf72a17909baf2371547140ae3e7034017acc5",
+      "bytes": 19737,
+      "lines": 144
+    },
+    {
+      "path": "C:/woai_live/tests/协作模拟/2026-11-17_蒲公英女孩二/导演/场面过程生成Terra实验_2026-11-17/输入/导演创作提示词.md",
+      "sha256": "10930a07ab02f19353a8c40180cdafdc4a58ecb3567873c3488128bdb571ffe8",
+      "bytes": 42728,
+      "lines": 344
+    },
+    {
+      "path": "C:/woai_live/tests/协作模拟/2026-11-17_蒲公英女孩二/导演/场面过程生成Terra实验_2026-11-17/任务.md",
+      "sha256": "c66ba53b13924498055b85eab9a4d5027176224fc3c699dfa73d2d7e0cd9bb70",
+      "bytes": 3484,
+      "lines": 28
+    }
+  ],
+  "optional_skills": [
+    {
+      "path": "C:/woai_live/tests/协作模拟/2026-11-17_蒲公英女孩二/导演/输入/专题技能/复杂动作与接触/SKILL.md",
+      "sha256": "353ff940fa290d7909d9c29a58c190422d5ceff4359b95a56c97983446be1f4f"
+    },
+    {
+      "path": "C:/woai_live/tests/协作模拟/2026-11-17_蒲公英女孩二/导演/输入/专题技能/复杂空间与多人调度/SKILL.md",
+      "sha256": "b109f7afa5d9d10583a112d2bb5c6626f0e40f16ac6e00c7712c5c0045f7862b"
+    },
+    {
+      "path": "C:/woai_live/tests/协作模拟/2026-11-17_蒲公英女孩二/导演/输入/专题技能/对话交锋与复杂表演/SKILL.md",
+      "sha256": "4ca0eb3ee0d4752838dda23801a589364dba7bc144365afef04b2fefedb74a1a"
+    },
+    {
+      "path": "C:/woai_live/tests/协作模拟/2026-11-17_蒲公英女孩二/导演/输入/专题技能/特效天气与物质作用/SKILL.md",
+      "sha256": "4c91b43ba39a7b11b228613b085b1acdce024760762bdcc1c1e7648b025ecc95"
+    },
+    {
+      "path": "C:/woai_live/tests/协作模拟/2026-11-17_蒲公英女孩二/导演/输入/专题技能/特殊摄影与视觉组织/SKILL.md",
+      "sha256": "30f6e08e493e0629d044445afa76d62be054a9a810a1468ec6660cd04aaa6d1f"
+    },
+    {
+      "path": "C:/woai_live/tests/协作模拟/2026-11-17_蒲公英女孩二/导演/输入/专题技能/生成限制与设计替代/SKILL.md",
+      "sha256": "d2b5563295627c32bc785a47f5c0b2abf84281969e777cd6d01be8254c490b8c"
+    },
+    {
+      "path": "C:/woai_live/tests/协作模拟/2026-11-17_蒲公英女孩二/导演/输入/专题技能/视觉风格与媒介稳定/SKILL.md",
+      "sha256": "3ed3c5291ac76ac3bad37e259e3802085d9d3735720c4b17680a4dbd00f26ca9"
+    },
+    {
+      "path": "C:/woai_live/tests/协作模拟/2026-11-17_蒲公英女孩二/导演/输入/专题技能/非常规叙事剪接与声画/SKILL.md",
+      "sha256": "d373f7ad910a07ceeb5827f3148469970c96f6d54de0319d76bdd0ce01611e18"
+    }
+  ],
+  "baseline": "C:\\woai_live\\tests\\协作模拟\\2026-11-17_蒲公英女孩二\\导演\\外采硬约束实验\\产物\\范围纠正后\\第二段_导演设计.md",
+  "conditions": "16:9文艺剧情，原文88—170完整范围，摄影4档，重逢至安慰六镜；旧对照曾经范围纠正，非完全同条件随机A/B。新任务明确全范围并加读取记录，创意条件不追加。",
+  "comparison_note": "仅更换实际模型为GPT-6.1 Terra；提示词逐字相同，任务仅改变本次输入与输出目录。不向执行者提供Luna结果。"
+}

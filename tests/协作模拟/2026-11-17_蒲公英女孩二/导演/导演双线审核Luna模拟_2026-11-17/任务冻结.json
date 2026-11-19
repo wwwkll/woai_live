@@ -1,0 +1,24 @@
+{
+  "files": [
+    {
+      "path": "任务\\建议线任务.md",
+      "sha256": "b3a98009aae5164e5b50f4fdc4e24364d156142f6122e508b68ecad9b26d95cf"
+    },
+    {
+      "path": "任务\\规则线任务.md",
+      "sha256": "7348365857dc18d5d510365d2e6a8afc26a59c99ab59af95d70e85f75966c814"
+    }
+  ],
+  "agents": [
+    {
+      "task": "/root/director_rule_review_luna",
+      "model_requested": "gpt-6-luna",
+      "fork_turns": "none"
+    },
+    {
+      "task": "/root/director_suggestion_review_luna",
+      "model_requested": "gpt-6-luna",
+      "fork_turns": "none"
+    }
+  ]
+}

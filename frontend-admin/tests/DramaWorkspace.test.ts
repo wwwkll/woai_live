@@ -15,12 +15,12 @@ const emptyProject = {
 }
 const documentRow = {
   id: 'd1', type: 'script', title: '第01集剧本', draft: '### 小节\n**重点**正文',
-  version: 3, revision: 2, episode_id: 'e1',
+  version: 3, revision: 2, episode_id: 'e1', scope: 'episode',
   versions: [{ v: 1, time: '2026-10-31 10:00:00' }],
 }
 const projectDoc = {
   id: 'pd1', type: 'world', title: '项目世界观', draft: '世界观正文',
-  version: 1, revision: 1, versions: [],
+  version: 1, revision: 1, scope: 'project', versions: [],
 }
 const roleRow = {
   id: 'r1', name: '陆不懂', kind: 'lead', desc: '原始人设', version: 1,
@@ -63,6 +63,7 @@ function makeApi() {
       is_summary: false,
       source: { bvid: 'BV1', url: 'https://www.bilibili.com/video/BV1', title: '测试来源' } }] as any[],
     docs: [documentRow] as any[],
+    worldDoc: { ...projectDoc } as any,
     roles: [roleRow] as any[],
     assets: [assetRow] as any[],
     knowledge: [knowledgeRow] as any[],
@@ -121,8 +122,12 @@ function makeApi() {
       return { data: { id: 'ref-1', body: body.body } }
     }
     if (path === '/drama/projects/p1' && method === 'GET') {
-      return { data: { ...project, episodes: [episode], documents: [documentRow, projectDoc] } }
+      return { data: { ...project, episodes: [episode], documents: [state.worldDoc] } }
     }
+    if (path === '/drama/projects/p1/documents' && method === 'GET') {
+      return { data: [documentRow, state.worldDoc] }
+    }
+    if (path === '/drama/projects/p2/documents' && method === 'GET') return { data: [] }
     if (path === '/drama/projects/p2' && method === 'GET') {
       return { data: { ...emptyProject, episodes: [], documents: [] } }
     }
@@ -227,7 +232,9 @@ function makeApi() {
     }
     if (path === '/drama/knowledge/k1' && method === 'PUT') {
       state.knowledge = state.knowledge.map(row => row.id === 'k1'
-        ? { ...row, body: body.body, revision: row.revision + 1, versions: [{ v: 1 }] }
+        ? { ...row, ...(body.body !== undefined ? { body: body.body } : {}),
+            ...(body.enabled !== undefined ? { enabled: body.enabled } : {}),
+            revision: row.revision + 1, versions: [{ v: 1 }] }
         : row)
       return { data: state.knowledge[0] }
     }
@@ -252,9 +259,16 @@ function makeApi() {
     }
     if (path === '/drama/documents/d1' && method === 'PUT') {
       state.docs = state.docs.map(row => row.id === 'd1'
-        ? { ...row, draft: body.content, version: row.version + 1, revision: row.revision + 1 }
+        ? { ...row, ...(body.content !== undefined ? { draft: body.content } : {}),
+            ...(body.enabled !== undefined ? { enabled: body.enabled } : {}),
+            version: row.version + 1, revision: row.revision + 1 }
         : row)
       return { data: state.docs[0] }
+    }
+    if (path === '/drama/documents/pd1' && method === 'PUT') {
+      state.worldDoc = { ...state.worldDoc, ...(body.enabled !== undefined ? { enabled: body.enabled } : {}),
+        version: state.worldDoc.version + 1, revision: state.worldDoc.revision + 1 }
+      return { data: state.worldDoc }
     }
     if (path === '/drama/documents/d1/save' && method === 'POST') {
       return { data: { ...state.docs[0], version_no: 2 } }
@@ -413,8 +427,10 @@ describe('DramaWorkspace 页面功能', () => {
   it('项目详情显示文档，并按提示词勾选批量生成', async () => {
     const { wrapper, calls } = await mountPage()
     await openProject(wrapper)
-    expect(wrapper.text()).toContain('项目文档')
+    await flushPromises()
+    expect(wrapper.text()).toContain('文档中心')
     expect(wrapper.text()).toContain('项目世界观')
+    expect(wrapper.text()).toContain('项目全局')
 
     await enterStoryboard(wrapper)
     await click(wrapper, '批量生成')
@@ -427,6 +443,64 @@ describe('DramaWorkspace 页面功能', () => {
       && call.method === 'POST')
     expect(generated?.body).toEqual({ prompt_ids: ['pr1'] })
     expect(calls.some(call => call.path === '/drama/segments/s1/generate')).toBe(false)
+  })
+
+  it('文档中心按归属分组，并可切换到某一集查看', async () => {
+    const { wrapper } = await mountPage()
+    await openProject(wrapper)
+    await flushPromises()
+    expect(wrapper.text()).toContain('全部项目')
+    expect(wrapper.text()).toContain('某一集')
+    expect(wrapper.text()).toContain('第01集剧本')
+    expect(wrapper.text()).toContain('项目世界观')
+
+    await click(wrapper, '某一集')
+    await flushPromises()
+    expect(wrapper.text()).toContain('本集文档')
+    expect(wrapper.text()).toContain('第01集剧本')
+    expect(wrapper.text()).toContain('项目全局资料')
+    expect(wrapper.text()).toContain('项目世界观')
+  })
+
+  it('文档和规则可在列表直接停用并恢复', async () => {
+    const { wrapper, calls } = await mountPage()
+    await openProject(wrapper)
+    await flushPromises()
+
+    const worldCard = wrapper.findAll('article.drama-card')
+      .find(card => card.text().includes('项目世界观'))!
+    expect(worldCard.classes()).not.toContain('disabled')
+    const disable = worldCard.findAll('button').find(item => item.text() === '停用')
+    expect(disable, '非阶段文档应有停用按钮').toBeTruthy()
+    await disable!.trigger('click')
+    await flushPromises()
+    expect(calls.some(call => call.path === '/drama/documents/pd1' && call.method === 'PUT'
+      && call.body.enabled === false)).toBe(true)
+    expect(wrapper.text()).toContain('文档已停用，不再进入 MCP 上下文和审核')
+    const disabledCard = wrapper.findAll('article.drama-card')
+      .find(card => card.text().includes('项目世界观'))!
+    expect(disabledCard.classes()).toContain('disabled')
+    expect(disabledCard.text()).toContain('已停用')
+
+    await disabledCard.findAll('button').find(item => item.text() === '启用')!.trigger('click')
+    await flushPromises()
+    expect(calls.filter(call => call.path === '/drama/documents/pd1' && call.method === 'PUT')
+      .pop()?.body.enabled).toBe(true)
+    expect(wrapper.text()).toContain('文档已启用')
+
+    const scriptCard = wrapper.findAll('article.drama-card')
+      .find(card => card.text().includes('第01集剧本'))!
+    expect(scriptCard.findAll('button').some(item => item.text() === '停用')).toBe(false)
+
+    await switchView(wrapper, 'knowledge')
+    await wrapper.findAll('.drama-card').find(card => card.text().includes('规则'))!.trigger('click')
+    await flushPromises()
+    const ruleRow = wrapper.find('.drama-tablewrap tr.row')
+    await ruleRow.findAll('button').find(item => item.text() === '停用')!.trigger('click')
+    await flushPromises()
+    expect(calls.some(call => call.path === '/drama/knowledge/k1' && call.method === 'PUT'
+      && call.body.enabled === false)).toBe(true)
+    expect(wrapper.text()).toContain('规则已停用，不再进入 MCP 上下文和审核')
   })
 
   it('知识规则、角色人设和素材说明可编辑', async () => {

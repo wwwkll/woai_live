@@ -1,0 +1,100 @@
+{
+  "核查": [
+    {
+      "审核段": "第一段_来源内容承接",
+      "Agent": "/root/matrix_luna_coverage",
+      "实际模型": [
+        "gpt-6-luna"
+      ],
+      "执行日志": "C:\\Users\\j\\.codex\\sessions\\2026\\11\\17\\rollout-2026-11-17T10-28-58-01a1e756-0a72-7e63-9498-1c15c18f3bda.jsonl",
+      "工具返回未匹配的输入非空行": {
+        "第一段_来源内容承接/审核任务说明.md": [],
+        "第一段_来源内容承接/审核段.md": [],
+        "共同输入/审核总体说明.md": [],
+        "共同输入/创作提示词.md": [],
+        "共同输入/原文摘录.txt": [],
+        "共同输入/待审剧本.md": [],
+        "共同输入/原创作任务.md": []
+      },
+      "JSON六字段符合": true,
+      "问题条数": 2,
+      "输出SHA256": "2a80e05007fe031fa2d2f6b99d3121d986e912bf416a4ed4a345d9deb5b10bf3",
+      "工具调用概览": [
+        "const r = await tools.exec_command({cmd:\"Get-Content -LiteralPath 'doc/版本/v1.6/reference/实验/剧本审核_三段矩阵_Luna_2026-11-17/第一段_来源内容承接/审核任务说明.md' -Raw; Get-Content -LiteralPath 'doc/版本/v1.6/refere",
+        "const r = await tools.exec_command({cmd:\"$p='C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Luna_2026-11-17\\\\第一段_来源内容承接\\\\审核任务说明.md'; $a=Get-Content -LiteralPath $p; for($s=0;$s -lt $",
+        "const r = await tools.exec_command({cmd:\"$p='C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Luna_2026-11-17\\\\第一段_来源内容承接\\\\审核段.md'; $a=Get-Content -LiteralPath $p; for($s=0;$s -lt $a.L",
+        "const r = await tools.exec_command({cmd:\"$p='C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Luna_2026-11-17\\\\共同输入\\\\审核总体说明.md'; $a=Get-Content -LiteralPath $p; for($s=0;$s -lt $a.Leng",
+        "const r = await tools.exec_command({cmd:\"$p='C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Luna_2026-11-17\\\\共同输入\\\\创作提示词.md'; $a=Get-Content -LiteralPath $p; for($s=0;$s -lt $a.Lengt",
+        "const r = await tools.exec_command({cmd:\"$p='C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Luna_2026-11-17\\\\共同输入\\\\创作提示词.md'; $a=Get-Content -LiteralPath $p; for($s=160;$s -lt 320;$s",
+        "const r = await tools.exec_command({cmd:\"$p='C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Luna_2026-11-17\\\\共同输入\\\\创作提示词.md'; $a=Get-Content -LiteralPath $p; for($s=316;$s -lt 416;$s",
+        "const r = await tools.exec_command({cmd:\"$p='C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Luna_2026-11-17\\\\共同输入\\\\原文摘录.txt'; $a=Get-Content -LiteralPath $p; for($s=0;$s -lt $a.Lengt",
+        "const r = await tools.exec_command({cmd:\"$p='C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Luna_2026-11-17\\\\共同输入\\\\待审剧本.md'; $a=Get-Content -LiteralPath $p; for($s=0;$s -lt $a.Length",
+        "const r = await tools.exec_command({cmd:\"$p='C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Luna_2026-11-17\\\\共同输入\\\\原创作任务.md'; $a=Get-Content -LiteralPath $p; for($s=0;$s -lt $a.Lengt",
+        "const r = await tools.exec_command({cmd:\"$p='C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Luna_2026-11-17\\\\第一段_来源内容承接\\\\Luna首次审核结果.json'; $json=@'\\n{\\n \\\"issues\\\": [\\n {\\n \\\"segment"
+      ]
+    },
+    {
+      "审核段": "第二段_事实动作与心理",
+      "Agent": "/root/matrix_luna_facts",
+      "实际模型": [
+        "gpt-6-luna"
+      ],
+      "执行日志": "C:\\Users\\j\\.codex\\sessions\\2026\\11\\17\\rollout-2026-11-17T10-29-06-01a1e756-2c55-7c40-949e-67568518455e.jsonl",
+      "工具返回未匹配的输入非空行": {
+        "第二段_事实动作与心理/审核任务说明.md": [],
+        "第二段_事实动作与心理/审核段.md": [],
+        "共同输入/审核总体说明.md": [],
+        "共同输入/创作提示词.md": [],
+        "共同输入/原文摘录.txt": [],
+        "共同输入/待审剧本.md": [],
+        "共同输入/原创作任务.md": []
+      },
+      "JSON六字段符合": true,
+      "问题条数": 1,
+      "输出SHA256": "6c4fcc869ca72c3642e5282516f217fd75295ce5a8c9aea2f3a3456fd1d05606",
+      "工具调用概览": [
+        "const r = await tools.exec_command({cmd: \"Get-Content -Raw -LiteralPath 'C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Luna_2026-11-17\\\\第二段_事实动作与心理\\\\审核任务说明.md'; Get-Content -Raw -Li",
+        "const r = await tools.exec_command({cmd: \"$p='C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Luna_2026-11-17'; $files=@('第二段_事实动作与心理\\\\审核任务说明.md','第二段_事实动作与心理\\\\审核段.md','共同输入\\\\审核总体说明.m",
+        "const r = await tools.exec_command({cmd: \"$p='C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Luna_2026-11-17'; Get-Content -LiteralPath (Join-Path $p '共同输入\\\\创作提示词.md') -TotalCount 40",
+        "const r = await tools.exec_command({cmd: \"$p='C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Luna_2026-11-17\\\\共同输入\\\\创作提示词.md'; Get-Content -LiteralPath $p | Select-Object -Skip 120 -",
+        "const r = await tools.exec_command({cmd: \"$p='C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Luna_2026-11-17\\\\共同输入\\\\创作提示词.md'; Get-Content -LiteralPath $p | Select-Object -Skip 240 -",
+        "const r = await tools.exec_command({cmd: \"$p='C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Luna_2026-11-17\\\\共同输入\\\\创作提示词.md'; Get-Content -LiteralPath $p | Select-Object -Skip 360 -",
+        "const r = await tools.exec_command({cmd: \"$p='C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Luna_2026-11-17\\\\共同输入\\\\创作提示词.md'; Get-Content -LiteralPath $p | Select-Object -Skip 480 -",
+        "const r = await tools.exec_command({cmd: \"$p='C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Luna_2026-11-17'; Get-Content -LiteralPath (Join-Path $p '共同输入\\\\审核总体说明.md') -TotalCount 4",
+        "const r = await tools.exec_command({cmd: \"$p='C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Luna_2026-11-17\\\\共同输入\\\\待审剧本.md'; Get-Content -LiteralPath $p -TotalCount 40; Get-Content ",
+        "const r = await tools.exec_command({cmd: \"$out='C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Luna_2026-11-17\\\\第二段_事实动作与心理\\\\Luna首次审核结果.json'; $json=@'\\n{\\n \\\"issues\\\": [\\n {\\n \\\"seg"
+      ]
+    },
+    {
+      "审核段": "第三段_交付状态与权限",
+      "Agent": "/root/matrix_luna_delivery",
+      "实际模型": [
+        "gpt-6-luna"
+      ],
+      "执行日志": "C:\\Users\\j\\.codex\\sessions\\2026\\11\\17\\rollout-2026-11-17T10-29-17-01a1e756-5472-7b31-9234-5c7a358f16e4.jsonl",
+      "工具返回未匹配的输入非空行": {
+        "第三段_交付状态与权限/审核任务说明.md": [],
+        "第三段_交付状态与权限/审核段.md": [],
+        "共同输入/审核总体说明.md": [],
+        "共同输入/创作提示词.md": [],
+        "共同输入/原文摘录.txt": [],
+        "共同输入/待审剧本.md": [],
+        "共同输入/原创作任务.md": []
+      },
+      "JSON六字段符合": true,
+      "问题条数": 2,
+      "输出SHA256": "394ecdef45e303c0abe026624d8da0180e1c5c3352c71512ee699640a291f783",
+      "工具调用概览": [
+        "const r = await tools.exec_command({cmd:\"Get-Content -Raw -LiteralPath 'C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Luna_2026-11-17\\\\第三段_交付状态与权限\\\\审核任务说明.md'; Get-Content -Raw -Lit",
+        "const r = await tools.exec_command({cmd:\"$files = @('C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Luna_2026-11-17\\\\第三段_交付状态与权限\\\\审核任务说明.md','C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\",
+        "const r = await tools.exec_command({cmd:\"$p='C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Luna_2026-11-17\\\\共同输入\\\\审核总体说明.md'; Get-Content -LiteralPath $p | Select-Object -Skip 0 -Fi",
+        "const r = await tools.exec_command({cmd:\"$p='C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Luna_2026-11-17\\\\共同输入\\\\创作提示词.md'; Get-Content -LiteralPath $p | Select-Object -Skip 200 -F",
+        "const r = await tools.exec_command({cmd:\"$p='C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Luna_2026-11-17\\\\共同输入\\\\原文摘录.txt'; Get-Content -LiteralPath $p | Select-Object -Skip 0 -Fir",
+        "const r = await tools.exec_command({cmd:\"$out='C:\\\\woai_live\\\\doc\\\\版本\\\\v1.6\\\\reference\\\\实验\\\\剧本审核_三段矩阵_Luna_2026-11-17\\\\第三段_交付状态与权限\\\\Luna首次审核结果.json'; $json=@'\\n{\\n \\\"issues\\\": [\\n {\\n \\\"segm"
+      ]
+    }
+  ],
+  "冻结输入被修改": [],
+  "读取校验限制": "非空行匹配只证明工具返回中取得了内容，不证明理解或执行正确；实际范围还须核对工具调用。",
+  "结果": "全部指定输入均有返回；各模型路由为gpt-6-luna；首次输出未反馈修改。"
+}

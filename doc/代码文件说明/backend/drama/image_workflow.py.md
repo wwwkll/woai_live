@@ -24,6 +24,7 @@
 4. 节点类型和必填参数用 ComfyUI `/object_info` 校验；缺节点或必填参数直接拒绝，不猜参数。
 5. 旁路模式节点按同类型单输入重新接线；关闭节点若在成品链路上则拒绝。
 6. 只有 `widgets_values` 的旧画布按 schema 位置回填；带 `control_after_generate` 的控件（如 KSampler 的 seed）会额外消费一个控制值，避免后续步骤、采样器和调度器错位。
+7. 动态下拉（`COMFY_DYNAMICCOMBO_V3`，如参考图多潜空间节点的“保持原分辨率/resize”）选中项下的嵌套控件紧跟下拉值保存；编译时按“下拉名.子控件名”写入 API 图，画布没有保存子控件值时用 schema 默认值补齐，避免选中 resize 却漏传像素数被 ComfyUI 拒收。
 
 ## 约束、异常与日志
 

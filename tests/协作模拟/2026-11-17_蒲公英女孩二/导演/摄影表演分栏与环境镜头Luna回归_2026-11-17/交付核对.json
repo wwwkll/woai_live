@@ -1,0 +1,18 @@
+{
+  "design_units": 32,
+  "field_counts": {
+    "人物关系": 32,
+    "画面与摄影": 32,
+    "表演过程": 32,
+    "声音安排": 32,
+    "进入退出与接续": 32
+  },
+  "old_inputs_unchanged": {
+    "输入/原文摘录.txt": true,
+    "输入/采用首次剧本.md": true,
+    "任务/第一段_导演任务.md": true
+  },
+  "broken_links": [],
+  "video_generated": false,
+  "platform_written": false
+}

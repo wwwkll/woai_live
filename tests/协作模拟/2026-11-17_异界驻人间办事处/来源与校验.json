@@ -1,0 +1,37 @@
+{
+  "project": "异界驻人间办事处",
+  "source_document_id": "e4b2b7e678ab442799743904ae156e99",
+  "source_revision": 1,
+  "platform_content_sha256": "e3482e99655eaff1b56a140115e8bf99cf4e810117c7db150eefcf8371af46d7",
+  "normalized_text_sha256": "e3482e99655eaff1b56a140115e8bf99cf4e810117c7db150eefcf8371af46d7",
+  "platform_total_lines": 233,
+  "physical_splitlines": 233,
+  "source_kind": "已上传剧本，不是小说",
+  "notes": "本地文件换行转为CRLF，按文本还原LF后与平台content及sha256相符；盛夏平台总行数含末尾空行。",
+  "files": [
+    {
+      "path": "剧本/异界_工作协商/剧本读取记录.json",
+      "sha256": "360b58f7aaedff03bb243f5757cfcff1bf60e0a2594182f75d5e5c5c2b00d9ef"
+    },
+    {
+      "path": "剧本/异界_工作协商/原稿全文.txt",
+      "sha256": "01d8c7a825562dcf9b9b50de57057b438530145f6bc67389c570f63d77102ec1"
+    },
+    {
+      "path": "剧本/异界_工作协商/本次原稿摘录.txt",
+      "sha256": "d6bbf3e1f548e94ab3f5a5cc62fc3ecade0ef385592c283bc7c3b726b26a4d4d"
+    },
+    {
+      "path": "剧本/异界_工作协商/首次剧本.md",
+      "sha256": "f5dcf49850f724d9dc379e34ef008981dc8ea018784c415380a37974829a767c"
+    },
+    {
+      "path": "剧本/异界_工作协商/输入/剧本新提示词.md",
+      "sha256": "4372d724df2a32a3f60d375f601117afb390f2995114cefc13957e49b27dd1d0"
+    },
+    {
+      "path": "剧本/异界_工作协商/输入/原始执行任务.md",
+      "sha256": "a282ee79f3a02085e2bbc90bfbb6cc5b7cd4f178bf25dc496df009871a6a5158"
+    }
+  ]
+}

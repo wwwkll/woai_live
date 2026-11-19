@@ -653,8 +653,7 @@ class SourceService:
         if stage == '导演设计' and _stage_document(self.db, db, episode_id, 'script') is None:
             missing.append('script')
         if stage == '转分镜':
-            if _stage_document(self.db, db, episode_id, 'script') is None:
-                missing.append('script')
+            # 分镜创作只以导演设计为故事表达依据；剧本和原文不再要求先读。
             if (_stage_document(self.db, db, episode_id, 'director_design') is None
                     and not legacy):
                 missing.append('director_design')

@@ -39,7 +39,9 @@ from .drama.mcp_api import create_router as drama_mcp_router
 from .drama.queue import DramaQueue, create_router as drama_queue_router
 from .drama.reference import ReferenceWorker, create_router as drama_reference_router
 from .drama.review import PromptReviewService
-from .drama.stage_review import StageReviewService, create_router as drama_stage_review_router
+from .drama.review_flow import load_review_flow
+from .drama.stage_review import (StageReviewService, create_router as drama_stage_review_router,
+                                 set_active_flow)
 from .drama.review_scheduler import ReviewCallScheduler, ReviewTargetLocks
 from .drama.issues import IssueService, create_router as drama_issue_router
 from .drama.suggestions import SuggestionService, create_router as drama_suggestion_router
@@ -84,9 +86,13 @@ def create_app(config=None, background=True):
                                         target_locks=review_target_locks)
     issues = IssueService(service)
     suggestions = SuggestionService(service)
+    # 审核流程配置：启动时加载校验；非法配置直接失败，不静默回退。
+    review_flow = load_review_flow(config)
+    set_active_flow(review_flow)
     stage_reviews = StageReviewService(service, issues=issues, suggestions=suggestions,
                                        scheduler=review_scheduler,
-                                       target_locks=review_target_locks)
+                                       target_locks=review_target_locks,
+                                       flow=review_flow)
     llm_services = LLMServices(service)
     service.llm = llm_services
     drama_queue.llm = llm_services

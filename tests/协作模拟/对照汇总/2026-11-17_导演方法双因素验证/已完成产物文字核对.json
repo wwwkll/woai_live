@@ -1,0 +1,134 @@
+[
+  {
+    "condition": "A",
+    "sample": "盛夏_树荫讲述",
+    "file": "盛夏_树荫讲述_导演完整交付.md",
+    "bytes": 10218,
+    "chars": 3561,
+    "adopted_section_found": true,
+    "dialogue_missing": [],
+    "dialogue_repeated_literal": [],
+    "shot_count": 6
+  },
+  {
+    "condition": "B",
+    "sample": "盛夏_树荫讲述",
+    "file": "盛夏_树荫讲述_场面创作.md",
+    "bytes": 4148,
+    "chars": 1481,
+    "adopted_section_found": true,
+    "dialogue_missing": [],
+    "dialogue_repeated_literal": [],
+    "shot_count": 0
+  },
+  {
+    "condition": "B",
+    "sample": "盛夏_树荫讲述",
+    "file": "盛夏_树荫讲述_视听交付.md",
+    "bytes": 11189,
+    "chars": 3980,
+    "adopted_section_found": true,
+    "dialogue_missing": [],
+    "dialogue_repeated_literal": [],
+    "shot_count": 8
+  },
+  {
+    "condition": "D",
+    "sample": "盛夏_树荫讲述",
+    "file": "盛夏_树荫讲述_场面创作.md",
+    "bytes": 5265,
+    "chars": 1860,
+    "adopted_section_found": true,
+    "dialogue_missing": [],
+    "dialogue_repeated_literal": [],
+    "shot_count": 0
+  },
+  {
+    "condition": "D",
+    "sample": "盛夏_树荫讲述",
+    "file": "盛夏_树荫讲述_视听交付.md",
+    "bytes": 10698,
+    "chars": 3838,
+    "adopted_section_found": true,
+    "dialogue_missing": [],
+    "dialogue_repeated_literal": [],
+    "shot_count": 8
+  },
+  {
+    "condition": "A",
+    "sample": "异界_工作协商",
+    "file": "异界_工作协商_导演完整交付.md",
+    "bytes": 16942,
+    "chars": 5917,
+    "adopted_section_found": true,
+    "dialogue_missing": [],
+    "dialogue_repeated_literal": [],
+    "shot_count": 12
+  },
+  {
+    "condition": "B",
+    "sample": "异界_工作协商",
+    "file": "异界_工作协商_场面创作.md",
+    "bytes": 4711,
+    "chars": 1680,
+    "adopted_section_found": true,
+    "dialogue_missing": [],
+    "dialogue_repeated_literal": [],
+    "shot_count": 0
+  },
+  {
+    "condition": "B",
+    "sample": "异界_工作协商",
+    "file": "异界_工作协商_视听交付.md",
+    "bytes": 15387,
+    "chars": 5449,
+    "adopted_section_found": true,
+    "dialogue_missing": [],
+    "dialogue_repeated_literal": [
+      [
+        "分身甲",
+        "谁叫我们出来的？",
+        2
+      ],
+      [
+        "分身甲",
+        "三比一。",
+        2
+      ]
+    ],
+    "shot_count": 12
+  },
+  {
+    "condition": "D",
+    "sample": "异界_工作协商",
+    "file": "异界_工作协商_场面创作.md",
+    "bytes": 5765,
+    "chars": 2060,
+    "adopted_section_found": true,
+    "dialogue_missing": [
+      [
+        "主任",
+        "你写报告。"
+      ]
+    ],
+    "dialogue_repeated_literal": [],
+    "shot_count": 0
+  },
+  {
+    "condition": "D",
+    "sample": "异界_工作协商",
+    "file": "异界_工作协商_视听交付.md",
+    "bytes": 12176,
+    "chars": 4376,
+    "adopted_section_found": true,
+    "dialogue_missing": [],
+    "dialogue_repeated_literal": [
+      [
+        "分身甲",
+        "三比一。",
+        2
+      ]
+    ],
+    "shot_count": 10
+  }
+]

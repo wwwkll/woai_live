@@ -1,0 +1,171 @@
+[
+  {
+    "segment_labels": [],
+    "body_sha256": "4372d724df2a32a3f60d375f601117afb390f2995114cefc13957e49b27dd1d0",
+    "scope_mode": "general",
+    "line": "both",
+    "revision": 1,
+    "categories": [],
+    "id": "007068d177224c05a2b982335b7a70c7",
+    "enabled": false,
+    "body_chars": 19804,
+    "matches_local": true,
+    "timing": "创作前必读",
+    "segment_status": "none",
+    "version": 1,
+    "review_stages": [],
+    "tasks": [
+      "写剧本"
+    ],
+    "title": "v1.6 小说正文转剧本"
+  },
+  {
+    "segment_labels": [
+      "A",
+      "B",
+      "C"
+    ],
+    "body_sha256": "04103eaedec0b54f9749d26ad2285ea73c2a8e555991777b2f672162830089d8",
+    "scope_mode": "general",
+    "line": "rule",
+    "revision": 1,
+    "categories": [],
+    "id": "796ecc7273aa494588c47493f1af7a69",
+    "enabled": false,
+    "body_chars": 13337,
+    "matches_local": true,
+    "timing": "交付前检查",
+    "segment_status": "ok",
+    "version": 1,
+    "review_stages": [
+      "写剧本"
+    ],
+    "tasks": [
+      "最后检查"
+    ],
+    "title": "v1.6 小说正文转剧本审核"
+  },
+  {
+    "segment_labels": [],
+    "body_sha256": "4aa7246b2bdd2833e2b1ad2151a9f01fc5b5ac7b04614f12c9e2127b6f25b57f",
+    "scope_mode": "general",
+    "line": "both",
+    "revision": 1,
+    "categories": [],
+    "id": "67e1b70bae824328bd76965b1ad6b5e4",
+    "enabled": false,
+    "body_chars": 22302,
+    "matches_local": true,
+    "timing": "创作前必读",
+    "segment_status": "none",
+    "version": 1,
+    "review_stages": [],
+    "tasks": [
+      "导演设计"
+    ],
+    "title": "v1.6 剧本转导演设计"
+  },
+  {
+    "segment_labels": [
+      "B",
+      "C",
+      "D",
+      "E",
+      "F"
+    ],
+    "body_sha256": "134c58d201aa5cc5a228d23f75116b4feacf46821bf3616a17aec6c1e87eec65",
+    "scope_mode": "general",
+    "line": "rule",
+    "revision": 1,
+    "categories": [],
+    "id": "79d04cc73a934cabac650a75466e30a2",
+    "enabled": false,
+    "body_chars": 12591,
+    "matches_local": true,
+    "timing": "交付前检查",
+    "segment_status": "ok",
+    "version": 1,
+    "review_stages": [
+      "导演设计"
+    ],
+    "tasks": [
+      "最后检查"
+    ],
+    "title": "v1.6 导演设计规则审核"
+  },
+  {
+    "segment_labels": [
+      "B",
+      "C",
+      "D",
+      "E",
+      "F"
+    ],
+    "body_sha256": "097c8c560ce9c98e9abb5567ef98170659a222febe2a720b13541d1796100d58",
+    "scope_mode": "general",
+    "line": "suggestion",
+    "revision": 1,
+    "categories": [],
+    "id": "8bf65d6be7d84ecfb0f35f499b1687ec",
+    "enabled": false,
+    "body_chars": 12456,
+    "matches_local": true,
+    "timing": "交付前检查",
+    "segment_status": "ok",
+    "version": 1,
+    "review_stages": [
+      "导演设计"
+    ],
+    "tasks": [
+      "最后检查"
+    ],
+    "title": "v1.6 导演提升建议审核"
+  },
+  {
+    "segment_labels": [],
+    "body_sha256": "3600c3442fe72d2a0dbd4c185a6fdeeac41cdfd9f6ed0331e543591613d15985",
+    "scope_mode": "general",
+    "line": "both",
+    "revision": 1,
+    "categories": [],
+    "id": "52f2423d6a364270929d0688f3b77700",
+    "enabled": false,
+    "body_chars": 12083,
+    "matches_local": true,
+    "timing": "创作前必读",
+    "segment_status": "none",
+    "version": 1,
+    "review_stages": [],
+    "tasks": [
+      "转分镜"
+    ],
+    "title": "v1.6 导演设计转分镜"
+  },
+  {
+    "segment_labels": [
+      "A",
+      "B",
+      "C",
+      "D"
+    ],
+    "body_sha256": "48c3aa4b7b210155bfe6a5ad3ccab829a50905cfbc0ee83ee3d16f05fcba990f",
+    "scope_mode": "general",
+    "line": "rule",
+    "revision": 1,
+    "categories": [],
+    "id": "e289ae21bdfa4333a251145272235dba",
+    "enabled": false,
+    "body_chars": 7423,
+    "matches_local": true,
+    "timing": "交付前检查",
+    "segment_status": "ok",
+    "version": 1,
+    "review_stages": [
+      "转分镜"
+    ],
+    "tasks": [
+      "最后检查"
+    ],
+    "title": "v1.6 分镜稿最后检查"
+  }
+]

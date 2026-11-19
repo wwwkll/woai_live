@@ -1,0 +1,56 @@
+{
+  "files": [
+    {
+      "path": "输入/原文摘录.txt",
+      "sha256": "9ad2d1939d248c6f566821e06cd540d6328d5a6525802332d0351ee9eab16a2d"
+    },
+    {
+      "path": "输入/导演创作提示词.md",
+      "sha256": "966a70bcf2d5749f4c3a221ff601cd485cbd01eb123540470e84529aef5c1497"
+    },
+    {
+      "path": "输入/采用首次剧本.md",
+      "sha256": "d34b217ffff9518fd3df55ad6ba2d96d1f17e9200be919b31fe2baf6ace259c2"
+    },
+    {
+      "path": "输入/专题技能/目录说明.md",
+      "sha256": "0c63252ff5bab53e17155173d577407688706aa9abe234aa1c54f02dc7f0c5e6"
+    },
+    {
+      "path": "输入/专题技能/复杂动作与接触/SKILL.md",
+      "sha256": "0196bfd8aad51502c5a99c080a0e15a151cee176385d214713f87b1b6bb6d9cc"
+    },
+    {
+      "path": "输入/专题技能/复杂空间与多人调度/SKILL.md",
+      "sha256": "b109f7afa5d9d10583a112d2bb5c6626f0e40f16ac6e00c7712c5c0045f7862b"
+    },
+    {
+      "path": "输入/专题技能/对话交锋与复杂表演/SKILL.md",
+      "sha256": "877ebd6edb274e56802e7a8fb9a35813e1963ed29ef318e9ee5233bed8fc7f2f"
+    },
+    {
+      "path": "输入/专题技能/特效天气与物质作用/SKILL.md",
+      "sha256": "4c91b43ba39a7b11b228613b085b1acdce024760762bdcc1c1e7648b025ecc95"
+    },
+    {
+      "path": "输入/专题技能/特殊摄影与视觉组织/SKILL.md",
+      "sha256": "f3e2fc0c34bf9137f00f716899c1f20c903960e04ca0d312a6e0602dd8215a17"
+    },
+    {
+      "path": "输入/专题技能/生成限制与设计替代/SKILL.md",
+      "sha256": "957ebbb36d7819665f4457093f07e49103aec21a2e010dbf81eb90d0c023aebf"
+    },
+    {
+      "path": "输入/专题技能/视觉风格与媒介稳定/SKILL.md",
+      "sha256": "7e56e9749cf253098d833a0e0232922bcbec7d4c39e7d59d4ecf266f57ac9079"
+    },
+    {
+      "path": "输入/专题技能/非常规叙事剪接与声画/SKILL.md",
+      "sha256": "7a008a01d8b31adb81796ee53fd07ccd18e33463e6055b410ab90e5e64a88f09"
+    },
+    {
+      "path": "任务/第一段_导演任务.md",
+      "sha256": "42d879c543919fa0a53e88eb3118362b169becbb0f9bb7795ea949e3555f1523"
+    }
+  ]
+}

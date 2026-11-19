@@ -1,0 +1,12 @@
+{
+  "model_requested": "gpt-6-luna",
+  "fork_turns": "none",
+  "baseline": "tests\\协作模拟\\2026-11-17_蒲公英女孩二\\分镜\\交接模板单Luna复测_2026-11-18",
+  "same_director_and_task": true,
+  "change_from_baseline": "仅创作5.2",
+  "sha256": {
+    "输入/采用导演正式正文与交接.md": "0bc0071e4066a340ce7d582caa72e880d5ba73361a7299be0d00f12853a2776e",
+    "输入/分镜创作提示词.md": "a6dffc74a083f8827ed5e5a5669dc57e8aee18445b001f0361ee990997f1884f",
+    "任务/分镜任务.md": "8d4b826ca5ecb8cc66c85b6e23974a99a6cace5c9269e7b304658775b48aed83"
+  }
+}

@@ -1,0 +1,91 @@
+[
+  {
+    "title": "v1.6 小说正文转剧本审核",
+    "segments": 3,
+    "body_chars": 24373,
+    "version": 3,
+    "revision": 3,
+    "labels": [
+      "A",
+      "B",
+      "C"
+    ],
+    "global_reference": {
+      "label": "全局说明",
+      "title": "全局说明",
+      "start_line": 1,
+      "end_line": 57,
+      "start_marker": "【全局说明开始】",
+      "end_marker": "【全局说明结束】"
+    },
+    "id": "796ecc7273aa494588c47493f1af7a69"
+  },
+  {
+    "title": "v1.6 导演设计规则审核",
+    "segments": 5,
+    "body_chars": 30059,
+    "version": 3,
+    "revision": 3,
+    "labels": [
+      "B",
+      "C",
+      "D",
+      "E",
+      "F"
+    ],
+    "global_reference": {
+      "label": "全局说明",
+      "title": "全局说明",
+      "start_line": 1,
+      "end_line": 69,
+      "start_marker": "【全局说明开始】",
+      "end_marker": "【全局说明结束】"
+    },
+    "id": "79d04cc73a934cabac650a75466e30a2"
+  },
+  {
+    "title": "v1.6 导演提升建议审核",
+    "segments": 5,
+    "body_chars": 53192,
+    "version": 3,
+    "revision": 3,
+    "labels": [
+      "B",
+      "C",
+      "D",
+      "E",
+      "F"
+    ],
+    "global_reference": {
+      "label": "全局说明",
+      "title": "全局说明",
+      "start_line": 1,
+      "end_line": 111,
+      "start_marker": "【全局说明开始】",
+      "end_marker": "【全局说明结束】"
+    },
+    "id": "8bf65d6be7d84ecfb0f35f499b1687ec"
+  },
+  {
+    "title": "v1.6 分镜稿最后检查",
+    "segments": 4,
+    "body_chars": 11507,
+    "version": 3,
+    "revision": 3,
+    "labels": [
+      "A",
+      "B",
+      "C",
+      "D"
+    ],
+    "global_reference": {
+      "label": "全局说明",
+      "title": "全局说明",
+      "start_line": 1,
+      "end_line": 23,
+      "start_marker": "【全局说明开始】",
+      "end_marker": "【全局说明结束】"
+    },
+    "id": "e289ae21bdfa4333a251145272235dba"
+  }
+]

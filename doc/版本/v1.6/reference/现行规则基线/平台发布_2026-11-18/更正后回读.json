@@ -1,0 +1,115 @@
+{
+  "date": "2026-11-18",
+  "purpose": "用户更正后的前三阶段旧规则停用",
+  "changed_items": [
+    {
+      "id": "e84192b92b094dd68b28e198d9148998",
+      "title": "喜剧创作方法与参考精读：从想法到具体笑点",
+      "enabled": false,
+      "status": "active",
+      "version": 6,
+      "revision": 4,
+      "kind": "rule",
+      "type": "其他规则",
+      "scope_mode": "categories",
+      "categories": [
+        "喜剧"
+      ],
+      "tasks": [
+        "写剧本"
+      ]
+    },
+    {
+      "id": "acc7e7281bae435aa489685be509c3e5",
+      "title": "分镜要求与自然表演",
+      "enabled": false,
+      "status": "active",
+      "version": 5,
+      "revision": 3,
+      "kind": "rule",
+      "type": "其他规则",
+      "scope_mode": "categories",
+      "categories": [
+        "喜剧"
+      ],
+      "tasks": [
+        "转分镜"
+      ]
+    },
+    {
+      "id": "023d212df40e4059ad8f50b5fa32761a",
+      "title": "分镜与ComfyUI工作流生成规范（已停用）",
+      "enabled": false,
+      "status": "active",
+      "version": 127,
+      "revision": 124,
+      "kind": "rule",
+      "type": "其他规则",
+      "scope_mode": "general",
+      "categories": [],
+      "tasks": []
+    },
+    {
+      "id": "3eb00cef88624821bf6647d5118dcf7e",
+      "title": "【已并入】剧本转分镜提示词",
+      "enabled": false,
+      "status": "archived",
+      "version": 14,
+      "revision": 12,
+      "kind": "rule",
+      "type": "其他规则",
+      "scope_mode": "general",
+      "categories": [],
+      "tasks": []
+    },
+    {
+      "id": "3cf7c9ef02284e57b92fc45daa444af4",
+      "title": "编剧要求与创作技巧（喜剧）",
+      "enabled": false,
+      "status": "active",
+      "version": 3,
+      "revision": 3,
+      "kind": "rule",
+      "type": "其他规则",
+      "scope_mode": "categories",
+      "categories": [
+        "喜剧"
+      ],
+      "tasks": [
+        "写剧本"
+      ]
+    }
+  ],
+  "all_library_check": {
+    "ordinary_rule_count": 27,
+    "enabled_ordinary_rule_count": 9,
+    "enabled_ordinary_rule_titles": [
+      "短剧H3提示词与工作流",
+      "视频提示词最后检查",
+      "v1.6 小说正文转剧本",
+      "v1.6 小说正文转剧本审核",
+      "v1.6 剧本转导演设计",
+      "v1.6 导演设计规则审核",
+      "v1.6 导演提升建议审核",
+      "v1.6 导演设计转分镜",
+      "v1.6 分镜稿最后检查"
+    ],
+    "skill_count": 10,
+    "enabled_skill_count": 10,
+    "enabled_skill_ids": [
+      "image-prompt-spec",
+      "drama-story-viewpoint",
+      "drama-acting-dialogue",
+      "drama-staging-composition",
+      "drama-camera-focus",
+      "drama-editing-rhythm",
+      "drama-sound-style",
+      "drama-shot-geometry",
+      "drama-shot-timing",
+      "drama-shot-continuity-repair"
+    ],
+    "v16_rules_active": 7,
+    "h3_and_video_check_active": 2
+  },
+  "note": "没有保存令牌；没有修改规则正文或规则之外的数据。"
+}

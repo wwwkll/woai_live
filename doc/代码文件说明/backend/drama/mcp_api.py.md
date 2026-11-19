@@ -1,8 +1,8 @@
 # mcp_api.py - 实现短剧 MCP 的技能、查询、写入与建议工具
 
 代码路径：`backend/drama/mcp_api.py`。
-适用业务版本：v1.1。
-状态：已实现（核心资源、提示词槽位与版本、软删除、生成队列、参考库和导出）。
+适用业务版本：v1.1；v1.6 增加文档归属查询与修改归属动作。
+状态：已实现（核心资源、提示词槽位与版本、软删除、生成队列、参考库、导出和文档归属）。
 
 ## 职责与需求依据
 
@@ -172,6 +172,11 @@ MCP 不能关闭问题、不能裁决合并；裁决入口只在后台 REST `/ap
 - 四阶段内容的写入不再默认触发阶段审核：新建带正文、保存版本、同步分镜稿、整篇上传文档或提示词省略 `review` 时只保存，返回 `stage_review.skipped` 说明；传 `review=true` 才提交对应阶段（写剧本、导演设计、转分镜、写提示词），也可改用 `submit_stage_review` 显式提交。提交后按 `wait`/`wait_seconds` 决定是否挂起等待结论，完成后把 `stage_review`（编号、状态、问题项、原因、是否复用、是否等待超时）附加在写入结果里。审核未配置、缺少上游或已有审核进行中时只在 `stage_review.error` 中说明，不回滚已保存的正文。
 
 
+## 2026-11-16 增量（审核线按最后检查规则决定是否提交）
+
+- 自动审核固定尝试规则线和建议线，不再按阶段写死；每条线由阶段审核服务判断本阶段本线是否存在最后检查规则。没有时该线返回 `status=skipped`，不调用模型、不创建审核记录，并照常在写入结果中返回该线摘要。
+- 写提示词不再固定只提交规则线；当前只有规则线最后检查，因此实际仍只跑规则线，未来补充建议线最后检查后按同一条件触发。
+
 ## 2026-11-14 增量（自动审核同时唤起两线）
 
 - 新建带正文、保存版本、同步分镜稿、整篇上传文档或提示词时默认只保存；显式传 `review=true` 提交时，写剧本、导演设计、转分镜同时提交规则线与建议线，写提示词只提交规则线。
@@ -200,3 +205,26 @@ MCP 不能关闭问题、不能裁决合并；裁决入口只在后台 REST `/ap
 - `suggestion` 工具新增 `batch_respond` 动作：`responses` 数组每项传 `code`、`decision`、`note`（可带 `change_note`），一次最多 100 条，编号不得重复；逐条返回 `updated`、`skipped`、`failed` 和原因，拒绝仍必须写理由，已进入终态的建议跳过，单条失败不影响其他条目。单条 `respond` 行为不变。
 - `write_drama` 新增 `issue_batch_submit` 动作：`issue_items` 数组每项传 `issue_id`（或 `id`）和可选 `note`，一次最多 100 条，编号不得重复；逐条返回结果，已关闭或已合并的问题跳过，单条失败不影响其他条目。语义仍是声明已修改，关闭由回归确认裁决。单条 `issue_submit` 行为不变。
 - 验证：`tests/test_drama_dual_line.py` 覆盖排队与完成结果的建议条目；`tests/test_drama_suggestions.py` 覆盖批量响应；`tests/test_drama_issues.py` 覆盖批量声明修改。
+
+## v1.6 增量（文档归属读写，2026-11-18）
+
+依据 [文档归属技术方案](../../../版本/v1.6/审核流程可配置/文档归属/技术方案/文档归属技术方案.md)。
+
+- `document_summary` 增加 `scope` 与 `scope_label`（归一化后：显式 `scope` 优先，缺失按项目全局）。
+- `query_drama` 的 `document` 列表支持 `scope=all|episode|project` 过滤；与 `episode_id` 同传时先按集收窄再按归属过滤；不传保持原有范围。`document` 详情返回归一化 `scope`；`context` 的文档摘要随 `document_summary` 带归属；`workflow_status` 新增 `project_documents` 区，列出项目全局、未归档文档。
+- `create_document` 接受 `scope` 和 `episode_id`，服务端按归属规则校验；写摘要 `_compact_document` 返回 `scope`/`scope_label`。
+- 新增 `set_document_scope` 动作：参数 `document_id`、`scope`、`episode_id`（集内必填）、`expected_version`、`expected_revision`；不归入 `DOCUMENT_ACTIONS`，不要求规则凭证，四阶段文档也可改归属；版本/修订校验不通过返回 `VERSION_CONFLICT`。归属变更不触发自动审核。
+- `edit_document` 对非四阶段文档可带 `scope` 修改归属；四阶段文档仍只允许整篇上传，改归属走 `set_document_scope`。
+- `tests/test_drama_scope.py` 覆盖 MCP 查询过滤、详情返回、专用动作不要求规则凭证、版本冲突与归属修改；`tests/test_drama_api_full.py` 覆盖新增 REST 路由。
+
+## v1.6 增量（文档与规则启停用，2026-11-18）
+
+依据 [文档与规则启停用需求](../../../版本/v1.6/文档与规则启停用/业务需求.md)。
+
+- `document_summary`、文档详情、`_knowledge_public`、知识条目详情都带 `enabled`/`enabled_label`（归一化：缺字段视为启用）。
+- 列表过滤：`document` 列表、`knowledge_item` 列表排除停用条目；`workflow_status.project_documents` 排除停用。按编号详情仍可读并标注已停用（编辑与恢复入口）。
+- 凭证：`_rules_for`（创作前必读）跳过停用规则，凭证要求与审核组包口径一致；停用规则详情不再签发 `rule_token`。
+- 写入：`edit_document`、`edit_knowledge_item` 经服务层接受 `enabled`；阶段文档停用与技能条目 `enabled` 参数在服务层拒绝。
+- 写摘要：`_compact_document` 与文档 `_upload_summary` 带 `enabled`/`enabled_label`，Agent 操作后能直接确认状态。
+- 仅启停用的 `edit_document`（只带 `enabled`/`version`/`revision`，无正文或属性编辑键）不受四阶段整篇上传限制、也不要求创作前必读规则凭证，直接进服务层；因此停用阶段文档会得到“阶段文档不可停用”的精确提示，而不是笼统的“局部编辑已停用”或“规则未读”。正文/属性编辑仍按原逻辑拦截。
+- `tests/test_drama_enabled.py` 覆盖列表过滤、详情标注、凭证排除、恢复、写摘要状态与阶段文档精确拒绝。

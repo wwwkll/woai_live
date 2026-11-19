@@ -1,0 +1,67 @@
+{
+  "task": "异界驻人间办事处本地剧本整理任务",
+  "read_files": [
+    {
+      "path": "任务/剧本_异界_工作协商.md",
+      "read_ranges": [
+        "全文"
+      ],
+      "line_count": 10,
+      "complete": true,
+      "notes": "本次任务范围与交付约束。"
+    },
+    {
+      "path": "输入/剧本新提示词.md",
+      "read_ranges": [
+        "物理行1-100",
+        "物理行101-200",
+        "物理行201-300",
+        "物理行301-400",
+        "物理行401-500",
+        "物理行501-600",
+        "物理行601-614"
+      ],
+      "line_count": 614,
+      "complete": true,
+      "notes": "首次分块输出出现截断；之后将缺失区段分块重读，覆盖全文。"
+    },
+    {
+      "path": "样本/异界_工作协商/原稿全文.txt",
+      "read_ranges": [
+        "物理行1-60",
+        "物理行61-120",
+        "物理行121-180",
+        "物理行181-233"
+      ],
+      "line_count": 233,
+      "complete": true,
+      "notes": "主范围为物理行78-146；全文仅用于上下文及与摘录核对。"
+    },
+    {
+      "path": "样本/异界_工作协商/本次原稿摘录.txt",
+      "read_ranges": [
+        "物理行1-35",
+        "物理行36-69"
+      ],
+      "line_count": 69,
+      "complete": true,
+      "notes": "全文均与原稿全文物理行78-146逐项核对。"
+    }
+  ],
+  "scope": {
+    "source": "原稿全文.txt",
+    "physical_lines": "78-146",
+    "excerpt_mapping": "本次原稿摘录.txt物理行1-69",
+    "included": true,
+    "outside_scope_used": "仅为必要上下文核对；未将范围外情节写入剧本正文"
+  },
+  "known_gaps": [
+    "目标时长未提供",
+    "造型资料未提供",
+    "素材未提供",
+    "配音或真实声音时长未提供"
+  ],
+  "platform_accessed": false,
+  "network_used": false,
+  "originals_modified": false
+}

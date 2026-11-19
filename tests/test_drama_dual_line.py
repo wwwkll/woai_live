@@ -57,10 +57,76 @@ def test_suggestion_line_uses_only_suggestion_rules(client):
         'stage': '写剧本', 'document_id': script['id']})
     titles = [item['title'] for item in rule['required'] if item['kind'] == 'rule']
     assert titles == ['规则线检查']
-    error = failed(client, 'POST', '/stage-reviews/prepare', {
+
+
+def test_line_trigger_requires_final_check_rule(client):
+    """没有最后检查规则时，规则线和建议线都不触发，创作规则不算最后检查。"""
+    project, episode = _review_model(client)
+    _rule(client, {'kind': 'rule', 'title': '创作规则', 'type': '其他规则',
+                   'line': 'both', 'timing': '创作前必读', 'tasks': ['写剧本'],
+                   'scope': ['通用'], 'body': '创作规则正文。'})
+    script = script_document(client, project, episode)
+    base = {'project_id': project['id'], 'episode_id': episode['id'],
+            'stage': '写剧本', 'document_id': script['id']}
+    for line in ('rule', 'suggestion'):
+        preview = ok(client, 'POST', '/stage-reviews/prepare', {**base, 'line': line})
+        assert preview['status'] == 'skipped', preview
+        assert preview['triggered'] is False
+        assert preview['required'] == []
+        submitted = ok(client, 'POST', '/stage-reviews/submit', {**base, 'line': line})
+        assert submitted['status'] == 'skipped', submitted
+    assert ok(client, 'GET', '/stage-reviews', params={'episode_id': episode['id']}) == []
+
+
+def test_rule_and_suggestion_lines_trigger_independently(client):
+    """只有建议线最后检查时只触发建议线；补上规则线最后检查后两线同时触发。"""
+    project, episode = _review_model(client)
+    _rule(client, {'kind': 'rule', 'title': '建议线检查', 'type': '其他规则',
+                   'line': 'suggestion', 'timing': '创作前必读',
+                   'tasks': ['最后检查'], 'review_stages': ['写剧本'], 'scope': ['通用'],
+                   'body': '建议线正文。'})
+    script = script_document(client, project, episode)
+    base = {'project_id': project['id'], 'episode_id': episode['id'],
+            'stage': '写剧本', 'document_id': script['id']}
+    rule = ok(client, 'POST', '/stage-reviews/prepare', {**base, 'line': 'rule'})
+    assert rule['status'] == 'skipped', rule
+    suggestion = ok(client, 'POST', '/stage-reviews/prepare', {**base, 'line': 'suggestion'})
+    assert suggestion['triggered'] is True, suggestion
+    _rule(client, {'kind': 'rule', 'title': '规则线检查', 'type': '其他规则',
+                   'line': 'rule', 'timing': '创作前必读',
+                   'tasks': ['最后检查'], 'review_stages': ['写剧本'], 'scope': ['通用'],
+                   'body': '规则线正文。'})
+    rule = ok(client, 'POST', '/stage-reviews/prepare', {**base, 'line': 'rule'})
+    assert rule['triggered'] is True, rule
+
+
+def test_prompt_stage_suggestion_is_disabled(client):
+    """写提示词建议线产品层禁用：即使存在建议最后检查规则也不触发，不组包不调模型。"""
+    project, episode = _review_model(client)
+    _rule(client, {'kind': 'rule', 'title': '写提示词规则检查', 'type': '其他规则',
+                   'line': 'rule', 'timing': '创作前必读',
+                   'tasks': ['最后检查'], 'review_stages': ['写提示词'], 'scope': ['通用'],
+                   'body': '规则线正文。'})
+    storyboard = ok(client, 'POST', '/documents', {
         'project_id': project['id'], 'episode_id': episode['id'],
-        'stage': '写提示词', 'line': 'suggestion'})
-    assert error['error']['code'] == 'INVALID_ARGUMENT'
+        'type': 'storyboard', 'title': '分镜稿', 'draft': '第一段。'})
+    segment = ok(client, 'POST', '/episodes/%s/segments' % episode['id'], {
+        'duration': 5, 'intro': '开场', 'storyboard': '中景'})
+    prompt = ok(client, 'POST', '/segments/%s/prompts' % segment['id'], {
+        'pid': 'A', 'intro': '开场', 'prompt': '人物站在门口'})
+    base = {'project_id': project['id'], 'episode_id': episode['id'],
+            'stage': '写提示词', 'prompt_id': prompt['id']}
+    _rule(client, {'kind': 'rule', 'title': '写提示词建议检查', 'type': '其他规则',
+                   'line': 'suggestion', 'timing': '创作前必读',
+                   'tasks': ['最后检查'], 'review_stages': ['写提示词'], 'scope': ['通用'],
+                   'body': '建议线正文。'})
+    suggestion = ok(client, 'POST', '/stage-reviews/prepare', {**base, 'line': 'suggestion'})
+    assert suggestion['triggered'] is False and suggestion['status'] == 'skipped', suggestion
+    submitted = ok(client, 'POST', '/stage-reviews/submit', {**base, 'line': 'suggestion'})
+    assert submitted['status'] == 'skipped', submitted
+    reviews = ok(client, 'GET', '/stage-reviews',
+                 {'prompt_id': prompt['id']})
+    assert reviews == [], reviews
 
 
 def test_suggestion_result_exposes_items_without_extra_query(client):
@@ -257,6 +323,10 @@ def test_h3_skill_converts_to_required_rule(client):
     """H3 提示词规范从技能改为写提示词必读规则，正文和附属文件不丢失。"""
     from backend.drama import rules as drama_rules
     project, episode = _review_model(client)
+    _rule(client, {'kind': 'rule', 'title': '写剧本检查', 'type': '其他规则',
+                   'timing': '创作前必读', 'tasks': ['最后检查'],
+                   'review_stages': ['写剧本'], 'scope': ['通用'],
+                   'body': '检查正文。'})
     make_skill(client, skill_id='short-drama-h3-prompt', name='短剧H3提示词',
                body='H3主体正文', stage_scope=['写提示词'],
                files=[{'name': 'references/template.md', 'content': '模板正文'}])
@@ -394,6 +464,10 @@ def test_record_issues_handles_rule_entities(client):
 
 def test_invalid_used_skill_reference_blocks_prepare(client):
     project, episode = _review_model(client)
+    _rule(client, {'kind': 'rule', 'title': '写剧本检查', 'type': '其他规则',
+                   'line': 'rule', 'timing': '创作前必读', 'tasks': ['最后检查'],
+                   'review_stages': ['写剧本'], 'scope': ['通用'],
+                   'body': '检查正文。'})
     make_skill(client, skill_id='skill-ok', name='可用技能', line='both')
     script = script_document(client, project, episode)
     with client.service.db.transaction() as db:
@@ -423,12 +497,13 @@ def test_skill_defaults_reading_and_description(client):
 
 
 def test_two_round_limits_and_regression_gate(client):
-    from backend.drama.stage_review import (MATRIX_LIMIT, matrix_limit, round_limits,
-                                            work_key, StageReviewService)
-    assert MATRIX_LIMIT == 2
-    assert matrix_limit('写剧本') == 2
-    assert matrix_limit('写提示词') == 1
+    from backend.drama.stage_review import matrix_limit, round_limits, work_key
+    flow = client.app.state.stage_reviews.flow
+    assert flow.matrix_limit('写剧本') == 2
+    assert matrix_limit('写剧本') == 2 and matrix_limit('写提示词') == 1
     assert round_limits(1)['P1'] == 0 and round_limits(2)['P1'] == 1
+    assert flow.thresholds_for('写剧本', 'rule', 1)['P1'] == 0
+    assert flow.thresholds_for('写剧本', 'rule', 2)['P1'] == 1
     assert work_key('p', 'e', '写剧本', 'd', 'rule') != work_key(
         'p', 'e', '写剧本', 'd', 'suggestion')
     stage = client.app.state.stage_reviews
@@ -438,11 +513,13 @@ def test_two_round_limits_and_regression_gate(client):
         stage._open_issues = lambda package: [{'code': 'ISS-000001', 'severity': 'P1',
                                                'problem': '未修', 'location': '场一'}]
         stage._run_regression = lambda *args, **kwargs: {'status': 'done', 'rulings': []}
-        result = stage._run_calls({}, [], [], {}, {}, matrix_count=1, line='rule')
+        result = stage._run_calls({'stage': '写剧本'}, [], [], {}, {},
+                                  matrix_count=1, line='rule')
         assert result['regression_only'] is True
         assert result['matrix_ran'] is False and result['released'] is False
         stage._open_issues = lambda package: []
-        result = stage._run_calls({}, [], [], {}, {}, matrix_count=2, line='rule')
+        result = stage._run_calls({'stage': '写剧本'}, [], [], {}, {},
+                                  matrix_count=2, regression_count=1, line='rule')
         assert result['regression_only'] is True and result['released'] is True
     finally:
         stage._open_issues = original_open
@@ -504,7 +581,8 @@ def test_rounds_exhausted_releases_and_tells_agent_to_stop(client):
             {'code': 'ISS-000001', 'severity': 'P1', 'problem': '机位不在枚举区',
              'location': 'S97'}]
         result = stage._run_calls({'stage': '转分镜'}, [], [], {}, {},
-                                  matrix_count=2, line='rule', skip_regression=True)
+                                  matrix_count=2, regression_count=1,
+                                  line='rule', skip_regression=True)
         assert result['rounds_exhausted'] is True
         assert result['released'] is True and result['issues'] == []
         assert len(result['released_with_issues']) == 1
@@ -513,7 +591,8 @@ def test_rounds_exhausted_releases_and_tells_agent_to_stop(client):
             {'code': 'ISS-000002', 'severity': 'P0', 'problem': '信息权限错误',
              'location': 'S10'}]
         result = stage._run_calls({'stage': '转分镜'}, [], [], {}, {},
-                                  matrix_count=2, line='rule', skip_regression=True)
+                                  matrix_count=2, regression_count=1,
+                                  line='rule', skip_regression=True)
         assert result['released'] is False and result['rounds_exhausted'] is True
     finally:
         stage._open_issues = original_open
@@ -536,24 +615,28 @@ def test_exhausted_submission_reuses_finished_result(client):
 
 
 def test_regression_caps_per_matrix_round(client):
-    from backend.drama.stage_review import (FIRST_REGRESSION_LIMIT, MATRIX_LIMIT,
-                                            SECOND_REGRESSION_LIMIT)
-    assert (MATRIX_LIMIT, FIRST_REGRESSION_LIMIT, SECOND_REGRESSION_LIMIT) == (2, 1, 1)
+    flow = client.app.state.stage_reviews.flow
+    assert (flow.matrix_limit('写剧本'), flow.regression_limit('写剧本', 'rule'),
+            flow.regression_limit('转分镜', 'suggestion')) == (2, 2, 2)
     stage = client.app.state.stage_reviews
 
     class Row:
         def __init__(self, **data):
             self.data = data
 
-    first_rows = [Row(matrix_count=1, regression={'status': 'done'}) for _ in range(3)]
-    second_rows = [Row(matrix_count=2, regression={'status': 'done'}) for _ in range(4)]
-    assert stage._regression_usage(first_rows) == (3, 0)
-    assert stage._regression_usage(second_rows) == (0, 4)
-    assert stage._regression_usage(
-        first_rows + second_rows + [Row(matrix_count=2, regression_only=True)]) == (3, 4)
-    # 写提示词只跑一轮矩阵：矩阵后的那次回归按“最后一轮”计数。
-    prompt_rows = [Row(matrix_count=1, regression={'status': 'done'})]
-    assert stage._regression_usage(prompt_rows, 1) == (0, 1)
+    # 回归步骤计数：旧记录单对象记 1 次；新记录按步骤数组计长度。
+    assert stage._regression_count([Row(regression={'status': 'done'})]) == 1
+    assert stage._regression_count([Row(regression=[{'status': 'done'},
+                                                    {'status': 'error'}])]) == 2
+    assert stage._regression_count([Row(regression_legacy=[{'call_id': 'call-1'}])]) == 1
+    assert stage._regression_count([]) == 0
+    # 位置推导：矩阵/回归按步骤表顺序消耗，额度不足的步骤即本次提交起点。
+    steps = flow.steps('写剧本', 'rule')
+    assert stage._flow_position(steps, 0, 0) == 0
+    assert stage._flow_position(steps, 1, 0) == 1
+    assert stage._flow_position(steps, 1, 1) == 2
+    assert stage._flow_position(steps, 2, 1) == 3
+    assert stage._flow_position(steps, 2, 2) == 4
 
 
 def test_rule_and_suggestion_lines_use_independent_target_locks(client):

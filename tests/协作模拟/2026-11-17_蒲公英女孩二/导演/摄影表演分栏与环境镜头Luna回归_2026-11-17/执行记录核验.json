@@ -1,0 +1,76 @@
+{
+  "actual_models": [
+    "gpt-6-luna"
+  ],
+  "session": "rollout-2026-11-17T21-18-52-01a1e9a9-0a04-7b12-8e76-ebd52157345e.jsonl",
+  "user_messages": 1,
+  "events": [
+    {
+      "time_utc": "2026-11-17T13:18:52.404Z",
+      "event": "task_started"
+    },
+    {
+      "time_utc": "2026-11-17T13:28:19.639Z",
+      "event": "task_complete"
+    }
+  ],
+  "visible_tool_return_coverage": [
+    {
+      "file": "任务/第一段_导演任务.md",
+      "lines": 14,
+      "missing_nonblank_lines": []
+    },
+    {
+      "file": "输入/导演创作提示词.md",
+      "lines": 362,
+      "missing_nonblank_lines": []
+    },
+    {
+      "file": "输入/采用首次剧本.md",
+      "lines": 132,
+      "missing_nonblank_lines": []
+    },
+    {
+      "file": "输入/原文摘录.txt",
+      "lines": 87,
+      "missing_nonblank_lines": []
+    },
+    {
+      "file": "输入/专题技能/目录说明.md",
+      "lines": 20,
+      "missing_nonblank_lines": []
+    },
+    {
+      "file": "输入/专题技能/对话交锋与复杂表演/SKILL.md",
+      "lines": 66,
+      "missing_nonblank_lines": []
+    },
+    {
+      "file": "输入/专题技能/特殊摄影与视觉组织/SKILL.md",
+      "lines": 60,
+      "missing_nonblank_lines": []
+    },
+    {
+      "file": "输入/专题技能/视觉风格与媒介稳定/SKILL.md",
+      "lines": 62,
+      "missing_nonblank_lines": []
+    },
+    {
+      "file": "产物/第一段_导演设计.md",
+      "lines": 333,
+      "missing_nonblank_lines": []
+    },
+    {
+      "file": "产物/读取与交付记录.json",
+      "lines": 65,
+      "missing_nonblank_lines": []
+    }
+  ],
+  "frozen_unchanged": {
+    "输入冻结.json": true,
+    "首次产物冻结.json": true
+  },
+  "platform_written": false,
+  "video_generated": false,
+  "feedback_revision": false
+}

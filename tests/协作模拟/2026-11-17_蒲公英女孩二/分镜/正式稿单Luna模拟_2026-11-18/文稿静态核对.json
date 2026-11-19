@@ -1,0 +1,38 @@
+{
+  "creative_clause_count": 21,
+  "creative_clauses": [
+    "1.1",
+    "1.2",
+    "1.3",
+    "2.1",
+    "2.2",
+    "3.1",
+    "3.2",
+    "3.3",
+    "4.1",
+    "4.2",
+    "5.1",
+    "5.2",
+    "5.3",
+    "6.1",
+    "6.2",
+    "7.1",
+    "7.2",
+    "8.1",
+    "8.2",
+    "9.1",
+    "9.2"
+  ],
+  "missing_audit_reference": [],
+  "invalid_audit_reference": [],
+  "creative_code_fences_even": true,
+  "audit_packages": [
+    "A",
+    "B",
+    "C",
+    "D"
+  ],
+  "global_injection_marker": true,
+  "frozen_prompt_matches": true,
+  "meaning": "仅条款引用、结构与冻结输入检查，不代表模型审核可靠或生成效果验证"
+}

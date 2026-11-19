@@ -1,0 +1,37 @@
+{
+  "project": "盛夏6",
+  "source_document_id": "a2a5b41c0cc24fa281e1459a52d9a33e",
+  "source_revision": 1,
+  "platform_content_sha256": "05407318052ec03bb7b4dd1a8b18f77caf327c0ad7b1a656dcff1d600ba52f3b",
+  "normalized_text_sha256": "05407318052ec03bb7b4dd1a8b18f77caf327c0ad7b1a656dcff1d600ba52f3b",
+  "platform_total_lines": 101,
+  "physical_splitlines": 100,
+  "source_kind": "已上传剧本，不是小说",
+  "notes": "本地文件换行转为CRLF，按文本还原LF后与平台content及sha256相符；盛夏平台总行数含末尾空行。",
+  "files": [
+    {
+      "path": "剧本/盛夏_树荫讲述/剧本读取记录.json",
+      "sha256": "a02375a452b0f17d9d7e2b84bb9e8ca0f802984147dfe2720aeeafe1509d214c"
+    },
+    {
+      "path": "剧本/盛夏_树荫讲述/原稿全文.txt",
+      "sha256": "d4672e3a33c58fa09081d2f61ab637b500e19367601b3b9bdb05da9bc63668af"
+    },
+    {
+      "path": "剧本/盛夏_树荫讲述/本次原稿摘录.txt",
+      "sha256": "8deb0416fe2280a8c12519346e4aecdeb481b812c13ad79b3166dd0a46a0b5c9"
+    },
+    {
+      "path": "剧本/盛夏_树荫讲述/首次剧本.md",
+      "sha256": "b8e2810db4ff9e45093c68d0b89d28ebce28578f1875b2d2743d4b451898ec0c"
+    },
+    {
+      "path": "剧本/盛夏_树荫讲述/输入/剧本新提示词.md",
+      "sha256": "4372d724df2a32a3f60d375f601117afb390f2995114cefc13957e49b27dd1d0"
+    },
+    {
+      "path": "剧本/盛夏_树荫讲述/输入/原始执行任务.md",
+      "sha256": "34ebb9faa94f5761a7f65559383831de352eef9b4d199be4a0a6810f5ceeeefb"
+    }
+  ]
+}

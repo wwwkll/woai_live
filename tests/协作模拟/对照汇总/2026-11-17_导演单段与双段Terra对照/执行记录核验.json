@@ -1,0 +1,118 @@
+[
+  {
+    "agent": "/root/director_single_terra_summer",
+    "session_file": "rollout-2026-11-17T17-47-17-01a1e8e7-5498-7a13-9f41-49a561a052f1.jsonl",
+    "models": [
+      "gpt-6.1-terra"
+    ],
+    "efforts": [
+      "low"
+    ],
+    "user_message_count": 1,
+    "input_line_presence": [
+      {
+        "path": "任务/盛夏_树荫讲述_导演任务.md",
+        "lines": 16,
+        "missing_nonblank_line_numbers": []
+      },
+      {
+        "path": "输入/一次交付导演提示词.md",
+        "lines": 344,
+        "missing_nonblank_line_numbers": []
+      },
+      {
+        "path": "样本/盛夏_树荫讲述/原稿全文.txt",
+        "lines": 100,
+        "missing_nonblank_line_numbers": []
+      },
+      {
+        "path": "样本/盛夏_树荫讲述/本次原稿摘录.txt",
+        "lines": 15,
+        "missing_nonblank_line_numbers": []
+      },
+      {
+        "path": "样本/盛夏_树荫讲述/首次剧本.md",
+        "lines": 49,
+        "missing_nonblank_line_numbers": []
+      }
+    ],
+    "output_readback_line_presence": [
+      {
+        "path": "产物/盛夏_树荫讲述_导演完整交付.md",
+        "lines": 60,
+        "missing_nonblank_line_numbers": []
+      },
+      {
+        "path": "产物/盛夏_树荫讲述_读取记录.json",
+        "lines": 11,
+        "missing_nonblank_line_numbers": []
+      }
+    ],
+    "other_sample_tool_mentions": [],
+    "tool_names": [
+      "exec"
+    ],
+    "truncation_notices": 0,
+    "start_utc": "2026-11-17T09:47:17.450Z",
+    "complete_utc": "2026-11-17T09:49:55.720Z",
+    "note": "仅导出实际型号、上下文及可见工具核验，不含内部推理；工具返回过全文不证明理解或遵循。"
+  },
+  {
+    "agent": "/root/director_single_terra_office",
+    "session_file": "rollout-2026-11-17T17-47-26-01a1e8e7-7adc-7180-8f03-6232d59ee3e7.jsonl",
+    "models": [
+      "gpt-6.1-terra"
+    ],
+    "efforts": [
+      "low"
+    ],
+    "user_message_count": 1,
+    "input_line_presence": [
+      {
+        "path": "任务/异界_工作协商_导演任务.md",
+        "lines": 16,
+        "missing_nonblank_line_numbers": []
+      },
+      {
+        "path": "输入/一次交付导演提示词.md",
+        "lines": 344,
+        "missing_nonblank_line_numbers": []
+      },
+      {
+        "path": "样本/异界_工作协商/原稿全文.txt",
+        "lines": 233,
+        "missing_nonblank_line_numbers": []
+      },
+      {
+        "path": "样本/异界_工作协商/本次原稿摘录.txt",
+        "lines": 69,
+        "missing_nonblank_line_numbers": []
+      },
+      {
+        "path": "样本/异界_工作协商/首次剧本.md",
+        "lines": 64,
+        "missing_nonblank_line_numbers": []
+      }
+    ],
+    "output_readback_line_presence": [
+      {
+        "path": "产物/异界_工作协商_导演完整交付.md",
+        "lines": 73,
+        "missing_nonblank_line_numbers": []
+      },
+      {
+        "path": "产物/异界_工作协商_读取记录.json",
+        "lines": 13,
+        "missing_nonblank_line_numbers": []
+      }
+    ],
+    "other_sample_tool_mentions": [],
+    "tool_names": [
+      "exec"
+    ],
+    "truncation_notices": 2,
+    "start_utc": "2026-11-17T09:47:27.242Z",
+    "complete_utc": "2026-11-17T09:50:37.022Z",
+    "note": "仅导出实际型号、上下文及可见工具核验，不含内部推理；工具返回过全文不证明理解或遵循。"
+  }
+]

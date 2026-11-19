@@ -1,0 +1,17 @@
+[
+  {
+    "file": "产物\\建议首次交付.json",
+    "sha256": "3d52b8047ba3801aa7f88ddd615cb14fa1507d014adaa633633e94753d2b65e5",
+    "bytes": 8746
+  },
+  {
+    "file": "产物\\比较小结.md",
+    "sha256": "ed10f651db70134d07ec354811c42e61be11cc8372cc2c790bee1b89894dd93f",
+    "bytes": 7806
+  },
+  {
+    "file": "产物\\读取与交付记录.json",
+    "sha256": "0faf20ac68d1c1318da6d51324052cf97e0ed0317143a45523b94e995ae75f51",
+    "bytes": 2141
+  }
+]

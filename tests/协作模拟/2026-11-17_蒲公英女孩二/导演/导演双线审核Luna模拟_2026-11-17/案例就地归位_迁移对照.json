@@ -1,0 +1,76 @@
+{
+  "cases": [
+    {
+      "file": "doc/版本/v1.6/提示词/导演/导演设计规则审核.md",
+      "old_case": "7.2",
+      "new_point": "2.10",
+      "title": "边界案例：成立的表达不因偏好判退"
+    },
+    {
+      "file": "doc/版本/v1.6/提示词/导演/导演设计规则审核.md",
+      "old_case": "7.5",
+      "new_point": "3.5",
+      "title": "案例：跨表达取舍不等于漏心理"
+    },
+    {
+      "file": "doc/版本/v1.6/提示词/导演/导演设计规则审核.md",
+      "old_case": "7.1",
+      "new_point": "3.11",
+      "title": "边界案例：内部矛盾属于规则问题"
+    },
+    {
+      "file": "doc/版本/v1.6/提示词/导演/导演设计规则审核.md",
+      "old_case": "7.4",
+      "new_point": "4.5",
+      "title": "案例：人物关系与摄影分别承接"
+    },
+    {
+      "file": "doc/版本/v1.6/提示词/导演/导演设计规则审核.md",
+      "old_case": "7.6",
+      "new_point": "4.8",
+      "title": "案例：环境画面、对白与反应时点"
+    },
+    {
+      "file": "doc/版本/v1.6/提示词/导演/导演设计规则审核.md",
+      "old_case": "7.3",
+      "new_point": "4.11",
+      "title": "案例：把一次切镜藏在单元中"
+    },
+    {
+      "file": "doc/版本/v1.6/提示词/导演/导演设计规则审核.md",
+      "old_case": "7.7",
+      "new_point": "5.6",
+      "title": "案例：录音、底声与真实提交"
+    },
+    {
+      "file": "doc/版本/v1.6/提示词/导演/导演提升建议审核.md",
+      "old_case": "7.4",
+      "new_point": "2.6",
+      "title": "完整小例：删并重复而保住余韵"
+    },
+    {
+      "file": "doc/版本/v1.6/提示词/导演/导演提升建议审核.md",
+      "old_case": "7.3",
+      "new_point": "4.4",
+      "title": "完整小例：在充分表演上比较摄影与演员配合"
+    },
+    {
+      "file": "doc/版本/v1.6/提示词/导演/导演提升建议审核.md",
+      "old_case": "7.2",
+      "new_point": "1.2",
+      "title": "两线边界小例"
+    },
+    {
+      "file": "doc/版本/v1.6/提示词/导演/导演提升建议审核.md",
+      "old_case": "7.1",
+      "new_point": "1.5",
+      "title": "完整小例：从简略剧情发展连续演法"
+    }
+  ],
+  "rule_points": 64,
+  "suggestion_points": 31,
+  "criterion_text_changed": false,
+  "case_bodies_changed": false,
+  "model_rerun": false,
+  "platform_changed": false
+}

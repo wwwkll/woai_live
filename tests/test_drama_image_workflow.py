@@ -116,6 +116,37 @@ def test_model_overrides_replaces_missing_combo():
     assert graph['1']['inputs']['model'] == 'installed.safetensors'
 
 
+def test_dynamic_combo_nested_input_is_compiled():
+    workflow = {
+        'nodes': [
+            {'id': 1, 'type': 'FakeDynamic', 'inputs': [],
+             'outputs': [{'name': 'IMAGE', 'type': 'IMAGE', 'links': [5]}],
+             'widgets_values': ['resize', 1.5]},
+            {'id': 2, 'type': 'SaveImage',
+             'inputs': [{'name': 'images', 'type': 'IMAGE', 'link': 5}],
+             'outputs': [], 'widgets_values_named': {'filename_prefix': 'x'}},
+        ],
+        'links': [[5, 1, 0, 2, 0, 'IMAGE']],
+    }
+    info = {
+        'FakeDynamic': {'input': {'required': {
+            'resolution': ['COMFY_DYNAMICCOMBO_V3', {'options': [
+                {'key': 'keep resolution', 'inputs': {'required': {}}},
+                {'key': 'resize', 'inputs': {'required': {'megapixels': [
+                    'FLOAT', {'default': 1.0, 'min': 0.01, 'max': 16.0}]}}},
+            ]}]}}},
+        'SaveImage': {'input': {'required': {
+            'images': ['IMAGE'], 'filename_prefix': ['STRING', {'default': 'x'}]}}},
+    }
+    inputs = compile_image(workflow, info)['graph']['1']['inputs']
+    assert inputs['resolution'] == 'resize'
+    assert inputs['resolution.megapixels'] == 1.5
+    # 画布只存下拉值、没有子控件值时，按 schema 默认值补齐，不能漏传。
+    workflow['nodes'][0]['widgets_values'] = ['resize']
+    inputs = compile_image(workflow, info)['graph']['1']['inputs']
+    assert inputs['resolution.megapixels'] == 1.0
+
+
 def test_upsampler_is_bypassed():
     workflow = {
         'nodes': [

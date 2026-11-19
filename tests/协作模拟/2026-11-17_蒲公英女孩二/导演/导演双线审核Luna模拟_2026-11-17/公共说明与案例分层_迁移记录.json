@@ -1,0 +1,22 @@
+{
+  "moved_cases": [
+    {
+      "file": "doc/版本/v1.6/提示词/导演/导演设计规则审核.md",
+      "case": "边界案例：内部矛盾属于规则问题",
+      "from": "3.11",
+      "to": "1.4"
+    },
+    {
+      "file": "doc/版本/v1.6/提示词/导演/导演设计规则审核.md",
+      "case": "边界案例：成立的表达不因偏好判退",
+      "from": "2.10",
+      "to": "1.5"
+    }
+  ],
+  "rule_shared_sections": "1.1—1.7",
+  "suggestion_shared_sections": "1.1—1.6",
+  "independent_case_file_added": false,
+  "specialized_cases_remain_local": true,
+  "model_rerun": false,
+  "platform_changed": false
+}

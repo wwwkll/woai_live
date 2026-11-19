@@ -1,0 +1,31 @@
+{
+  "frozen_checks": [
+    {
+      "file": "tests/协作模拟/2026-11-17_异界驻人间办事处/剧本/监狱门口_新提示词首次稿_2026-11-17/输入冻结.json",
+      "entries": 4,
+      "all_unchanged": true
+    },
+    {
+      "file": "tests/协作模拟/2026-11-17_异界驻人间办事处/剧本/监狱门口_新提示词首次稿_2026-11-17/首次产物冻结.json",
+      "entries": 2,
+      "all_unchanged": true
+    },
+    {
+      "file": "tests/协作模拟/2026-11-17_异界驻人间办事处/导演/完整任务与纯场面Terra对照_2026-11-17/输入冻结.json",
+      "entries": 7,
+      "all_unchanged": true
+    },
+    {
+      "file": "tests/协作模拟/2026-11-17_异界驻人间办事处/导演/完整任务与纯场面Terra对照_2026-11-17/全部首次产物冻结.json",
+      "entries": 4,
+      "all_unchanged": true
+    }
+  ],
+  "common_screenplay_byte_identical": true,
+  "pure_prompt_copy_identical": true,
+  "broken_links": [],
+  "source_novel": false,
+  "platform_written": false,
+  "video_generated": false,
+  "followup_stage_started": false
+}

@@ -1,0 +1,122 @@
+[
+  {
+    "type": "其他规则",
+    "version": 1,
+    "enabled": false,
+    "id": "007068d177224c05a2b982335b7a70c7",
+    "body_chars": 19804,
+    "scope_mode": "general",
+    "tasks": [
+      "写剧本"
+    ],
+    "review_stages": [],
+    "title": "v1.6 小说正文转剧本",
+    "revision": 1,
+    "timing": "创作前必读",
+    "line": "both"
+  },
+  {
+    "type": "其他规则",
+    "version": 1,
+    "enabled": false,
+    "id": "796ecc7273aa494588c47493f1af7a69",
+    "body_chars": 13337,
+    "scope_mode": "general",
+    "tasks": [
+      "最后检查"
+    ],
+    "review_stages": [
+      "写剧本"
+    ],
+    "title": "v1.6 小说正文转剧本审核",
+    "revision": 1,
+    "timing": "交付前检查",
+    "line": "rule"
+  },
+  {
+    "type": "其他规则",
+    "version": 1,
+    "enabled": false,
+    "id": "67e1b70bae824328bd76965b1ad6b5e4",
+    "body_chars": 22302,
+    "scope_mode": "general",
+    "tasks": [
+      "导演设计"
+    ],
+    "review_stages": [],
+    "title": "v1.6 剧本转导演设计",
+    "revision": 1,
+    "timing": "创作前必读",
+    "line": "both"
+  },
+  {
+    "type": "其他规则",
+    "version": 1,
+    "enabled": false,
+    "id": "79d04cc73a934cabac650a75466e30a2",
+    "body_chars": 12591,
+    "scope_mode": "general",
+    "tasks": [
+      "最后检查"
+    ],
+    "review_stages": [
+      "导演设计"
+    ],
+    "title": "v1.6 导演设计规则审核",
+    "revision": 1,
+    "timing": "交付前检查",
+    "line": "rule"
+  },
+  {
+    "type": "其他规则",
+    "version": 1,
+    "enabled": false,
+    "id": "8bf65d6be7d84ecfb0f35f499b1687ec",
+    "body_chars": 12456,
+    "scope_mode": "general",
+    "tasks": [
+      "最后检查"
+    ],
+    "review_stages": [
+      "导演设计"
+    ],
+    "title": "v1.6 导演提升建议审核",
+    "revision": 1,
+    "timing": "交付前检查",
+    "line": "suggestion"
+  },
+  {
+    "type": "其他规则",
+    "version": 1,
+    "enabled": false,
+    "id": "52f2423d6a364270929d0688f3b77700",
+    "body_chars": 12083,
+    "scope_mode": "general",
+    "tasks": [
+      "转分镜"
+    ],
+    "review_stages": [],
+    "title": "v1.6 导演设计转分镜",
+    "revision": 1,
+    "timing": "创作前必读",
+    "line": "both"
+  },
+  {
+    "type": "其他规则",
+    "version": 1,
+    "enabled": false,
+    "id": "e289ae21bdfa4333a251145272235dba",
+    "body_chars": 7423,
+    "scope_mode": "general",
+    "tasks": [
+      "最后检查"
+    ],
+    "review_stages": [
+      "转分镜"
+    ],
+    "title": "v1.6 分镜稿最后检查",
+    "revision": 1,
+    "timing": "交付前检查",
+    "line": "rule"
+  }
+]

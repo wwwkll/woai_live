@@ -1,0 +1,196 @@
+[
+  {
+    "version": 3,
+    "matches_local": true,
+    "segments_stale": false,
+    "enabled": true,
+    "title": "v1.6 小说正文转剧本审核",
+    "global_reference": {
+      "label": "全局说明",
+      "title": "全局说明",
+      "start_line": 1,
+      "end_line": 57,
+      "start_marker": "【全局说明开始】",
+      "end_marker": "【全局说明结束】"
+    },
+    "global_marker_start": "【全局说明段开始】",
+    "segments": [
+      {
+        "shared": true,
+        "label": "A",
+        "end_line": 133,
+        "start_line": 59
+      },
+      {
+        "shared": true,
+        "label": "B",
+        "end_line": 238,
+        "start_line": 135
+      },
+      {
+        "shared": true,
+        "label": "C",
+        "end_line": 340,
+        "start_line": 240
+      }
+    ],
+    "id": "796ecc7273aa494588c47493f1af7a69",
+    "segment_status": "ok",
+    "revision": 3,
+    "body_sha256": "9356019bb4d91270b85037fc08ae10d8e76d8ca136f10e10a767b2c85f690193",
+    "global_marker_end": "【全局说明段结束】"
+  },
+  {
+    "version": 3,
+    "matches_local": true,
+    "segments_stale": false,
+    "enabled": true,
+    "title": "v1.6 导演设计规则审核",
+    "global_reference": {
+      "label": "全局说明",
+      "title": "全局说明",
+      "start_line": 1,
+      "end_line": 69,
+      "start_marker": "【全局说明开始】",
+      "end_marker": "【全局说明结束】"
+    },
+    "global_marker_start": "【全局说明段开始】",
+    "segments": [
+      {
+        "shared": true,
+        "label": "B",
+        "end_line": 201,
+        "start_line": 71
+      },
+      {
+        "shared": true,
+        "label": "C",
+        "end_line": 364,
+        "start_line": 203
+      },
+      {
+        "shared": true,
+        "label": "D",
+        "end_line": 550,
+        "start_line": 366
+      },
+      {
+        "shared": true,
+        "label": "E",
+        "end_line": 694,
+        "start_line": 552
+      },
+      {
+        "shared": true,
+        "label": "F",
+        "end_line": 856,
+        "start_line": 696
+      }
+    ],
+    "id": "79d04cc73a934cabac650a75466e30a2",
+    "segment_status": "ok",
+    "revision": 3,
+    "body_sha256": "7df46b8214ba0547e23af8efe79987a0d86ab596cb17a87af1116708fcc9d499",
+    "global_marker_end": "【全局说明段结束】"
+  },
+  {
+    "version": 3,
+    "matches_local": true,
+    "segments_stale": false,
+    "enabled": true,
+    "title": "v1.6 导演提升建议审核",
+    "global_reference": {
+      "label": "全局说明",
+      "title": "全局说明",
+      "start_line": 1,
+      "end_line": 111,
+      "start_marker": "【全局说明开始】",
+      "end_marker": "【全局说明结束】"
+    },
+    "global_marker_start": "【全局说明段开始】",
+    "segments": [
+      {
+        "shared": true,
+        "label": "B",
+        "end_line": 269,
+        "start_line": 113
+      },
+      {
+        "shared": true,
+        "label": "C",
+        "end_line": 431,
+        "start_line": 271
+      },
+      {
+        "shared": true,
+        "label": "D",
+        "end_line": 593,
+        "start_line": 433
+      },
+      {
+        "shared": true,
+        "label": "E",
+        "end_line": 743,
+        "start_line": 595
+      },
+      {
+        "shared": true,
+        "label": "F",
+        "end_line": 887,
+        "start_line": 745
+      }
+    ],
+    "id": "8bf65d6be7d84ecfb0f35f499b1687ec",
+    "segment_status": "ok",
+    "revision": 3,
+    "body_sha256": "6798ca16f78a7b0993310fc3ee6a90ad98873db74f798dc298559b6bec178293",
+    "global_marker_end": "【全局说明段结束】"
+  },
+  {
+    "version": 3,
+    "matches_local": true,
+    "segments_stale": false,
+    "enabled": true,
+    "title": "v1.6 分镜稿最后检查",
+    "global_reference": {
+      "label": "全局说明",
+      "title": "全局说明",
+      "start_line": 1,
+      "end_line": 23,
+      "start_marker": "【全局说明开始】",
+      "end_marker": "【全局说明结束】"
+    },
+    "global_marker_start": "【全局说明段开始】",
+    "segments": [
+      {
+        "shared": true,
+        "label": "A",
+        "end_line": 79,
+        "start_line": 25
+      },
+      {
+        "shared": true,
+        "label": "B",
+        "end_line": 129,
+        "start_line": 81
+      },
+      {
+        "shared": true,
+        "label": "C",
+        "end_line": 185,
+        "start_line": 131
+      },
+      {
+        "shared": true,
+        "label": "D",
+        "end_line": 251,
+        "start_line": 187
+      }
+    ],
+    "id": "e289ae21bdfa4333a251145272235dba",
+    "segment_status": "ok",
+    "revision": 3,
+    "body_sha256": "557b627f4000e83ffeb78e6ca20993b0b37274aeaeb8c3d250550d9368881946",
+    "global_marker_end": "【全局说明段结束】"
+  }
+]

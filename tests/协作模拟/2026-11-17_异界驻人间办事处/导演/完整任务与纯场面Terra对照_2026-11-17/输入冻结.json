@@ -1,0 +1,41 @@
+{
+  "time_utc": "2026-11-17T10:16:02.432885+00:00",
+  "files": [
+    {
+      "path": "输入/原稿全文.txt",
+      "sha256": "081a3890dbd6a95304f5c6f46c754ba6e801d967a7d18f8f618d006d07dd5851",
+      "lines": 336
+    },
+    {
+      "path": "输入/完整导演提示词.md",
+      "sha256": "2bf120c32ab67e68d397ac0d997334826715c3f4f5779596ee5d85804da1343c",
+      "lines": 344
+    },
+    {
+      "path": "输入/本次原稿摘录.txt",
+      "sha256": "f6aca1209e8835f2a21bcea775002e49cfcc66a07ce5ef9388aa839f181907ce",
+      "lines": 22
+    },
+    {
+      "path": "输入/纯场面创作提示词.md",
+      "sha256": "233973343d383dc9bb8255ec27bfef30400e5b015c5dac20319bfc0c1e9743ca",
+      "lines": 45
+    },
+    {
+      "path": "输入/采用首次剧本.md",
+      "sha256": "a7a8c9240cd9565d5c2d3d5293ca58c536a2d0c142545806073d82ed8740d88e",
+      "lines": 47
+    },
+    {
+      "path": "任务/完整组任务.md",
+      "sha256": "c0af9923bed17fda287fc25ef3055a7e096bd1117a627cf1e1a99f79c182c2ba",
+      "lines": 26
+    },
+    {
+      "path": "任务/纯场面组任务.md",
+      "sha256": "8944a704548c379f567e89fb49771ce2dc05fc0db55f5d64c6f0d921b72fafe4",
+      "lines": 26
+    }
+  ],
+  "first_screenplay_byte_identical": true
+}

@@ -22,8 +22,8 @@ from ..comfy_runtime import ComfyClient, ComfyResponseError, settings, safe_file
 from ..database import Entity
 from . import rules as rule_scope
 from .audio_workflow import compile_audio, inject_audio, load_audio_workflow
-from .service import (DramaError, GEN_MODE_LABELS, alive, now_iso,
-                      ordered_segment_rows)
+from .service import (DramaError, DramaService, GEN_MODE_LABELS, alive,
+                      now_iso, ordered_segment_rows)
 from .sound import GENERATABLE as SOUND_GENERATABLE
 from .sound import MAX_AUDIO_SECONDS
 from .sound import PLAN_KIND as SOUND_PLAN_KIND
@@ -595,7 +595,7 @@ class DramaQueue:
 
     def _image_candidate(self, db, request, image_no):
         project_id = request.data.get('project_id')
-        pool = self.service._image_pool(db, project_id)
+        pool = DramaService(self.service)._image_pool(db, project_id)
         seg_ids = set(request.data.get('segment_ids') or [])
         same_seg = [item for item in pool
                     if item.get('image_no') == image_no

@@ -1,0 +1,12 @@
+{
+  "source": "doc/版本/v1.6/提示词/导演/方法对照/有限改编权补正/剧本转导演设计.md",
+  "destination": "doc/版本/v1.6/提示词/导演/剧本转导演设计.md",
+  "previous_backup": "tests/协作模拟/2026-11-17_蒲公英女孩二/导演/摄影表演分栏与环境镜头Luna回归_2026-11-17/定稿归位前_正式主稿.md",
+  "previous_sha256": "98254b60702da956de66272b9c3a74ea71eb963ef1308cf14ca6bee25abaf8bf",
+  "final_sha256": "c3780c21e6a35bd79ce717358c5f2d3154b912d96a8726658c2dc9972ab7c903",
+  "lines": 378,
+  "exact_source_copy": true,
+  "platform_synced": false,
+  "audit_prompt_written": false,
+  "note": "用户要求归位完整已改工作稿，非另行整体重写；362行模拟输入及首次产物保留，当前定稿含其后未重新模拟的取舍与摄影节制补丁。"
+}

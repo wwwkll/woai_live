@@ -1,0 +1,20 @@
+{
+  "盛夏_树荫讲述": {
+    "project": "盛夏6",
+    "range": [
+      53,
+      67
+    ],
+    "source_kind": "平台上传剧本稿",
+    "source_sha256": "05407318052ec03bb7b4dd1a8b18f77caf327c0ad7b1a656dcff1d600ba52f3b"
+  },
+  "异界_工作协商": {
+    "project": "异界驻人间办事处",
+    "range": [
+      78,
+      146
+    ],
+    "source_kind": "平台上传剧本稿",
+    "source_sha256": "e3482e99655eaff1b56a140115e8bf99cf4e810117c7db150eefcf8371af46d7"
+  }
+}

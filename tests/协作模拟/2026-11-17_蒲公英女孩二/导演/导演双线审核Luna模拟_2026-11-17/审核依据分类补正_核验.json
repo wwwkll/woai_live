@@ -1,0 +1,10 @@
+{
+  "rule_mapped_rows_unchanged": 64,
+  "basic_check_added": "1.6",
+  "global_changed": "G42",
+  "repo_rule_changed": "5.8",
+  "creation_and_suggestion_unchanged": true,
+  "frozen_experiment_unchanged": true,
+  "model_rerun": false,
+  "platform_changed": false
+}

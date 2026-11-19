@@ -1,0 +1,46 @@
+{
+  "rules_json_parse_ok": true,
+  "rule_issue_count": 0,
+  "suggestions_json_parse_ok": true,
+  "suggestion_count": 2,
+  "options_per_suggestion": [
+    2,
+    2
+  ],
+  "stage_fields_present": true,
+  "verbatim_quote_checks": [
+    {
+      "suggestion": 1,
+      "evidence": 1,
+      "quote": "鸟群离开视线后切回她说话。",
+      "verbatim_in_candidate": false
+    },
+    {
+      "suggestion": 1,
+      "evidence": 2,
+      "quote": "从朱莉期待眼神切马克，机位保持同侧关系。",
+      "verbatim_in_candidate": true
+    },
+    {
+      "suggestion": 2,
+      "evidence": 1,
+      "quote": "树林逐渐遮住她，直到她消失在糖枫林中，即240年后第2040号大街所在地。",
+      "verbatim_in_candidate": true
+    },
+    {
+      "suggestion": 2,
+      "evidence": 2,
+      "quote": "由坡下消失方向缓慢横移回马克的中近景，前景草仍掠过，山谷在他身后；到马克的笑停住，不继续推近。",
+      "verbatim_in_candidate": true
+    }
+  ],
+  "input_task_first_outputs_hash_checks": [
+    "输入冻结.json",
+    "任务冻结.json",
+    "首次产物冻结.json"
+  ],
+  "database_parser_executed": false,
+  "platform_access": false,
+  "director_revision": false,
+  "video_generated": false
+}

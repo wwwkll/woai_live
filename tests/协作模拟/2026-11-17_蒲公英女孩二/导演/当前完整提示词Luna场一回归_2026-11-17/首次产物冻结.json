@@ -1,0 +1,14 @@
+{
+  "frozen_after_agent_completion": true,
+  "time": "2026-11-17T20:54:31.556470",
+  "files": [
+    {
+      "path": "产物\\第一段_导演设计.md",
+      "sha256": "15a864fe45d93e396d62bed631d36c9e10e8b2c599f11fd7994d71f3bf31ab0b"
+    },
+    {
+      "path": "产物\\读取与交付记录.json",
+      "sha256": "4408f0a7052bb50c87b55618b4a1c96b95bc4c7a340beca7a625553729604ba4"
+    }
+  ]
+}

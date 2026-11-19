@@ -1,0 +1,19 @@
+{
+  "files": [
+    {
+      "file": "导演设计规则审核.md",
+      "judgments_unchanged": 64,
+      "case_paragraphs_preserved": true,
+      "shared_prefix_contiguous": true
+    },
+    {
+      "file": "导演提升建议审核.md",
+      "judgments_unchanged": 31,
+      "case_paragraphs_preserved": true,
+      "shared_prefix_contiguous": true
+    }
+  ],
+  "frozen_simulation_unchanged": true,
+  "platform_assembly_not_verified": true,
+  "model_rerun": false
+}

@@ -1,8 +1,8 @@
 # api.py - 暴露短剧项目、文档、分镜、素材、知识库和时间线接口
 
 代码路径：`backend/drama/api.py`。
-适用业务版本：v1.1。
-状态：已实现（项目、集、场、文档、分镜与排序、提示词、素材需求、角色、角色提升、素材、场景大类、知识库、工作流档案、生图工作流、集时间线、运行模式）。
+适用业务版本：v1.1；v1.6 增加文档归属（集内/项目全局）字段与接口。
+状态：已实现（项目、集、场、文档、分镜与排序、提示词、素材需求、角色、角色提升、素材、场景大类、知识库、工作流档案、生图工作流、集时间线、运行模式、文档归属）。
 
 v1.3 新增 `GET/POST /image-workflows` 和 `PUT/DELETE /image-workflows/{id}`；生图提交和批量提交在队列路由中：`POST /asset-requests/{id}/generate`、`POST /asset-requests/generate-batch`。
 
@@ -21,7 +21,7 @@ v1.3 新增 `GET/POST /image-workflows` 和 `PUT/DELETE /image-workflows/{id}`�
 - 项目：`GET/POST /api/drama/projects`、`GET/PUT /api/drama/projects/{id}`
 - 集：`GET/POST /api/drama/projects/{id}/episodes`、`PUT /api/drama/episodes/{id}`
 - 场：`GET/POST /api/drama/episodes/{id}/scenes`、`PUT /api/drama/scenes/{id}`
-- 文档：项目/集文档列表、`POST /api/drama/documents`、`PUT /api/drama/documents/{id}`、`POST .../save`、`POST .../sync-storyboard`、`GET .../revisions`、`POST .../restore`、`POST .../archive`
+- 文档：项目/集文档列表、`POST /api/drama/documents`、`PUT /api/drama/documents/{id}`、`POST .../save`、`POST .../sync-storyboard`、`GET .../revisions`、`POST .../restore`、`POST .../archive`、`POST .../set-scope`；项目/集文档列表接受 `scope=all|project|episode` 过滤，创建接受 `scope` 和 `episode_id`，详情与列表返回归一化 `scope`、`scope_label`；`set-scope` 只改归属，要求版本/修订但不要求规则凭证
 - 分镜：`GET/POST /api/drama/episodes/{id}/segments`（`GET` 支持 `sort=order|no`）、`POST /api/drama/episodes/{id}/segments/reorder`、`POST /api/drama/segments/{id}/move`、`PUT/DELETE /api/drama/segments/{id}`、`PUT .../refs`
 - 提示词：`GET/POST /api/drama/segments/{id}/prompts`、`PUT /api/drama/prompts/{id}`、`POST .../slots`、`POST .../save`、`GET .../revisions`、`POST .../restore`、`DELETE /api/drama/prompts/{id}`、`DELETE /api/drama/prompts/{id}/videos`、`POST /api/drama/segments/{id}/select-prompt`；后者只删除该提示词已生成的视频并保留提示词
 - 素材需求：`GET/POST /api/drama/segments/{id}/asset-requests`、`GET/POST /api/drama/projects/{id}/asset-requests`、`POST /api/drama/asset-requests/{id}/upload`、`POST /api/drama/asset-requests/{id}/link`、`POST /api/drama/asset-requests/{id}/link-prompt`、`PUT /api/drama/asset-requests/{id}`、`POST .../bind`、`POST .../apply`、`POST .../replace`、`POST .../cancel`；项目级 POST 用于不挂分镜段的需求，`upload` 接收一个 png/jpg/wav/mp3 文件，`link` 关联已有素材，`link-prompt` 把未响应需求链接到一条提示词槽位

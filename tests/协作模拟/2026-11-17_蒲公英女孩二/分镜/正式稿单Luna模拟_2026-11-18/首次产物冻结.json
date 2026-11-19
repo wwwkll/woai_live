@@ -1,0 +1,22 @@
+{
+  "model": "gpt-6-luna",
+  "agent": "/root/storyboard_luna_first",
+  "state": "Agent交付完成后、主持读取前冻结；未给内容反馈或接受反馈返修",
+  "files": [
+    {
+      "file": "产物/分镜首次稿.md",
+      "bytes": 31445,
+      "sha256": "a94bb688b3d1244296be1abc72eb5e1c4179b26a7390b70330a312089dab0855"
+    },
+    {
+      "file": "产物/制作记录.md",
+      "bytes": 5082,
+      "sha256": "b11dfc758525bbdd887022c9996b9b05cb809ecda02171cfa64f911d9ca2260a"
+    },
+    {
+      "file": "产物/读取与交付记录.json",
+      "bytes": 3345,
+      "sha256": "328a8a91282533b712e5868baaf85b5fc94e818618407887c75d832ecaaa9f49"
+    }
+  ]
+}

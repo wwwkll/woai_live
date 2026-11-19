@@ -1,0 +1,10 @@
+{
+  "frozen_baseline_unchanged": {
+    "输入冻结.json": true,
+    "首次产物冻结.json": true
+  },
+  "broken_links": [],
+  "prompt_edits_local_only": true,
+  "new_model_run": false,
+  "platform_written": false
+}

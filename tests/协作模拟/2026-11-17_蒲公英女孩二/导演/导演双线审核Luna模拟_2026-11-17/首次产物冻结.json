@@ -1,0 +1,26 @@
+{
+  "files": [
+    {
+      "path": "产物/建议线/建议首次输出.json",
+      "sha256": "917433d7bd7c3d72d6c3cda6c266bfd46ebd31b7d9fee60f49f3cf690531156a"
+    },
+    {
+      "path": "产物/建议线/方案比较.md",
+      "sha256": "1adbd26b696851328c6b9eb6c2486e31bd252558b5dbc591109e22c628468231"
+    },
+    {
+      "path": "产物/建议线/读取与交付记录.json",
+      "sha256": "83d2bf857d6d496dc4ae433e103194666bb5a59e01f10b955d42a495a46068f5"
+    },
+    {
+      "path": "产物/规则线/规则首次输出.json",
+      "sha256": "638d3458e6d20c9a352c8c141171da1dab9a4f1cbd6fb772c753aabe07e3a65a"
+    },
+    {
+      "path": "产物/规则线/读取与交付记录.json",
+      "sha256": "945194104fd0ff38744c5d33633d9e6058c7ab47546f06e96616013184f1a20e"
+    }
+  ],
+  "both_completed_before_host_read": true,
+  "feedback_revision": false
+}

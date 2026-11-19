@@ -1,0 +1,1027 @@
+{
+  "old_disabled": [
+    {
+      "id": "907b4c5f378b4389b1397a3ab2d0c35d",
+      "title": "编剧要求与创作技巧",
+      "kind": "rule",
+      "type": "其他规则",
+      "revision": 9,
+      "version": 12,
+      "status": "active",
+      "enabled": false,
+      "tasks": [
+        "写剧本"
+      ],
+      "timing": "创作前必读",
+      "read": "full",
+      "line": "both",
+      "review_stages": null,
+      "scope_mode": "general",
+      "categories": [],
+      "segment_status": "none",
+      "segments_stale": false,
+      "matrix_segments": [],
+      "global_reference": null
+    },
+    {
+      "id": "bb046129f5694d84aeb21719182b1161",
+      "title": "小说正文转改编剧本",
+      "kind": "rule",
+      "type": "其他规则",
+      "revision": 6,
+      "version": 6,
+      "status": "active",
+      "enabled": false,
+      "tasks": [
+        "写剧本"
+      ],
+      "timing": "创作前必读",
+      "read": "full",
+      "line": "both",
+      "review_stages": null,
+      "scope_mode": "general",
+      "categories": [],
+      "segment_status": "none",
+      "segments_stale": false,
+      "matrix_segments": [],
+      "global_reference": null
+    },
+    {
+      "id": "78a8d8b82c414162a44d278fa93d0253",
+      "title": "剧本转导演设计",
+      "kind": "rule",
+      "type": "其他规则",
+      "revision": 27,
+      "version": 28,
+      "status": "active",
+      "enabled": false,
+      "tasks": [
+        "导演设计"
+      ],
+      "timing": "创作前必读",
+      "read": "full",
+      "line": "both",
+      "review_stages": null,
+      "scope_mode": "general",
+      "categories": [],
+      "segment_status": "none",
+      "segments_stale": false,
+      "matrix_segments": [],
+      "global_reference": null
+    },
+    {
+      "id": "123c12e214984c26abe327f9b0f6d587",
+      "title": "导演设计转分镜",
+      "kind": "rule",
+      "type": "其他规则",
+      "revision": 34,
+      "version": 35,
+      "status": "active",
+      "enabled": false,
+      "tasks": [
+        "转分镜"
+      ],
+      "timing": "创作前必读",
+      "read": "full",
+      "line": "both",
+      "review_stages": null,
+      "scope_mode": "general",
+      "categories": [],
+      "segment_status": "none",
+      "segments_stale": false,
+      "matrix_segments": [],
+      "global_reference": null
+    },
+    {
+      "id": "4567d86d47614da892291057ff46ba82",
+      "title": "改编剧本最后检查",
+      "kind": "rule",
+      "type": "其他规则",
+      "revision": 10,
+      "version": 11,
+      "status": "active",
+      "enabled": false,
+      "tasks": [
+        "最后检查"
+      ],
+      "timing": "创作前必读",
+      "read": "full",
+      "line": "rule",
+      "review_stages": [
+        "写剧本"
+      ],
+      "scope_mode": "general",
+      "categories": [],
+      "segment_status": "ok",
+      "segments_stale": false,
+      "matrix_segments": [
+        {
+          "label": "A",
+          "title": "A段",
+          "start_line": 81,
+          "end_line": 124,
+          "start_marker": "【A段开始】",
+          "end_marker": "【A段结束】",
+          "index": 1
+        },
+        {
+          "label": "B",
+          "title": "B段",
+          "start_line": 126,
+          "end_line": 176,
+          "start_marker": "【B段开始】",
+          "end_marker": "【B段结束】",
+          "index": 2
+        },
+        {
+          "label": "C",
+          "title": "C段",
+          "start_line": 178,
+          "end_line": 233,
+          "start_marker": "【C段开始】",
+          "end_marker": "【C段结束】",
+          "index": 3
+        }
+      ],
+      "global_reference": null
+    },
+    {
+      "id": "e7d9c092a31f47179e55fcf1cfe98894",
+      "title": "导演设计最后检查",
+      "kind": "rule",
+      "type": "其他规则",
+      "revision": 19,
+      "version": 20,
+      "status": "active",
+      "enabled": false,
+      "tasks": [
+        "最后检查"
+      ],
+      "timing": "创作前必读",
+      "read": "full",
+      "line": "rule",
+      "review_stages": [
+        "导演设计"
+      ],
+      "scope_mode": "general",
+      "categories": [],
+      "segment_status": "ok",
+      "segments_stale": false,
+      "matrix_segments": [
+        {
+          "label": "A",
+          "title": "A段",
+          "start_line": 60,
+          "end_line": 108,
+          "start_marker": "【A段开始】",
+          "end_marker": "【A段结束】",
+          "index": 1
+        },
+        {
+          "label": "B",
+          "title": "B段",
+          "start_line": 110,
+          "end_line": 181,
+          "start_marker": "【B段开始】",
+          "end_marker": "【B段结束】",
+          "index": 2
+        },
+        {
+          "label": "C",
+          "title": "C段",
+          "start_line": 183,
+          "end_line": 280,
+          "start_marker": "【C段开始】",
+          "end_marker": "【C段结束】",
+          "index": 3
+        }
+      ],
+      "global_reference": null
+    },
+    {
+      "id": "228f9612dc0944acbe99bdbd727c6b8c",
+      "title": "分镜稿最后检查",
+      "kind": "rule",
+      "type": "其他规则",
+      "revision": 26,
+      "version": 27,
+      "status": "active",
+      "enabled": false,
+      "tasks": [
+        "最后检查"
+      ],
+      "timing": "创作前必读",
+      "read": "full",
+      "line": "rule",
+      "review_stages": [
+        "转分镜"
+      ],
+      "scope_mode": "general",
+      "categories": [],
+      "segment_status": "ok",
+      "segments_stale": false,
+      "matrix_segments": [
+        {
+          "label": "A",
+          "title": "A段",
+          "start_line": 30,
+          "end_line": 90,
+          "start_marker": "【A段开始】",
+          "end_marker": "【A段结束】",
+          "index": 1
+        },
+        {
+          "label": "B",
+          "title": "B段",
+          "start_line": 92,
+          "end_line": 137,
+          "start_marker": "【B段开始】",
+          "end_marker": "【B段结束】",
+          "index": 2
+        },
+        {
+          "label": "C",
+          "title": "C段",
+          "start_line": 139,
+          "end_line": 189,
+          "start_marker": "【C段开始】",
+          "end_marker": "【C段结束】",
+          "index": 3
+        },
+        {
+          "label": "D",
+          "title": "D段",
+          "start_line": 191,
+          "end_line": 256,
+          "start_marker": "【D段开始】",
+          "end_marker": "【D段结束】",
+          "index": 4
+        }
+      ],
+      "global_reference": null
+    },
+    {
+      "id": "5818659224a34a7f9cfb83d53157c6c7",
+      "title": "剧本表演提升规则",
+      "kind": "rule",
+      "type": "其他规则",
+      "revision": 2,
+      "version": 2,
+      "status": "active",
+      "enabled": false,
+      "tasks": [
+        "写剧本"
+      ],
+      "timing": "创作前必读",
+      "read": "full",
+      "line": "both",
+      "review_stages": null,
+      "scope_mode": "general",
+      "categories": [],
+      "segment_status": "none",
+      "segments_stale": false,
+      "matrix_segments": [],
+      "global_reference": null
+    },
+    {
+      "id": "4ba44d587d8c488886808bfc730c5e21",
+      "title": "导演表演提升规则",
+      "kind": "rule",
+      "type": "其他规则",
+      "revision": 2,
+      "version": 2,
+      "status": "active",
+      "enabled": false,
+      "tasks": [
+        "导演设计"
+      ],
+      "timing": "创作前必读",
+      "read": "full",
+      "line": "both",
+      "review_stages": null,
+      "scope_mode": "general",
+      "categories": [],
+      "segment_status": "none",
+      "segments_stale": false,
+      "matrix_segments": [],
+      "global_reference": null
+    },
+    {
+      "id": "ccac9d534ad04e48b27924225e9d5b0c",
+      "title": "分镜表演提升规则",
+      "kind": "rule",
+      "type": "其他规则",
+      "revision": 5,
+      "version": 5,
+      "status": "active",
+      "enabled": false,
+      "tasks": [
+        "转分镜"
+      ],
+      "timing": "创作前必读",
+      "read": "full",
+      "line": "both",
+      "review_stages": null,
+      "scope_mode": "general",
+      "categories": [],
+      "segment_status": "none",
+      "segments_stale": false,
+      "matrix_segments": [],
+      "global_reference": null
+    },
+    {
+      "id": "807ecec2b9264112bfb2e2e27f35e35b",
+      "title": "剧本表演审看",
+      "kind": "rule",
+      "type": "其他规则",
+      "revision": 3,
+      "version": 3,
+      "status": "active",
+      "enabled": false,
+      "tasks": [
+        "最后检查"
+      ],
+      "timing": "创作前必读",
+      "read": "full",
+      "line": "suggestion",
+      "review_stages": [
+        "写剧本"
+      ],
+      "scope_mode": "general",
+      "categories": [],
+      "segment_status": "ok",
+      "segments_stale": false,
+      "matrix_segments": [
+        {
+          "label": "A",
+          "title": "A段",
+          "start_line": 13,
+          "end_line": 48,
+          "start_marker": "【A段开始】",
+          "end_marker": "【A段结束】",
+          "index": 1
+        },
+        {
+          "label": "B",
+          "title": "B段",
+          "start_line": 50,
+          "end_line": 134,
+          "start_marker": "【B段开始】",
+          "end_marker": "【B段结束】",
+          "index": 2
+        }
+      ],
+      "global_reference": null
+    },
+    {
+      "id": "0e1164c7d2ac4bf0ad264c31bcbf36eb",
+      "title": "导演表演审看",
+      "kind": "rule",
+      "type": "其他规则",
+      "revision": 3,
+      "version": 3,
+      "status": "active",
+      "enabled": false,
+      "tasks": [
+        "最后检查"
+      ],
+      "timing": "创作前必读",
+      "read": "full",
+      "line": "suggestion",
+      "review_stages": [
+        "导演设计"
+      ],
+      "scope_mode": "general",
+      "categories": [],
+      "segment_status": "ok",
+      "segments_stale": false,
+      "matrix_segments": [
+        {
+          "label": "A",
+          "title": "A段",
+          "start_line": 13,
+          "end_line": 69,
+          "start_marker": "【A段开始】",
+          "end_marker": "【A段结束】",
+          "index": 1
+        },
+        {
+          "label": "B",
+          "title": "B段",
+          "start_line": 71,
+          "end_line": 117,
+          "start_marker": "【B段开始】",
+          "end_marker": "【B段结束】",
+          "index": 2
+        }
+      ],
+      "global_reference": null
+    },
+    {
+      "id": "1074d0c547e446e981c1acbe87f65eb9",
+      "title": "分镜表演审看",
+      "kind": "rule",
+      "type": "其他规则",
+      "revision": 3,
+      "version": 3,
+      "status": "active",
+      "enabled": false,
+      "tasks": [
+        "最后检查"
+      ],
+      "timing": "创作前必读",
+      "read": "full",
+      "line": "suggestion",
+      "review_stages": [
+        "转分镜"
+      ],
+      "scope_mode": "general",
+      "categories": [],
+      "segment_status": "ok",
+      "segments_stale": false,
+      "matrix_segments": [
+        {
+          "label": "A",
+          "title": "A段",
+          "start_line": 19,
+          "end_line": 68,
+          "start_marker": "【A段开始】",
+          "end_marker": "【A段结束】",
+          "index": 1
+        },
+        {
+          "label": "B",
+          "title": "B段",
+          "start_line": 70,
+          "end_line": 109,
+          "start_marker": "【B段开始】",
+          "end_marker": "【B段结束】",
+          "index": 2
+        }
+      ],
+      "global_reference": null
+    }
+  ],
+  "preserved_special_rules": [
+    {
+      "id": "acc7e7281bae435aa489685be509c3e5",
+      "title": "分镜要求与自然表演",
+      "enabled": true,
+      "tasks": [
+        "转分镜"
+      ],
+      "line": "both",
+      "scope_mode": "categories",
+      "categories": [
+        "喜剧"
+      ],
+      "version": 4,
+      "revision": 2
+    },
+    {
+      "id": "023d212df40e4059ad8f50b5fa32761a",
+      "title": "分镜与ComfyUI工作流生成规范（已停用）",
+      "enabled": true,
+      "tasks": [],
+      "line": "both",
+      "scope_mode": "general",
+      "categories": [],
+      "version": 126,
+      "revision": 123
+    },
+    {
+      "id": "d34e95c2125b4e21baa4b091dfbae504",
+      "title": "短剧H3提示词与工作流",
+      "enabled": true,
+      "tasks": [
+        "写提示词"
+      ],
+      "line": "rule",
+      "scope_mode": "general",
+      "categories": [],
+      "version": 14,
+      "revision": 12
+    },
+    {
+      "id": "d28105f893a04818a1a1c621ebf4495e",
+      "title": "视频提示词最后检查",
+      "enabled": true,
+      "tasks": [
+        "最后检查"
+      ],
+      "line": "rule",
+      "scope_mode": "general",
+      "categories": [],
+      "version": 34,
+      "revision": 32
+    },
+    {
+      "id": "3cf7c9ef02284e57b92fc45daa444af4",
+      "title": "编剧要求与创作技巧（喜剧）",
+      "enabled": true,
+      "tasks": [
+        "写剧本"
+      ],
+      "line": "both",
+      "scope_mode": "categories",
+      "categories": [
+        "喜剧"
+      ],
+      "version": 2,
+      "revision": 2
+    }
+  ],
+  "no_deletion": true,
+  "new_enabled": [
+    {
+      "id": "007068d177224c05a2b982335b7a70c7",
+      "title": "v1.6 小说正文转剧本",
+      "kind": "rule",
+      "type": "其他规则",
+      "revision": 2,
+      "version": 2,
+      "status": "active",
+      "enabled": true,
+      "tasks": [
+        "写剧本"
+      ],
+      "timing": "创作前必读",
+      "read": "full",
+      "line": "both",
+      "review_stages": [],
+      "scope_mode": "general",
+      "categories": [],
+      "segment_status": "none",
+      "segments_stale": false,
+      "matrix_segments": [],
+      "global_reference": null
+    },
+    {
+      "id": "796ecc7273aa494588c47493f1af7a69",
+      "title": "v1.6 小说正文转剧本审核",
+      "kind": "rule",
+      "type": "其他规则",
+      "revision": 3,
+      "version": 3,
+      "status": "active",
+      "enabled": true,
+      "tasks": [
+        "最后检查"
+      ],
+      "timing": "交付前检查",
+      "read": "full",
+      "line": "rule",
+      "review_stages": [
+        "写剧本"
+      ],
+      "scope_mode": "general",
+      "categories": [],
+      "segment_status": "ok",
+      "segments_stale": false,
+      "matrix_segments": [
+        {
+          "label": "A",
+          "title": "A段",
+          "start_line": 59,
+          "end_line": 133,
+          "start_marker": "【A段开始】",
+          "end_marker": "【A段结束】",
+          "index": 1
+        },
+        {
+          "label": "B",
+          "title": "B段",
+          "start_line": 135,
+          "end_line": 238,
+          "start_marker": "【B段开始】",
+          "end_marker": "【B段结束】",
+          "index": 2
+        },
+        {
+          "label": "C",
+          "title": "C段",
+          "start_line": 240,
+          "end_line": 340,
+          "start_marker": "【C段开始】",
+          "end_marker": "【C段结束】",
+          "index": 3
+        }
+      ],
+      "global_reference": {
+        "label": "全局说明",
+        "title": "全局说明",
+        "start_line": 1,
+        "end_line": 57,
+        "start_marker": "【全局说明开始】",
+        "end_marker": "【全局说明结束】"
+      }
+    },
+    {
+      "id": "67e1b70bae824328bd76965b1ad6b5e4",
+      "title": "v1.6 剧本转导演设计",
+      "kind": "rule",
+      "type": "其他规则",
+      "revision": 2,
+      "version": 2,
+      "status": "active",
+      "enabled": true,
+      "tasks": [
+        "导演设计"
+      ],
+      "timing": "创作前必读",
+      "read": "full",
+      "line": "both",
+      "review_stages": [],
+      "scope_mode": "general",
+      "categories": [],
+      "segment_status": "none",
+      "segments_stale": false,
+      "matrix_segments": [],
+      "global_reference": null
+    },
+    {
+      "id": "79d04cc73a934cabac650a75466e30a2",
+      "title": "v1.6 导演设计规则审核",
+      "kind": "rule",
+      "type": "其他规则",
+      "revision": 3,
+      "version": 3,
+      "status": "active",
+      "enabled": true,
+      "tasks": [
+        "最后检查"
+      ],
+      "timing": "交付前检查",
+      "read": "full",
+      "line": "rule",
+      "review_stages": [
+        "导演设计"
+      ],
+      "scope_mode": "general",
+      "categories": [],
+      "segment_status": "ok",
+      "segments_stale": false,
+      "matrix_segments": [
+        {
+          "label": "B",
+          "title": "B段",
+          "start_line": 71,
+          "end_line": 201,
+          "start_marker": "【B段开始】",
+          "end_marker": "【B段结束】",
+          "index": 1
+        },
+        {
+          "label": "C",
+          "title": "C段",
+          "start_line": 203,
+          "end_line": 364,
+          "start_marker": "【C段开始】",
+          "end_marker": "【C段结束】",
+          "index": 2
+        },
+        {
+          "label": "D",
+          "title": "D段",
+          "start_line": 366,
+          "end_line": 550,
+          "start_marker": "【D段开始】",
+          "end_marker": "【D段结束】",
+          "index": 3
+        },
+        {
+          "label": "E",
+          "title": "E段",
+          "start_line": 552,
+          "end_line": 694,
+          "start_marker": "【E段开始】",
+          "end_marker": "【E段结束】",
+          "index": 4
+        },
+        {
+          "label": "F",
+          "title": "F段",
+          "start_line": 696,
+          "end_line": 856,
+          "start_marker": "【F段开始】",
+          "end_marker": "【F段结束】",
+          "index": 5
+        }
+      ],
+      "global_reference": {
+        "label": "全局说明",
+        "title": "全局说明",
+        "start_line": 1,
+        "end_line": 69,
+        "start_marker": "【全局说明开始】",
+        "end_marker": "【全局说明结束】"
+      }
+    },
+    {
+      "id": "8bf65d6be7d84ecfb0f35f499b1687ec",
+      "title": "v1.6 导演提升建议审核",
+      "kind": "rule",
+      "type": "其他规则",
+      "revision": 3,
+      "version": 3,
+      "status": "active",
+      "enabled": true,
+      "tasks": [
+        "最后检查"
+      ],
+      "timing": "交付前检查",
+      "read": "full",
+      "line": "suggestion",
+      "review_stages": [
+        "导演设计"
+      ],
+      "scope_mode": "general",
+      "categories": [],
+      "segment_status": "ok",
+      "segments_stale": false,
+      "matrix_segments": [
+        {
+          "label": "B",
+          "title": "B段",
+          "start_line": 113,
+          "end_line": 269,
+          "start_marker": "【B段开始】",
+          "end_marker": "【B段结束】",
+          "index": 1
+        },
+        {
+          "label": "C",
+          "title": "C段",
+          "start_line": 271,
+          "end_line": 431,
+          "start_marker": "【C段开始】",
+          "end_marker": "【C段结束】",
+          "index": 2
+        },
+        {
+          "label": "D",
+          "title": "D段",
+          "start_line": 433,
+          "end_line": 593,
+          "start_marker": "【D段开始】",
+          "end_marker": "【D段结束】",
+          "index": 3
+        },
+        {
+          "label": "E",
+          "title": "E段",
+          "start_line": 595,
+          "end_line": 743,
+          "start_marker": "【E段开始】",
+          "end_marker": "【E段结束】",
+          "index": 4
+        },
+        {
+          "label": "F",
+          "title": "F段",
+          "start_line": 745,
+          "end_line": 887,
+          "start_marker": "【F段开始】",
+          "end_marker": "【F段结束】",
+          "index": 5
+        }
+      ],
+      "global_reference": {
+        "label": "全局说明",
+        "title": "全局说明",
+        "start_line": 1,
+        "end_line": 111,
+        "start_marker": "【全局说明开始】",
+        "end_marker": "【全局说明结束】"
+      }
+    },
+    {
+      "id": "52f2423d6a364270929d0688f3b77700",
+      "title": "v1.6 导演设计转分镜",
+      "kind": "rule",
+      "type": "其他规则",
+      "revision": 2,
+      "version": 2,
+      "status": "active",
+      "enabled": true,
+      "tasks": [
+        "转分镜"
+      ],
+      "timing": "创作前必读",
+      "read": "full",
+      "line": "both",
+      "review_stages": [],
+      "scope_mode": "general",
+      "categories": [],
+      "segment_status": "none",
+      "segments_stale": false,
+      "matrix_segments": [],
+      "global_reference": null
+    },
+    {
+      "id": "e289ae21bdfa4333a251145272235dba",
+      "title": "v1.6 分镜稿最后检查",
+      "kind": "rule",
+      "type": "其他规则",
+      "revision": 3,
+      "version": 3,
+      "status": "active",
+      "enabled": true,
+      "tasks": [
+        "最后检查"
+      ],
+      "timing": "交付前检查",
+      "read": "full",
+      "line": "rule",
+      "review_stages": [
+        "转分镜"
+      ],
+      "scope_mode": "general",
+      "categories": [],
+      "segment_status": "ok",
+      "segments_stale": false,
+      "matrix_segments": [
+        {
+          "label": "A",
+          "title": "A段",
+          "start_line": 25,
+          "end_line": 79,
+          "start_marker": "【A段开始】",
+          "end_marker": "【A段结束】",
+          "index": 1
+        },
+        {
+          "label": "B",
+          "title": "B段",
+          "start_line": 81,
+          "end_line": 129,
+          "start_marker": "【B段开始】",
+          "end_marker": "【B段结束】",
+          "index": 2
+        },
+        {
+          "label": "C",
+          "title": "C段",
+          "start_line": 131,
+          "end_line": 185,
+          "start_marker": "【C段开始】",
+          "end_marker": "【C段结束】",
+          "index": 3
+        },
+        {
+          "label": "D",
+          "title": "D段",
+          "start_line": 187,
+          "end_line": 251,
+          "start_marker": "【D段开始】",
+          "end_marker": "【D段结束】",
+          "index": 4
+        }
+      ],
+      "global_reference": {
+        "label": "全局说明",
+        "title": "全局说明",
+        "start_line": 1,
+        "end_line": 23,
+        "start_marker": "【全局说明开始】",
+        "end_marker": "【全局说明结束】"
+      }
+    }
+  ],
+  "list_count": 62,
+  "captured_at": "2026-11-18",
+  "review_package_readback": "见审核包线上回读.json",
+  "skills_count": 10,
+  "skills": [
+    {
+      "id": "4307b556206747cab763e753ac18e91b",
+      "title": "生图提示词规范（FLUX.3 Klein）",
+      "skill_id": "image-prompt-spec",
+      "skill_status": "enabled",
+      "enabled": true,
+      "stage_scope": [
+        "导演设计",
+        "转分镜",
+        "写提示词"
+      ],
+      "version": 8,
+      "revision": 5
+    },
+    {
+      "id": "f00e2ce156d5447ea16076d585241187",
+      "title": "剧本解释与叙事视点",
+      "skill_id": "drama-story-viewpoint",
+      "skill_status": "enabled",
+      "enabled": true,
+      "stage_scope": [
+        "导演设计",
+        "转分镜"
+      ],
+      "version": 2,
+      "revision": 1
+    },
+    {
+      "id": "c1d6eb3ff8364e81ac1a12b2e1003e32",
+      "title": "人物表演与台词演法",
+      "skill_id": "drama-acting-dialogue",
+      "skill_status": "enabled",
+      "enabled": true,
+      "stage_scope": [
+        "导演设计",
+        "转分镜"
+      ],
+      "version": 4,
+      "revision": 2
+    },
+    {
+      "id": "4d25701e45f040298bd516ccf09dae91",
+      "title": "场面调度与构图",
+      "skill_id": "drama-staging-composition",
+      "skill_status": "enabled",
+      "enabled": true,
+      "stage_scope": [
+        "导演设计",
+        "转分镜"
+      ],
+      "version": 2,
+      "revision": 1
+    },
+    {
+      "id": "42a009e5736a41c896c17d4a8fa35f4f",
+      "title": "摄影机运动与光学选择",
+      "skill_id": "drama-camera-focus",
+      "skill_status": "enabled",
+      "enabled": true,
+      "stage_scope": [
+        "导演设计",
+        "转分镜"
+      ],
+      "version": 2,
+      "revision": 1
+    },
+    {
+      "id": "e1e7422258e84c13abaf3a4cabab388c",
+      "title": "切镜覆盖与节奏",
+      "skill_id": "drama-editing-rhythm",
+      "skill_status": "enabled",
+      "enabled": true,
+      "stage_scope": [
+        "导演设计",
+        "转分镜"
+      ],
+      "version": 2,
+      "revision": 1
+    },
+    {
+      "id": "666e1da16e384b2583806d80fac027de",
+      "title": "声音与风格",
+      "skill_id": "drama-sound-style",
+      "skill_status": "enabled",
+      "enabled": true,
+      "stage_scope": [
+        "导演设计",
+        "转分镜"
+      ],
+      "version": 2,
+      "revision": 1
+    },
+    {
+      "id": "912600795ae848478140c5987e4faf37",
+      "title": "逐镜观看与画框几何",
+      "skill_id": "drama-shot-geometry",
+      "skill_status": "enabled",
+      "enabled": true,
+      "stage_scope": [
+        "转分镜"
+      ],
+      "version": 2,
+      "revision": 1
+    },
+    {
+      "id": "a83401c562e24b45b57b9c4a21434567",
+      "title": "动作切点与时间分组",
+      "skill_id": "drama-shot-timing",
+      "skill_status": "enabled",
+      "enabled": true,
+      "stage_scope": [
+        "转分镜"
+      ],
+      "version": 2,
+      "revision": 1
+    },
+    {
+      "id": "886958ceba9b450699ea2ca350d47d98",
+      "title": "跨段状态与生成替代",
+      "skill_id": "drama-shot-continuity-repair",
+      "skill_status": "enabled",
+      "enabled": true,
+      "stage_scope": [
+        "转分镜"
+      ],
+      "version": 2,
+      "revision": 1
+    }
+  ],
+  "endpoint": "http://127.0.0.1:8765/api/drama/knowledge",
+  "stage_credentials_readback": "MCP required_credentials 的四阶段单次读取"
+}
