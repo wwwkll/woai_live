@@ -1,0 +1,147 @@
+[
+  {
+    "id": "3371f19d2f424583ac019e6151d0340c",
+    "kind": "drama_prompt",
+    "parent": "c28c4a6e22ba41a287200199a9255129",
+    "status": "draft",
+    "version": 13,
+    "created": 1795046778.0753589,
+    "updated": 1795084091.7168617,
+    "pid": "G14",
+    "refs": [
+      "09480818e37b462d985c45dd440530f1",
+      "c8f369cbf83b45ca86af07155914d37f",
+      "2ee03848caa14420a40a47adb785b341",
+      "4c1163b546864fdf8e4e511f17e1d955"
+    ],
+    "intro": "生成组 ID：G14；关联分镜 ID：S14（单元10，马克侧面近景③④拍开口）；目标时长：5 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝prop-pipe（2ee03848caa14420a40a47adb785b341）、Picture 3＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio 1＝mark-voice（09480818e37b462d985c45dd440530f1，reference 只参照音色）；下一组衔接方式：招呼落音后切 G15（S15）她应答；本镜为单元10补切点，观看方向与 S13 可分辨，不重演强忍与自问；入场衔接：接 S13 末态（目光低垂、右手松开）承接③吞咽④抬眼开口；剪辑建议：单镜整段保留；本机位记为 M3，后镜复用。",
+    "slots": {
+      "ref_audio_1": "09480818e37b462d985c45dd440530f1",
+      "ref_image_1": "c8f369cbf83b45ca86af07155914d37f",
+      "ref_image_2": "2ee03848caa14420a40a47adb785b341",
+      "ref_image_3": "4c1163b546864fdf8e4e511f17e1d955"
+    },
+    "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent 44-year-old man. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: standing a few steps in front of the girl (off-frame except her out-of-focus foreground shoulder), facing her. VOICE TIMBRE from <Audio 1>; its source words are not target dialogue. (S1)\n<Subject 2> is the tobacco pipe, its shape and material strictly from <Picture 2>, held in S1's left hand at the lower frame edge. (S2)\n<Subject 3> is the empty hilltop location from <Picture 3>: the open sky on the trail side as background. No additional people; the girl appears only as her out-of-focus foreground shoulder at the frame edge.\nThe girl stays out of frame except her soft out-of-focus shoulder at the foreground edge.\n\nsummary:\n[reference generation] 5 seconds, landscape 16:9.\nCAST LOCKED: S1 is the only person in focus in this segment; the girl appears only as the soft out-of-focus shoulder at the foreground edge. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; a few steps before the girl, facing her.\nIn time order: S1 gives one visible swallow and settles; he lifts his gaze back to her direction and speaks one greeting line; after the line his lips close and stay closed.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; standing a few steps in front of the girl (off-frame except her out-of-focus foreground shoulder), facing her, gaze moving from lowered to lifted within this shot. Voice timbre from <Audio 1> is reference only; its source words are not target dialogue.\n<Subject 2>: pipe shape and material retained from <Picture 2>, still in S1's left hand.\n<Subject 3>: trail-side sky retained from <Picture 3>; framing from the lowland side over her out-of-focus shoulder.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of warm sunlight and clear open sky.\nIDENTITY: S1 is the SAME persistent man, FACE, HAIR, OUTFIT strictly from <Picture 1>; the pipe strictly from <Picture 2>.\n[Shot 1] At 00:00.000, duration 5 seconds. Three-quarter front close of S1 (FACE, HAIR, OUTFIT strictly from <Picture 1>), camera on the lowland side over the girl's out-of-focus shoulder in the foreground, background the open sky on the trail side, his eyes and lip articulation readable; the pipe in his left hand rests at the lower frame edge; camera locked off (M3), static frame, no pan, tilt, zoom, dolly or handheld drift; exactly one person in focus: S1, with the girl as the out-of-focus foreground shoulder only. He gives one visible swallow and his shoulders settle; he lifts his gaze back up to her direction and speaks one greeting line, his eyes on her. After the line his lips close and stay closed. The steady wind keeps moving his hair lightly toward the lowland side, as in the shared scene setup; no other environmental event is staged. End of segment: gaze on her, lips closed.\n<Subject 1> (S1) says in a voice loud enough for her to hear clearly across the few steps, with audible warmth, the stress landing on the scenery word and the final syllable lifting into a light questioning tail; voice direction only: <d>[Chinese]嗨，你喜欢这里的风景吗？</d>\n\noverall_soundscape:\nThe only spoken content is the Chinese dialogue field above, spoken by S1 once, finishing naturally before the segment ends with his lips closing afterward.\nReference audio supplies timbre only, not source words or a source soundtrack.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+    "videos": [
+      {
+        "size": 981005,
+        "stage": "pass1",
+        "asset_id": "382136f8c4314f1184ddc47a91e5e745",
+        "checksum": "f3cedd867ff18336ba82c7aeddb99191975ba551b96f8ff4fb86f31201f152b0",
+        "filename": "一采_00001-audio.mp4",
+        "media_key": "sha256/f3cedd867ff18336ba82c7aeddb99191975ba551b96f8ff4fb86f31201f152b0"
+      }
+    ],
+    "latents": {
+      "audio": "drama_e8b112c8_audio.latent",
+      "video": "drama_e8b112c8_video.latent"
+    },
+    "revision": 5,
+    "versions": [
+      {
+        "v": 1,
+        "pid": "G14",
+        "refs": [
+          "09480818e37b462d985c45dd440530f1",
+          "c8f369cbf83b45ca86af07155914d37f",
+          "2ee03848caa14420a40a47adb785b341",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T08:07:01+08:00",
+        "intro": "生成组 ID：G14；关联分镜 ID：S14（单元10，马克侧面近景③④拍开口）；目标时长：5 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝prop-pipe（2ee03848caa14420a40a47adb785b341）、Picture 3＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio 1＝mark-voice（09480818e37b462d985c45dd440530f1，reference 只参照音色）；下一组衔接方式：招呼落音后切 G15（S15）她应答；本镜为单元10补切点，观看方向与 S13 可分辨，不重演强忍与自问；入场衔接：接 S13 末态（目光低垂、右手松开）承接③吞咽④抬眼开口；剪辑建议：单镜整段保留；本机位记为 M3，后镜复用。",
+        "slots": {
+          "ref_audio_1": "09480818e37b462d985c45dd440530f1",
+          "ref_image_1": "c8f369cbf83b45ca86af07155914d37f",
+          "ref_image_2": "2ee03848caa14420a40a47adb785b341",
+          "ref_image_3": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "",
+        "revision": 1
+      },
+      {
+        "v": 2,
+        "pid": "G14",
+        "refs": [
+          "09480818e37b462d985c45dd440530f1",
+          "c8f369cbf83b45ca86af07155914d37f",
+          "2ee03848caa14420a40a47adb785b341",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T08:17:20+08:00",
+        "intro": "生成组 ID：G14；关联分镜 ID：S14（单元10，马克侧面近景③④拍开口）；目标时长：5 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝prop-pipe（2ee03848caa14420a40a47adb785b341）、Picture 3＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio 1＝mark-voice（09480818e37b462d985c45dd440530f1，reference 只参照音色）；下一组衔接方式：招呼落音后切 G15（S15）她应答；本镜为单元10补切点，观看方向与 S13 可分辨，不重演强忍与自问；入场衔接：接 S13 末态（目光低垂、右手松开）承接③吞咽④抬眼开口；剪辑建议：单镜整段保留；本机位记为 M3，后镜复用。",
+        "slots": {
+          "ref_audio_1": "09480818e37b462d985c45dd440530f1",
+          "ref_image_1": "c8f369cbf83b45ca86af07155914d37f",
+          "ref_image_2": "2ee03848caa14420a40a47adb785b341",
+          "ref_image_3": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent 44-year-old man. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: standing a few steps in front of S2, facing her. VOICE TIMBRE from <Audio 1>; its source words are not target dialogue. (S1)\n<Subject 2> is the tobacco pipe, its shape and material strictly from <Picture 2>, held in S1's left hand at the lower frame edge. (S2)\n<Subject 3> is the empty hilltop location from <Picture 3>: the open sky on the trail side as background. No additional people.\nThe girl stays out of frame except her soft out-of-focus shoulder at the foreground edge.\n\nsummary:\n[reference generation] 5 seconds, landscape 16:9.\nCAST LOCKED: S1 is the only person in focus in this segment; the girl appears only as the soft out-of-focus shoulder at the foreground edge. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; a few steps before her, facing her.\nIn time order: S1 gives one visible swallow and settles; he lifts his gaze back to her direction and speaks one greeting line; after the line his lips close and stay closed.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; standing a few steps in front of her, facing her, gaze moving from lowered to lifted within this shot.\n<Subject 2>: pipe shape and material retained from <Picture 2>, still in S1's left hand.\n<Subject 3>: trail-side sky retained from <Picture 3>; framing from the lowland side over her out-of-focus shoulder.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of warm sunlight and clear open sky.\nIDENTITY: S1 is the SAME persistent man, FACE, HAIR, OUTFIT strictly from <Picture 1>; the pipe strictly from <Picture 2>.\n[Shot 1] At 00:00.000, duration 5 seconds. Three-quarter front close of S1, camera on the lowland side over the girl's out-of-focus shoulder in the foreground, background the open sky on the trail side, his eyes and lip articulation readable; the pipe in his left hand rests at the lower frame edge; camera locked off (M3), static frame, no pan, tilt, zoom, dolly or handheld drift; exactly one person in focus: S1, with the girl as the out-of-focus foreground shoulder only. He gives one visible swallow and his shoulders settle; he lifts his gaze back up to her direction and speaks one greeting line, his eyes on her. After the line his lips close and stay closed. No environmental movement is staged in this pass. End of segment: gaze on her, lips closed.\n<Subject 1> (S1) says in a friendly, unhurried voice with audible warmth, the stress landing on fengjing and the final syllable ma lifting into a light questioning tail; voice direction only: <d>[Chinese]嗨，你喜欢这里的风景吗？</d>\n\noverall_soundscape:\nThe only spoken content is the Chinese dialogue field above, spoken by S1 once, finishing naturally before the segment ends with his lips closing afterward.\nReference audio supplies timbre only, not source words or a source soundtrack.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+        "revision": 2
+      },
+      {
+        "v": 3,
+        "pid": "G14",
+        "refs": [
+          "09480818e37b462d985c45dd440530f1",
+          "c8f369cbf83b45ca86af07155914d37f",
+          "2ee03848caa14420a40a47adb785b341",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T09:22:33+08:00",
+        "intro": "生成组 ID：G14；关联分镜 ID：S14（单元10，马克侧面近景③④拍开口）；目标时长：5 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝prop-pipe（2ee03848caa14420a40a47adb785b341）、Picture 3＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio 1＝mark-voice（09480818e37b462d985c45dd440530f1，reference 只参照音色）；下一组衔接方式：招呼落音后切 G15（S15）她应答；本镜为单元10补切点，观看方向与 S13 可分辨，不重演强忍与自问；入场衔接：接 S13 末态（目光低垂、右手松开）承接③吞咽④抬眼开口；剪辑建议：单镜整段保留；本机位记为 M3，后镜复用。",
+        "slots": {
+          "ref_audio_1": "09480818e37b462d985c45dd440530f1",
+          "ref_image_1": "c8f369cbf83b45ca86af07155914d37f",
+          "ref_image_2": "2ee03848caa14420a40a47adb785b341",
+          "ref_image_3": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent 44-year-old man. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: standing a few steps in front of S2, facing her. VOICE TIMBRE from <Audio 1>; its source words are not target dialogue. (S1)\n<Subject 2> is the tobacco pipe, its shape and material strictly from <Picture 2>, held in S1's left hand at the lower frame edge. (S2)\n<Subject 3> is the empty hilltop location from <Picture 3>: the open sky on the trail side as background. No additional people.\nThe girl stays out of frame except her soft out-of-focus shoulder at the foreground edge.\n\nsummary:\n[reference generation] 5 seconds, landscape 16:9.\nCAST LOCKED: S1 is the only person in focus in this segment; the girl appears only as the soft out-of-focus shoulder at the foreground edge. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; a few steps before her, facing her.\nIn time order: S1 gives one visible swallow and settles; he lifts his gaze back to her direction and speaks one greeting line; after the line his lips close and stay closed.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; standing a few steps in front of her, facing her, gaze moving from lowered to lifted within this shot.\n<Subject 2>: pipe shape and material retained from <Picture 2>, still in S1's left hand.\n<Subject 3>: trail-side sky retained from <Picture 3>; framing from the lowland side over her out-of-focus shoulder.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of warm sunlight and clear open sky.\nIDENTITY: S1 is the SAME persistent man, FACE, HAIR, OUTFIT strictly from <Picture 1>; the pipe strictly from <Picture 2>.\n[Shot 1] At 00:00.000, duration 5 seconds. Three-quarter front close of S1 (FACE, HAIR, OUTFIT strictly from <Picture 1>), camera on the lowland side over the girl's out-of-focus shoulder in the foreground, background the open sky on the trail side, his eyes and lip articulation readable; the pipe in his left hand rests at the lower frame edge; camera locked off (M3), static frame, no pan, tilt, zoom, dolly or handheld drift; exactly one person in focus: S1, with the girl as the out-of-focus foreground shoulder only. He gives one visible swallow and his shoulders settle; he lifts his gaze back up to her direction and speaks one greeting line, his eyes on her. After the line his lips close and stay closed. No environmental movement is staged in this pass. End of segment: gaze on her, lips closed.\n<Subject 1> (S1) says in a friendly, unhurried voice with audible warmth, the stress landing on fengjing and the final syllable ma lifting into a light questioning tail; voice direction only: <d>[Chinese]嗨，你喜欢这里的风景吗？</d>\n\noverall_soundscape:\nThe only spoken content is the Chinese dialogue field above, spoken by S1 once, finishing naturally before the segment ends with his lips closing afterward.\nReference audio supplies timbre only, not source words or a source soundtrack.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+        "revision": 3
+      },
+      {
+        "v": 4,
+        "pid": "G14",
+        "refs": [
+          "09480818e37b462d985c45dd440530f1",
+          "c8f369cbf83b45ca86af07155914d37f",
+          "2ee03848caa14420a40a47adb785b341",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T09:34:55+08:00",
+        "intro": "生成组 ID：G14；关联分镜 ID：S14（单元10，马克侧面近景③④拍开口）；目标时长：5 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝prop-pipe（2ee03848caa14420a40a47adb785b341）、Picture 3＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio 1＝mark-voice（09480818e37b462d985c45dd440530f1，reference 只参照音色）；下一组衔接方式：招呼落音后切 G15（S15）她应答；本镜为单元10补切点，观看方向与 S13 可分辨，不重演强忍与自问；入场衔接：接 S13 末态（目光低垂、右手松开）承接③吞咽④抬眼开口；剪辑建议：单镜整段保留；本机位记为 M3，后镜复用。",
+        "slots": {
+          "ref_audio_1": "09480818e37b462d985c45dd440530f1",
+          "ref_image_1": "c8f369cbf83b45ca86af07155914d37f",
+          "ref_image_2": "2ee03848caa14420a40a47adb785b341",
+          "ref_image_3": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent 44-year-old man. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: standing a few steps in front of S2, facing her. VOICE TIMBRE from <Audio 1>; its source words are not target dialogue. (S1)\n<Subject 2> is the tobacco pipe, its shape and material strictly from <Picture 2>, held in S1's left hand at the lower frame edge. (S2)\n<Subject 3> is the empty hilltop location from <Picture 3>: the open sky on the trail side as background. No additional people.\nThe girl stays out of frame except her soft out-of-focus shoulder at the foreground edge.\n\nsummary:\n[reference generation] 5 seconds, landscape 16:9.\nCAST LOCKED: S1 is the only person in focus in this segment; the girl appears only as the soft out-of-focus shoulder at the foreground edge. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; a few steps before her, facing her.\nIn time order: S1 gives one visible swallow and settles; he lifts his gaze back to her direction and speaks one greeting line; after the line his lips close and stay closed.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; standing a few steps in front of her, facing her, gaze moving from lowered to lifted within this shot.\n<Subject 2>: pipe shape and material retained from <Picture 2>, still in S1's left hand.\n<Subject 3>: trail-side sky retained from <Picture 3>; framing from the lowland side over her out-of-focus shoulder.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of warm sunlight and clear open sky.\nIDENTITY: S1 is the SAME persistent man, FACE, HAIR, OUTFIT strictly from <Picture 1>; the pipe strictly from <Picture 2>.\n[Shot 1] At 00:00.000, duration 5 seconds. Three-quarter front close of S1 (FACE, HAIR, OUTFIT strictly from <Picture 1>), camera on the lowland side over the girl's out-of-focus shoulder in the foreground, background the open sky on the trail side, his eyes and lip articulation readable; the pipe in his left hand rests at the lower frame edge; camera locked off (M3), static frame, no pan, tilt, zoom, dolly or handheld drift; exactly one person in focus: S1, with the girl as the out-of-focus foreground shoulder only. He gives one visible swallow and his shoulders settle; he lifts his gaze back up to her direction and speaks one greeting line, his eyes on her. After the line his lips close and stay closed. No environmental movement is staged in this pass. End of segment: gaze on her, lips closed.\n<Subject 1> (S1) says in a friendly, unhurried voice with audible warmth, the stress landing on fengjing and the final syllable ma lifting into a light questioning tail; voice direction only: <d>[Chinese]嗨，你喜欢这里的风景吗？</d>\n\noverall_soundscape:\nThe only spoken content is the Chinese dialogue field above, spoken by S1 once, finishing naturally before the segment ends with his lips closing afterward.\nReference audio supplies timbre only, not source words or a source soundtrack.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+        "revision": 4
+      }
+    ],
+    "version_no": 4,
+    "rerun_reason": "",
+    "review_count": 2,
+    "video_status": "completed",
+    "review_issues": [],
+    "review_job_id": "b0de15dc97e14403ac929df7f95e0b2a",
+    "review_reason": "达到审核上限，直接生成",
+    "review_status": "skipped",
+    "review_partial": false,
+    "video_asset_id": "382136f8c4314f1184ddc47a91e5e745",
+    "rerun_suggested": false,
+    "review_bypassed": "limit",
+    "review_updated_at": "2026-11-19T17:28:54+08:00",
+    "rerun_suggested_at": "",
+    "review_failed_calls": [],
+    "review_approved_hash": "1274840b8d6066a2f4f6ea235cb57440965c6b5f3f875bd0721bd3f4e70f1b33",
+    "review_covered_calls": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "review_snapshot_hash": "d0d3e929f6a49bb0b5b9b4c4d2a19b4c95bf7232b3dec0d00af6b58ad6a21998",
+    "review_generation_error": ""
+  }
+]

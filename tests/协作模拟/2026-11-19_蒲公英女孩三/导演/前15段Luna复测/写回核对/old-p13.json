@@ -1,0 +1,139 @@
+[
+  {
+    "id": "f754d035823e418d9b6603b5b5860972",
+    "kind": "drama_prompt",
+    "parent": "0481a837d959488d8d2bcf7220c4a612",
+    "status": "draft",
+    "version": 10,
+    "created": 1795046778.0975635,
+    "updated": 1795083410.5561297,
+    "pid": "G13",
+    "refs": [
+      "c8f369cbf83b45ca86af07155914d37f",
+      "8e39feffab6e4fbaa8aeea93779d50e1",
+      "2ee03848caa14420a40a47adb785b341",
+      "4c1163b546864fdf8e4e511f17e1d955"
+    ],
+    "intro": "生成组 ID：G13；关联分镜 ID：S13（单元10，马克近景①②拍·心声02）；目标时长：10 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 3＝prop-pipe（2ee03848caa14420a40a47adb785b341）、Picture 4＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio：无生成声——马克内心声02为后期配音，需求 mark-vo-e1s13 状态 pending（占位素材 2e2c6280fc35449ab786d760ef777a70），本镜约 2 秒进入、收在镜末；下一组衔接方式：内心声收在镜末，切 G14（S14）承接③④拍，不重演①②；入场衔接：接 S12 面对面状态；剪辑建议：单镜整段保留；本机位记为 M2，后镜复用。",
+    "slots": {
+      "ref_image_1": "c8f369cbf83b45ca86af07155914d37f",
+      "ref_image_2": "8e39feffab6e4fbaa8aeea93779d50e1",
+      "ref_image_3": "2ee03848caa14420a40a47adb785b341",
+      "ref_image_4": "4c1163b546864fdf8e4e511f17e1d955"
+    },
+    "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent 44-year-old man. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: standing a few steps in front of S2, facing her, feet planted. (S1)\n<Subject 2> is S2, the SAME persistent young woman. Only her soft shoulder and the edge of her skirt stay at the frame border, out of focus; visible attributes from <Picture 2>. CURRENT POSITION: at the lookout facing S1. (S2)\n<Subject 3> is the tobacco pipe, its shape and material strictly from <Picture 3>, held in S1's left hand, still lit with a thin thread of smoke. (S3)\n<Subject 4> is the empty hilltop location from <Picture 4>: the strip of grass between the two and the open sky. No additional people.\n\nsummary:\n[reference generation] 10 seconds, landscape 16:9.\nCAST LOCKED: S1 and S2 are the only two people visible in this segment. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; a few steps before S2, facing her, in focus. S2: visible attributes from <Picture 2>; facing S1, only her soft shoulder and skirt edge at the frame border, out of focus.\nIn time order: S1's gaze catches S2's face and a quiet sense of recognition rises as his breath eases for a beat and then tightens again, his lower eyelids drawing in slightly; his gaze then drops to the grass between them; the right hand at his side closes and opens once, the small impulse pressed down; the shot ends with his gaze still lowered and the hand at rest.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; standing a few steps in front of S2, facing her, feet planted.\n<Subject 2>: identity retained from <Picture 2>; only her shoulder and skirt edge visible at the frame border, out of focus; she herself stays still, no action.\n<Subject 3>: pipe shape and material retained from <Picture 3>, resting in S1's left hand, still lit.\n<Subject 4>: grass strip and sky retained from <Picture 4>; framing keeps the lower part of the frame on the grass between them and S1's hanging right hand.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of warm sunlight and clear open sky.\nIDENTITY: S1 and S2 are the SAME persistent people, FACE, HAIR, OUTFIT strictly from their bound Picture references; the pipe strictly from <Picture 3>.\n[Shot 1] At 00:00.000, duration 10 seconds. Front close of S1 (FACE, HAIR, OUTFIT strictly from <Picture 1>) with the camera slightly on S2's side, S2 (visible attributes from <Picture 2>) at the soft frame edge, the open sky on the valley side behind him; the lower frame takes the strip of grass between the two and S1's right hand hanging at his side with the still-lit pipe in his left hand; S2's soft shoulder and skirt edge stay at the frame border, out of focus; camera locked off (M2), static frame, no pan, tilt, zoom, dolly or handheld drift for the full 10 seconds; exactly two people visible: S1 in focus and S2 as the soft shoulder and skirt edge. First, S1's gaze catches S2's face and a quiet sense of recognition rises in his expression, his breath eases for a beat and then tightens again, his lower eyelids drawing in slightly; then his gaze lowers to the grass between them; the right hand at his side closes into a loose fist and opens again, the small impulse pressed down and settled. S1 does not speak and his lips stay closed throughout; S2 herself stays still. The steady wind keeps blowing from the trail side toward the lowland throughout: S1's hair edge and S2's shoulder and skirt edge at the frame border sway lightly toward the lowland side, and the strip of grass in the lower frame moves gently with the same wind; no other environmental event is staged. End of segment: gaze lowered toward the grass, hand open and settled.\n\noverall_soundscape:\nNo speech is generated in this pass; S1's lips stay closed and still throughout. Mark's inner-voice line for this segment is post-production dubbing (mark-vo-e1s13, pending); it is not generated in this pass.\nComplete silence throughout; no ambient bed is generated in this pass.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+    "videos": [
+      {
+        "size": 2107580,
+        "stage": "pass1",
+        "asset_id": "7a0c11330b7e4864ba87e670913428e8",
+        "checksum": "dacd91cadde1850ccdb5937ff3e84cc401827e273350d1e5e145e7704b5e0705",
+        "filename": "一采_00001-audio.mp4",
+        "media_key": "sha256/dacd91cadde1850ccdb5937ff3e84cc401827e273350d1e5e145e7704b5e0705"
+      }
+    ],
+    "latents": {
+      "audio": "drama_9370e7a0_audio.latent",
+      "video": "drama_9370e7a0_video.latent"
+    },
+    "revision": 4,
+    "versions": [
+      {
+        "v": 1,
+        "pid": "G13",
+        "refs": [
+          "c8f369cbf83b45ca86af07155914d37f",
+          "8e39feffab6e4fbaa8aeea93779d50e1",
+          "2ee03848caa14420a40a47adb785b341",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T08:07:01+08:00",
+        "intro": "生成组 ID：G13；关联分镜 ID：S13（单元10，马克近景①②拍·心声02）；目标时长：10 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 3＝prop-pipe（2ee03848caa14420a40a47adb785b341）、Picture 4＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio：无生成声——马克内心声02为后期配音，需求 mark-vo-e1s13 状态 pending（占位素材 2e2c6280fc35449ab786d760ef777a70），本镜约 2 秒进入、收在镜末；下一组衔接方式：内心声收在镜末，切 G14（S14）承接③④拍，不重演①②；入场衔接：接 S12 面对面状态；剪辑建议：单镜整段保留；本机位记为 M2，后镜复用。",
+        "slots": {
+          "ref_image_1": "c8f369cbf83b45ca86af07155914d37f",
+          "ref_image_2": "8e39feffab6e4fbaa8aeea93779d50e1",
+          "ref_image_3": "2ee03848caa14420a40a47adb785b341",
+          "ref_image_4": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "",
+        "revision": 1
+      },
+      {
+        "v": 2,
+        "pid": "G13",
+        "refs": [
+          "c8f369cbf83b45ca86af07155914d37f",
+          "8e39feffab6e4fbaa8aeea93779d50e1",
+          "2ee03848caa14420a40a47adb785b341",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T08:17:20+08:00",
+        "intro": "生成组 ID：G13；关联分镜 ID：S13（单元10，马克近景①②拍·心声02）；目标时长：10 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 3＝prop-pipe（2ee03848caa14420a40a47adb785b341）、Picture 4＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio：无生成声——马克内心声02为后期配音，需求 mark-vo-e1s13 状态 pending（占位素材 2e2c6280fc35449ab786d760ef777a70），本镜约 2 秒进入、收在镜末；下一组衔接方式：内心声收在镜末，切 G14（S14）承接③④拍，不重演①②；入场衔接：接 S12 面对面状态；剪辑建议：单镜整段保留；本机位记为 M2，后镜复用。",
+        "slots": {
+          "ref_image_1": "c8f369cbf83b45ca86af07155914d37f",
+          "ref_image_2": "8e39feffab6e4fbaa8aeea93779d50e1",
+          "ref_image_3": "2ee03848caa14420a40a47adb785b341",
+          "ref_image_4": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent 44-year-old man. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: standing a few steps in front of S2, facing her, feet planted. (S1)\n<Subject 2> is S2, the SAME persistent young woman. FACE, HAIR, OUTFIT strictly from <Picture 2>. CURRENT POSITION: at the lookout facing S1; only her soft shoulder and silhouette edge stay at the frame border, out of focus. (S2)\n<Subject 3> is the tobacco pipe, its shape and material strictly from <Picture 3>, held in S1's left hand at rest. (S3)\n<Subject 4> is the empty hilltop location from <Picture 4>: the strip of grass between the two and the open sky. No additional people.\n\nsummary:\n[reference generation] 10 seconds, landscape 16:9.\nCAST LOCKED: S1 and S2 are the only two people visible in this segment. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; a few steps before S2, facing her, in focus. S2: FACE, HAIR, OUTFIT strictly from <Picture 2>; facing S1, only her soft shoulder edge at the frame border, out of focus.\nIn time order: S1's gaze catches S2's face and a quiet sense of recognition rises; his gaze then drops to the grass between them; the right hand at his side closes and opens once, the small impulse pressed down; the shot ends with his gaze still lowered and the hand at rest.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; standing a few steps in front of S2, facing her, feet planted.\n<Subject 2>: identity retained from <Picture 2>; she stays still at the frame border, out of focus, no action.\n<Subject 3>: pipe shape and material retained from <Picture 3>, resting in S1's left hand.\n<Subject 4>: grass strip and sky retained from <Picture 4>; framing keeps the lower part of the frame on the grass between them and S1's hanging right hand.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of warm sunlight and clear open sky.\nIDENTITY: S1 and S2 are the SAME persistent people, FACE, HAIR, OUTFIT strictly from their bound Picture references; the pipe strictly from <Picture 3>.\n[Shot 1] At 00:00.000, duration 10 seconds. Front close of S1 with the camera slightly on S2's side, the open sky on the trail side behind him; the lower frame takes the strip of grass between the two and S1's right hand hanging at his side with the pipe in his left hand; S2's soft shoulder edge stays at the frame border, out of focus; camera locked off (M2), static frame, no pan, tilt, zoom, dolly or handheld drift for the full 10 seconds; exactly two people visible: S1 in focus and S2 as the soft shoulder edge. First, S1's gaze catches S2's face and a quiet sense of recognition rises in his expression; then his gaze lowers to the grass between them; the right hand at his side closes into a loose fist and opens again, the small impulse pressed down and settled. S1 does not speak and his lips stay closed throughout; S2 stays still. No environmental movement is staged in this pass. End of segment: gaze lowered toward the grass, hand open and settled.\n\noverall_soundscape:\nNo speech is generated in this pass; S1's lips stay closed and still throughout.\nComplete silence throughout; no ambient bed is generated in this pass.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+        "revision": 2
+      },
+      {
+        "v": 3,
+        "pid": "G13",
+        "refs": [
+          "c8f369cbf83b45ca86af07155914d37f",
+          "8e39feffab6e4fbaa8aeea93779d50e1",
+          "2ee03848caa14420a40a47adb785b341",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T09:34:45+08:00",
+        "intro": "生成组 ID：G13；关联分镜 ID：S13（单元10，马克近景①②拍·心声02）；目标时长：10 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 3＝prop-pipe（2ee03848caa14420a40a47adb785b341）、Picture 4＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio：无生成声——马克内心声02为后期配音，需求 mark-vo-e1s13 状态 pending（占位素材 2e2c6280fc35449ab786d760ef777a70），本镜约 2 秒进入、收在镜末；下一组衔接方式：内心声收在镜末，切 G14（S14）承接③④拍，不重演①②；入场衔接：接 S12 面对面状态；剪辑建议：单镜整段保留；本机位记为 M2，后镜复用。",
+        "slots": {
+          "ref_image_1": "c8f369cbf83b45ca86af07155914d37f",
+          "ref_image_2": "8e39feffab6e4fbaa8aeea93779d50e1",
+          "ref_image_3": "2ee03848caa14420a40a47adb785b341",
+          "ref_image_4": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent 44-year-old man. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: standing a few steps in front of S2, facing her, feet planted. (S1)\n<Subject 2> is S2, the SAME persistent young woman. FACE, HAIR, OUTFIT strictly from <Picture 2>. CURRENT POSITION: at the lookout facing S1; only her soft shoulder and silhouette edge stay at the frame border, out of focus. (S2)\n<Subject 3> is the tobacco pipe, its shape and material strictly from <Picture 3>, held in S1's left hand at rest. (S3)\n<Subject 4> is the empty hilltop location from <Picture 4>: the strip of grass between the two and the open sky. No additional people.\n\nsummary:\n[reference generation] 10 seconds, landscape 16:9.\nCAST LOCKED: S1 and S2 are the only two people visible in this segment. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; a few steps before S2, facing her, in focus. S2: FACE, HAIR, OUTFIT strictly from <Picture 2>; facing S1, only her soft shoulder edge at the frame border, out of focus.\nIn time order: S1's gaze catches S2's face and a quiet sense of recognition rises; his gaze then drops to the grass between them; the right hand at his side closes and opens once, the small impulse pressed down; the shot ends with his gaze still lowered and the hand at rest.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; standing a few steps in front of S2, facing her, feet planted.\n<Subject 2>: identity retained from <Picture 2>; she stays still at the frame border, out of focus, no action.\n<Subject 3>: pipe shape and material retained from <Picture 3>, resting in S1's left hand.\n<Subject 4>: grass strip and sky retained from <Picture 4>; framing keeps the lower part of the frame on the grass between them and S1's hanging right hand.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of warm sunlight and clear open sky.\nIDENTITY: S1 and S2 are the SAME persistent people, FACE, HAIR, OUTFIT strictly from their bound Picture references; the pipe strictly from <Picture 3>.\n[Shot 1] At 00:00.000, duration 10 seconds. Front close of S1 (FACE, HAIR, OUTFIT strictly from <Picture 1>) with the camera slightly on S2's side, S2 (FACE, HAIR, OUTFIT strictly from <Picture 2>) at the soft frame edge, the open sky on the trail side behind him; the lower frame takes the strip of grass between the two and S1's right hand hanging at his side with the pipe in his left hand; S2's soft shoulder edge stays at the frame border, out of focus; camera locked off (M2), static frame, no pan, tilt, zoom, dolly or handheld drift for the full 10 seconds; exactly two people visible: S1 in focus and S2 as the soft shoulder edge. First, S1's gaze catches S2's face and a quiet sense of recognition rises in his expression; then his gaze lowers to the grass between them; the right hand at his side closes into a loose fist and opens again, the small impulse pressed down and settled. S1 does not speak and his lips stay closed throughout; S2 stays still. No environmental movement is staged in this pass. End of segment: gaze lowered toward the grass, hand open and settled.\n\noverall_soundscape:\nNo speech is generated in this pass; S1's lips stay closed and still throughout.\nComplete silence throughout; no ambient bed is generated in this pass.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+        "revision": 3
+      }
+    ],
+    "version_no": 3,
+    "rerun_reason": "",
+    "review_count": 2,
+    "video_status": "completed",
+    "review_issues": [
+      {
+        "fix": "将IDENTITY行中S2部分改为按实际可见范围声明（如S1的FACE/HAIR/OUTFIT strictly from <Picture 1>；S2仅visible attributes from <Picture 2>，肩部与裙身边缘入画），不改动其他字段。",
+        "type": "",
+        "call_id": "call-2",
+        "problem": "上一轮已确认S2只以「肩部与裙身留在画缘」局部入画，subject_definitions、summary与Shot 1均已改为局部描述，但IDENTITY行仍写「S1 and S2 are the SAME persistent people, FACE, HAIR, OUTFIT strictly from their bound Picture references」，把FACE/HAIR/OUTFIT身份锁同时套在仅剩肩部与裙身边缘入画、面部与头发不在画面内的S2上，与4.11「局部入画只描述局部，不把局部肩背扩成完整头脸」及本段其余取景限制不一致，残留把画缘局部牵引成头脸的风险。",
+        "segment": "G13",
+        "issue_id": "iss-8c373af14e",
+        "location": "detailed_description / IDENTITY 行",
+        "severity": "P2",
+        "segment_index": 2
+      }
+    ],
+    "review_job_id": "f2d2ad60e5854d4eba7c79d880be90c7",
+    "review_reason": "审核通过",
+    "review_status": "passed",
+    "review_partial": false,
+    "video_asset_id": "7a0c11330b7e4864ba87e670913428e8",
+    "rerun_suggested": false,
+    "review_bypassed": "",
+    "review_updated_at": "2026-11-19T09:38:10+08:00",
+    "rerun_suggested_at": "",
+    "review_failed_calls": [],
+    "review_approved_hash": "94a57a16efda804eb332049efed164c9c2a0cd810a42dc9708bd854ea274ebba",
+    "review_covered_calls": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "review_snapshot_hash": "94a57a16efda804eb332049efed164c9c2a0cd810a42dc9708bd854ea274ebba",
+    "review_generation_error": ""
+  }
+]

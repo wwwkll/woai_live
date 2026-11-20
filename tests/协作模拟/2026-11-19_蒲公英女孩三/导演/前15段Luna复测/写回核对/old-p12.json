@@ -1,0 +1,123 @@
+[
+  {
+    "id": "81e7600d32434b57ad9350694d6bd85b",
+    "kind": "drama_prompt",
+    "parent": "fb8a1ae6815848cc9db7cff10c699cef",
+    "status": "draft",
+    "version": 10,
+    "created": 1795046778.0940962,
+    "updated": 1795082150.8185325,
+    "pid": "G12",
+    "refs": [
+      "8e39feffab6e4fbaa8aeea93779d50e1",
+      "4c1163b546864fdf8e4e511f17e1d955"
+    ],
+    "intro": "生成组 ID：G12；关联分镜 ID：S12（单元09，朱莉近景蓝天外框）；目标时长：3 秒；输入参考素材：Picture 1＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 2＝scene-hill（4c1163b546864fdf8e4e511f17e1d955），无 Audio（风声01为后期底声）；下一组衔接方式：外观读清后切 G13（S13）；入场衔接：接 S11 停定后的面对面状态；剪辑建议：单镜整段保留。",
+    "slots": {
+      "ref_image_1": "8e39feffab6e4fbaa8aeea93779d50e1",
+      "ref_image_2": "4c1163b546864fdf8e4e511f17e1d955"
+    },
+    "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent young woman. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: standing at the lookout facing him, a few steps from the man who has stopped before her. (S1)\n<Subject 2> is the empty hilltop location from <Picture 2>: the open sky forming the backdrop around her. No additional people.\n\nsummary:\n[reference generation] 3 seconds, landscape 16:9.\nCAST LOCKED: S1 is the only person visible in this segment; the man remains off-frame. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; standing at the lookout, facing the off-frame man in front of her.\nIn time order: she looks at the man before her, quiet and at ease; nothing else changes through the shot.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; standing facing the off-frame man, no movement of her spot.\n<Subject 2>: sky and light retained from <Picture 2>; eye-level close framing with the sky as the backdrop around her outline.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of warm sunlight and clear open sky.\nIDENTITY: S1 is the SAME persistent young woman, FACE, HAIR, OUTFIT strictly from <Picture 1>; sky and light follow <Picture 2>.\n[Shot 1] At 00:00.000, duration 3 seconds. Close shot of S1 (FACE, HAIR, OUTFIT strictly from <Picture 1>) at eye level from the man's side; the open sky fills the background and becomes the outer frame around her outline; camera locked off, static frame, no pan, tilt, zoom, dolly or handheld drift; exactly one person visible: S1, with the man off-frame. Seen this close, her eyes read clearly as sky-blue and her oval face reads soft and sweet, all identity attributes strictly from <Picture 1>; she looks at the man standing before her with a quiet, easy, unguarded expression. Only the steady hilltop wind faintly stirs her hair and dress hem toward the lowland side; no other environmental movement is staged. Her lips stay closed and still throughout. End of segment: the same quiet gaze on him.\n\noverall_soundscape:\nNo speech is generated in this segment; S1's lips stay closed and still throughout.\nComplete silence throughout; no ambient bed is generated in this pass.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+    "videos": [
+      {
+        "size": 589585,
+        "stage": "pass1",
+        "asset_id": "71378e43da8342a2bebd1b5fccfbf36d",
+        "checksum": "f5d15b04b9ab4d903926ab09d4c42ee01f3f5f6fce129776941421dc3e1caa31",
+        "filename": "一采_00001-audio.mp4",
+        "media_key": "sha256/f5d15b04b9ab4d903926ab09d4c42ee01f3f5f6fce129776941421dc3e1caa31"
+      }
+    ],
+    "latents": {
+      "audio": "drama_3b100313_audio.latent",
+      "video": "drama_3b100313_video.latent"
+    },
+    "revision": 4,
+    "versions": [
+      {
+        "v": 1,
+        "pid": "G12",
+        "refs": [
+          "8e39feffab6e4fbaa8aeea93779d50e1",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T08:07:01+08:00",
+        "intro": "生成组 ID：G12；关联分镜 ID：S12（单元09，朱莉近景蓝天外框）；目标时长：3 秒；输入参考素材：Picture 1＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 2＝scene-hill（4c1163b546864fdf8e4e511f17e1d955），无 Audio（风声01为后期底声）；下一组衔接方式：外观读清后切 G13（S13）；入场衔接：接 S11 停定后的面对面状态；剪辑建议：单镜整段保留。",
+        "slots": {
+          "ref_image_1": "8e39feffab6e4fbaa8aeea93779d50e1",
+          "ref_image_2": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "",
+        "revision": 1
+      },
+      {
+        "v": 2,
+        "pid": "G12",
+        "refs": [
+          "8e39feffab6e4fbaa8aeea93779d50e1",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T08:17:20+08:00",
+        "intro": "生成组 ID：G12；关联分镜 ID：S12（单元09，朱莉近景蓝天外框）；目标时长：3 秒；输入参考素材：Picture 1＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 2＝scene-hill（4c1163b546864fdf8e4e511f17e1d955），无 Audio（风声01为后期底声）；下一组衔接方式：外观读清后切 G13（S13）；入场衔接：接 S11 停定后的面对面状态；剪辑建议：单镜整段保留。",
+        "slots": {
+          "ref_image_1": "8e39feffab6e4fbaa8aeea93779d50e1",
+          "ref_image_2": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent young woman. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: standing at the lookout facing him, a few steps from the man who has stopped before her. (S1)\n<Subject 2> is the empty hilltop location from <Picture 2>: the open sky forming the backdrop around her. No additional people.\n\nsummary:\n[reference generation] 3 seconds, landscape 16:9.\nCAST LOCKED: S1 is the only person visible in this segment; the man remains off-frame. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; standing at the lookout, facing the off-frame man in front of her.\nIn time order: she looks at the man before her, quiet and at ease; nothing else changes through the shot.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; standing facing the off-frame man, no movement of her spot.\n<Subject 2>: sky and light retained from <Picture 2>; eye-level close framing with the sky as the backdrop around her outline.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of warm sunlight and clear open sky.\nIDENTITY: S1 is the SAME persistent young woman, FACE, HAIR, OUTFIT strictly from <Picture 1>; sky and light follow <Picture 2>.\n[Shot 1] At 00:00.000, duration 3 seconds. Close shot of S1 at eye level from the man's side; the open sky fills the background and becomes the outer frame around her slim outline; camera locked off, static frame, no pan, tilt, zoom, dolly or handheld drift; exactly one person visible: S1, with the man off-frame. She looks at the man standing before her with a quiet, easy, unguarded expression. No environmental movement is staged in this pass. Her lips stay closed and still throughout. End of segment: the same quiet gaze on him.\n\noverall_soundscape:\nNo speech is generated in this segment; S1's lips stay closed and still throughout.\nComplete silence throughout; no ambient bed is generated in this pass.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+        "revision": 2
+      },
+      {
+        "v": 3,
+        "pid": "G12",
+        "refs": [
+          "8e39feffab6e4fbaa8aeea93779d50e1",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T09:34:26+08:00",
+        "intro": "生成组 ID：G12；关联分镜 ID：S12（单元09，朱莉近景蓝天外框）；目标时长：3 秒；输入参考素材：Picture 1＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 2＝scene-hill（4c1163b546864fdf8e4e511f17e1d955），无 Audio（风声01为后期底声）；下一组衔接方式：外观读清后切 G13（S13）；入场衔接：接 S11 停定后的面对面状态；剪辑建议：单镜整段保留。",
+        "slots": {
+          "ref_image_1": "8e39feffab6e4fbaa8aeea93779d50e1",
+          "ref_image_2": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent young woman. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: standing at the lookout facing him, a few steps from the man who has stopped before her. (S1)\n<Subject 2> is the empty hilltop location from <Picture 2>: the open sky forming the backdrop around her. No additional people.\n\nsummary:\n[reference generation] 3 seconds, landscape 16:9.\nCAST LOCKED: S1 is the only person visible in this segment; the man remains off-frame. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; standing at the lookout, facing the off-frame man in front of her.\nIn time order: she looks at the man before her, quiet and at ease; nothing else changes through the shot.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; standing facing the off-frame man, no movement of her spot.\n<Subject 2>: sky and light retained from <Picture 2>; eye-level close framing with the sky as the backdrop around her outline.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of warm sunlight and clear open sky.\nIDENTITY: S1 is the SAME persistent young woman, FACE, HAIR, OUTFIT strictly from <Picture 1>; sky and light follow <Picture 2>.\n[Shot 1] At 00:00.000, duration 3 seconds. Close shot of S1 (FACE, HAIR, OUTFIT strictly from <Picture 1>) at eye level from the man's side; the open sky fills the background and becomes the outer frame around her slim outline; camera locked off, static frame, no pan, tilt, zoom, dolly or handheld drift; exactly one person visible: S1, with the man off-frame. She looks at the man standing before her with a quiet, easy, unguarded expression. No environmental movement is staged in this pass. Her lips stay closed and still throughout. End of segment: the same quiet gaze on him.\n\noverall_soundscape:\nNo speech is generated in this segment; S1's lips stay closed and still throughout.\nComplete silence throughout; no ambient bed is generated in this pass.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+        "revision": 3
+      }
+    ],
+    "version_no": 3,
+    "rerun_reason": "",
+    "review_count": 2,
+    "video_status": "completed",
+    "review_issues": [
+      {
+        "fix": "将「nothing else changes through the shot」改为「no other action or cut occurs; the wind keeps stirring her hair and dress hem」或等义表述，明确变化仅限风动。",
+        "type": "",
+        "call_id": "call-3",
+        "problem": "summary 写「she looks at the man before her, quiet and at ease; nothing else changes through the shot」，而 Shot 1 已写明「Only the steady hilltop wind faintly stirs her hair and dress hem toward the lowland side」；「nothing else changes」按字面可被读成冻结发丝与裙摆的受风运动，与同段环境运动描述及场级风向设定存在内部不一致（上一轮同类风否定问题的残留表述）。",
+        "segment": "G12（S12）",
+        "issue_id": "iss-4521591023",
+        "location": "summary / 时间顺序句",
+        "severity": "P2",
+        "segment_index": 3
+      }
+    ],
+    "review_job_id": "5f30289f65e24b428e14ff9857781d3c",
+    "review_reason": "审核通过",
+    "review_status": "passed",
+    "review_partial": false,
+    "video_asset_id": "71378e43da8342a2bebd1b5fccfbf36d",
+    "rerun_suggested": false,
+    "review_bypassed": "",
+    "review_updated_at": "2026-11-19T09:36:34+08:00",
+    "rerun_suggested_at": "",
+    "review_failed_calls": [],
+    "review_approved_hash": "a9abb4bce87b28a4dd30d519d87e190e7da497f72813a1828fae04e5f30875c3",
+    "review_covered_calls": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "review_snapshot_hash": "a9abb4bce87b28a4dd30d519d87e190e7da497f72813a1828fae04e5f30875c3",
+    "review_generation_error": ""
+  }
+]

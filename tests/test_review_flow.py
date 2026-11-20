@@ -23,10 +23,7 @@ def test_default_flow_parses_14_usable_nodes():
         assert steps, (stage, line)
         kinds = {(step['type'], step['matrix_round']) for step in steps}
         matrix_total = sum(1 for step in steps if step['type'] == 'matrix')
-        if stage == '写提示词':
-            assert matrix_total == 1
-        else:
-            assert matrix_total == 2
+        assert matrix_total == 1
         for kind in ('matrix', 'regression'):
             node = flow.node(stage, line, kind)
             assert node['candidate'] is True
@@ -36,11 +33,10 @@ def test_default_flow_parses_14_usable_nodes():
 
 
 def test_default_flow_step_order_matches_confirmed_sequence():
-    """默认跨提交顺序：矩阵1 → 回归 → 矩阵2 → 回归；写提示词为矩阵1 → 回归。"""
+    """默认跨提交顺序：所有可用阶段/线都是一次矩阵、一次回归。"""
     steps = DEFAULT_FLOW.steps('写剧本', 'rule')
-    assert [step['type'] for step in steps] == [
-        'matrix', 'regression', 'matrix', 'regression']
-    assert [step['matrix_round'] for step in steps] == [1, 0, 2, 0]
+    assert [step['type'] for step in steps] == ['matrix', 'regression']
+    assert [step['matrix_round'] for step in steps] == [1, 0]
     prompt_steps = DEFAULT_FLOW.steps('写提示词', 'rule')
     assert [step['type'] for step in prompt_steps] == ['matrix', 'regression']
 
@@ -129,7 +125,12 @@ def test_unknown_fields_and_threshold_gaps_rejected():
 def test_skipped_regression_consumes_flow_step():
     from types import SimpleNamespace
     from backend.drama.stage_review import StageReviewService
-    steps = ReviewFlow({}, 'x').steps('写剧本', 'rule')
+    # 用自定义两轮配置验证：默认已改为一次矩阵、一次回归，但自定义配置仍要能正确推进。
+    steps = ReviewFlow({'stages': {'写剧本': {'rule': {'rounds': [
+        [{'type': 'matrix', 'round': 1}],
+        [{'type': 'regression', 'when': 'open_items', 'on_fail': 'block'},
+         {'type': 'matrix', 'round': 2}],
+        [{'type': 'regression', 'when': 'open_items'}]]}}}}, 'x').steps('写剧本', 'rule')
     rows = [SimpleNamespace(data={'counted': True, 'matrix_ran': True}),
             SimpleNamespace(data={'counted': True, 'matrix_ran': True,
                                   'flow_steps': [{'type': 'regression',
@@ -142,7 +143,7 @@ def test_skipped_regression_consumes_flow_step():
 
 def test_missing_stage_uses_defaults_with_warning():
     flow = ReviewFlow({'stages': {}}, 'x')
-    assert flow.matrix_limit('导演设计') == 2
+    assert flow.matrix_limit('导演设计') == 1
     assert flow.node('导演设计', 'rule', 'regression')['rules'] == 'full'
 
 
@@ -480,11 +481,17 @@ def test_custom_flow_run_calls_executes_new_sequence(client):
 
 
 def test_regression_fail_blocks_same_round_matrix(client):
-    """回归不通过：本次提交跳过同轮矩阵；该回归步骤计为已用。"""
+    """自定义两轮配置下，回归不通过会跳过同轮矩阵；默认已是单轮，不再走这条路径。"""
     stage = client.app.state.stage_reviews
+    original_flow = stage.flow
     original_open = stage._open_issues
     original_regression = stage._run_regression
     try:
+        stage.flow = ReviewFlow({'stages': {'写剧本': {'rule': {'rounds': [
+            [{'type': 'matrix', 'round': 1}],
+            [{'type': 'regression', 'when': 'open_items', 'on_fail': 'block'},
+             {'type': 'matrix', 'round': 2}],
+            [{'type': 'regression', 'when': 'open_items'}]]}}}}, 'x')
         stage._open_issues = lambda package: [
             {'code': 'ISS-000001', 'severity': 'P1', 'problem': '未修',
              'location': '场一'}]
@@ -496,12 +503,13 @@ def test_regression_fail_blocks_same_round_matrix(client):
         assert result['matrix_ran'] is False and result['released'] is False
         assert [step['type'] for step in result['flow_steps']] == ['regression']
     finally:
+        stage.flow = original_flow
         stage._open_issues = original_open
         stage._run_regression = original_regression
 
 
 def test_load_review_flow_uses_file_when_present():
     flow = load_review_flow({})
-    assert flow.version == 2
-    assert flow.matrix_limit('写剧本') == 2
+    assert flow.version == 3
+    assert flow.matrix_limit('写剧本') == 1
     assert not flow.line_enabled('写提示词', 'suggestion')

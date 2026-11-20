@@ -197,7 +197,7 @@ def test_required_project_docs_skip_episode_scope(client):
     assert all(item.get('scope') == 'project' for item in required_docs)
     assert preview['flow']['current_round_steps'] == [
         {'type': 'matrix', 'round': 0, 'matrix_round': 1}]
-    assert len(preview['flow']['later_round_steps']) == 3
+    assert len(preview['flow']['later_round_steps']) == 1
 
 
 def test_create_document_returns_all_validation_errors(client):

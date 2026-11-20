@@ -1,0 +1,119 @@
+[
+  {
+    "id": "d6f9c2c441c0467e8c1735449638bf44",
+    "kind": "drama_prompt",
+    "parent": "ca4c8b8971524e7eb3acc6db341a038a",
+    "status": "draft",
+    "version": 10,
+    "created": 1795046751.8286946,
+    "updated": 1795081737.5706403,
+    "pid": "G11",
+    "refs": [
+      "c8f369cbf83b45ca86af07155914d37f",
+      "8e39feffab6e4fbaa8aeea93779d50e1",
+      "4c1163b546864fdf8e4e511f17e1d955"
+    ],
+    "intro": "生成组 ID：G11；关联分镜 ID：S11（单元08，双人缓移走近）；目标时长：5 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 3＝scene-hill（4c1163b546864fdf8e4e511f17e1d955），无 Audio（风声01为后期底声）；下一组衔接方式：至他停在她面前数步为止、不跳过走近，停定后切 G12（S12）；入场衔接：接 S10 转向完成、她面向来人状态；剪辑建议：单镜缓移整段保留。",
+    "slots": {
+      "ref_image_1": "c8f369cbf83b45ca86af07155914d37f",
+      "ref_image_2": "8e39feffab6e4fbaa8aeea93779d50e1",
+      "ref_image_3": "4c1163b546864fdf8e4e511f17e1d955"
+    },
+    "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent 44-year-old man. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: walking from his stopped spot on the trail side toward a place a few steps in front of her; the lit pipe stays in his left hand, his right hand empty. (S1)\n<Subject 2> is S2, the SAME persistent young woman. FACE, HAIR, OUTFIT strictly from <Picture 2>. CURRENT POSITION: standing at the lookout where she turned, facing him and watching him come. (S2)\n<Subject 3> is the empty hilltop location from <Picture 3>: the September summit, the footslope view and the open sky. No additional people.\n\nsummary:\n[reference generation] 5 seconds, landscape 16:9.\nCAST LOCKED: S1 and S2 are the only two people visible in this segment. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; walking toward her, unhurried. S2: FACE, HAIR, OUTFIT strictly from <Picture 2>; standing at the lookout, facing him.\nIn time order: S1 walks the last stretch of his approach toward S2 at an easy pace, shoulders relaxed and face open in the breeze, the lit pipe in his left hand and his right hand empty; the camera tracks slowly along his direction and the share of open sky above the frame grows as he advances; S2 stands in place and watches him the whole way, her hair and skirt hem swaying lightly toward the lowland with the wind; the movement ends as S1 stops a few steps in front of S2, the two of them face to face.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; his walk in this segment covers the last few steps toward her and stops a few steps in front of her; the lit pipe stays in his left hand and his right hand empty throughout the segment.\n<Subject 2>: identity, face, hair and outfit fully retained from <Picture 2>; she stays on her spot, body turned toward him, no walking.\n<Subject 3>: hilltop geometry and light retained from <Picture 3>; the camera tracks slowly along his walking direction from her trail-side rear, offset to the side of his path, to her side-front.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of pale-yellow woods, warm sunlight and clear open sky.\nIDENTITY: S1 and S2 are the SAME persistent people, FACE, HAIR, OUTFIT strictly from their bound Picture references; hilltop geometry and light follow <Picture 3>.\n[Shot 1] At 00:00.000, duration 5 seconds. Two-person medium side composition; the camera tracks slowly along S1's walking direction, starting from her trail-side rear offset to the side of his walking path and ending at her side-front, and this slow track is the only camera movement in the segment; the open sky above the frame takes a visibly larger share as he advances; exactly two people visible: S1 (FACE, HAIR, OUTFIT strictly from <Picture 1>) walking and S2 (FACE, HAIR, OUTFIT strictly from <Picture 2>) standing. S1 walks toward S2 with an unhurried, easy stride, his face open and relaxed as the breeze passes his cheek; the lit pipe stays in his left hand and his right hand is empty with no matchbox in hand; S2 stands in place facing him, her eyes following him the whole way. The wind keeps blowing from the trail side toward the lowland throughout the segment: S2's hair and the hem of her skirt sway lightly toward the lowland side, and the hilltop grass stirs gently with the same wind. S1 does not speak and his lips stay closed; S2 does not speak and her lips stay closed. The movement ends as S1 stops a few steps in front of S2, the two of them face to face, seen from the side. End of segment: S1 standing still a few steps before S2, both facing each other.\n\noverall_soundscape:\nNo speech is generated in this segment; both S1's and S2's lips stay closed throughout.\nComplete silence throughout; no ambient bed is generated in this pass.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+    "videos": [
+      {
+        "size": 2068180,
+        "stage": "pass1",
+        "asset_id": "764456314aec481ca41d3f5625d0e0d8",
+        "checksum": "de69db915f4b29737c3822b1763213786a7ce3391880ec2ac7d92aaa18189648",
+        "filename": "一采_00001-audio.mp4",
+        "media_key": "sha256/de69db915f4b29737c3822b1763213786a7ce3391880ec2ac7d92aaa18189648"
+      }
+    ],
+    "latents": {
+      "audio": "drama_39517435_audio.latent",
+      "video": "drama_39517435_video.latent"
+    },
+    "revision": 4,
+    "versions": [
+      {
+        "v": 1,
+        "pid": "G11",
+        "refs": [
+          "c8f369cbf83b45ca86af07155914d37f",
+          "8e39feffab6e4fbaa8aeea93779d50e1",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T08:06:48+08:00",
+        "intro": "生成组 ID：G11；关联分镜 ID：S11（单元08，双人缓移走近）；目标时长：5 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 3＝scene-hill（4c1163b546864fdf8e4e511f17e1d955），无 Audio（风声01为后期底声）；下一组衔接方式：至他停在她面前数步为止、不跳过走近，停定后切 G12（S12）；入场衔接：接 S10 转向完成、她面向来人状态；剪辑建议：单镜缓移整段保留。",
+        "slots": {
+          "ref_image_1": "c8f369cbf83b45ca86af07155914d37f",
+          "ref_image_2": "8e39feffab6e4fbaa8aeea93779d50e1",
+          "ref_image_3": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "",
+        "revision": 1
+      },
+      {
+        "v": 2,
+        "pid": "G11",
+        "refs": [
+          "c8f369cbf83b45ca86af07155914d37f",
+          "8e39feffab6e4fbaa8aeea93779d50e1",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T08:17:06+08:00",
+        "intro": "生成组 ID：G11；关联分镜 ID：S11（单元08，双人缓移走近）；目标时长：5 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 3＝scene-hill（4c1163b546864fdf8e4e511f17e1d955），无 Audio（风声01为后期底声）；下一组衔接方式：至他停在她面前数步为止、不跳过走近，停定后切 G12（S12）；入场衔接：接 S10 转向完成、她面向来人状态；剪辑建议：单镜缓移整段保留。",
+        "slots": {
+          "ref_image_1": "c8f369cbf83b45ca86af07155914d37f",
+          "ref_image_2": "8e39feffab6e4fbaa8aeea93779d50e1",
+          "ref_image_3": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent 44-year-old man. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: walking from his stopped spot on the trail side toward a place a few steps in front of her. (S1)\n<Subject 2> is S2, the SAME persistent young woman. FACE, HAIR, OUTFIT strictly from <Picture 2>. CURRENT POSITION: standing at the lookout where she turned, facing him and watching him come. (S2)\n<Subject 3> is the empty hilltop location from <Picture 3>: the September summit, the footslope view and the open sky. No additional people.\n\nsummary:\n[reference generation] 5 seconds, landscape 16:9.\nCAST LOCKED: S1 and S2 are the only two people visible in this segment. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; walking toward her, unhurried. S2: FACE, HAIR, OUTFIT strictly from <Picture 2>; standing at the lookout, facing him.\nIn time order: S1 walks the last stretch of his approach toward S2 at an easy pace, shoulders relaxed and face open in the breeze; the camera tracks slowly along his direction and the share of open sky above the frame grows as he advances; S2 stands in place and watches him the whole way; the movement ends as S1 stops a few steps in front of S2, the two of them face to face.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; his walk in this segment covers the last few steps toward her and stops a few steps in front of her.\n<Subject 2>: identity, face, hair and outfit fully retained from <Picture 2>; she stays on her spot, body turned toward him, no walking.\n<Subject 3>: hilltop geometry and light retained from <Picture 3>; the camera tracks slowly along his walking direction from behind the pair to her side-front.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of pale-yellow woods, warm sunlight and clear open sky.\nIDENTITY: S1 and S2 are the SAME persistent people, FACE, HAIR, OUTFIT strictly from their bound Picture references; hilltop geometry and light follow <Picture 3>.\n[Shot 1] At 00:00.000, duration 5 seconds. Two-person medium side composition; the camera tracks slowly along S1's walking direction from the trail side behind the pair to her side-front, and this slow track is the only camera movement in the segment; the open sky above the frame takes a visibly larger share as he advances; exactly two people visible: S1 walking and S2 standing. S1 walks toward S2 with an unhurried, easy stride, his face open and relaxed as the breeze passes his cheek; S2 stands in place facing him, her eyes following him the whole way. S1 does not speak and his lips stay closed; S2 does not speak and her lips stay closed. The movement ends as S1 stops a few steps in front of S2, the two of them face to face, seen from the side. End of segment: S1 standing still a few steps before S2, both facing each other.\n\noverall_soundscape:\nNo speech is generated in this segment; both S1's and S2's lips stay closed throughout.\nComplete silence throughout; no ambient bed is generated in this pass.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+        "revision": 2
+      },
+      {
+        "v": 3,
+        "pid": "G11",
+        "refs": [
+          "c8f369cbf83b45ca86af07155914d37f",
+          "8e39feffab6e4fbaa8aeea93779d50e1",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T09:34:05+08:00",
+        "intro": "生成组 ID：G11；关联分镜 ID：S11（单元08，双人缓移走近）；目标时长：5 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 3＝scene-hill（4c1163b546864fdf8e4e511f17e1d955），无 Audio（风声01为后期底声）；下一组衔接方式：至他停在她面前数步为止、不跳过走近，停定后切 G12（S12）；入场衔接：接 S10 转向完成、她面向来人状态；剪辑建议：单镜缓移整段保留。",
+        "slots": {
+          "ref_image_1": "c8f369cbf83b45ca86af07155914d37f",
+          "ref_image_2": "8e39feffab6e4fbaa8aeea93779d50e1",
+          "ref_image_3": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent 44-year-old man. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: walking from his stopped spot on the trail side toward a place a few steps in front of her. (S1)\n<Subject 2> is S2, the SAME persistent young woman. FACE, HAIR, OUTFIT strictly from <Picture 2>. CURRENT POSITION: standing at the lookout where she turned, facing him and watching him come. (S2)\n<Subject 3> is the empty hilltop location from <Picture 3>: the September summit, the footslope view and the open sky. No additional people.\n\nsummary:\n[reference generation] 5 seconds, landscape 16:9.\nCAST LOCKED: S1 and S2 are the only two people visible in this segment. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; walking toward her, unhurried. S2: FACE, HAIR, OUTFIT strictly from <Picture 2>; standing at the lookout, facing him.\nIn time order: S1 walks the last stretch of his approach toward S2 at an easy pace, shoulders relaxed and face open in the breeze; the camera tracks slowly along his direction and the share of open sky above the frame grows as he advances; S2 stands in place and watches him the whole way; the movement ends as S1 stops a few steps in front of S2, the two of them face to face.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; his walk in this segment covers the last few steps toward her and stops a few steps in front of her.\n<Subject 2>: identity, face, hair and outfit fully retained from <Picture 2>; she stays on her spot, body turned toward him, no walking.\n<Subject 3>: hilltop geometry and light retained from <Picture 3>; the camera tracks slowly along his walking direction from behind the pair to her side-front.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of pale-yellow woods, warm sunlight and clear open sky.\nIDENTITY: S1 and S2 are the SAME persistent people, FACE, HAIR, OUTFIT strictly from their bound Picture references; hilltop geometry and light follow <Picture 3>.\n[Shot 1] At 00:00.000, duration 5 seconds. Two-person medium side composition; the camera tracks slowly along S1's walking direction from the trail side behind the pair to her side-front, and this slow track is the only camera movement in the segment; the open sky above the frame takes a visibly larger share as he advances; exactly two people visible: S1 (FACE, HAIR, OUTFIT strictly from <Picture 1>) walking and S2 (FACE, HAIR, OUTFIT strictly from <Picture 2>) standing. S1 walks toward S2 with an unhurried, easy stride, his face open and relaxed as the breeze passes his cheek; S2 stands in place facing him, her eyes following him the whole way. S1 does not speak and his lips stay closed; S2 does not speak and her lips stay closed. The movement ends as S1 stops a few steps in front of S2, the two of them face to face, seen from the side. End of segment: S1 standing still a few steps before S2, both facing each other.\n\noverall_soundscape:\nNo speech is generated in this segment; both S1's and S2's lips stay closed throughout.\nComplete silence throughout; no ambient bed is generated in this pass.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+        "revision": 3
+      }
+    ],
+    "version_no": 3,
+    "rerun_reason": "",
+    "review_count": 2,
+    "video_status": "completed",
+    "review_issues": [],
+    "review_job_id": "8ba4a0a381184fe5a3fc811bd70b18e9",
+    "review_reason": "审核通过",
+    "review_status": "passed",
+    "review_partial": false,
+    "video_asset_id": "764456314aec481ca41d3f5625d0e0d8",
+    "rerun_suggested": false,
+    "review_bypassed": "",
+    "review_updated_at": "2026-11-19T09:36:34+08:00",
+    "rerun_suggested_at": "",
+    "review_failed_calls": [],
+    "review_approved_hash": "c2b5751b28838f2f050586d0390aa9154f5a47aeec90f067931530b23d44b97d",
+    "review_covered_calls": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "review_snapshot_hash": "c2b5751b28838f2f050586d0390aa9154f5a47aeec90f067931530b23d44b97d",
+    "review_generation_error": ""
+  }
+]

@@ -1,0 +1,124 @@
+{
+  "project": "d6ba26dbed4f436c84fe323f9900b07e",
+  "episode": "f5f0c659523041d5b3a1816a6ad0cabf",
+  "storyboard_before": {
+    "id": "ace59f3067384378a2ec7c1e47c602a1",
+    "version": 14,
+    "revision": 6
+  },
+  "published": [
+    {
+      "order": 1,
+      "segment_id": "60a8ce527d1f4621bde80ea848bc055f",
+      "old_prompt": "d9b77ad97c38452d9440372c2a39c054",
+      "new_prompt": "45256836cc744fd4bf9f57865035303d",
+      "duration": 4
+    },
+    {
+      "order": 2,
+      "segment_id": "99fcee80792a405999b8fd116672a787",
+      "old_prompt": "f24ce4847c4d475f850bd95bc58766d2",
+      "new_prompt": "b19b1295c44143e88fbcb8a7de00cf7c",
+      "duration": 4
+    },
+    {
+      "order": 3,
+      "segment_id": "01a625d4a41941ae964a25e053b7ac8d",
+      "old_prompt": "a5b4534546cf496ab16cdf4998d602d3",
+      "new_prompt": "7c3474269f524ef791a9bb97b162e470",
+      "duration": 4
+    },
+    {
+      "order": 4,
+      "segment_id": "6de563f2552645cb9243f9c0c3fd7684",
+      "old_prompt": "c69d30d14efc4df59f18cc15015b8299",
+      "new_prompt": "4927743ce40e422096917d93504da06d",
+      "duration": 5
+    },
+    {
+      "order": 5,
+      "segment_id": "e74bdc7f962544088581f6876a2759f3",
+      "old_prompt": "7f84046dc57c4a0991491cfc1e672f66",
+      "new_prompt": "feb39742bbe24c7499bfc5ec4f915db5",
+      "duration": 4
+    },
+    {
+      "order": 6,
+      "segment_id": "9c058c7039b143f59faa770fa1f6f64f",
+      "old_prompt": "b7820588d9c94ceb90c4e7d609488c43",
+      "new_prompt": "36a557a8064e4f8eb008dc07175850c0",
+      "duration": 10
+    },
+    {
+      "order": 7,
+      "segment_id": "2aec134d4927490aa4e3aad0fefda819",
+      "old_prompt": "36cb0e5785c945e686786339081345c9",
+      "new_prompt": "96f1844c60874a29a733b2d1ca4565fa",
+      "duration": 4
+    },
+    {
+      "order": 8,
+      "segment_id": "ff213cc91e3941a7ac6eedd70e9122cf",
+      "old_prompt": "b6f78f55d4544d2db5294003ab8580b5",
+      "new_prompt": "25dfe7939c2643f7a36f6cfe00c653f4",
+      "duration": 8
+    },
+    {
+      "order": 9,
+      "segment_id": "47410233ad4346208796607acf2a9504",
+      "old_prompt": "7c0b1c8b0ccf454eb0b0f37cd0f729b1",
+      "new_prompt": "aa0ebeb2ea634c76851ccffea8153234",
+      "duration": 4
+    },
+    {
+      "order": 10,
+      "segment_id": "58edbd4cdddf4ba7b6e52c90754c32d1",
+      "old_prompt": "4b5e1d64522e43b3a15604df5cb3a8e3",
+      "new_prompt": "0889fbfb488744d897b178103544e6e9",
+      "duration": 8
+    },
+    {
+      "order": 11,
+      "segment_id": "ca4c8b8971524e7eb3acc6db341a038a",
+      "old_prompt": "d6f9c2c441c0467e8c1735449638bf44",
+      "new_prompt": "469a675a9ef348499b0367fe053cca2a",
+      "duration": 8
+    },
+    {
+      "order": 12,
+      "segment_id": "fb8a1ae6815848cc9db7cff10c699cef",
+      "old_prompt": "81e7600d32434b57ad9350694d6bd85b",
+      "new_prompt": "dc76655711a0479dbbd8e02aeff788e9",
+      "duration": 10
+    },
+    {
+      "order": 13,
+      "segment_id": "0481a837d959488d8d2bcf7220c4a612",
+      "old_prompt": "f754d035823e418d9b6603b5b5860972",
+      "new_prompt": "f06acd04b3b846c8bc506d99694ecfd6",
+      "duration": 4
+    },
+    {
+      "order": 14,
+      "segment_id": "c28c4a6e22ba41a287200199a9255129",
+      "old_prompt": "3371f19d2f424583ac019e6151d0340c",
+      "new_prompt": "72862c251c174d3db6da22120bc7762b",
+      "duration": 4
+    },
+    {
+      "order": 15,
+      "segment_id": "603f24e28f5c401aa9b7da97744b45cd",
+      "old_prompt": "c0d81bf21819455abd744c7c62bdb71d",
+      "new_prompt": "2ca5ddbabb934f0db88aa7f365a24967",
+      "duration": 5
+    }
+  ],
+  "status": "verified",
+  "storyboard_after": {
+    "id": "ace59f3067384378a2ec7c1e47c602a1",
+    "version": 15,
+    "revision": 7
+  },
+  "active_duration_seconds": 86,
+  "timeline_available_count": 2
+}

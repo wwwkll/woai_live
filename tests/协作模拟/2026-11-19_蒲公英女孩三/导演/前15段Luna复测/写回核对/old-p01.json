@@ -1,0 +1,111 @@
+[
+  {
+    "id": "d9b77ad97c38452d9440372c2a39c054",
+    "kind": "drama_prompt",
+    "parent": "60a8ce527d1f4621bde80ea848bc055f",
+    "status": "draft",
+    "version": 17,
+    "created": 1795045273.6026793,
+    "updated": 1795068596.917784,
+    "pid": "G01",
+    "refs": [
+      "4c1163b546864fdf8e4e511f17e1d955"
+    ],
+    "intro": "生成组 ID：G01；关联分镜 ID：S01（单元01，山顶大远景空镜）；目标时长：4 秒；输入参考素材：Picture 1＝scene-hill（4c1163b546864fdf8e4e511f17e1d955），无 Audio（风声01为后期底声，声音方案片段 0c622ddb6868490ba7ba040959e5cfbe）；下一组衔接方式：风景与环境光可读后硬切 G02，G02 接同一时间与风向；剪辑建议：开场空镜整段保留、无段内切点。S01 取景方向按分镜稿原文落字，方向冲突已在分镜稿制作交接标“待决定”，确认前不定稿生成。",
+    "slots": {
+      "ref_image_1": "4c1163b546864fdf8e4e511f17e1d955"
+    },
+    "prompt": "subject_definitions:\n<Subject 1> is the empty September hilltop location from <Picture 1>: the broad summit overlook in clear afternoon light, facing the lowland, the lowland spreading far below. On one side of the view the pale-yellow autumn woods of the trail side; on the other side in the distance the small lake, the lakeside cabin and the fishing pier. No people anywhere in the frame.\n\nsummary:\n[reference generation] 4 seconds, landscape 16:9.\nCAST LOCKED: no person appears in this segment; the frame is one wide empty landscape.\nIn time order: the summit view rests still in the shallow autumn light, facing the lowland; the pale-yellow trail-side woods hold one side of the frame while the distant lake and the lakeside cabin read as one merged shape on the other side; the view stays quiet from the first frame to the last.\n\nretention_analysis:\n<Subject 1>: hilltop geometry, afternoon light quality and clear-weather phase follow <Picture 1>; the adopted wide framing faces the lowland, with the trail-side woods and the distant lake on opposite sides of the frame.\n\ndetailed_description:\nRealistic live-action cinematic image, subtle film grain, September hilltop afternoon palette of pale-yellow woods, hazy blue-grey distances and clear sky.\nIDENTITY: the location follows <Picture 1> strictly; geometry and weather phase come from the bound reference.\n[Shot 1] At 00:00.000, duration 4 seconds. Wide establishing landscape of the hilltop, camera fixed at the summit at eye level, facing the lowland; the lowland spreads below, its hazy distances carrying the far villages; along one side of the frame the pale-yellow autumn woods of the trail side; on the other side, far off, the small lake, the lakeside cabin and the fishing pier, the lake and the cabin merging into one distant shape; sky and distance fill the depth. No person enters or leaves; the landscape stays still except the faint haze over the distance. End of segment: the same wide view, light and haze unchanged.\n\noverall_soundscape:\nNo speech, no event sound and no vocalization of any kind is generated in this segment.\nComplete silence throughout; no ambient bed is generated in this pass.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+    "videos": [
+      {
+        "size": 1658428,
+        "stage": "pass1",
+        "asset_id": "e686cc42c85342fca72e96a80d4969d1",
+        "checksum": "5491926efc28c3c022212a2e57d915389edb030bcfe610d8df1f3f824a0c0a28",
+        "filename": "一采_00001-audio.mp4",
+        "media_key": "sha256/5491926efc28c3c022212a2e57d915389edb030bcfe610d8df1f3f824a0c0a28"
+      }
+    ],
+    "latents": {
+      "audio": "drama_328971ec_audio.latent",
+      "video": "drama_328971ec_video.latent"
+    },
+    "revision": 4,
+    "selected": true,
+    "versions": [
+      {
+        "v": 1,
+        "pid": "G01",
+        "refs": [
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T07:43:17+08:00",
+        "intro": "生成组 ID：G01；关联分镜 ID：S01（单元01，山顶大远景空镜）；目标时长：4 秒；输入参考素材：Picture 1＝scene-hill（4c1163b546864fdf8e4e511f17e1d955），无 Audio（风声01为后期底声，声音方案片段 0c622ddb6868490ba7ba040959e5cfbe）；下一组衔接方式：风景与环境光可读后硬切 G02，G02 接同一时间与风向；剪辑建议：开场空镜整段保留、无段内切点。S01 取景方向按分镜稿原文落字，方向冲突已在分镜稿制作交接标“待决定”，确认前不定稿生成。",
+        "slots": {
+          "ref_image_1": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "",
+        "revision": 1
+      },
+      {
+        "v": 2,
+        "pid": "G01",
+        "refs": [
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T07:51:21+08:00",
+        "intro": "生成组 ID：G01；关联分镜 ID：S01（单元01，山顶大远景空镜）；目标时长：4 秒；输入参考素材：Picture 1＝scene-hill（4c1163b546864fdf8e4e511f17e1d955），无 Audio（风声01为后期底声，声音方案片段 0c622ddb6868490ba7ba040959e5cfbe）；下一组衔接方式：风景与环境光可读后硬切 G02，G02 接同一时间与风向；剪辑建议：开场空镜整段保留、无段内切点。S01 取景方向按分镜稿原文落字，方向冲突已在分镜稿制作交接标“待决定”，确认前不定稿生成。",
+        "slots": {
+          "ref_image_1": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "subject_definitions:\n<Subject 1> is the empty September hilltop location from <Picture 1>: the broad summit overlook in clear afternoon light, the lowland spreading far below. Following the adopted storyboard framing, one side of the frame shows the pale-yellow autumn woods on the trail direction, and the other side shows in the distance the small lake, the lakeside cabin and the fishing pier. No people anywhere in the frame.\n\nsummary:\n[reference generation] 4 seconds, landscape 16:9.\nCAST LOCKED: no person appears in this segment; the frame is one wide empty landscape.\nIn time order: the pale-yellow woods stand still in the shallow autumn light; the small lake and the lakeside cabin read as one merged distant shape; the whole view rests undisturbed from the first frame to the last.\n\nretention_analysis:\n<Subject 1>: hilltop geometry, afternoon light direction and clear-weather phase fully retained from <Picture 1>; the framing is a fixed wide landscape with no people.\n\ndetailed_description:\nRealistic live-action cinematic image, subtle film grain, September hilltop afternoon palette of pale-yellow woods, warm low sunlight, hazy blue-grey distances and clear sky.\nIDENTITY: the location follows <Picture 1> strictly; geometry, light direction and weather phase come from the bound reference.\n[Shot 1] At 00:00.000, duration 4 seconds. Wide establishing landscape of the hilltop, camera fixed at the summit at eye level; the pale-yellow woods occupy one side of the frame and the distant lake, lakeside cabin and fishing pier the other, the lowland and sky filling the depth. No person enters or leaves; the landscape stays still except the faint haze over the distance. End of segment: the same wide view, light and haze unchanged.\n\noverall_soundscape:\nNo speech, no event sound and no vocalization of any kind is generated in this segment.\nComplete silence throughout; no ambient bed is generated in this pass.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+        "revision": 2
+      },
+      {
+        "v": 3,
+        "pid": "G01",
+        "refs": [
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T09:33:14+08:00",
+        "intro": "生成组 ID：G01；关联分镜 ID：S01（单元01，山顶大远景空镜）；目标时长：4 秒；输入参考素材：Picture 1＝scene-hill（4c1163b546864fdf8e4e511f17e1d955），无 Audio（风声01为后期底声，声音方案片段 0c622ddb6868490ba7ba040959e5cfbe）；下一组衔接方式：风景与环境光可读后硬切 G02，G02 接同一时间与风向；剪辑建议：开场空镜整段保留、无段内切点。S01 取景方向按分镜稿原文落字，方向冲突已在分镜稿制作交接标“待决定”，确认前不定稿生成。",
+        "slots": {
+          "ref_image_1": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "subject_definitions:\n<Subject 1> is the empty September hilltop location from <Picture 1>: the broad summit overlook in clear afternoon light, the lowland spreading far below. The confirmed contents of this wide view are the summit, the lowland below, the pale-yellow autumn woods toward the trail side, and in the distance the small lake, the lakeside cabin and the fishing pier. No people anywhere in the frame.\n\nsummary:\n[reference generation] 4 seconds, landscape 16:9.\nCAST LOCKED: no person appears in this segment; the frame is one wide empty landscape.\nIn time order: the summit view rests still in the shallow autumn light; the distant lake and the lakeside cabin read as one merged shape; the view stays quiet from the first frame to the last.\n\nretention_analysis:\n<Subject 1>: hilltop geometry, afternoon light quality and clear-weather phase follow <Picture 1>; the exact light and framing direction is pending director confirmation and is not fixed in this pass.\n\ndetailed_description:\nRealistic live-action cinematic image, subtle film grain, September hilltop afternoon palette of pale-yellow woods, hazy blue-grey distances and clear sky.\nIDENTITY: the location follows <Picture 1> strictly; geometry and weather phase come from the bound reference.\n[Shot 1] At 00:00.000, duration 4 seconds. Wide establishing landscape of the hilltop, camera fixed at the summit at eye level; the view takes in the lowland below and the trail-side area where the pale-yellow woods, the distant small lake, the lakeside cabin and the fishing pier sit; sky and distance fill the depth. No person enters or leaves; the landscape stays still except the faint haze over the distance. The exact facing of this wide shot is pending director confirmation; the geometry itself follows the master reference. End of segment: the same wide view, light and haze unchanged.\n\noverall_soundscape:\nNo speech, no event sound and no vocalization of any kind is generated in this segment.\nComplete silence throughout; no ambient bed is generated in this pass.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+        "revision": 3
+      }
+    ],
+    "version_no": 3,
+    "rerun_reason": "",
+    "review_count": 2,
+    "stage_review": {
+      "stage": "写提示词",
+      "reason": "审核额度已用尽，本阶段已放行，可进入下一步；剩余问题只作记录，不再要求继续修改，问题库中保持未关闭、不会被自动关闭。正文仍可整篇上传，但重新上传不会再触发审核，再次提交审核只会返回本结论",
+      "status": "passed",
+      "review_id": "87a2dea2cb854655b38acfc2083b45bb",
+      "updated_at": "2026-11-19T08:18:46+08:00"
+    },
+    "video_status": "completed",
+    "review_issues": [],
+    "review_job_id": "82625936070b4df192f04526318a61cd",
+    "review_reason": "审核通过",
+    "review_status": "passed",
+    "review_partial": false,
+    "video_asset_id": "e686cc42c85342fca72e96a80d4969d1",
+    "rerun_suggested": false,
+    "review_bypassed": "",
+    "review_updated_at": "2026-11-19T09:38:12+08:00",
+    "rerun_suggested_at": "",
+    "review_failed_calls": [],
+    "review_approved_hash": "c54ffffcc80ee59f5d5e239a014a616dfe987b4f25be257bad65f11e152adc78",
+    "review_covered_calls": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "review_snapshot_hash": "c54ffffcc80ee59f5d5e239a014a616dfe987b4f25be257bad65f11e152adc78",
+    "review_generation_error": ""
+  }
+]

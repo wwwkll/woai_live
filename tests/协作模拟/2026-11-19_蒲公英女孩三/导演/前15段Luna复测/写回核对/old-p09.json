@@ -1,0 +1,163 @@
+[
+  {
+    "id": "7c0b1c8b0ccf454eb0b0f37cd0f729b1",
+    "kind": "drama_prompt",
+    "parent": "47410233ad4346208796607acf2a9504",
+    "status": "draft",
+    "version": 17,
+    "created": 1795046751.667818,
+    "updated": 1795073852.7362819,
+    "pid": "G09",
+    "refs": [
+      "c8f369cbf83b45ca86af07155914d37f",
+      "2ee03848caa14420a40a47adb785b341",
+      "4c1163b546864fdf8e4e511f17e1d955"
+    ],
+    "intro": "生成组 ID：G09；关联分镜 ID：S09（单元06，马克面部烟斗吐烟）；目标时长：3 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝prop-pipe（2ee03848caa14420a40a47adb785b341）、Picture 3＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio：无生成声——S08 火柴与吹气音尾由成片剪辑跨镜延接、本镜内自然收束（状态待验证）；下一组衔接方式：接 S03 首次凝视不重复发现，直切 G10（S10）；入场衔接：承 S08 同机位重构图（跨段硬接点稳定性待验证），点烟已完成不重演；剪辑建议：单镜整段保留；同机位承 G08。",
+    "slots": {
+      "ref_image_1": "c8f369cbf83b45ca86af07155914d37f",
+      "ref_image_2": "2ee03848caa14420a40a47adb785b341",
+      "ref_image_3": "4c1163b546864fdf8e4e511f17e1d955"
+    },
+    "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent 44-year-old man. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: standing on the trail side facing the lowland, feet planted, the lit pipe in his left hand. (S1)\n<Subject 2> is the tobacco pipe, its shape, bowl and stem strictly from <Picture 2>, held in S1's left hand. (S2)\n<Subject 3> is the empty hilltop location from <Picture 3>: the open sky over the lowland he faces. No additional people.\n\nsummary:\n[reference generation] 3 seconds, landscape 16:9.\nCAST LOCKED: S1 is the only person visible in this segment; the girl remains off-frame. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; standing on the trail side facing the lowland, pipe in his left hand.\nIn time order: he exhales one slow cloud of smoke; his gaze stays toward her off-frame direction; his feet stay planted.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; stance retained, standing still on the trail side, the lighting action already complete and not repeated.\n<Subject 2>: pipe retained from <Picture 2>, lit and resting in S1's left hand.\n<Subject 3>: sky and light retained from <Picture 3>; medium-close framing on his face and the pipe in his left hand.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of warm sunlight and clear open sky.\nIDENTITY: S1 is the SAME persistent man, FACE, HAIR, OUTFIT strictly from <Picture 1>; the pipe strictly from <Picture 2>.\n[Shot 1] At 00:00.000, duration 3 seconds. Medium-close of S1 (FACE, HAIR, OUTFIT strictly from <Picture 1>) from the trail-side observation zone behind his shoulder, out of his sightline, framing his face and the pipe in his left hand; camera locked off, static frame, no pan, tilt, zoom, dolly or handheld drift; exactly one person visible: S1, with the girl off-frame. He exhales one slow cloud of smoke that drifts on the wind toward the lowland; his gaze stays toward the off-frame direction where she stands, unhurried; his feet stay planted. <Subject 1> does not speak; his lips purse only for the exhale and remain completely closed otherwise. The steady trail-side wind keeps his hair and collar edge lightly moving toward the lowland; beyond that, no environmental movement is staged in this pass except the drifting smoke. End of segment: smoke drifting toward the lowland, gaze unchanged.\n\noverall_soundscape:\nNo speech and no event sound is generated in this pass.\nComplete silence throughout; no ambient bed is generated in this pass.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+    "videos": [
+      {
+        "size": 660996,
+        "stage": "pass1",
+        "asset_id": "5df47cd770c84828bf7500aa43360ebb",
+        "checksum": "248b8143f7bb3c3b2f2b1ed735b928c130812d16c7574b9b9b428039194364d2",
+        "filename": "一采_00001-audio.mp4",
+        "media_key": "sha256/248b8143f7bb3c3b2f2b1ed735b928c130812d16c7574b9b9b428039194364d2"
+      }
+    ],
+    "latents": {
+      "audio": "drama_42cba18a_audio.latent",
+      "video": "drama_42cba18a_video.latent"
+    },
+    "revision": 6,
+    "selected": true,
+    "versions": [
+      {
+        "v": 1,
+        "pid": "G09",
+        "refs": [
+          "c8f369cbf83b45ca86af07155914d37f",
+          "2ee03848caa14420a40a47adb785b341",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T08:06:48+08:00",
+        "intro": "生成组 ID：G09；关联分镜 ID：S09（单元06，马克面部烟斗吐烟）；目标时长：3 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝prop-pipe（2ee03848caa14420a40a47adb785b341）、Picture 3＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio：无生成声——S08 火柴与吹气音尾由成片剪辑跨镜延接、本镜内自然收束（状态待验证）；下一组衔接方式：接 S03 首次凝视不重复发现，直切 G10（S10）；入场衔接：承 S08 同机位重构图（跨段硬接点稳定性待验证），点烟已完成不重演；剪辑建议：单镜整段保留；同机位承 G08。",
+        "slots": {
+          "ref_image_1": "c8f369cbf83b45ca86af07155914d37f",
+          "ref_image_2": "2ee03848caa14420a40a47adb785b341",
+          "ref_image_3": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "",
+        "revision": 1
+      },
+      {
+        "v": 2,
+        "pid": "G09",
+        "refs": [
+          "c8f369cbf83b45ca86af07155914d37f",
+          "2ee03848caa14420a40a47adb785b341",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T08:17:06+08:00",
+        "intro": "生成组 ID：G09；关联分镜 ID：S09（单元06，马克面部烟斗吐烟）；目标时长：3 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝prop-pipe（2ee03848caa14420a40a47adb785b341）、Picture 3＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio：无生成声——S08 火柴与吹气音尾由成片剪辑跨镜延接、本镜内自然收束（状态待验证）；下一组衔接方式：接 S03 首次凝视不重复发现，直切 G10（S10）；入场衔接：承 S08 同机位重构图（跨段硬接点稳定性待验证），点烟已完成不重演；剪辑建议：单镜整段保留；同机位承 G08。",
+        "slots": {
+          "ref_image_1": "c8f369cbf83b45ca86af07155914d37f",
+          "ref_image_2": "2ee03848caa14420a40a47adb785b341",
+          "ref_image_3": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent 44-year-old man. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: standing on the trail side facing the lowland, feet planted, the lit pipe in his left hand. (S1)\n<Subject 2> is the tobacco pipe, its shape, bowl and stem strictly from <Picture 2>, held in S1's left hand. (S2)\n<Subject 3> is the empty hilltop location from <Picture 3>: the open sky over the lowland behind him. No additional people.\n\nsummary:\n[reference generation] 3 seconds, landscape 16:9.\nCAST LOCKED: S1 is the only person visible in this segment; the girl remains off-frame. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; standing on the trail side facing the lowland, pipe in his left hand.\nIn time order: he exhales one slow cloud of smoke; his gaze stays toward her off-frame direction; his feet stay planted.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; stance retained, standing still on the trail side, the lighting action already complete and not repeated.\n<Subject 2>: pipe retained from <Picture 2>, lit and resting in S1's left hand.\n<Subject 3>: sky and light retained from <Picture 3>; medium-close framing on his face and the pipe in his left hand.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of warm sunlight and clear open sky.\nIDENTITY: S1 is the SAME persistent man, FACE, HAIR, OUTFIT strictly from <Picture 1>; the pipe strictly from <Picture 2>.\n[Shot 1] At 00:00.000, duration 3 seconds. Medium-close of S1 framing his face and the pipe in his left hand; camera locked off, static frame, no pan, tilt, zoom, dolly or handheld drift; exactly one person visible: S1, with the girl off-frame. He exhales one slow cloud of smoke that drifts on the wind toward the lowland; his gaze stays toward the off-frame direction where she stands, unhurried; his feet stay planted. His lips purse only for the exhale and close afterward. No environmental movement is staged in this pass except the drifting smoke. End of segment: smoke drifting toward the lowland, gaze unchanged.\n\noverall_soundscape:\nNo speech and no event sound is generated in this pass.\nComplete silence throughout; no ambient bed is generated in this pass.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+        "revision": 2
+      },
+      {
+        "v": 3,
+        "pid": "G09",
+        "refs": [
+          "c8f369cbf83b45ca86af07155914d37f",
+          "2ee03848caa14420a40a47adb785b341",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T09:28:42+08:00",
+        "intro": "生成组 ID：G09；关联分镜 ID：S09（单元06，马克面部烟斗吐烟）；目标时长：3 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝prop-pipe（2ee03848caa14420a40a47adb785b341）、Picture 3＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio：无生成声——S08 火柴与吹气音尾由成片剪辑跨镜延接、本镜内自然收束（状态待验证）；下一组衔接方式：接 S03 首次凝视不重复发现，直切 G10（S10）；入场衔接：承 S08 同机位重构图（跨段硬接点稳定性待验证），点烟已完成不重演；剪辑建议：单镜整段保留；同机位承 G08。",
+        "slots": {
+          "ref_image_1": "c8f369cbf83b45ca86af07155914d37f",
+          "ref_image_2": "2ee03848caa14420a40a47adb785b341",
+          "ref_image_3": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent 44-year-old man. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: standing on the trail side facing the lowland, feet planted, the lit pipe in his left hand. (S1)\n<Subject 2> is the tobacco pipe, its shape, bowl and stem strictly from <Picture 2>, held in S1's left hand. (S2)\n<Subject 3> is the empty hilltop location from <Picture 3>: the open sky over the lowland behind him. No additional people.\n\nsummary:\n[reference generation] 3 seconds, landscape 16:9.\nCAST LOCKED: S1 is the only person visible in this segment; the girl remains off-frame. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; standing on the trail side facing the lowland, pipe in his left hand.\nIn time order: he exhales one slow cloud of smoke; his gaze stays toward her off-frame direction; his feet stay planted.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; stance retained, standing still on the trail side, the lighting action already complete and not repeated.\n<Subject 2>: pipe retained from <Picture 2>, lit and resting in S1's left hand.\n<Subject 3>: sky and light retained from <Picture 3>; medium-close framing on his face and the pipe in his left hand.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of warm sunlight and clear open sky.\nIDENTITY: S1 is the SAME persistent man, FACE, HAIR, OUTFIT strictly from <Picture 1>; the pipe strictly from <Picture 2>.\n[Shot 1] At 00:00.000, duration 3 seconds. Medium-close of S1 (FACE, HAIR, OUTFIT strictly from <Picture 1>) framing his face and the pipe in his left hand; camera locked off, static frame, no pan, tilt, zoom, dolly or handheld drift; exactly one person visible: S1, with the girl off-frame. He exhales one slow cloud of smoke that drifts on the wind toward the lowland; his gaze stays toward the off-frame direction where she stands, unhurried; his feet stay planted. His lips purse only for the exhale and close afterward. No environmental movement is staged in this pass except the drifting smoke. End of segment: smoke drifting toward the lowland, gaze unchanged.\n\noverall_soundscape:\nNo speech and no event sound is generated in this pass.\nComplete silence throughout; no ambient bed is generated in this pass.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+        "revision": 3
+      },
+      {
+        "v": 4,
+        "pid": "G09",
+        "refs": [
+          "c8f369cbf83b45ca86af07155914d37f",
+          "2ee03848caa14420a40a47adb785b341",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T09:29:29+08:00",
+        "intro": "生成组 ID：G09；关联分镜 ID：S09（单元06，马克面部烟斗吐烟）；目标时长：3 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝prop-pipe（2ee03848caa14420a40a47adb785b341）、Picture 3＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio：无生成声——S08 火柴与吹气音尾由成片剪辑跨镜延接、本镜内自然收束（状态待验证）；下一组衔接方式：接 S03 首次凝视不重复发现，直切 G10（S10）；入场衔接：承 S08 同机位重构图（跨段硬接点稳定性待验证），点烟已完成不重演；剪辑建议：单镜整段保留；同机位承 G08。",
+        "slots": {
+          "ref_image_1": "c8f369cbf83b45ca86af07155914d37f",
+          "ref_image_2": "2ee03848caa14420a40a47adb785b341",
+          "ref_image_3": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent 44-year-old man. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: standing on the trail side facing the lowland, feet planted, the lit pipe in his left hand. (S1)\n<Subject 2> is the tobacco pipe, its shape, bowl and stem strictly from <Picture 2>, held in S1's left hand. (S2)\n<Subject 3> is the empty hilltop location from <Picture 3>: the open sky over the lowland he faces. No additional people.\n\nsummary:\n[reference generation] 3 seconds, landscape 16:9.\nCAST LOCKED: S1 is the only person visible in this segment; the girl remains off-frame. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; standing on the trail side facing the lowland, pipe in his left hand.\nIn time order: he exhales one slow cloud of smoke; his gaze stays toward her off-frame direction; his feet stay planted.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; stance retained, standing still on the trail side, the lighting action already complete and not repeated.\n<Subject 2>: pipe retained from <Picture 2>, lit and resting in S1's left hand.\n<Subject 3>: sky and light retained from <Picture 3>; medium-close framing on his face and the pipe in his left hand.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of warm sunlight and clear open sky.\nIDENTITY: S1 is the SAME persistent man, FACE, HAIR, OUTFIT strictly from <Picture 1>; the pipe strictly from <Picture 2>.\n[Shot 1] At 00:00.000, duration 3 seconds. Same camera position as S08, recomposed to a medium-close of S1 (FACE, HAIR, OUTFIT strictly from <Picture 1>) framing his face and the pipe in his left hand; camera locked off, static frame, no pan, tilt, zoom, dolly or handheld drift; exactly one person visible: S1, with the girl off-frame. He exhales one slow cloud of smoke that drifts on the wind toward the lowland; his gaze stays toward the off-frame direction where she stands, unhurried; his feet stay planted. His lips purse only for the exhale and close afterward. The steady trail-side wind keeps his hair and collar edge lightly moving toward the lowland; beyond that, no environmental movement is staged in this pass except the drifting smoke. End of segment: smoke drifting toward the lowland, gaze unchanged.\n\noverall_soundscape:\nNo speech and no event sound is generated in this pass.\nComplete silence throughout; no ambient bed is generated in this pass.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+        "revision": 4
+      },
+      {
+        "v": 5,
+        "pid": "G09",
+        "refs": [
+          "c8f369cbf83b45ca86af07155914d37f",
+          "2ee03848caa14420a40a47adb785b341",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T10:00:33+08:00",
+        "intro": "生成组 ID：G09；关联分镜 ID：S09（单元06，马克面部烟斗吐烟）；目标时长：3 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝prop-pipe（2ee03848caa14420a40a47adb785b341）、Picture 3＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio：无生成声——S08 火柴与吹气音尾由成片剪辑跨镜延接、本镜内自然收束（状态待验证）；下一组衔接方式：接 S03 首次凝视不重复发现，直切 G10（S10）；入场衔接：承 S08 同机位重构图（跨段硬接点稳定性待验证），点烟已完成不重演；剪辑建议：单镜整段保留；同机位承 G08。",
+        "slots": {
+          "ref_image_1": "c8f369cbf83b45ca86af07155914d37f",
+          "ref_image_2": "2ee03848caa14420a40a47adb785b341",
+          "ref_image_3": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent 44-year-old man. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: standing on the trail side facing the lowland, feet planted, the lit pipe in his left hand. (S1)\n<Subject 2> is the tobacco pipe, its shape, bowl and stem strictly from <Picture 2>, held in S1's left hand. (S2)\n<Subject 3> is the empty hilltop location from <Picture 3>: the open sky over the lowland he faces. No additional people.\n\nsummary:\n[reference generation] 3 seconds, landscape 16:9.\nCAST LOCKED: S1 is the only person visible in this segment; the girl remains off-frame. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; standing on the trail side facing the lowland, pipe in his left hand.\nIn time order: he exhales one slow cloud of smoke; his gaze stays toward her off-frame direction; his feet stay planted.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; stance retained, standing still on the trail side, the lighting action already complete and not repeated.\n<Subject 2>: pipe retained from <Picture 2>, lit and resting in S1's left hand.\n<Subject 3>: sky and light retained from <Picture 3>; medium-close framing on his face and the pipe in his left hand.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of warm sunlight and clear open sky.\nIDENTITY: S1 is the SAME persistent man, FACE, HAIR, OUTFIT strictly from <Picture 1>; the pipe strictly from <Picture 2>.\n[Shot 1] At 00:00.000, duration 3 seconds. Same camera position as S08, recomposed to a medium-close of S1 (FACE, HAIR, OUTFIT strictly from <Picture 1>) framing his face and the pipe in his left hand; camera locked off, static frame, no pan, tilt, zoom, dolly or handheld drift; exactly one person visible: S1, with the girl off-frame. He exhales one slow cloud of smoke that drifts on the wind toward the lowland; his gaze stays toward the off-frame direction where she stands, unhurried; his feet stay planted. His lips purse only for the exhale and close afterward. The steady trail-side wind keeps his hair and collar edge lightly moving toward the lowland; beyond that, no environmental movement is staged in this pass except the drifting smoke. End of segment: smoke drifting toward the lowland, gaze unchanged.\n\noverall_soundscape:\nNo speech and no event sound is generated in this pass.\nComplete silence throughout; no ambient bed is generated in this pass.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+        "revision": 5
+      }
+    ],
+    "version_no": 5,
+    "rerun_reason": "",
+    "review_count": 2,
+    "stage_review": {
+      "stage": "写提示词",
+      "reason": "审核额度已用尽，仍有从未成功审核的分段，请转人工处理",
+      "status": "failed",
+      "review_id": "f1a2ebdacb6a4dc08850b68aa6356b4c",
+      "updated_at": "2026-11-19T09:57:07+08:00"
+    },
+    "video_status": "completed",
+    "review_issues": [],
+    "review_job_id": "900507a22eb6470b971e6b74f13f69bf",
+    "review_reason": "审核通过",
+    "review_status": "passed",
+    "review_partial": false,
+    "video_asset_id": "5df47cd770c84828bf7500aa43360ebb",
+    "rerun_suggested": false,
+    "review_bypassed": "",
+    "review_updated_at": "2026-11-19T10:01:56+08:00",
+    "rerun_suggested_at": "",
+    "review_failed_calls": [],
+    "review_approved_hash": "ccda200d83054c3a657b1bae85363c953e2bcc26c6b93d5458e76bb74b97e05b",
+    "review_covered_calls": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "review_snapshot_hash": "ccda200d83054c3a657b1bae85363c953e2bcc26c6b93d5458e76bb74b97e05b",
+    "review_generation_error": ""
+  }
+]

@@ -1,0 +1,151 @@
+[
+  {
+    "id": "4b5e1d64522e43b3a15604df5cb3a8e3",
+    "kind": "drama_prompt",
+    "parent": "58edbd4cdddf4ba7b6e52c90754c32d1",
+    "status": "draft",
+    "version": 15,
+    "created": 1795046751.7129366,
+    "updated": 1795074389.8258946,
+    "pid": "G10",
+    "refs": [
+      "8e39feffab6e4fbaa8aeea93779d50e1",
+      "4c1163b546864fdf8e4e511f17e1d955"
+    ],
+    "intro": "生成组 ID：G10；关联分镜 ID：S10（单元07，朱莉循声转身打量）；目标时长：4 秒；输入参考素材：Picture 1＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 2＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio：无生成声——开头余响淡出由成片 S08 音轨延接承担（状态待验证）；下一组衔接方式：转向完成后切 G11（S11）进入走近；入场衔接：接 S09 后同一时间，马克画外烟味与火柴余响入镜；剪辑建议：单镜整段保留；本机位记为 J2，后镜复用。",
+    "slots": {
+      "ref_image_1": "8e39feffab6e4fbaa8aeea93779d50e1",
+      "ref_image_2": "4c1163b546864fdf8e4e511f17e1d955"
+    },
+    "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent young woman. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: at the summit lookout, feet planted in the same spot, facing the lowland at the start of this shot and turning within the shot to face the trail side where the off-frame newcomer stands. (S1)\n<Subject 2> is the empty hilltop location from <Picture 2>: the September summit in afternoon light; beyond her, the hazy lowland vista stretches into the far background. No additional people.\n\nsummary:\n[reference generation] 4 seconds, landscape 16:9.\nCAST LOCKED: S1 is the only person visible in this segment; the man remains off-frame. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; at the lookout, starting with her back three-quarter to the camera as she faces the lowland, turning within the shot to face the camera-side trail direction.\nIn time order: drawn by the fading match sound and the scent of pipe smoke drifting from the trail side behind her, her head turns first over her shoulder toward the trail side, her face coming into a clear three-quarter view; her shoulders and body follow so she faces the off-frame newcomer; her eyes settle on his direction with open curiosity.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; her spot does not move; only the turn of head and body changes; the framing starts as a back-quarter medium-close and ends frontal on her face and upper body.\n<Subject 2>: hilltop light retained from <Picture 2>; the hazy lowland vista beyond her forms the far background.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of pale-yellow woods, warm sunlight and hazy distance.\nIDENTITY: S1 is the SAME persistent young woman, FACE, HAIR, OUTFIT strictly from <Picture 1>; light and air follow <Picture 2>.\n[Shot 1] At 00:00.000, duration 4 seconds. Medium-close of S1 (FACE, HAIR, OUTFIT strictly from <Picture 1>) from the trail-side camera (J2), starting behind-quarter: she still faces the lowland, the hazy lowland vista stretching beyond her into the far background; camera locked off (J2), static frame, no pan, tilt, zoom, dolly or handheld drift; exactly one person visible: S1, with the man off-frame. Drawn by the fading match sound and the scent of pipe smoke drifting from the trail side behind her, she turns her head first over her shoulder toward the trail side, her face coming into a clear three-quarter view; her shoulders follow and she turns her body around to face the off-frame newcomer, the turn completing within the shot; by the end she faces the camera, her eyes landing on his direction with an open, appraising curiosity, calm and unafraid; the wind keeps moving her hair. Her lips stay closed and still throughout. End of segment: she stands turned toward the newcomer, gaze holding his direction.\n\noverall_soundscape:\nNo speech is generated in this pass.\nThe faint fading tail of the match sounds at the very beginning of this shot is carried by the post-production audio bridge from S08; it is not generated in this pass.\nComplete silence throughout this generated pass; no ambient bed is generated in this pass.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+    "videos": [
+      {
+        "size": 1132194,
+        "stage": "pass1",
+        "asset_id": "08d3b758838d438082753f29e55acc17",
+        "checksum": "f6fc01627988db15e632f1c7e6a7493fb221fa67b8e2f5278f5e7aa5c2ec1958",
+        "filename": "一采_00001-audio.mp4",
+        "media_key": "sha256/f6fc01627988db15e632f1c7e6a7493fb221fa67b8e2f5278f5e7aa5c2ec1958"
+      }
+    ],
+    "latents": {
+      "audio": "drama_a2d54fdd_audio.latent",
+      "video": "drama_a2d54fdd_video.latent"
+    },
+    "revision": 6,
+    "selected": true,
+    "versions": [
+      {
+        "v": 1,
+        "pid": "G10",
+        "refs": [
+          "8e39feffab6e4fbaa8aeea93779d50e1",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T08:06:48+08:00",
+        "intro": "生成组 ID：G10；关联分镜 ID：S10（单元07，朱莉循声转身打量）；目标时长：4 秒；输入参考素材：Picture 1＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 2＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio：无生成声——开头余响淡出由成片 S08 音轨延接承担（状态待验证）；下一组衔接方式：转向完成后切 G11（S11）进入走近；入场衔接：接 S09 后同一时间，马克画外烟味与火柴余响入镜；剪辑建议：单镜整段保留；本机位记为 J2，后镜复用。",
+        "slots": {
+          "ref_image_1": "8e39feffab6e4fbaa8aeea93779d50e1",
+          "ref_image_2": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "",
+        "revision": 1
+      },
+      {
+        "v": 2,
+        "pid": "G10",
+        "refs": [
+          "8e39feffab6e4fbaa8aeea93779d50e1",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T08:17:05+08:00",
+        "intro": "生成组 ID：G10；关联分镜 ID：S10（单元07，朱莉循声转身打量）；目标时长：4 秒；输入参考素材：Picture 1＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 2＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio：无生成声——开头余响淡出由成片 S08 音轨延接承担（状态待验证）；下一组衔接方式：转向完成后切 G11（S11）进入走近；入场衔接：接 S09 后同一时间，马克画外烟味与火柴余响入镜；剪辑建议：单镜整段保留；本机位记为 J2，后镜复用。",
+        "slots": {
+          "ref_image_1": "8e39feffab6e4fbaa8aeea93779d50e1",
+          "ref_image_2": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent young woman. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: at the summit lookout, turning from her watching stance to face the trail side where the newcomer stands. (S1)\n<Subject 2> is the empty hilltop location from <Picture 2>: the September summit, trail-direction sky and air behind her turning movement. No additional people.\n\nsummary:\n[reference generation] 4 seconds, landscape 16:9.\nCAST LOCKED: S1 is the only person visible in this segment; the man remains off-frame. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; at the lookout, turning to face the trail side.\nIn time order: her head turns first toward the trail side, drawn by the thin smoke drifting in on the wind; then her shoulders and body follow so she faces the off-frame newcomer; her eyes settle on his direction with open curiosity.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; her spot does not move, only the turn of head and body changes; front-quarter framing on her face and upper body.\n<Subject 2>: hilltop light retained from <Picture 2>.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of pale-yellow woods, warm sunlight and clear open sky.\nIDENTITY: S1 is the SAME persistent young woman, FACE, HAIR, OUTFIT strictly from <Picture 1>; light and air follow <Picture 2>.\n[Shot 1] At 00:00.000, duration 4 seconds. Medium-close of S1 from a front-quarter angle, framing her face and upper body; camera locked off (J2), static frame, no pan, tilt, zoom, dolly or handheld drift; exactly one person visible: S1, with the man off-frame. She turns her head toward the trail side, drawn by the thin smoke drifting past on the wind; her shoulders follow and she turns her body around to face the off-frame newcomer; the turn completes within the shot. Her eyes land on his direction with an open, appraising curiosity, calm and unafraid; the wind keeps moving her hair. Her lips stay closed and still throughout. End of segment: she stands turned toward the newcomer, gaze holding his direction.\n\noverall_soundscape:\nNo speech is generated in this pass.\nComplete silence throughout; no ambient bed is generated in this pass.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+        "revision": 2
+      },
+      {
+        "v": 3,
+        "pid": "G10",
+        "refs": [
+          "8e39feffab6e4fbaa8aeea93779d50e1",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T08:44:16+08:00",
+        "intro": "生成组 ID：G10；关联分镜 ID：S10（单元07，朱莉循声转身打量）；目标时长：4 秒；输入参考素材：Picture 1＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 2＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio：无生成声——开头余响淡出由成片 S08 音轨延接承担（状态待验证）；下一组衔接方式：转向完成后切 G11（S11）进入走近；入场衔接：接 S09 后同一时间，马克画外烟味与火柴余响入镜；剪辑建议：单镜整段保留；本机位记为 J2，后镜复用。",
+        "slots": {
+          "ref_image_1": "8e39feffab6e4fbaa8aeea93779d50e1",
+          "ref_image_2": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent young woman. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: at the summit lookout, turning from her watching stance to face the trail side where the newcomer stands. (S1)\n<Subject 2> is the empty hilltop location from <Picture 2>: the September summit, trail-direction sky and air behind her turning movement. No additional people.\n\nsummary:\n[reference generation] 4 seconds, landscape 16:9.\nCAST LOCKED: S1 is the only person visible in this segment; the man remains off-frame. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; at the lookout, turning to face the trail side.\nIn time order: her head turns first toward the trail side, drawn by the thin smoke drifting in on the wind; then her shoulders and body follow so she faces the off-frame newcomer; her eyes settle on his direction with open curiosity.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; her spot does not move, only the turn of head and body changes; front-quarter framing on her face and upper body.\n<Subject 2>: hilltop light retained from <Picture 2>.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of pale-yellow woods, warm sunlight and clear open sky.\nIDENTITY: S1 is the SAME persistent young woman, FACE, HAIR, OUTFIT strictly from <Picture 1>; light and air follow <Picture 2>.\n[Shot 1] At 00:00.000, duration 4 seconds. Medium-close of S1 (FACE, HAIR, OUTFIT strictly from <Picture 1>) from a front-quarter angle, framing her face and upper body; camera locked off (J2), static frame, no pan, tilt, zoom, dolly or handheld drift; exactly one person visible: S1, with the man off-frame. She turns her head toward the trail side, drawn by the thin smoke drifting past on the wind; her shoulders follow and she turns her body around to face the off-frame newcomer; the turn completes within the shot. Her eyes land on his direction with an open, appraising curiosity, calm and unafraid; the wind keeps moving her hair. Her lips stay closed and still throughout. End of segment: she stands turned toward the newcomer, gaze holding his direction.\n\noverall_soundscape:\nNo speech is generated in this pass.\nComplete silence throughout; no ambient bed is generated in this pass.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+        "revision": 3
+      },
+      {
+        "v": 4,
+        "pid": "G10",
+        "refs": [
+          "8e39feffab6e4fbaa8aeea93779d50e1",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T09:28:43+08:00",
+        "intro": "生成组 ID：G10；关联分镜 ID：S10（单元07，朱莉循声转身打量）；目标时长：4 秒；输入参考素材：Picture 1＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 2＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio：无生成声——开头余响淡出由成片 S08 音轨延接承担（状态待验证）；下一组衔接方式：转向完成后切 G11（S11）进入走近；入场衔接：接 S09 后同一时间，马克画外烟味与火柴余响入镜；剪辑建议：单镜整段保留；本机位记为 J2，后镜复用。",
+        "slots": {
+          "ref_image_1": "8e39feffab6e4fbaa8aeea93779d50e1",
+          "ref_image_2": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent young woman. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: at the summit lookout, turning from her watching stance to face the trail side where the newcomer stands. (S1)\n<Subject 2> is the empty hilltop location from <Picture 2>: the September summit in afternoon light, the open sky and the hazy lowland view as the background behind her. No additional people.\n\nsummary:\n[reference generation] 4 seconds, landscape 16:9.\nCAST LOCKED: S1 is the only person visible in this segment; the man remains off-frame. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; at the lookout, turning to face the trail side.\nIn time order: her head turns first toward the trail side, drawn by the thin smoke drifting in on the wind; then her shoulders and body follow so she faces the off-frame newcomer; her eyes settle on his direction with open curiosity.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; her spot does not move, only the turn of head and body changes; front-quarter framing on her face and upper body.\n<Subject 2>: hilltop light retained from <Picture 2>.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of pale-yellow woods, warm sunlight and clear open sky.\nIDENTITY: S1 is the SAME persistent young woman, FACE, HAIR, OUTFIT strictly from <Picture 1>; light and air follow <Picture 2>.\n[Shot 1] At 00:00.000, duration 4 seconds. Medium-close of S1 (FACE, HAIR, OUTFIT strictly from <Picture 1>) from a front-quarter angle, framing her face and upper body, the open sky and the hazy lowland view as the background behind her; camera locked off (J2), static frame, no pan, tilt, zoom, dolly or handheld drift; exactly one person visible: S1, with the man off-frame. She turns her head toward the trail side, drawn by the thin smoke drifting past on the wind; her shoulders follow and she turns her body around to face the off-frame newcomer; the turn completes within the shot. Her eyes land on his direction with an open, appraising curiosity, calm and unafraid; the wind keeps moving her hair. Her lips stay closed and still throughout. End of segment: she stands turned toward the newcomer, gaze holding his direction.\n\noverall_soundscape:\nNo speech is generated in this pass.\nComplete silence throughout; no ambient bed is generated in this pass.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+        "revision": 4
+      },
+      {
+        "v": 5,
+        "pid": "G10",
+        "refs": [
+          "8e39feffab6e4fbaa8aeea93779d50e1",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T09:48:46+08:00",
+        "intro": "生成组 ID：G10；关联分镜 ID：S10（单元07，朱莉循声转身打量）；目标时长：4 秒；输入参考素材：Picture 1＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 2＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio：无生成声——开头余响淡出由成片 S08 音轨延接承担（状态待验证）；下一组衔接方式：转向完成后切 G11（S11）进入走近；入场衔接：接 S09 后同一时间，马克画外烟味与火柴余响入镜；剪辑建议：单镜整段保留；本机位记为 J2，后镜复用。",
+        "slots": {
+          "ref_image_1": "8e39feffab6e4fbaa8aeea93779d50e1",
+          "ref_image_2": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent young woman. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: at the summit lookout, turning from her watching stance to face the trail side where the newcomer stands. (S1)\n<Subject 2> is the empty hilltop location from <Picture 2>: the September summit in afternoon light, the open sky and the hazy lowland view as the background behind her. No additional people.\n\nsummary:\n[reference generation] 4 seconds, landscape 16:9.\nCAST LOCKED: S1 is the only person visible in this segment; the man remains off-frame. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; at the lookout, turning to face the trail side.\nIn time order: her head turns first toward the trail side, drawn by the thin smoke drifting in on the wind; then her shoulders and body follow so she faces the off-frame newcomer; her eyes settle on his direction with open curiosity.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; her spot does not move, only the turn of head and body changes; front-quarter framing on her face and upper body.\n<Subject 2>: hilltop light retained from <Picture 2>.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of pale-yellow woods, warm sunlight and clear open sky.\nIDENTITY: S1 is the SAME persistent young woman, FACE, HAIR, OUTFIT strictly from <Picture 1>; light and air follow <Picture 2>.\n[Shot 1] At 00:00.000, duration 4 seconds. Medium-close of S1 (FACE, HAIR, OUTFIT strictly from <Picture 1>) from a front-quarter angle, framing her face and upper body, the open sky and the hazy lowland view as the background behind her; camera locked off (J2), static frame, no pan, tilt, zoom, dolly or handheld drift; exactly one person visible: S1, with the man off-frame. She turns her head toward the trail side, drawn by the thin smoke drifting past on the wind; her shoulders follow and she turns her body around to face the off-frame newcomer; the turn completes within the shot. Her eyes land on his direction with an open, appraising curiosity, calm and unafraid; the wind keeps moving her hair. Her lips stay closed and still throughout. End of segment: she stands turned toward the newcomer, gaze holding his direction.\n\noverall_soundscape:\nNo speech is generated in this pass.\nThe faint fading tail of the match sounds at the very beginning of this shot is carried by the post-production audio bridge from S08; it is not generated in this pass.\nComplete silence throughout this generated pass; no ambient bed is generated in this pass.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+        "revision": 5
+      }
+    ],
+    "version_no": 5,
+    "rerun_reason": "",
+    "review_count": 1,
+    "stage_review": {
+      "stage": "写提示词",
+      "reason": "审核额度已用尽，仍有从未成功审核的分段，请转人工处理",
+      "status": "failed",
+      "review_id": "2b20bb5a35e44288848441ef3c6589c0",
+      "updated_at": "2026-11-19T09:49:00+08:00"
+    },
+    "video_status": "completed",
+    "review_issues": [],
+    "review_job_id": "ba62bc83febe48668baacabefe519eb0",
+    "review_reason": "审核通过",
+    "review_status": "passed",
+    "review_partial": false,
+    "video_asset_id": "08d3b758838d438082753f29e55acc17",
+    "rerun_suggested": false,
+    "review_bypassed": "",
+    "review_updated_at": "2026-11-19T09:52:39+08:00",
+    "rerun_suggested_at": "",
+    "review_failed_calls": [],
+    "review_approved_hash": "5fbf3964a04038469735c6753a82de9b2b48cf3fe0e2d9d014db160f81050e41",
+    "review_covered_calls": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "review_snapshot_hash": "5fbf3964a04038469735c6753a82de9b2b48cf3fe0e2d9d014db160f81050e41",
+    "review_generation_error": ""
+  }
+]

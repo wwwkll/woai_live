@@ -22,14 +22,14 @@ def configure_graph(graph):
         raise ValueError('H3声音节点编号冲突，需重新核对画布')
     # 不接视频加速及锐化 LoRA，也不加 Kijai 参考 LoRA。
     graph['950'] = {'class_type': 'MiniMaxH3DualClockSamplerT8', 'inputs': {
-        'model': ['264', 0], 'av_latent': ['10', 1], 'steps': 20,
+        'model': ['264', 0], 'av_latent': ['10', 1], 'steps': 8,
         'shift_video': 12.0, 'shift_audio': 3.0,
         'sampler_name': 'euler', 'scheduler': 'simple'}}
     graph['952'] = {'class_type': 'ConditioningZeroOut', 'inputs': {
         'conditioning': ['124', 0]}}
     graph['951'] = {'class_type': 'H3AudioRefineSampler', 'inputs': {
         'model': ['950', 0], 'positive': ['124', 0], 'negative': ['952', 0],
-        'latent': ['10', 1], 'seed': 0, 'steps': 20, 'cfg': 1.0,
+        'latent': ['10', 1], 'seed': 0, 'steps': 8, 'cfg': 1.0,
         'sampler_name': 'euler', 'scheduler': 'simple',
         'audio_denoise': 1.0, 'video_denoise': 0.0}}
     # 与试听相同的解码方式，避免 GH 的起始清理仅在一采发生。

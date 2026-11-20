@@ -1,0 +1,117 @@
+[
+  {
+    "id": "36cb0e5785c945e686786339081345c9",
+    "kind": "drama_prompt",
+    "parent": "2aec134d4927490aa4e3aad0fefda819",
+    "status": "draft",
+    "version": 14,
+    "created": 1795046724.953896,
+    "updated": 1795072512.8671262,
+    "pid": "G07",
+    "refs": [
+      "c8f369cbf83b45ca86af07155914d37f",
+      "4c1163b546864fdf8e4e511f17e1d955"
+    ],
+    "intro": "生成组 ID：G07；关联分镜 ID：S07（单元04，马克凝视近景·内心声01末）；目标时长：6 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝scene-hill（4c1163b546864fdf8e4e511f17e1d955），无 Audio——内心声01为后期配音（mark-vo-e1s04，pending），本镜末句从“无论如何”至“来自过去。”说完即止；下一组衔接方式：内心声落完切 G08（S08），点烟不在本镜开始；入场衔接：承 S05 同机位（M1）与凝视；剪辑建议：单镜整段保留；机位 M1（承 S05）。",
+    "slots": {
+      "ref_image_1": "c8f369cbf83b45ca86af07155914d37f",
+      "ref_image_2": "4c1163b546864fdf8e4e511f17e1d955"
+    },
+    "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent 44-year-old man. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: standing on the trail side, body toward the lowland, gaze toward the off-frame direction where she stands, his hands empty and the pipe still stowed out of sight. (S1)\n<Subject 2> is the empty hilltop location from <Picture 2>: the open sky over the lowland as background. No additional people.\n\nsummary:\n[reference generation] 6 seconds, landscape 16:9.\nCAST LOCKED: S1 is the only person visible in this segment; the girl remains off-frame. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; standing on the trail side, facing the lowland, gazing at her off-frame direction.\nIn time order: he holds the steady gaze on her direction through the whole shot; his stance stays settled; his attention stays with her until the shot ends.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; stance and gaze direction retained, standing still on the trail side; the framing is a close shot on his three-quarter profile from the trail-side observation zone.\n<Subject 2>: sky and light retained from <Picture 2>.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of warm sunlight and clear open sky.\nIDENTITY: S1 is the SAME persistent man, FACE, HAIR, OUTFIT strictly from <Picture 1>; sky and light follow <Picture 2>.\n[Shot 1] At 00:00.000, duration 6 seconds. Close shot of S1 (FACE, HAIR, OUTFIT strictly from <Picture 1>) from his trail-side, his three-quarter profile facing the lowland, gaze toward the off-frame direction where she stands, the open sky over the lowland as background; camera locked off (M1), static frame, no pan, tilt, zoom, dolly or handheld drift; exactly one person visible: S1, with the girl off-frame. He holds the steady, drawn gaze on her direction; his expression settles into quiet, fixed attention; his hands stay empty and no pipe is visible in his hands or mouth in this shot. The constant trail-side wind keeps his hair lightly moving toward the lowland; no additional environmental movement is staged in this pass. His lips stay closed and still throughout. End of segment: the same steady gaze on her direction, unchanged.\n\noverall_soundscape:\nNo speech is generated in this pass; S1's lips stay closed and still throughout.\nMark's S07 inner monologue is post-production voiceover (mark-vo-e1s04, pending); it is not generated in this pass and will be laid in post, ending at the shot's end.\nComplete silence throughout this generated pass; no ambient bed is generated in this pass.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+    "videos": [
+      {
+        "size": 941658,
+        "stage": "pass1",
+        "asset_id": "15afb332714f4f5c958375e383c5f880",
+        "checksum": "f9534c6d0432eb7b65b9b635975328cc201465d6ee75164630d907b4228e719a",
+        "filename": "一采_00001-audio.mp4",
+        "media_key": "sha256/f9534c6d0432eb7b65b9b635975328cc201465d6ee75164630d907b4228e719a"
+      }
+    ],
+    "latents": {
+      "audio": "drama_a0950296_audio.latent",
+      "video": "drama_a0950296_video.latent"
+    },
+    "revision": 5,
+    "selected": true,
+    "versions": [
+      {
+        "v": 1,
+        "pid": "G07",
+        "refs": [
+          "c8f369cbf83b45ca86af07155914d37f",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T08:06:36+08:00",
+        "intro": "生成组 ID：G07；关联分镜 ID：S07（单元04，马克凝视近景·内心声01末）；目标时长：6 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝scene-hill（4c1163b546864fdf8e4e511f17e1d955），无 Audio——内心声01为后期配音（mark-vo-e1s04，pending），本镜末句从“无论如何”至“来自过去。”说完即止；下一组衔接方式：内心声落完切 G08（S08），点烟不在本镜开始；入场衔接：承 S05 同机位（M1）与凝视；剪辑建议：单镜整段保留；机位 M1（承 S05）。",
+        "slots": {
+          "ref_image_1": "c8f369cbf83b45ca86af07155914d37f",
+          "ref_image_2": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "",
+        "revision": 1
+      },
+      {
+        "v": 2,
+        "pid": "G07",
+        "refs": [
+          "c8f369cbf83b45ca86af07155914d37f",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T08:16:49+08:00",
+        "intro": "生成组 ID：G07；关联分镜 ID：S07（单元04，马克凝视近景·内心声01末）；目标时长：6 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝scene-hill（4c1163b546864fdf8e4e511f17e1d955），无 Audio——内心声01为后期配音（mark-vo-e1s04，pending），本镜末句从“无论如何”至“来自过去。”说完即止；下一组衔接方式：内心声落完切 G08（S08），点烟不在本镜开始；入场衔接：承 S05 同机位（M1）与凝视；剪辑建议：单镜整段保留；机位 M1（承 S05）。",
+        "slots": {
+          "ref_image_1": "c8f369cbf83b45ca86af07155914d37f",
+          "ref_image_2": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent 44-year-old man. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: standing on the trail side, body toward the lowland, gaze toward the off-frame direction where she stands. (S1)\n<Subject 2> is the empty hilltop location from <Picture 2>: the open sky over the lowland as background. No additional people.\n\nsummary:\n[reference generation] 6 seconds, landscape 16:9.\nCAST LOCKED: S1 is the only person visible in this segment; the girl remains off-frame. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; standing on the trail side, facing the lowland, gazing at her off-frame direction.\nIn time order: he holds the steady gaze on her direction through the whole shot; his stance stays settled; his attention stays with her until the shot ends.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; stance and gaze direction retained, standing still on the trail side; the framing is a close shot on his three-quarter profile from the trail-side observation zone.\n<Subject 2>: sky and light retained from <Picture 2>.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of warm sunlight and clear open sky.\nIDENTITY: S1 is the SAME persistent man, FACE, HAIR, OUTFIT strictly from <Picture 1>; sky and light follow <Picture 2>.\n[Shot 1] At 00:00.000, duration 6 seconds. Close shot of S1 from his trail-side, his three-quarter profile facing the lowland, gaze toward the off-frame direction where she stands, the open sky over the lowland as background; camera locked off (M1), static frame, no pan, tilt, zoom, dolly or handheld drift; exactly one person visible: S1, with the girl off-frame. He holds the steady, drawn gaze on her direction; his expression settles into quiet, fixed attention. No environmental movement is staged in this pass. His lips stay closed and still throughout. End of segment: the same steady gaze on her direction, unchanged.\n\noverall_soundscape:\nNo speech is generated in this pass; S1's lips stay closed and still throughout.\nComplete silence throughout; no ambient bed is generated in this pass.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+        "revision": 2
+      },
+      {
+        "v": 3,
+        "pid": "G07",
+        "refs": [
+          "c8f369cbf83b45ca86af07155914d37f",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T08:44:06+08:00",
+        "intro": "生成组 ID：G07；关联分镜 ID：S07（单元04，马克凝视近景·内心声01末）；目标时长：6 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝scene-hill（4c1163b546864fdf8e4e511f17e1d955），无 Audio——内心声01为后期配音（mark-vo-e1s04，pending），本镜末句从“无论如何”至“来自过去。”说完即止；下一组衔接方式：内心声落完切 G08（S08），点烟不在本镜开始；入场衔接：承 S05 同机位（M1）与凝视；剪辑建议：单镜整段保留；机位 M1（承 S05）。",
+        "slots": {
+          "ref_image_1": "c8f369cbf83b45ca86af07155914d37f",
+          "ref_image_2": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent 44-year-old man. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: standing on the trail side, body toward the lowland, gaze toward the off-frame direction where she stands. (S1)\n<Subject 2> is the empty hilltop location from <Picture 2>: the open sky over the lowland as background. No additional people.\n\nsummary:\n[reference generation] 6 seconds, landscape 16:9.\nCAST LOCKED: S1 is the only person visible in this segment; the girl remains off-frame. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; standing on the trail side, facing the lowland, gazing at her off-frame direction.\nIn time order: he holds the steady gaze on her direction through the whole shot; his stance stays settled; his attention stays with her until the shot ends.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; stance and gaze direction retained, standing still on the trail side; the framing is a close shot on his three-quarter profile from the trail-side observation zone.\n<Subject 2>: sky and light retained from <Picture 2>.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of warm sunlight and clear open sky.\nIDENTITY: S1 is the SAME persistent man, FACE, HAIR, OUTFIT strictly from <Picture 1>; sky and light follow <Picture 2>.\n[Shot 1] At 00:00.000, duration 6 seconds. Close shot of S1 (FACE, HAIR, OUTFIT strictly from <Picture 1>) from his trail-side, his three-quarter profile facing the lowland, gaze toward the off-frame direction where she stands, the open sky over the lowland as background; camera locked off (M1), static frame, no pan, tilt, zoom, dolly or handheld drift; exactly one person visible: S1, with the girl off-frame. He holds the steady, drawn gaze on her direction; his expression settles into quiet, fixed attention. No environmental movement is staged in this pass. His lips stay closed and still throughout. End of segment: the same steady gaze on her direction, unchanged.\n\noverall_soundscape:\nNo speech is generated in this pass; S1's lips stay closed and still throughout.\nComplete silence throughout; no ambient bed is generated in this pass.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+        "revision": 3
+      },
+      {
+        "v": 4,
+        "pid": "G07",
+        "refs": [
+          "c8f369cbf83b45ca86af07155914d37f",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T09:28:42+08:00",
+        "intro": "生成组 ID：G07；关联分镜 ID：S07（单元04，马克凝视近景·内心声01末）；目标时长：6 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝scene-hill（4c1163b546864fdf8e4e511f17e1d955），无 Audio——内心声01为后期配音（mark-vo-e1s04，pending），本镜末句从“无论如何”至“来自过去。”说完即止；下一组衔接方式：内心声落完切 G08（S08），点烟不在本镜开始；入场衔接：承 S05 同机位（M1）与凝视；剪辑建议：单镜整段保留；机位 M1（承 S05）。",
+        "slots": {
+          "ref_image_1": "c8f369cbf83b45ca86af07155914d37f",
+          "ref_image_2": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent 44-year-old man. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: standing on the trail side, body toward the lowland, gaze toward the off-frame direction where she stands, his hands empty and the pipe still stowed out of sight. (S1)\n<Subject 2> is the empty hilltop location from <Picture 2>: the open sky over the lowland as background. No additional people.\n\nsummary:\n[reference generation] 6 seconds, landscape 16:9.\nCAST LOCKED: S1 is the only person visible in this segment; the girl remains off-frame. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; standing on the trail side, facing the lowland, gazing at her off-frame direction.\nIn time order: he holds the steady gaze on her direction through the whole shot; his stance stays settled; his attention stays with her until the shot ends.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; stance and gaze direction retained, standing still on the trail side; the framing is a close shot on his three-quarter profile from the trail-side observation zone.\n<Subject 2>: sky and light retained from <Picture 2>.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of warm sunlight and clear open sky.\nIDENTITY: S1 is the SAME persistent man, FACE, HAIR, OUTFIT strictly from <Picture 1>; sky and light follow <Picture 2>.\n[Shot 1] At 00:00.000, duration 6 seconds. Close shot of S1 (FACE, HAIR, OUTFIT strictly from <Picture 1>) from his trail-side, his three-quarter profile facing the lowland, gaze toward the off-frame direction where she stands, the open sky over the lowland as background; camera locked off (M1), static frame, no pan, tilt, zoom, dolly or handheld drift; exactly one person visible: S1, with the girl off-frame. He holds the steady, drawn gaze on her direction; his expression settles into quiet, fixed attention; his hands stay empty and no pipe is visible in his hands or mouth in this shot. The constant trail-side wind keeps his hair lightly moving toward the lowland; no additional environmental movement is staged in this pass. His lips stay closed and still throughout. End of segment: the same steady gaze on her direction, unchanged.\n\noverall_soundscape:\nNo speech is generated in this pass; S1's lips stay closed and still throughout.\nComplete silence throughout; no ambient bed is generated in this pass.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+        "revision": 4
+      }
+    ],
+    "version_no": 4,
+    "rerun_reason": "",
+    "stage_review": {
+      "stage": "写提示词",
+      "reason": "审核额度已用尽，本阶段已放行，可进入下一步；剩余问题只作记录，不再要求继续修改，问题库中保持未关闭、不会被自动关闭。正文仍可整篇上传，但重新上传不会再触发审核，再次提交审核只会返回本结论",
+      "status": "passed",
+      "review_id": "51013d6c03c149bd9178621ddd64dc58",
+      "updated_at": "2026-11-19T09:34:25+08:00"
+    },
+    "video_status": "completed",
+    "video_asset_id": "15afb332714f4f5c958375e383c5f880",
+    "rerun_suggested": false,
+    "rerun_suggested_at": ""
+  }
+]

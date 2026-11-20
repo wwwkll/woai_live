@@ -13,8 +13,8 @@
 ## 入口与输入输出
 
 - `load_review_flow(config)`：读取 `config/review-flow.json`，返回 `ReviewFlow`；文件缺失返回内置默认实例，JSON 非法或结构非法抛 `ValueError`。
-- `default_rounds(stage, line)`：默认跨提交步骤表。三阶段两线为“矩阵1；回归→矩阵2；回归”，写提示词规则线为“矩阵1；回归”，写提示词建议线返回 `None`。
-- `default_thresholds(stage, line)`：规则线第 1 轮严格（P0=0、P1=0、P2≤3）、第 2 轮放宽（P0=0、P1≤1、P2≤4）；建议线不按阈值判定。
+- `default_rounds(stage, line)`：默认跨提交步骤表。所有可用阶段/线都是“矩阵；回归”，写提示词建议线返回 `None`。
+- `default_thresholds(stage, line)`：规则线只保留第 1 轮严格阈值（P0=0、P1=0、P2≤3）；建议线不按阈值判定。
 - `default_node(stage, line, kind)`：单个节点（阶段×线×矩阵/回归）的资料槽位默认值，与改造前装配行为一致；2026-11-18 起转分镜的默认上游为导演设计和前几集交接，不再含剧本。
 - `ReviewFlow`：`stages`（阶段→线→`LineFlow`）、`nodes`（阶段→线→矩阵/回归节点）、`version`、`policy_hash`（规范化配置的 SHA-256）。查询方法 `line`、`steps`、`matrix_limit`、`regression_limit`、`thresholds_for`、`release_blocking`、`node`、`node_steps`、`manifest`、`canonical`。
 - `LineFlow`：保存 `rounds`（轮次→步骤表）、`judge`（`thresholds` / `p0_pending`）、`thresholds`、`release`，并派生扁平 `steps`、`matrix_total`、`regression_total`。

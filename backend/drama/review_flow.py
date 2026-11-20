@@ -46,11 +46,10 @@ SUGGESTION_MODES = ('none', 'all')
 DOC_SCOPES = ('project', 'episode')
 
 STRICT_LIMITS = {'P0': 0, 'P1': 0, 'P2': 3}
-RELAXED_LIMITS = {'P0': 0, 'P1': 1, 'P2': 4}
 
 
 def default_rounds(stage, line):
-    """默认跨提交步骤表：三阶段两线为矩阵1；回归→矩阵2；回归，写提示词规则线为矩阵1；回归。"""
+    """默认跨提交步骤表：每个可用阶段/线都是一次矩阵、一次回归。"""
     if stage == PROMPT_STAGE:
         if line == 'suggestion':
             return None  # 产品层禁用，不出现在默认配置
@@ -58,19 +57,15 @@ def default_rounds(stage, line):
                 [{'type': 'regression', 'when': 'open_items'}]]
     return [
         [{'type': 'matrix', 'round': 1}],
-        [{'type': 'regression', 'when': 'open_items', 'on_fail': 'block'},
-         {'type': 'matrix', 'round': 2}],
         [{'type': 'regression', 'when': 'open_items'}],
     ]
 
 
 def default_thresholds(stage, line):
-    """规则线阈值：矩阵第 1 轮严格、第 2 轮放宽；建议线不按阈值判定。"""
+    """规则线阈值：一次矩阵只保留第 1 轮严格阈值；建议线不按阈值判定。"""
     if line == 'suggestion':
         return {}
-    if stage == PROMPT_STAGE:
-        return {'1': dict(STRICT_LIMITS)}
-    return {'1': dict(STRICT_LIMITS), '2': dict(RELAXED_LIMITS)}
+    return {'1': dict(STRICT_LIMITS)}
 
 
 def default_release():

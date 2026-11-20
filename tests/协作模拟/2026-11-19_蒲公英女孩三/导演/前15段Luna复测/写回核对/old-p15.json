@@ -1,0 +1,119 @@
+[
+  {
+    "id": "c0d81bf21819455abd744c7c62bdb71d",
+    "kind": "drama_prompt",
+    "parent": "603f24e28f5c401aa9b7da97744b45cd",
+    "status": "draft",
+    "version": 10,
+    "created": 1795046778.1569889,
+    "updated": 1795084744.1468704,
+    "pid": "G15",
+    "refs": [
+      "1044b206d4864b86a27eadc33266b552",
+      "8e39feffab6e4fbaa8aeea93779d50e1",
+      "4c1163b546864fdf8e4e511f17e1d955"
+    ],
+    "intro": "生成组 ID：G15；关联分镜 ID：S15（单元11，朱莉应答转身看景）；目标时长：5 秒；输入参考素材：Picture 1＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 2＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio 1＝julie-voice（1044b206d4864b86a27eadc33266b552，reference 只参照音色）；下一组衔接方式：她转回看景后切 G16（S16）马克随她望去并入位（并肩关系自 G16 建立）；入场衔接：接 S14 招呼落音、她已面向来人；剪辑建议：单镜整段保留；机位复用 J2（承 S10）。",
+    "slots": {
+      "ref_audio_1": "1044b206d4864b86a27eadc33266b552",
+      "ref_image_1": "8e39feffab6e4fbaa8aeea93779d50e1",
+      "ref_image_2": "4c1163b546864fdf8e4e511f17e1d955"
+    },
+    "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent young woman. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: standing at the lookout, starting face to face with the off-frame man, then turning to face the lowland view. VOICE TIMBRE from <Audio 1>; its source words are not target dialogue. (S1)\n<Subject 2> is the empty hilltop location from <Picture 2>: the lowland view and sky she turns toward. No additional people.\n\nsummary:\n[reference generation] 5 seconds, landscape 16:9.\nCAST LOCKED: S1 is the only person visible in this segment; the man remains off-frame. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; at the lookout, first facing him, then turning to the view.\nIn time order: S1 answers with a short agreement as her turn begins; she turns her whole body from facing the off-frame man to facing the lowland view, until her back is toward the man and the camera; once the turn completes she folds her hands in front of her and speaks her second line toward the view.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; her spot does not move, only the turn changes her facing; medium-close framing from her front-side. Voice timbre from <Audio 1> is reference only; its source words are not target dialogue.\n<Subject 2>: lowland view and sky retained from <Picture 2>.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of pale-yellow woods, warm sunlight and clear open sky.\nIDENTITY: S1 is the SAME persistent young woman, FACE, HAIR, OUTFIT strictly from <Picture 1>; view and sky follow <Picture 2>.\n[Shot 1] At 00:00.000, duration 5 seconds. Medium-close of S1 (FACE, HAIR, OUTFIT strictly from <Picture 1>) from her front-side, camera fixed, the lowland view and open sky beyond her; camera locked off (J2), static frame, no pan, tilt, zoom, dolly or handheld drift; exactly one person visible: S1, with the man off-frame. She speaks the short agreement as her turn begins, turning her whole body from facing the off-frame man to facing the lowland view; the turn completes until her back is toward the man and the camera, and she faces the view; she folds her hands in front of her and speaks the second line toward the view. After the second line her lips close. The light wind keeps blowing from the trail side toward the lowland; her hair and the hem of her skirt sway lightly toward the lowland side as she turns; no other environmental event is staged. End of segment: she stands facing the lowland view, hands folded in front of her.\n<Subject 1> (S1) says with a quick, pleasant agreement, bright and light, the final syllable settling softly; voice direction only: <d>[Chinese]哦，是的。</d>\n<Subject 1> (S1) continues in a warm, delighted tone at an easy flowing pace, the last syllable trailing off with a contented lift; voice direction only: <d>[Chinese]这里简直太迷人了。</d>\n\noverall_soundscape:\nThe only spoken content is the two Chinese dialogue fields above, spoken by S1 in order, the first starting together with her turn and the second finishing naturally after the turn completes.\nReference audio supplies timbre only, not source words or a source soundtrack.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+    "videos": [
+      {
+        "size": 1278301,
+        "stage": "pass1",
+        "asset_id": "33795c3a47854c1a8cbc8919105d9019",
+        "checksum": "b07580f319921f62b5342d7121c094fd194ca9a061933aadf2615da10420cc05",
+        "filename": "一采_00001-audio.mp4",
+        "media_key": "sha256/b07580f319921f62b5342d7121c094fd194ca9a061933aadf2615da10420cc05"
+      }
+    ],
+    "latents": {
+      "audio": "drama_0f84fa42_audio.latent",
+      "video": "drama_0f84fa42_video.latent"
+    },
+    "revision": 4,
+    "versions": [
+      {
+        "v": 1,
+        "pid": "G15",
+        "refs": [
+          "1044b206d4864b86a27eadc33266b552",
+          "8e39feffab6e4fbaa8aeea93779d50e1",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T08:07:02+08:00",
+        "intro": "生成组 ID：G15；关联分镜 ID：S15（单元11，朱莉应答转身看景）；目标时长：5 秒；输入参考素材：Picture 1＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 2＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio 1＝julie-voice（1044b206d4864b86a27eadc33266b552，reference 只参照音色）；下一组衔接方式：她转回看景后切 G16（S16）马克随她望去并入位（并肩关系自 G16 建立）；入场衔接：接 S14 招呼落音、她已面向来人；剪辑建议：单镜整段保留；机位复用 J2（承 S10）。",
+        "slots": {
+          "ref_audio_1": "1044b206d4864b86a27eadc33266b552",
+          "ref_image_1": "8e39feffab6e4fbaa8aeea93779d50e1",
+          "ref_image_2": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "",
+        "revision": 1
+      },
+      {
+        "v": 2,
+        "pid": "G15",
+        "refs": [
+          "1044b206d4864b86a27eadc33266b552",
+          "8e39feffab6e4fbaa8aeea93779d50e1",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T08:17:20+08:00",
+        "intro": "生成组 ID：G15；关联分镜 ID：S15（单元11，朱莉应答转身看景）；目标时长：5 秒；输入参考素材：Picture 1＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 2＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio 1＝julie-voice（1044b206d4864b86a27eadc33266b552，reference 只参照音色）；下一组衔接方式：她转回看景后切 G16（S16）马克随她望去并入位（并肩关系自 G16 建立）；入场衔接：接 S14 招呼落音、她已面向来人；剪辑建议：单镜整段保留；机位复用 J2（承 S10）。",
+        "slots": {
+          "ref_audio_1": "1044b206d4864b86a27eadc33266b552",
+          "ref_image_1": "8e39feffab6e4fbaa8aeea93779d50e1",
+          "ref_image_2": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent young woman. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: standing at the lookout, starting face to face with the off-frame man, then turning to face the lowland view. VOICE TIMBRE from <Audio 1>; its source words are not target dialogue. (S1)\n<Subject 2> is the empty hilltop location from <Picture 2>: the lowland view and sky she turns toward. No additional people.\n\nsummary:\n[reference generation] 5 seconds, landscape 16:9.\nCAST LOCKED: S1 is the only person visible in this segment; the man remains off-frame. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; at the lookout, first facing him, then turning to the view.\nIn time order: S1 answers with a short agreement as her turn begins; she turns from facing the camera to facing the lowland view; once the turn completes she folds her hands in front of her and speaks her second line toward the view.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; her spot does not move, only the turn changes her facing; medium-close framing from her front-side.\n<Subject 2>: lowland view and sky retained from <Picture 2>.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of pale-yellow woods, warm sunlight and clear open sky.\nIDENTITY: S1 is the SAME persistent young woman, FACE, HAIR, OUTFIT strictly from <Picture 1>; view and sky follow <Picture 2>.\n[Shot 1] At 00:00.000, duration 5 seconds. Medium-close of S1 from her front-side, camera fixed, the lowland view and open sky beyond her; camera locked off (J2), static frame, no pan, tilt, zoom, dolly or handheld drift; exactly one person visible: S1, with the man off-frame. She speaks the short agreement as her turn begins, her head and shoulders swinging from facing the camera to facing the lowland view; the turn completes until her back is toward the camera and she faces the view; she folds her hands in front of her and speaks the second line toward the view. After the second line her lips close. No environmental movement is staged in this pass. End of segment: she stands facing the lowland view, hands folded in front of her.\n<Subject 1> (S1) says with a quick, pleasant agreement, bright and light, the stress on shi and the final yi settling softly; voice direction only: <d>[Chinese]哦，是的。</d>\n<Subject 1> (S1) continues in a warm, delighted tone at an easy flowing pace, the stress landing on tai and the last syllable trailing off with a contented lift; voice direction only: <d>[Chinese]这里简直太迷人了。</d>\n\noverall_soundscape:\nThe only spoken content is the two Chinese dialogue fields above, spoken by S1 in order, the first starting together with her turn and the second finishing naturally after the turn completes.\nReference audio supplies timbre only, not source words or a source soundtrack.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+        "revision": 2
+      },
+      {
+        "v": 3,
+        "pid": "G15",
+        "refs": [
+          "1044b206d4864b86a27eadc33266b552",
+          "8e39feffab6e4fbaa8aeea93779d50e1",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T09:35:05+08:00",
+        "intro": "生成组 ID：G15；关联分镜 ID：S15（单元11，朱莉应答转身看景）；目标时长：5 秒；输入参考素材：Picture 1＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 2＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio 1＝julie-voice（1044b206d4864b86a27eadc33266b552，reference 只参照音色）；下一组衔接方式：她转回看景后切 G16（S16）马克随她望去并入位（并肩关系自 G16 建立）；入场衔接：接 S14 招呼落音、她已面向来人；剪辑建议：单镜整段保留；机位复用 J2（承 S10）。",
+        "slots": {
+          "ref_audio_1": "1044b206d4864b86a27eadc33266b552",
+          "ref_image_1": "8e39feffab6e4fbaa8aeea93779d50e1",
+          "ref_image_2": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent young woman. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: standing at the lookout, starting face to face with the off-frame man, then turning to face the lowland view. VOICE TIMBRE from <Audio 1>; its source words are not target dialogue. (S1)\n<Subject 2> is the empty hilltop location from <Picture 2>: the lowland view and sky she turns toward. No additional people.\n\nsummary:\n[reference generation] 5 seconds, landscape 16:9.\nCAST LOCKED: S1 is the only person visible in this segment; the man remains off-frame. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; at the lookout, first facing him, then turning to the view.\nIn time order: S1 answers with a short agreement as her turn begins; she turns from facing the camera to facing the lowland view; once the turn completes she folds her hands in front of her and speaks her second line toward the view.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; her spot does not move, only the turn changes her facing; medium-close framing from her front-side.\n<Subject 2>: lowland view and sky retained from <Picture 2>.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of pale-yellow woods, warm sunlight and clear open sky.\nIDENTITY: S1 is the SAME persistent young woman, FACE, HAIR, OUTFIT strictly from <Picture 1>; view and sky follow <Picture 2>.\n[Shot 1] At 00:00.000, duration 5 seconds. Medium-close of S1 (FACE, HAIR, OUTFIT strictly from <Picture 1>) from her front-side, camera fixed, the lowland view and open sky beyond her; camera locked off (J2), static frame, no pan, tilt, zoom, dolly or handheld drift; exactly one person visible: S1, with the man off-frame. She speaks the short agreement as her turn begins, her head and shoulders swinging from facing the camera to facing the lowland view; the turn completes until her back is toward the camera and she faces the view; she folds her hands in front of her and speaks the second line toward the view. After the second line her lips close. No environmental movement is staged in this pass. End of segment: she stands facing the lowland view, hands folded in front of her.\n<Subject 1> (S1) says with a quick, pleasant agreement, bright and light, the stress on shi and the final yi settling softly; voice direction only: <d>[Chinese]哦，是的。</d>\n<Subject 1> (S1) continues in a warm, delighted tone at an easy flowing pace, the stress landing on tai and the last syllable trailing off with a contented lift; voice direction only: <d>[Chinese]这里简直太迷人了。</d>\n\noverall_soundscape:\nThe only spoken content is the two Chinese dialogue fields above, spoken by S1 in order, the first starting together with her turn and the second finishing naturally after the turn completes.\nReference audio supplies timbre only, not source words or a source soundtrack.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+        "revision": 3
+      }
+    ],
+    "version_no": 3,
+    "rerun_reason": "",
+    "review_count": 2,
+    "video_status": "completed",
+    "review_issues": [],
+    "review_job_id": "d66aae504ee247cc99bceef6e3e73539",
+    "review_reason": "审核通过",
+    "review_status": "passed",
+    "review_partial": false,
+    "video_asset_id": "33795c3a47854c1a8cbc8919105d9019",
+    "rerun_suggested": false,
+    "review_bypassed": "",
+    "review_updated_at": "2026-11-19T09:36:50+08:00",
+    "rerun_suggested_at": "",
+    "review_failed_calls": [],
+    "review_approved_hash": "49340b89cc9fc8bb2e0e93af1e13adfd6a5552aeb32dd494b0dc10486b39f53a",
+    "review_covered_calls": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "review_snapshot_hash": "49340b89cc9fc8bb2e0e93af1e13adfd6a5552aeb32dd494b0dc10486b39f53a",
+    "review_generation_error": ""
+  }
+]

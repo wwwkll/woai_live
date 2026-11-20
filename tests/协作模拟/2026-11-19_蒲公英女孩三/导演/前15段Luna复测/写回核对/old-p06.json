@@ -1,0 +1,135 @@
+[
+  {
+    "id": "b7820588d9c94ceb90c4e7d609488c43",
+    "kind": "drama_prompt",
+    "parent": "9c058c7039b143f59faa770fa1f6f64f",
+    "status": "draft",
+    "version": 16,
+    "created": 1795046724.7983377,
+    "updated": 1795071792.384344,
+    "pid": "G06",
+    "refs": [
+      "8e39feffab6e4fbaa8aeea93779d50e1",
+      "4c1163b546864fdf8e4e511f17e1d955"
+    ],
+    "intro": "生成组 ID：G06；关联分镜 ID：S06（单元04，朱莉中近景·内心声01续）；目标时长：8 秒；输入参考素材：Picture 1＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 2＝scene-hill（4c1163b546864fdf8e4e511f17e1d955），无 Audio——内心声01为后期配音（mark-vo-e1s04，pending），本镜续句从“又或许是因为”至“双腿。”；下一组衔接方式：内心声未完切 G07（S07）；入场衔接：承 S04 同机位（J1）与观看状态；剪辑建议：单镜整段保留；机位 J1（承 S04）。",
+    "slots": {
+      "ref_image_1": "8e39feffab6e4fbaa8aeea93779d50e1",
+      "ref_image_2": "4c1163b546864fdf8e4e511f17e1d955"
+    },
+    "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent young woman. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: at the summit lookout, facing the lowland, back toward the trail side, feet planted in the same spot. (S1)\n<Subject 2> is the empty hilltop location from <Picture 2>: the September summit in afternoon light, the pale-yellow woods and sky forming the background behind her, on the trail side. No additional people.\n\nsummary:\n[reference generation] 8 seconds, landscape 16:9.\nCAST LOCKED: S1 is the only person visible in this segment. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; at the summit lookout, facing the lowland, back to the trail side.\nIn time order: she keeps her solitary watching through the whole shot, absorbed in the view; the wind from the trail side toward the lowland keeps stirring her hair toward the lowland side; she keeps her back toward the trail side and never turns her head or body around.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; position and watching state retained, feet planted, no turn toward the trail side; the framing is a front-side medium-close on her face and wind-blown hair.\n<Subject 2>: hilltop geometry, light and afternoon phase retained from <Picture 2>; the woods-and-sky background stays behind her.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of pale-yellow woods, warm sunlight and hazy blue-grey distance.\nIDENTITY: S1 is the SAME persistent young woman, FACE, HAIR, OUTFIT strictly from <Picture 1>; she stays at the summit lookout facing the lowland, back toward the trail side, with no position change; woods and sky follow <Picture 2>.\n[Shot 1] At 00:00.000, duration 8 seconds. Medium-close of S1 (FACE, HAIR, OUTFIT strictly from <Picture 1>) from her front-side, framing her face, her hair and the strands the wind lifts; her gaze runs off-frame toward the lowland; the pale-yellow woods and sky fill the background behind her; camera locked off (J1), static frame, no pan, tilt, zoom, dolly or handheld drift for the full 8 seconds; exactly one person visible: S1. She keeps watching the view below with a settled, absorbed expression; the wind (from the trail side toward the lowland) lifts strands of her hair toward the lowland side in small continuous motions; she does not turn her head or body toward the trail side. Her lips stay closed and still throughout. End of segment: the same stance and gaze, hair still moving in the wind.\n\noverall_soundscape:\nNo speech is generated in this pass; S1's lips stay closed and still throughout.\nComplete silence throughout; no ambient bed is generated in this pass.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+    "videos": [
+      {
+        "size": 1617890,
+        "stage": "pass1",
+        "asset_id": "f91685d0b9f74b84820a6067af1bbc17",
+        "checksum": "ea03b0de974c0cb26455be03e465b3b35f12dcfd2416cef9508bd6f4fd13298c",
+        "filename": "一采_00001-audio.mp4",
+        "media_key": "sha256/ea03b0de974c0cb26455be03e465b3b35f12dcfd2416cef9508bd6f4fd13298c"
+      }
+    ],
+    "latents": {
+      "audio": "drama_614ccc48_audio.latent",
+      "video": "drama_614ccc48_video.latent"
+    },
+    "revision": 5,
+    "selected": true,
+    "versions": [
+      {
+        "v": 1,
+        "pid": "G06",
+        "refs": [
+          "8e39feffab6e4fbaa8aeea93779d50e1",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T08:06:35+08:00",
+        "intro": "生成组 ID：G06；关联分镜 ID：S06（单元04，朱莉中近景·内心声01续）；目标时长：8 秒；输入参考素材：Picture 1＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 2＝scene-hill（4c1163b546864fdf8e4e511f17e1d955），无 Audio——内心声01为后期配音（mark-vo-e1s04，pending），本镜续句从“又或许是因为”至“双腿。”；下一组衔接方式：内心声未完切 G07（S07）；入场衔接：承 S04 同机位（J1）与观看状态；剪辑建议：单镜整段保留；机位 J1（承 S04）。",
+        "slots": {
+          "ref_image_1": "8e39feffab6e4fbaa8aeea93779d50e1",
+          "ref_image_2": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "",
+        "revision": 1
+      },
+      {
+        "v": 2,
+        "pid": "G06",
+        "refs": [
+          "8e39feffab6e4fbaa8aeea93779d50e1",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T08:16:49+08:00",
+        "intro": "生成组 ID：G06；关联分镜 ID：S06（单元04，朱莉中近景·内心声01续）；目标时长：8 秒；输入参考素材：Picture 1＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 2＝scene-hill（4c1163b546864fdf8e4e511f17e1d955），无 Audio——内心声01为后期配音（mark-vo-e1s04，pending），本镜续句从“又或许是因为”至“双腿。”；下一组衔接方式：内心声未完切 G07（S07）；入场衔接：承 S04 同机位（J1）与观看状态；剪辑建议：单镜整段保留；机位 J1（承 S04）。",
+        "slots": {
+          "ref_image_1": "8e39feffab6e4fbaa8aeea93779d50e1",
+          "ref_image_2": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent young woman. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: at the summit lookout, facing the lowland, back toward the trail side, feet planted in the same spot. (S1)\n<Subject 2> is the empty hilltop location from <Picture 2>: the September summit in afternoon light, the pale-yellow woods and sky forming the background behind her, on the trail side. No additional people.\n\nsummary:\n[reference generation] 8 seconds, landscape 16:9.\nCAST LOCKED: S1 is the only person visible in this segment. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; at the summit lookout, facing the lowland, back to the trail side.\nIn time order: she keeps her solitary watching through the whole shot, absorbed in the view; the wind keeps stirring her hair; she keeps her back toward the trail side and never turns her head or body around.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; position and watching state retained, feet planted, no turn toward the trail side; the framing is a front-side medium-close on her face and wind-blown hair.\n<Subject 2>: hilltop geometry, light and afternoon phase retained from <Picture 2>; the woods-and-sky background stays behind her.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of pale-yellow woods, warm sunlight and hazy blue-grey distance.\nIDENTITY: S1 is the SAME persistent young woman, FACE, HAIR, OUTFIT strictly from <Picture 1>; woods and sky follow <Picture 2>.\n[Shot 1] At 00:00.000, duration 8 seconds. Medium-close of S1 from her front-side, framing her face, her hair and the strands the wind lifts; her gaze runs off-frame toward the lowland; the pale-yellow woods and sky fill the background behind her; camera locked off (J1), static frame, no pan, tilt, zoom, dolly or handheld drift for the full 8 seconds; exactly one person visible: S1. She keeps watching the view below with a settled, absorbed expression; the wind moves strands of her hair in small continuous motions; she does not turn her head or body toward the trail side. Her lips stay closed and still throughout. End of segment: the same stance and gaze, hair still moving in the wind.\n\noverall_soundscape:\nNo speech is generated in this pass; S1's lips stay closed and still throughout.\nComplete silence throughout; no ambient bed is generated in this pass.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+        "revision": 2
+      },
+      {
+        "v": 3,
+        "pid": "G06",
+        "refs": [
+          "8e39feffab6e4fbaa8aeea93779d50e1",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T09:27:55+08:00",
+        "intro": "生成组 ID：G06；关联分镜 ID：S06（单元04，朱莉中近景·内心声01续）；目标时长：8 秒；输入参考素材：Picture 1＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 2＝scene-hill（4c1163b546864fdf8e4e511f17e1d955），无 Audio——内心声01为后期配音（mark-vo-e1s04，pending），本镜续句从“又或许是因为”至“双腿。”；下一组衔接方式：内心声未完切 G07（S07）；入场衔接：承 S04 同机位（J1）与观看状态；剪辑建议：单镜整段保留；机位 J1（承 S04）。",
+        "slots": {
+          "ref_image_1": "8e39feffab6e4fbaa8aeea93779d50e1",
+          "ref_image_2": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent young woman. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: at the summit lookout, facing the lowland, back toward the trail side, feet planted in the same spot. (S1)\n<Subject 2> is the empty hilltop location from <Picture 2>: the September summit in afternoon light, the pale-yellow woods and sky forming the background behind her, on the trail side. No additional people.\n\nsummary:\n[reference generation] 8 seconds, landscape 16:9.\nCAST LOCKED: S1 is the only person visible in this segment. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; at the summit lookout, facing the lowland, back to the trail side.\nIn time order: she keeps her solitary watching through the whole shot, absorbed in the view; the wind keeps stirring her hair; she keeps her back toward the trail side and never turns her head or body around.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; position and watching state retained, feet planted, no turn toward the trail side; the framing is a front-side medium-close on her face and wind-blown hair.\n<Subject 2>: hilltop geometry, light and afternoon phase retained from <Picture 2>; the woods-and-sky background stays behind her.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of pale-yellow woods, warm sunlight and hazy blue-grey distance.\nIDENTITY: S1 is the SAME persistent young woman, FACE, HAIR, OUTFIT strictly from <Picture 1>; woods and sky follow <Picture 2>.\n[Shot 1] At 00:00.000, duration 8 seconds. Medium-close of S1 (FACE, HAIR, OUTFIT strictly from <Picture 1>) from her front-side, framing her face, her hair and the strands the wind lifts; her gaze runs off-frame toward the lowland; the pale-yellow woods and sky fill the background behind her; camera locked off (J1), static frame, no pan, tilt, zoom, dolly or handheld drift for the full 8 seconds; exactly one person visible: S1. She keeps watching the view below with a settled, absorbed expression; the wind moves strands of her hair in small continuous motions; she does not turn her head or body toward the trail side. Her lips stay closed and still throughout. End of segment: the same stance and gaze, hair still moving in the wind.\n\noverall_soundscape:\nNo speech is generated in this pass; S1's lips stay closed and still throughout.\nComplete silence throughout; no ambient bed is generated in this pass.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+        "revision": 3
+      },
+      {
+        "v": 4,
+        "pid": "G06",
+        "refs": [
+          "8e39feffab6e4fbaa8aeea93779d50e1",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T09:55:40+08:00",
+        "intro": "生成组 ID：G06；关联分镜 ID：S06（单元04，朱莉中近景·内心声01续）；目标时长：8 秒；输入参考素材：Picture 1＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 2＝scene-hill（4c1163b546864fdf8e4e511f17e1d955），无 Audio——内心声01为后期配音（mark-vo-e1s04，pending），本镜续句从“又或许是因为”至“双腿。”；下一组衔接方式：内心声未完切 G07（S07）；入场衔接：承 S04 同机位（J1）与观看状态；剪辑建议：单镜整段保留；机位 J1（承 S04）。",
+        "slots": {
+          "ref_image_1": "8e39feffab6e4fbaa8aeea93779d50e1",
+          "ref_image_2": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent young woman. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: at the summit lookout, facing the lowland, back toward the trail side, feet planted in the same spot. (S1)\n<Subject 2> is the empty hilltop location from <Picture 2>: the September summit in afternoon light, the pale-yellow woods and sky forming the background behind her, on the trail side. No additional people.\n\nsummary:\n[reference generation] 8 seconds, landscape 16:9.\nCAST LOCKED: S1 is the only person visible in this segment. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; at the summit lookout, facing the lowland, back to the trail side.\nIn time order: she keeps her solitary watching through the whole shot, absorbed in the view; the wind keeps stirring her hair; she keeps her back toward the trail side and never turns her head or body around.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; position and watching state retained, feet planted, no turn toward the trail side; the framing is a front-side medium-close on her face and wind-blown hair.\n<Subject 2>: hilltop geometry, light and afternoon phase retained from <Picture 2>; the woods-and-sky background stays behind her.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of pale-yellow woods, warm sunlight and hazy blue-grey distance.\nIDENTITY: S1 is the SAME persistent young woman, FACE, HAIR, OUTFIT strictly from <Picture 1>; woods and sky follow <Picture 2>.\n[Shot 1] At 00:00.000, duration 8 seconds. Medium-close of S1 (FACE, HAIR, OUTFIT strictly from <Picture 1>) from her front-side, framing her face, her hair and the strands the wind lifts; her gaze runs off-frame toward the lowland; the pale-yellow woods and sky fill the background behind her; camera locked off (J1), static frame, no pan, tilt, zoom, dolly or handheld drift for the full 8 seconds; exactly one person visible: S1. She keeps watching the view below with a settled, absorbed expression; the wind moves strands of her hair in small continuous motions; she does not turn her head or body toward the trail side. Her lips stay closed and still throughout. End of segment: the same stance and gaze, hair still moving in the wind.\n\noverall_soundscape:\nNo speech is generated in this pass; S1's lips stay closed and still throughout.\nComplete silence throughout; no ambient bed is generated in this pass.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+        "revision": 4
+      }
+    ],
+    "version_no": 4,
+    "rerun_reason": "",
+    "review_count": 2,
+    "stage_review": {
+      "stage": "写提示词",
+      "reason": "审核额度已用尽，仍有从未成功审核的分段，请转人工处理",
+      "status": "failed",
+      "review_id": "1fb8d6f332c24fd8bc57f2750bdff830",
+      "updated_at": "2026-11-19T08:19:24+08:00"
+    },
+    "video_status": "completed",
+    "review_issues": [],
+    "review_job_id": "59d41390d60b4683acccface1bf6be20",
+    "review_reason": "审核通过",
+    "review_status": "passed",
+    "review_partial": false,
+    "video_asset_id": "f91685d0b9f74b84820a6067af1bbc17",
+    "rerun_suggested": false,
+    "review_bypassed": "",
+    "review_updated_at": "2026-11-19T09:56:44+08:00",
+    "rerun_suggested_at": "",
+    "review_failed_calls": [],
+    "review_approved_hash": "9f6966a8e26f06f503537cc11b2249b60d71e8f4895d3c1e2585148dcbdb07d6",
+    "review_covered_calls": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "review_snapshot_hash": "9f6966a8e26f06f503537cc11b2249b60d71e8f4895d3c1e2585148dcbdb07d6",
+    "review_generation_error": ""
+  }
+]

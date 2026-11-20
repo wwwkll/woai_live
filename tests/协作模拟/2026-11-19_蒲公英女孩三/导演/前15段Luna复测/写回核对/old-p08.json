@@ -1,0 +1,127 @@
+[
+  {
+    "id": "b6f78f55d4544d2db5294003ab8580b5",
+    "kind": "drama_prompt",
+    "parent": "ff213cc91e3941a7ac6eedd70e9122cf",
+    "status": "draft",
+    "version": 14,
+    "created": 1795046751.6943796,
+    "updated": 1795073426.0665925,
+    "pid": "G08",
+    "refs": [
+      "c8f369cbf83b45ca86af07155914d37f",
+      "2ee03848caa14420a40a47adb785b341",
+      "4c1163b546864fdf8e4e511f17e1d955"
+    ],
+    "intro": "生成组 ID：G08；关联分镜 ID：S08（单元05，马克点烟斗全过程）；目标时长：8 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝prop-pipe（2ee03848caa14420a40a47adb785b341）、Picture 3＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio：同步事件声（火柴划燃与猛吹吹气）随画面由本段生成，风声01为后期底声；下一组衔接方式：烟叶点燃后切 G09（S09）（同机位重构图，跨段硬接点稳定性待验证），点烟不跨镜重演；入场衔接：承 S07 凝视成立后开始点烟；剪辑建议：单镜整段保留；动作阶段估时见分镜稿 S08 卡（估算，试读后校准）。",
+    "slots": {
+      "ref_image_1": "c8f369cbf83b45ca86af07155914d37f",
+      "ref_image_2": "2ee03848caa14420a40a47adb785b341",
+      "ref_image_3": "4c1163b546864fdf8e4e511f17e1d955"
+    },
+    "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent 44-year-old man. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: standing on the trail side facing the lowland, feet planted where he stopped. (S1)\n<Subject 2> is the tobacco pipe, its shape, bowl and stem strictly from <Picture 2>; he takes it out and holds it in his left hand from the moment it comes out. (S2)\n<Subject 3> is the empty hilltop location from <Picture 3>: the open sky over the lowland he faces. No additional people.\n\nsummary:\n[reference generation] 8 seconds, landscape 16:9.\nCAST LOCKED: S1 is the only person visible in this segment; the girl remains off-frame. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; standing on the trail side facing the lowland.\nIn time order: he brings the pipe out; he presses tobacco into the bowl; he strikes a match and lights the tobacco; he gives several short sharp puffs until the tobacco catches; he settles with the pipe held in his left hand.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; stance retained, standing still on the trail side, no walking in this segment.\n<Subject 2>: pipe shape and material strictly from <Picture 2>; ownership stays with S1 for the whole segment.\n<Subject 3>: sky and light retained from <Picture 3>; framing on hands and upper body.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of warm sunlight and clear open sky.\nIDENTITY: S1 is the SAME persistent man, FACE, HAIR, OUTFIT strictly from <Picture 1>; the pipe strictly from <Picture 2>.\n[Shot 1] At 00:00.000, duration 8 seconds. Medium-close of S1 (FACE, HAIR, OUTFIT strictly from <Picture 1>) framing both hands and his upper body from the trail-side observation zone; camera locked off, static frame, no pan, tilt, zoom, dolly or handheld drift; exactly one person visible: S1, with the girl off-frame. He stands resolved for a beat, gaze still on her direction; at about one second he brings the pipe out from his side; over the next two seconds his fingertips press tobacco into the bowl; at about three seconds his left hand holds the pipe and cups around the bowl to shield the match flame from the wind while his right hand strikes the match and brings the flame to the tobacco in one continuous hand action; from about five seconds he gives several short sharp puffs until the tobacco catches, a thin thread of smoke rising and drifting on the wind toward the lowland past her off-frame position; in the last second he settles, shoulders lowering and his breathing gradually slowing, the pipe resting in his left hand and his right hand empty. No environmental movement is staged in this pass except the drifting smoke. End of segment: pipe lit and held in the left hand, smoke thread drifting toward the lowland.\n\noverall_soundscape:\nThe only generated audio is the synchronized event sound of this shot: one match strike as the right hand strikes the match at about three seconds, and several short sharp blowing puffs between about five and seven seconds, both tied to the visible actions and carried to the end of the segment; their tails continue past the cut and are blended in post, settling within the next shot (S09).\nNo speech is generated in this segment; S1's lips move only to give the short blowing puffs and stay closed otherwise.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+    "videos": [
+      {
+        "size": 2236472,
+        "stage": "pass1",
+        "asset_id": "bc38b0f9602f479aa8621a157c390821",
+        "checksum": "39e5082c019b9cfc5d7520c36928fcf6f1e195616f0cf9b338be7f80b231dd8f",
+        "filename": "一采_00001-audio.mp4",
+        "media_key": "sha256/39e5082c019b9cfc5d7520c36928fcf6f1e195616f0cf9b338be7f80b231dd8f"
+      }
+    ],
+    "latents": {
+      "audio": "drama_a85bf816_audio.latent",
+      "video": "drama_a85bf816_video.latent"
+    },
+    "revision": 5,
+    "selected": true,
+    "versions": [
+      {
+        "v": 1,
+        "pid": "G08",
+        "refs": [
+          "c8f369cbf83b45ca86af07155914d37f",
+          "2ee03848caa14420a40a47adb785b341",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T08:06:48+08:00",
+        "intro": "生成组 ID：G08；关联分镜 ID：S08（单元05，马克点烟斗全过程）；目标时长：8 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝prop-pipe（2ee03848caa14420a40a47adb785b341）、Picture 3＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio：同步事件声（火柴划燃与猛吹吹气）随画面由本段生成，风声01为后期底声；下一组衔接方式：烟叶点燃后切 G09（S09）（同机位重构图，跨段硬接点稳定性待验证），点烟不跨镜重演；入场衔接：承 S07 凝视成立后开始点烟；剪辑建议：单镜整段保留；动作阶段估时见分镜稿 S08 卡（估算，试读后校准）。",
+        "slots": {
+          "ref_image_1": "c8f369cbf83b45ca86af07155914d37f",
+          "ref_image_2": "2ee03848caa14420a40a47adb785b341",
+          "ref_image_3": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "",
+        "revision": 1
+      },
+      {
+        "v": 2,
+        "pid": "G08",
+        "refs": [
+          "c8f369cbf83b45ca86af07155914d37f",
+          "2ee03848caa14420a40a47adb785b341",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T08:17:05+08:00",
+        "intro": "生成组 ID：G08；关联分镜 ID：S08（单元05，马克点烟斗全过程）；目标时长：8 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝prop-pipe（2ee03848caa14420a40a47adb785b341）、Picture 3＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio：同步事件声（火柴划燃与猛吹吹气）随画面由本段生成，风声01为后期底声；下一组衔接方式：烟叶点燃后切 G09（S09）（同机位重构图，跨段硬接点稳定性待验证），点烟不跨镜重演；入场衔接：承 S07 凝视成立后开始点烟；剪辑建议：单镜整段保留；动作阶段估时见分镜稿 S08 卡（估算，试读后校准）。",
+        "slots": {
+          "ref_image_1": "c8f369cbf83b45ca86af07155914d37f",
+          "ref_image_2": "2ee03848caa14420a40a47adb785b341",
+          "ref_image_3": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent 44-year-old man. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: standing on the trail side facing the lowland, feet planted where he stopped. (S1)\n<Subject 2> is the tobacco pipe, its shape, bowl and stem strictly from <Picture 2>; it is held in his left hand from the lighting onward. (S2)\n<Subject 3> is the empty hilltop location from <Picture 3>: the open sky over the lowland behind him. No additional people.\n\nsummary:\n[reference generation] 8 seconds, landscape 16:9.\nCAST LOCKED: S1 is the only person visible in this segment; the girl remains off-frame. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; standing on the trail side facing the lowland.\nIn time order: he brings the pipe out; he presses tobacco into the bowl; he strikes a match and lights the tobacco; he gives several short sharp puffs until the tobacco catches; he settles with the pipe held in his left hand.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; stance retained, standing still on the trail side, no walking in this segment.\n<Subject 2>: pipe shape and material strictly from <Picture 2>; ownership stays with S1 for the whole segment.\n<Subject 3>: sky and light retained from <Picture 3>; framing on hands and upper body.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of warm sunlight and clear open sky.\nIDENTITY: S1 is the SAME persistent man, FACE, HAIR, OUTFIT strictly from <Picture 1>; the pipe strictly from <Picture 2>.\n[Shot 1] At 00:00.000, duration 8 seconds. Medium-close of S1 framing both hands and his upper body from the trail-side observation zone; camera locked off, static frame, no pan, tilt, zoom, dolly or handheld drift; exactly one person visible: S1, with the girl off-frame. At about one second he brings the pipe out from his side; over the next two seconds his fingertips press tobacco into the bowl; at about three seconds his left hand holds the pipe while his right hand strikes a match and touches the flame into the bowl in one continuous hand action; from about five seconds he gives several short sharp puffs until the tobacco catches, a thin thread of smoke rising and drifting on the wind toward the lowland past her off-frame position; in the last second he settles, shoulders lowering, the pipe resting in his left hand and his right hand empty. No environmental movement is staged in this pass except the drifting smoke. End of segment: pipe lit and held in the left hand, smoke thread drifting toward the lowland.\n\noverall_soundscape:\nThe only generated audio is the synchronized event sound of this shot: one match strike as the right hand strikes the match at about three seconds, and several short sharp blowing puffs between about five and seven seconds, both tied to the visible actions and ending naturally before the segment ends.\nNo speech is generated in this segment; S1's lips move only to give the short blowing puffs and stay closed otherwise.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+        "revision": 2
+      },
+      {
+        "v": 3,
+        "pid": "G08",
+        "refs": [
+          "c8f369cbf83b45ca86af07155914d37f",
+          "2ee03848caa14420a40a47adb785b341",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T08:44:16+08:00",
+        "intro": "生成组 ID：G08；关联分镜 ID：S08（单元05，马克点烟斗全过程）；目标时长：8 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝prop-pipe（2ee03848caa14420a40a47adb785b341）、Picture 3＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio：同步事件声（火柴划燃与猛吹吹气）随画面由本段生成，风声01为后期底声；下一组衔接方式：烟叶点燃后切 G09（S09）（同机位重构图，跨段硬接点稳定性待验证），点烟不跨镜重演；入场衔接：承 S07 凝视成立后开始点烟；剪辑建议：单镜整段保留；动作阶段估时见分镜稿 S08 卡（估算，试读后校准）。",
+        "slots": {
+          "ref_image_1": "c8f369cbf83b45ca86af07155914d37f",
+          "ref_image_2": "2ee03848caa14420a40a47adb785b341",
+          "ref_image_3": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent 44-year-old man. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: standing on the trail side facing the lowland, feet planted where he stopped. (S1)\n<Subject 2> is the tobacco pipe, its shape, bowl and stem strictly from <Picture 2>; it is held in his left hand from the lighting onward. (S2)\n<Subject 3> is the empty hilltop location from <Picture 3>: the open sky over the lowland behind him. No additional people.\n\nsummary:\n[reference generation] 8 seconds, landscape 16:9.\nCAST LOCKED: S1 is the only person visible in this segment; the girl remains off-frame. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; standing on the trail side facing the lowland.\nIn time order: he brings the pipe out; he presses tobacco into the bowl; he strikes a match and lights the tobacco; he gives several short sharp puffs until the tobacco catches; he settles with the pipe held in his left hand.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; stance retained, standing still on the trail side, no walking in this segment.\n<Subject 2>: pipe shape and material strictly from <Picture 2>; ownership stays with S1 for the whole segment.\n<Subject 3>: sky and light retained from <Picture 3>; framing on hands and upper body.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of warm sunlight and clear open sky.\nIDENTITY: S1 is the SAME persistent man, FACE, HAIR, OUTFIT strictly from <Picture 1>; the pipe strictly from <Picture 2>.\n[Shot 1] At 00:00.000, duration 8 seconds. Medium-close of S1 (FACE, HAIR, OUTFIT strictly from <Picture 1>) framing both hands and his upper body from the trail-side observation zone; camera locked off, static frame, no pan, tilt, zoom, dolly or handheld drift; exactly one person visible: S1, with the girl off-frame. At about one second he brings the pipe out from his side; over the next two seconds his fingertips press tobacco into the bowl; at about three seconds his left hand holds the pipe while his right hand strikes a match and touches the flame into the bowl in one continuous hand action; from about five seconds he gives several short sharp puffs until the tobacco catches, a thin thread of smoke rising and drifting on the wind toward the lowland past her off-frame position; in the last second he settles, shoulders lowering, the pipe resting in his left hand and his right hand empty. No environmental movement is staged in this pass except the drifting smoke. End of segment: pipe lit and held in the left hand, smoke thread drifting toward the lowland.\n\noverall_soundscape:\nThe only generated audio is the synchronized event sound of this shot: one match strike as the right hand strikes the match at about three seconds, and several short sharp blowing puffs between about five and seven seconds, both tied to the visible actions and ending naturally before the segment ends.\nNo speech is generated in this segment; S1's lips move only to give the short blowing puffs and stay closed otherwise.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+        "revision": 3
+      },
+      {
+        "v": 4,
+        "pid": "G08",
+        "refs": [
+          "c8f369cbf83b45ca86af07155914d37f",
+          "2ee03848caa14420a40a47adb785b341",
+          "4c1163b546864fdf8e4e511f17e1d955"
+        ],
+        "time": "2026-11-19T09:28:42+08:00",
+        "intro": "生成组 ID：G08；关联分镜 ID：S08（单元05，马克点烟斗全过程）；目标时长：8 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝prop-pipe（2ee03848caa14420a40a47adb785b341）、Picture 3＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio：同步事件声（火柴划燃与猛吹吹气）随画面由本段生成，风声01为后期底声；下一组衔接方式：烟叶点燃后切 G09（S09）（同机位重构图，跨段硬接点稳定性待验证），点烟不跨镜重演；入场衔接：承 S07 凝视成立后开始点烟；剪辑建议：单镜整段保留；动作阶段估时见分镜稿 S08 卡（估算，试读后校准）。",
+        "slots": {
+          "ref_image_1": "c8f369cbf83b45ca86af07155914d37f",
+          "ref_image_2": "2ee03848caa14420a40a47adb785b341",
+          "ref_image_3": "4c1163b546864fdf8e4e511f17e1d955"
+        },
+        "prompt": "subject_definitions:\n<Subject 1> is S1, the SAME persistent 44-year-old man. FACE, HAIR, OUTFIT strictly from <Picture 1>. CURRENT POSITION: standing on the trail side facing the lowland, feet planted where he stopped. (S1)\n<Subject 2> is the tobacco pipe, its shape, bowl and stem strictly from <Picture 2>; it is held in his left hand from the lighting onward. (S2)\n<Subject 3> is the empty hilltop location from <Picture 3>: the open sky over the lowland behind him. No additional people.\n\nsummary:\n[reference generation] 8 seconds, landscape 16:9.\nCAST LOCKED: S1 is the only person visible in this segment; the girl remains off-frame. S1: FACE, HAIR, OUTFIT strictly from <Picture 1>; standing on the trail side facing the lowland.\nIn time order: he brings the pipe out; he presses tobacco into the bowl; he strikes a match and lights the tobacco; he gives several short sharp puffs until the tobacco catches; he settles with the pipe held in his left hand.\n\nretention_analysis:\n<Subject 1>: identity, face, hair and outfit fully retained from <Picture 1>; stance retained, standing still on the trail side, no walking in this segment.\n<Subject 2>: pipe shape and material strictly from <Picture 2>; ownership stays with S1 for the whole segment.\n<Subject 3>: sky and light retained from <Picture 3>; framing on hands and upper body.\n\ndetailed_description:\nRealistic live-action cinematic image, natural skin texture with visible pores, soft highlight rolloff and subtle film grain on faces, September hilltop afternoon palette of warm sunlight and clear open sky.\nIDENTITY: S1 is the SAME persistent man, FACE, HAIR, OUTFIT strictly from <Picture 1>; the pipe strictly from <Picture 2>.\n[Shot 1] At 00:00.000, duration 8 seconds. Medium-close of S1 (FACE, HAIR, OUTFIT strictly from <Picture 1>) framing both hands and his upper body from the trail-side observation zone; camera locked off, static frame, no pan, tilt, zoom, dolly or handheld drift; exactly one person visible: S1, with the girl off-frame. At about one second he brings the pipe out from his side; over the next two seconds his fingertips press tobacco into the bowl; at about three seconds his left hand holds the pipe and cups around the bowl to shield the match flame from the wind while his right hand strikes the match and brings the flame to the tobacco in one continuous hand action; from about five seconds he gives several short sharp puffs until the tobacco catches, a thin thread of smoke rising and drifting on the wind toward the lowland past her off-frame position; in the last second he settles, shoulders lowering, the pipe resting in his left hand and his right hand empty. No environmental movement is staged in this pass except the drifting smoke. End of segment: pipe lit and held in the left hand, smoke thread drifting toward the lowland.\n\noverall_soundscape:\nThe only generated audio is the synchronized event sound of this shot: one match strike as the right hand strikes the match at about three seconds, and several short sharp blowing puffs between about five and seven seconds, both tied to the visible actions and ending naturally before the segment ends.\nNo speech is generated in this segment; S1's lips move only to give the short blowing puffs and stay closed otherwise.\nNo background music, continuous ambient bed, white-noise bed, cicada bed, wind bed, or surf bed; these are produced separately in post.\n\nnon_diegetic_music:\nN/A\n",
+        "revision": 4
+      }
+    ],
+    "version_no": 4,
+    "rerun_reason": "",
+    "stage_review": {
+      "stage": "写提示词",
+      "reason": "审核额度已用尽，本阶段已放行，可进入下一步；剩余问题只作记录，不再要求继续修改，问题库中保持未关闭、不会被自动关闭。正文仍可整篇上传，但重新上传不会再触发审核，再次提交审核只会返回本结论",
+      "status": "passed",
+      "review_id": "e08ca101d59d4e11802f631c483e1910",
+      "updated_at": "2026-11-19T09:38:09+08:00"
+    },
+    "video_status": "completed",
+    "video_asset_id": "bc38b0f9602f479aa8621a157c390821",
+    "rerun_suggested": false,
+    "rerun_suggested_at": ""
+  }
+]

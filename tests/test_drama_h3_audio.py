@@ -41,7 +41,7 @@ def test_first_pass_saves_refined_audio_and_preserves_video_sampler():
     graph = render(template, 'dialogue', 10, [], 'test', stage='pass1')
     assert graph['127']['inputs']['av_latent'] == ['951', 0]
     assert graph['277']['inputs']['samples'] == ['127', 3]
-    assert graph['951']['inputs']['steps'] == 20
+    assert graph['951']['inputs']['steps'] == 8
     assert graph['951']['inputs']['seed'] == graph['9']['inputs']['noise_seed']
     assert graph['126']['inputs']['steps'] == 8
     assert graph['185']['inputs']['audio_mode'] == 'reference_only'

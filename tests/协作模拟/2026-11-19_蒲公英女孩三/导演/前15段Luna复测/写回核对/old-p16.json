@@ -1,0 +1,29 @@
+[
+  {
+    "id": "790982319011467bab01aca7f82da78b",
+    "kind": "drama_prompt",
+    "parent": "f6e2c4a3ef9c4e058abbf5a7a96e43fa",
+    "status": "draft",
+    "version": 1,
+    "created": 1795090584.536028,
+    "updated": 1795090584.536028,
+    "pid": "G16",
+    "refs": [
+      "09480818e37b462d985c45dd440530f1",
+      "c8f369cbf83b45ca86af07155914d37f",
+      "8e39feffab6e4fbaa8aeea93779d50e1",
+      "2ee03848caa14420a40a47adb785b341",
+      "4c1163b546864fdf8e4e511f17e1d955"
+    ],
+    "intro": "生成组 ID：G16；关联分镜 ID：S16（单元12，入位并肩共同望景）；目标时长：6 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 3＝prop-pipe（2ee03848caa14420a40a47adb785b341）、Picture 4＝scene-hill（4c1163b546864fdf8e4e511f17e1d955），Audio 1＝mark-voice（09480818e37b462d985c45dd440530f1，reference 只参照音色）；下一组衔接方式：并肩关系自本组建立并延续到 S44 末（马克在她西侧），共同望景成立后切 G17（S17）；入场衔接：接 S15 她转回看景、手环绕身前的状态，马克随她望去并入位；剪辑建议：单镜整段保留，无段内切点。",
+    "slots": {
+      "ref_audio_1": "09480818e37b462d985c45dd440530f1",
+      "ref_image_1": "c8f369cbf83b45ca86af07155914d37f",
+      "ref_image_2": "8e39feffab6e4fbaa8aeea93779d50e1",
+      "ref_image_3": "2ee03848caa14420a40a47adb785b341",
+      "ref_image_4": "4c1163b546864fdf8e4e511f17e1d955"
+    },
+    "prompt": "",
+    "revision": 1
+  }
+]

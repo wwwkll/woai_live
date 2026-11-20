@@ -1,0 +1,56 @@
+[
+  {
+    "id": "c8f369cbf83b45ca86af07155914d37f",
+    "name": "马克 定妆参考",
+    "type": "人物参考",
+    "image_no": "char-mark",
+    "has_file": true,
+    "desc": "44岁男性，律师，1961年，穿外套，手持烟斗，登山徒步装束",
+    "owner": "马克"
+  },
+  {
+    "id": "8e39feffab6e4fbaa8aeea93779d50e1",
+    "name": "朱莉 定妆参考",
+    "type": "人物参考",
+    "image_no": "char-julie",
+    "has_file": true,
+    "desc": "21岁女性，自称来自240年后，白色连衣裙初见装束",
+    "owner": "朱莉"
+  },
+  {
+    "id": "4c1163b546864fdf8e4e511f17e1d955",
+    "name": "九月小山顶 空景",
+    "type": "场景",
+    "image_no": "scene-hill",
+    "has_file": true,
+    "desc": "1961年初秋山顶草地，可俯望秋林、小湖、湖畔小屋与远处薄雾中的小湾城",
+    "owner": ""
+  },
+  {
+    "id": "2ee03848caa14420a40a47adb785b341",
+    "name": "烟斗",
+    "type": "道具",
+    "image_no": "prop-pipe",
+    "has_file": true,
+    "desc": "马克随身烟斗，场一点烟、场三吐烟圈、场七手抖划烧手指",
+    "owner": "马克"
+  },
+  {
+    "id": "09480818e37b462d985c45dd440530f1",
+    "name": "马克现场对白声线",
+    "type": "声音",
+    "image_no": "mark-voice",
+    "has_file": true,
+    "desc": "马克（44岁男声）全场画内对白与跨组连续对白主音源；沉稳略沙哑，语速中缓；情绪层次：克制—动摇—崩溃—释然。用于现场对白口型对位与声音跨切连续音源。",
+    "owner": "马克"
+  },
+  {
+    "id": "1044b206d4864b86a27eadc33266b552",
+    "name": "朱莉现场对白声线",
+    "type": "声音",
+    "image_no": "julie-voice",
+    "has_file": true,
+    "desc": "朱莉（21岁女声）画内对白与跨组连续对白主音源（含场七哭诉中与对白重叠的哭声）；清亮偏软，语速偏快；情绪跨度：好奇—哀伤—爆发—温柔。",
+    "owner": "朱莉"
+  }
+]

@@ -1,0 +1,16 @@
+{
+  "project_id": "d6ba26dbed4f436c84fe323f9900b07e",
+  "episode_id": "f5f0c659523041d5b3a1816a6ad0cabf",
+  "script_id": "8dcf52bf46eb493d9423e5cf0b0d172c",
+  "script_revision": 4,
+  "boundary_storyboard_id": "ace59f3067384378a2ec7c1e47c602a1",
+  "boundary_storyboard_revision": 6,
+  "old_segment_orders": [
+    1,
+    15
+  ],
+  "inputs_sha256": {
+    "采用剧本节选.md": "d87bf36349e6138910ed35e29f855702b73312a80ad0448722264f296bba8b61",
+    "导演创作提示词.md": "1c3deb0effc48de0ae886455eab35b12378b0780824e8251e6cccf4fa0658ca3"
+  }
+}

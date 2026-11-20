@@ -83,7 +83,7 @@
 
 2026-11-14 增量（规则线与建议线并发执行）：执行锁键改由 `review_lock_key` 统一生成。规则线沿用目标本身（`document:<编号>` / `prompt:<编号>`），建议线在目标后追加 `:suggestion`，因此同一份文档或提示词的规则线与建议线可以同时执行，不再互相等待；规则线仍与提示词最后检查共用同一目标锁，保持互斥。审核工作线程为 8 个、模型调用上限 50 路，两条线并行后一轮总等待由“两线相加”变为“较慢的一条”。`tests/test_drama_dual_line.py` 新增 `test_rule_and_suggestion_lines_use_independent_target_locks` 覆盖锁键区分与规则线兼容。
 
-2026-11-14 增量（回归上限收紧到每轮一次）：`FIRST_REGRESSION_LIMIT` 与 `SECOND_REGRESSION_LIMIT` 由 3、4 调整为 1、1，两轮矩阵后各只保留一次逐条回归，减少反复回归的空烧轮次；到顶后的放行口径、`regression_used`/`regression_limit`/`skip_regression` 摘要字段和“模型故障不占回归次数”均不变。`tests/test_drama_dual_line.py::test_regression_caps_per_matrix_round` 同步改为断言 (2, 1, 1)。
+2026-11-14 增量（回归上限收紧到每轮一次）：`FIRST_REGRESSION_LIMIT` 与 `SECOND_REGRESSION_LIMIT` 由 3、4 调整为 1、1，两轮矩阵后各只保留一次逐条回归，减少反复回归的空烧轮次；到顶后的放行口径、`regression_used`/`regression_limit`/`skip_regression` 摘要字段和“模型故障不占回归次数”均不变。`tests/test_drama_dual_line.py::test_regression_caps_match_single_round` 同步覆盖当前的单轮默认。
 
 2026-11-14 增量（审核上游资料按阶段限定）：原文只在写剧本审核中装配，作为改编忠实度的事实依据；导演设计审核只带剧本，转分镜审核带剧本和导演设计，写提示词审核只带分镜稿，不再带剧本、导演设计和原文。`stale_sources` 只在写剧本阶段检查，其他阶段不再因原文来源过期阻断。显式 `script_document_id`、`director_document_id` 只对写剧本生效。`tests/test_drama_v12.py::test_stage_review_package_limits_upstream_by_stage` 覆盖四个阶段的资料范围；MCP 主动查询不受阶段限制。
 

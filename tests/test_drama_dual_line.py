@@ -496,14 +496,12 @@ def test_skill_defaults_reading_and_description(client):
         assert row.data['read'] == 'summary'
 
 
-def test_two_round_limits_and_regression_gate(client):
-    from backend.drama.stage_review import matrix_limit, round_limits, work_key
+def test_single_round_limits_and_final_regression(client):
+    from backend.drama.stage_review import matrix_limit, work_key
     flow = client.app.state.stage_reviews.flow
-    assert flow.matrix_limit('写剧本') == 2
-    assert matrix_limit('写剧本') == 2 and matrix_limit('写提示词') == 1
-    assert round_limits(1)['P1'] == 0 and round_limits(2)['P1'] == 1
+    assert flow.matrix_limit('写剧本') == 1
+    assert matrix_limit('写剧本') == 1 and matrix_limit('写提示词') == 1
     assert flow.thresholds_for('写剧本', 'rule', 1)['P1'] == 0
-    assert flow.thresholds_for('写剧本', 'rule', 2)['P1'] == 1
     assert work_key('p', 'e', '写剧本', 'd', 'rule') != work_key(
         'p', 'e', '写剧本', 'd', 'suggestion')
     stage = client.app.state.stage_reviews
@@ -516,11 +514,8 @@ def test_two_round_limits_and_regression_gate(client):
         result = stage._run_calls({'stage': '写剧本'}, [], [], {}, {},
                                   matrix_count=1, line='rule')
         assert result['regression_only'] is True
-        assert result['matrix_ran'] is False and result['released'] is False
-        stage._open_issues = lambda package: []
-        result = stage._run_calls({'stage': '写剧本'}, [], [], {}, {},
-                                  matrix_count=2, regression_count=1, line='rule')
-        assert result['regression_only'] is True and result['released'] is True
+        # 单轮里回归就是最后一步；P1 不阻断最终放行。
+        assert result['released'] is True
     finally:
         stage._open_issues = original_open
         stage._run_regression = original_regression
@@ -564,13 +559,13 @@ def test_rounds_exhausted_releases_and_tells_agent_to_stop(client):
                                             rounds_state)
     assert release_at_limit([{'severity': 'P1'}, {'severity': 'P2'}]) is True
     assert release_at_limit([{'severity': 'P0'}]) is False
-    state = rounds_state({'stage': '转分镜', 'matrix_count': 2,
+    state = rounds_state({'stage': '转分镜', 'matrix_count': 1,
                           'regression_used': 1, 'regression_limit': 1})
-    assert state['exhausted'] is True and state['matrix_limit'] == 2
-    assert rounds_state({'stage': '转分镜', 'matrix_count': 1,
+    assert state['exhausted'] is True and state['matrix_limit'] == 1
+    assert rounds_state({'stage': '转分镜', 'matrix_count': 0,
                          'regression_used': 0, 'regression_limit': 1})['exhausted'] is False
     passed_action = rounds_next_action(
-        {'stage': '转分镜', 'matrix_count': 2, 'regression_used': 1,
+        {'stage': '转分镜', 'matrix_count': 1, 'regression_used': 1,
          'regression_limit': 1, 'status': 'passed'})
     assert '已放行' in passed_action
     assert '不会再触发审核' in passed_action and '不会被自动关闭' in passed_action
@@ -581,7 +576,7 @@ def test_rounds_exhausted_releases_and_tells_agent_to_stop(client):
             {'code': 'ISS-000001', 'severity': 'P1', 'problem': '机位不在枚举区',
              'location': 'S97'}]
         result = stage._run_calls({'stage': '转分镜'}, [], [], {}, {},
-                                  matrix_count=2, regression_count=1,
+                                  matrix_count=1, regression_count=1,
                                   line='rule', skip_regression=True)
         assert result['rounds_exhausted'] is True
         assert result['released'] is True and result['issues'] == []
@@ -591,7 +586,7 @@ def test_rounds_exhausted_releases_and_tells_agent_to_stop(client):
             {'code': 'ISS-000002', 'severity': 'P0', 'problem': '信息权限错误',
              'location': 'S10'}]
         result = stage._run_calls({'stage': '转分镜'}, [], [], {}, {},
-                                  matrix_count=2, regression_count=1,
+                                  matrix_count=1, regression_count=1,
                                   line='rule', skip_regression=True)
         assert result['released'] is False and result['rounds_exhausted'] is True
     finally:
@@ -614,10 +609,10 @@ def test_exhausted_submission_reuses_finished_result(client):
     assert StageReviewService._latest_exhausted([running]) is None
 
 
-def test_regression_caps_per_matrix_round(client):
+def test_regression_caps_match_single_round(client):
     flow = client.app.state.stage_reviews.flow
     assert (flow.matrix_limit('写剧本'), flow.regression_limit('写剧本', 'rule'),
-            flow.regression_limit('转分镜', 'suggestion')) == (2, 2, 2)
+            flow.regression_limit('转分镜', 'suggestion')) == (1, 1, 1)
     stage = client.app.state.stage_reviews
 
     class Row:
@@ -635,8 +630,7 @@ def test_regression_caps_per_matrix_round(client):
     assert stage._flow_position(steps, 0, 0) == 0
     assert stage._flow_position(steps, 1, 0) == 1
     assert stage._flow_position(steps, 1, 1) == 2
-    assert stage._flow_position(steps, 2, 1) == 3
-    assert stage._flow_position(steps, 2, 2) == 4
+    assert stage._flow_position(steps, 2, 1) == 2
 
 
 def test_rule_and_suggestion_lines_use_independent_target_locks(client):
