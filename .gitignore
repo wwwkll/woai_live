@@ -19,3 +19,6 @@ work/
 start.bat
 stop.bat
 start-workbench.bat
+
+# 实测结果的大图与模型只留本机，不入库
+/temp/实测结果素材/
