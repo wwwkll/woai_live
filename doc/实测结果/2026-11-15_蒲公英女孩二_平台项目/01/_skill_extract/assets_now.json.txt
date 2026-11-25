@@ -1,0 +1,481 @@
+[
+ {
+  "id": "ee4c4f6e29974d879472462df9137543",
+  "type": "人物参考",
+  "name": "马克 定妆参考",
+  "owner": "马克",
+  "cat1": "角色定妆",
+  "desc": "44岁男性，律师，1961年，穿外套，手持烟斗，登山徒步装束",
+  "status": "active",
+  "image_no": "char-mark",
+  "depends_on": [],
+  "main_image": "",
+  "has_file": true,
+  "file_url": "/api/drama/assets/ee4c4f6e29974d879472462df9137543/file",
+  "preview_url": "/api/drama/assets/ee4c4f6e29974d879472462df9137543/preview"
+ },
+ {
+  "id": "95e83da73bb0432da96aa5384d422a87",
+  "type": "人物参考",
+  "name": "朱莉 定妆参考",
+  "owner": "朱莉",
+  "cat1": "角色定妆",
+  "desc": "21岁女性，自称来自240年后，白色连衣裙初见装束",
+  "status": "active",
+  "image_no": "char-julie",
+  "depends_on": [],
+  "main_image": "",
+  "has_file": true,
+  "file_url": "/api/drama/assets/95e83da73bb0432da96aa5384d422a87/file",
+  "preview_url": "/api/drama/assets/95e83da73bb0432da96aa5384d422a87/preview"
+ },
+ {
+  "id": "94441c90bfeb4545ab0778cd790a4b46",
+  "type": "人物参考",
+  "name": "安妮 定妆参考",
+  "owner": "安妮",
+  "cat1": "角色定妆",
+  "desc": "场十出场：居家家常服中年女性（马克妻子）；雨夜白色防水大衣相位由 char-annie-raincoat 另行登记；面部承接 char-julie 同一特征",
+  "status": "active",
+  "image_no": "char-annie",
+  "depends_on": [
+   {
+    "image_no": "char-julie",
+    "relation": "同人不同年龄＋服装相位，保留同一面部特征"
+   }
+  ],
+  "main_image": "",
+  "has_file": true,
+  "file_url": "/api/drama/assets/94441c90bfeb4545ab0778cd790a4b46/file",
+  "preview_url": "/api/drama/assets/94441c90bfeb4545ab0778cd790a4b46/preview"
+ },
+ {
+  "id": "9b862ead60564c9aac5aabc1b21ddb7f",
+  "type": "人物参考",
+  "name": "邮局女局长 定妆参考",
+  "owner": "邮局女局长",
+  "cat1": "角色定妆",
+  "desc": "小镇邮局女职员，场四、场九出场",
+  "status": "active",
+  "image_no": "char-postmaster",
+  "depends_on": [],
+  "main_image": "",
+  "has_file": true,
+  "file_url": "/api/drama/assets/9b862ead60564c9aac5aabc1b21ddb7f/file",
+  "preview_url": "/api/drama/assets/9b862ead60564c9aac5aabc1b21ddb7f/preview"
+ },
+ {
+  "id": "348eb768e572472ab4c5c81d30820817",
+  "type": "场景",
+  "name": "九月小山顶 空景",
+  "owner": "",
+  "cat1": "场景",
+  "desc": "1961年初秋山顶草地，可俯望秋林、小湖、湖畔小屋与远处薄雾中的小湾城",
+  "status": "active",
+  "image_no": "scene-hill",
+  "depends_on": [],
+  "main_image": "",
+  "has_file": true,
+  "file_url": "/api/drama/assets/348eb768e572472ab4c5c81d30820817/file",
+  "preview_url": "/api/drama/assets/348eb768e572472ab4c5c81d30820817/preview"
+ },
+ {
+  "id": "39d940db98ee432aab34df875c6c281d",
+  "type": "场景",
+  "name": "湖畔小屋内外 空景",
+  "owner": "",
+  "cat1": "场景",
+  "desc": "松树下的小木屋，带壁炉的书架起居室与卧室，屋外门廊",
+  "status": "active",
+  "image_no": "scene-cabin",
+  "depends_on": [],
+  "main_image": "",
+  "has_file": true,
+  "file_url": "/api/drama/assets/39d940db98ee432aab34df875c6c281d/file",
+  "preview_url": "/api/drama/assets/39d940db98ee432aab34df875c6c281d/preview"
+ },
+ {
+  "id": "56d3ce85a52347269ae3d5529f2c54d8",
+  "type": "场景",
+  "name": "村落邮局 空景",
+  "owner": "",
+  "cat1": "场景",
+  "desc": "1961年美国小镇邮局门面与柜台",
+  "status": "active",
+  "image_no": "scene-postoffice",
+  "depends_on": [],
+  "main_image": "",
+  "has_file": true,
+  "file_url": "/api/drama/assets/56d3ce85a52347269ae3d5529f2c54d8/file",
+  "preview_url": "/api/drama/assets/56d3ce85a52347269ae3d5529f2c54d8/preview"
+ },
+ {
+  "id": "9bce3745fe064b6d827bb368092c0231",
+  "type": "场景",
+  "name": "城里家中 空景",
+  "owner": "",
+  "cat1": "场景",
+  "desc": "场十二雨夜：城中家中起居室与阁楼旧物架；场十傍晚由 scene-home-dusk 变体承担",
+  "status": "active",
+  "image_no": "scene-home",
+  "depends_on": [],
+  "main_image": "",
+  "has_file": true,
+  "file_url": "/api/drama/assets/9bce3745fe064b6d827bb368092c0231/file",
+  "preview_url": "/api/drama/assets/9bce3745fe064b6d827bb368092c0231/preview"
+ },
+ {
+  "id": "fdc055c2dbdb46a096a4af572ed0bd18",
+  "type": "场景",
+  "name": "街角雨夜 空景",
+  "owner": "",
+  "cat1": "场景",
+  "desc": "家门口附近街角公车站，夜雨街灯",
+  "status": "active",
+  "image_no": "scene-street",
+  "depends_on": [],
+  "main_image": "",
+  "has_file": true,
+  "file_url": "/api/drama/assets/fdc055c2dbdb46a096a4af572ed0bd18/file",
+  "preview_url": "/api/drama/assets/fdc055c2dbdb46a096a4af572ed0bd18/preview"
+ },
+ {
+  "id": "26bce8b3d47a4feb8c2a498221844b3b",
+  "type": "道具",
+  "name": "白色连衣裙（关键道具）",
+  "owner": "朱莉",
+  "cat1": "剧情道具",
+  "desc": "场十二从手提箱中展开",
+  "status": "active",
+  "image_no": "prop-dress",
+  "depends_on": [],
+  "main_image": "",
+  "has_file": true,
+  "file_url": "/api/drama/assets/26bce8b3d47a4feb8c2a498221844b3b/file",
+  "preview_url": "/api/drama/assets/26bce8b3d47a4feb8c2a498221844b3b/preview"
+ },
+ {
+  "id": "77b235ffabba459d936bc365f50edee5",
+  "type": "道具",
+  "name": "安妮的旧手提箱（关键道具）",
+  "owner": "安妮",
+  "cat1": "剧情道具",
+  "desc": "场十二揭示：安妮结婚时带来的旧手提箱，锁已锈坏，内藏白裙与字条",
+  "status": "active",
+  "image_no": "prop-suitcase",
+  "depends_on": [],
+  "main_image": "",
+  "has_file": true,
+  "file_url": "/api/drama/assets/77b235ffabba459d936bc365f50edee5/file",
+  "preview_url": "/api/drama/assets/77b235ffabba459d936bc365f50edee5/preview"
+ },
+ {
+  "id": "5c3f1f2ed8a74e098ff5951b5f2b5e23",
+  "type": "道具",
+  "name": "烟斗",
+  "owner": "马克",
+  "cat1": "角色道具",
+  "desc": "马克随身烟斗，场一点烟、场三吐烟圈、场七手抖划烧手指",
+  "status": "active",
+  "image_no": "prop-pipe",
+  "depends_on": [],
+  "main_image": "",
+  "has_file": true,
+  "file_url": "/api/drama/assets/5c3f1f2ed8a74e098ff5951b5f2b5e23/file",
+  "preview_url": "/api/drama/assets/5c3f1f2ed8a74e098ff5951b5f2b5e23/preview"
+ },
+ {
+  "id": "79439331b4a6478fa27f0812af59e27e",
+  "type": "道具",
+  "name": "字条（关键道具）",
+  "owner": "朱莉",
+  "cat1": "剧情道具",
+  "desc": "附在白连衣裙上的字条，写有全作回环句",
+  "status": "active",
+  "image_no": "prop-note",
+  "depends_on": [],
+  "main_image": "",
+  "has_file": true,
+  "file_url": "/api/drama/assets/79439331b4a6478fa27f0812af59e27e/file",
+  "preview_url": "/api/drama/assets/79439331b4a6478fa27f0812af59e27e/preview"
+ },
+ {
+  "id": "d56995ca4cac4c67bfa1b6dfb9c7efeb",
+  "type": "人物参考",
+  "name": "朱莉 蓝裙定妆参考",
+  "owner": "朱莉",
+  "cat1": "角色定妆",
+  "desc": "场三出场：蓝色连衣裙，蓝丝带束发，其余同 char-julie",
+  "status": "active",
+  "image_no": "char-julie-blue",
+  "depends_on": [
+   {
+    "image_no": "char-julie",
+    "relation": "母版重绘"
+   }
+  ],
+  "main_image": "",
+  "has_file": true,
+  "file_url": "/api/drama/assets/d56995ca4cac4c67bfa1b6dfb9c7efeb/file",
+  "preview_url": "/api/drama/assets/d56995ca4cac4c67bfa1b6dfb9c7efeb/preview"
+ },
+ {
+  "id": "bd1604eeaded47039418afff9f90ef7c",
+  "type": "人物参考",
+  "name": "朱莉 黄裙定妆参考",
+  "owner": "朱莉",
+  "cat1": "角色定妆",
+  "desc": "场五出场：黄色连衣裙，同发色的发带，其余同 char-julie",
+  "status": "active",
+  "image_no": "char-julie-yellow",
+  "depends_on": [
+   {
+    "image_no": "char-julie",
+    "relation": "母版重绘"
+   }
+  ],
+  "main_image": "",
+  "has_file": true,
+  "file_url": "/api/drama/assets/bd1604eeaded47039418afff9f90ef7c/file",
+  "preview_url": "/api/drama/assets/bd1604eeaded47039418afff9f90ef7c/preview"
+ },
+ {
+  "id": "0840d8bad3534643910f10923e1732fe",
+  "type": "人物参考",
+  "name": "朱莉 黑裙定妆参考",
+  "owner": "朱莉",
+  "cat1": "角色定妆",
+  "desc": "场七出场：黑色连衣裙，神情哀伤克制，其余同 char-julie",
+  "status": "active",
+  "image_no": "char-julie-black",
+  "depends_on": [
+   {
+    "image_no": "char-julie",
+    "relation": "母版重绘"
+   }
+  ],
+  "main_image": "",
+  "has_file": true,
+  "file_url": "/api/drama/assets/0840d8bad3534643910f10923e1732fe/file",
+  "preview_url": "/api/drama/assets/0840d8bad3534643910f10923e1732fe/preview"
+ },
+ {
+  "id": "f82336f112484934842669602920bc40",
+  "type": "人物参考",
+  "name": "马克 雨夜雨衣定妆参考",
+  "owner": "马克",
+  "cat1": "角色定妆",
+  "desc": "场十三出场：深色雨衣，头发与脸颊被雨水打湿，其余同 char-mark",
+  "status": "active",
+  "image_no": "char-mark-raincoat",
+  "depends_on": [
+   {
+    "image_no": "char-mark",
+    "relation": "母版重绘"
+   }
+  ],
+  "main_image": "",
+  "has_file": true,
+  "file_url": "/api/drama/assets/f82336f112484934842669602920bc40/file",
+  "preview_url": "/api/drama/assets/f82336f112484934842669602920bc40/preview"
+ },
+ {
+  "id": "abd7bc8f32364fcaa2261dc0b8736817",
+  "type": "场景",
+  "name": "九月小山顶 空景（阴天薄雾）",
+  "owner": "",
+  "cat1": "场景",
+  "desc": "场七出场：阴天薄雾山顶，光转弱，其余同 scene-hill 机位",
+  "status": "active",
+  "image_no": "scene-hill-overcast",
+  "depends_on": [
+   {
+    "image_no": "scene-hill",
+    "relation": "同机位变体：阴天薄雾"
+   }
+  ],
+  "main_image": "",
+  "has_file": true,
+  "file_url": "/api/drama/assets/abd7bc8f32364fcaa2261dc0b8736817/file",
+  "preview_url": "/api/drama/assets/abd7bc8f32364fcaa2261dc0b8736817/preview"
+ },
+ {
+  "id": "b6a65712b62d4e6e802ef3180e833fe9",
+  "type": "人物参考",
+  "name": "安妮 雨夜白色防水大衣定妆参考",
+  "owner": "安妮",
+  "cat1": "角色定妆",
+  "desc": "场十三出场：白色防水大衣，头发脸颊被雨打湿；面部承接 char-annie/char-julie 同一特征",
+  "status": "active",
+  "image_no": "char-annie-raincoat",
+  "depends_on": [
+   {
+    "image_no": "char-annie",
+    "relation": "母版重绘"
+   },
+   {
+    "image_no": "char-julie",
+    "relation": "同一面部特征传承"
+   }
+  ],
+  "main_image": "",
+  "has_file": true,
+  "file_url": "/api/drama/assets/b6a65712b62d4e6e802ef3180e833fe9/file",
+  "preview_url": "/api/drama/assets/b6a65712b62d4e6e802ef3180e833fe9/preview"
+ },
+ {
+  "id": "296f923a9b3e46abb74070e170c08e0e",
+  "type": "场景",
+  "name": "九月小山顶 空景（转冷黄昏）",
+  "owner": "",
+  "cat1": "场景",
+  "desc": "场六、场八出场：转冷、影子拉长的晴至黄昏山顶变体",
+  "status": "active",
+  "image_no": "scene-hill-cold",
+  "depends_on": [
+   {
+    "image_no": "scene-hill",
+    "relation": "同机位变体：转冷黄昏"
+   }
+  ],
+  "main_image": "",
+  "has_file": true,
+  "file_url": "/api/drama/assets/296f923a9b3e46abb74070e170c08e0e/file",
+  "preview_url": "/api/drama/assets/296f923a9b3e46abb74070e170c08e0e/preview"
+ },
+ {
+  "id": "48991b2e4d244ec5bbc3ad97fbd549f3",
+  "type": "场景",
+  "name": "九月小山顶 空景（秋深金黄）",
+  "owner": "",
+  "cat1": "场景",
+  "desc": "场十一出场：秋深、天更蓝、林转金黄的山顶变体",
+  "status": "active",
+  "image_no": "scene-hill-autumn",
+  "depends_on": [
+   {
+    "image_no": "scene-hill",
+    "relation": "同机位变体：秋深金黄"
+   }
+  ],
+  "main_image": "",
+  "has_file": true,
+  "file_url": "/api/drama/assets/48991b2e4d244ec5bbc3ad97fbd549f3/file",
+  "preview_url": "/api/drama/assets/48991b2e4d244ec5bbc3ad97fbd549f3/preview"
+ },
+ {
+  "id": "63eba08a7eee463c969b0639eaeb1e23",
+  "type": "场景",
+  "name": "城里家中 空景（十月傍晚）",
+  "owner": "",
+  "cat1": "场景",
+  "desc": "场十出场：城中家中起居室，十月傍晚阴天暮光，室内灯未全开",
+  "status": "active",
+  "image_no": "scene-home-dusk",
+  "depends_on": [
+   {
+    "image_no": "scene-home",
+    "relation": "同机位变体：十月傍晚"
+   }
+  ],
+  "main_image": "",
+  "has_file": true,
+  "file_url": "/api/drama/assets/63eba08a7eee463c969b0639eaeb1e23/file",
+  "preview_url": "/api/drama/assets/63eba08a7eee463c969b0639eaeb1e23/preview"
+ },
+ {
+  "id": "958dff3e1376433b99fb6b71912cc7ab",
+  "type": "场景",
+  "name": "村落邮局 空景（阴天午后）",
+  "owner": "",
+  "cat1": "场景",
+  "desc": "场九出场：村落邮局午后，阴天屋内灯，街道光不透窗",
+  "status": "active",
+  "image_no": "scene-postoffice-pm",
+  "depends_on": [
+   {
+    "image_no": "scene-postoffice",
+    "relation": "同机位变体：阴天午后"
+   }
+  ],
+  "main_image": "",
+  "has_file": true,
+  "file_url": "/api/drama/assets/958dff3e1376433b99fb6b71912cc7ab/file",
+  "preview_url": "/api/drama/assets/958dff3e1376433b99fb6b71912cc7ab/preview"
+ },
+ {
+  "id": "3a51644880bb4261a01fa3edb3111c8e",
+  "type": "声音",
+  "name": "马克现场对白声线",
+  "owner": "马克",
+  "cat1": "角色声音",
+  "desc": "马克（44岁男声）全场画内对白与跨组连续对白主音源；沉稳略沙哑，语速中缓；情绪层次：克制—动摇—崩溃—释然。用于现场对白口型对位与声音跨切连续音源。",
+  "status": "active",
+  "image_no": "mark-voice",
+  "depends_on": [],
+  "main_image": "",
+  "has_file": true,
+  "file_url": "/api/drama/assets/3a51644880bb4261a01fa3edb3111c8e/file",
+  "preview_url": "/api/drama/assets/3a51644880bb4261a01fa3edb3111c8e/preview"
+ },
+ {
+  "id": "f2c6379858974fdc8a70429e27a96bb6",
+  "type": "声音",
+  "name": "朱莉现场对白声线",
+  "owner": "朱莉",
+  "cat1": "角色声音",
+  "desc": "朱莉（21岁女声）画内对白与跨组连续对白主音源（含场七哭诉中与对白重叠的哭声）；清亮偏软，语速偏快；情绪跨度：好奇—哀伤—爆发—温柔。",
+  "status": "active",
+  "image_no": "julie-voice",
+  "depends_on": [],
+  "main_image": "",
+  "has_file": true,
+  "file_url": "/api/drama/assets/f2c6379858974fdc8a70429e27a96bb6/file",
+  "preview_url": "/api/drama/assets/f2c6379858974fdc8a70429e27a96bb6/preview"
+ },
+ {
+  "id": "2ceb898fee8e46919d7e853fa7a2577b",
+  "type": "声音",
+  "name": "安妮现场对白声线",
+  "owner": "安妮",
+  "cat1": "角色声音",
+  "desc": "安妮（中年女声）场十寒暄两句（今天路上还好吧／……还好）；与朱莉同一人声线更低沉疲惫、克制；省略号停顿照剧本原样。",
+  "status": "active",
+  "image_no": "annie-voice",
+  "depends_on": [],
+  "main_image": "",
+  "has_file": true,
+  "file_url": "/api/drama/assets/2ceb898fee8e46919d7e853fa7a2577b/file",
+  "preview_url": "/api/drama/assets/2ceb898fee8e46919d7e853fa7a2577b/preview"
+ },
+ {
+  "id": "ffd6fc48cea645ca8029ff98a90bf0a2",
+  "type": "声音",
+  "name": "邮局女局长现场对白声线",
+  "owner": "邮局女局长",
+  "cat1": "角色声音",
+  "desc": "邮局女局长（中年女声）场四、场九柜台问答；公事化干脆，小镇口音轻。",
+  "status": "active",
+  "image_no": "postmaster-voice",
+  "depends_on": [],
+  "main_image": "",
+  "has_file": true,
+  "file_url": "/api/drama/assets/ffd6fc48cea645ca8029ff98a90bf0a2/file",
+  "preview_url": "/api/drama/assets/ffd6fc48cea645ca8029ff98a90bf0a2/preview"
+ },
+ {
+  "id": "eea129d28a194e47b336c154a70fbeed",
+  "type": "声音",
+  "name": "马克VO旁白配音（后期）",
+  "owner": "马克",
+  "cat1": "配音",
+  "desc": "马克第一人称旁白VO共18条（V01–V18），后期配音贴画外音；与画内对白同一声线（mark-voice），旁白语气比现场对白更内收。台词逐字见分镜稿声音清单。",
+  "status": "active",
+  "image_no": "mark-dub",
+  "depends_on": [],
+  "main_image": "",
+  "has_file": true,
+  "file_url": "/api/drama/assets/eea129d28a194e47b336c154a70fbeed/file",
+  "preview_url": "/api/drama/assets/eea129d28a194e47b336c154a70fbeed/preview"
+ }
+]

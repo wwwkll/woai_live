@@ -1,0 +1,594 @@
+﻿[
+    {
+        "id":  "d9b77ad97c38452d9440372c2a39c054",
+        "pid":  "G01",
+        "intro":  "生成组 ID：G01；关联分镜 ID：S01（单元01，山顶大远景空镜）；目标时长：4 秒；输入参考素材：Picture 1＝scene-hill（4c1163b546864fdf8e4e511f17e1d955），无 Audio（风声01为后期底声，声音方案片段 0c622ddb6868490ba7ba040959e5cfbe）；下一组衔接方式：风景与环境光可读后硬切 G02，G02 接同一时间与风向；剪辑建议：开场空镜整段保留、无段内切点。S01 取景方向按分镜稿原文落字，方向冲突已在分镜稿制作交接标“待决定”，确认前不定稿生成。",
+        "status":  "draft",
+        "selected":  false,
+        "segment_id":  "60a8ce527d1f4621bde80ea848bc055f",
+        "segment_order":  1,
+        "segment_no":  1,
+        "episode_id":  "f5f0c659523041d5b3a1816a6ad0cabf",
+        "project_id":  "d6ba26dbed4f436c84fe323f9900b07e",
+        "review":  {
+                       "status":  "none",
+                       "count":  0,
+                       "reason":  "",
+                       "issues":  [
+
+                                  ],
+                       "bypassed":  "",
+                       "updated_at":  "",
+                       "review_id":  "",
+                       "generation_job_id":  "",
+                       "generation_error":  "",
+                       "partial":  false,
+                       "failed_calls":  [
+
+                                        ],
+                       "covered_calls":  [
+
+                                         ],
+                       "queue_position":  null
+                   },
+        "refs":  [
+                     "4c1163b546864fdf8e4e511f17e1d955"
+                 ],
+        "revision":  3,
+        "version":  9
+    },
+    {
+        "id":  "f24ce4847c4d475f850bd95bc58766d2",
+        "pid":  "G02",
+        "intro":  "生成组 ID：G02；关联分镜 ID：S02（单元02，朱莉全景身后侧方）；目标时长：4 秒；输入参考素材：Picture 1＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 2＝scene-hill（4c1163b546864fdf8e4e511f17e1d955），无 Audio（风声01为后期底声）；下一组衔接方式：独处可读后硬切 G03（S03）；入场衔接：接 S01 同一时间与风向；剪辑建议：单镜整段保留，无段内切点。注：本组方位与分镜稿制作交接“S01 取景方向待决定”条目相关（该条目影响 S01 与 S02／S03 方位衔接），导演确认前本组不定稿生成。",
+        "status":  "draft",
+        "selected":  false,
+        "segment_id":  "99fcee80792a405999b8fd116672a787",
+        "segment_order":  2,
+        "segment_no":  2,
+        "episode_id":  "f5f0c659523041d5b3a1816a6ad0cabf",
+        "project_id":  "d6ba26dbed4f436c84fe323f9900b07e",
+        "review":  {
+                       "status":  "none",
+                       "count":  0,
+                       "reason":  "",
+                       "issues":  [
+
+                                  ],
+                       "bypassed":  "",
+                       "updated_at":  "",
+                       "review_id":  "",
+                       "generation_job_id":  "",
+                       "generation_error":  "",
+                       "partial":  false,
+                       "failed_calls":  [
+
+                                        ],
+                       "covered_calls":  [
+
+                                         ],
+                       "queue_position":  null
+                   },
+        "refs":  [
+                     "8e39feffab6e4fbaa8aeea93779d50e1",
+                     "4c1163b546864fdf8e4e511f17e1d955"
+                 ],
+        "revision":  3,
+        "version":  9
+    },
+    {
+        "id":  "a5b4534546cf496ab16cdf4998d602d3",
+        "pid":  "G03",
+        "intro":  "生成组 ID：G03；关联分镜 ID：S03（单元03，马克中景停步呼吸）；目标时长：4 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝scene-hill，无 Audio（风声01为后期底声）；下一组衔接方式：接 S02 同一时间与站位，凝视可读后硬切 G04，内心声自 G04 起（后期配音）；剪辑建议：单镜整段保留，无段内切点。",
+        "status":  "draft",
+        "selected":  false,
+        "segment_id":  "01a625d4a41941ae964a25e053b7ac8d",
+        "segment_order":  3,
+        "segment_no":  3,
+        "episode_id":  "f5f0c659523041d5b3a1816a6ad0cabf",
+        "project_id":  "d6ba26dbed4f436c84fe323f9900b07e",
+        "review":  {
+                       "status":  "none",
+                       "count":  0,
+                       "reason":  "",
+                       "issues":  [
+
+                                  ],
+                       "bypassed":  "",
+                       "updated_at":  "",
+                       "review_id":  "",
+                       "generation_job_id":  "",
+                       "generation_error":  "",
+                       "partial":  false,
+                       "failed_calls":  [
+
+                                        ],
+                       "covered_calls":  [
+
+                                         ],
+                       "queue_position":  null
+                   },
+        "refs":  [
+                     "c8f369cbf83b45ca86af07155914d37f",
+                     "4c1163b546864fdf8e4e511f17e1d955"
+                 ],
+        "revision":  3,
+        "version":  9
+    },
+    {
+        "id":  "c69d30d14efc4df59f18cc15015b8299",
+        "pid":  "G04",
+        "intro":  "生成组 ID：G04；关联分镜 ID：S04（单元04，朱莉中近景·内心声01起）；目标时长：10 秒；输入参考素材：Picture 1＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 2＝scene-hill；Audio：无生成声——马克内心声01为后期配音，需求 mark-vo-e1s04 状态 pending（占位素材 953a3a588d564a56a891bc5c49aa5a50），跨 G04—G07 连续铺放，本镜起句至“阳光下，”；下一组衔接方式：内心声未完切 G05，从“而她那”起续；剪辑建议：单镜整段保留；内心声不随切镜重起。",
+        "status":  "draft",
+        "selected":  false,
+        "segment_id":  "6de563f2552645cb9243f9c0c3fd7684",
+        "segment_order":  4,
+        "segment_no":  4,
+        "episode_id":  "f5f0c659523041d5b3a1816a6ad0cabf",
+        "project_id":  "d6ba26dbed4f436c84fe323f9900b07e",
+        "review":  {
+                       "status":  "none",
+                       "count":  0,
+                       "reason":  "",
+                       "issues":  [
+
+                                  ],
+                       "bypassed":  "",
+                       "updated_at":  "",
+                       "review_id":  "",
+                       "generation_job_id":  "",
+                       "generation_error":  "",
+                       "partial":  false,
+                       "failed_calls":  [
+
+                                        ],
+                       "covered_calls":  [
+
+                                         ],
+                       "queue_position":  null
+                   },
+        "refs":  [
+                     "8e39feffab6e4fbaa8aeea93779d50e1",
+                     "4c1163b546864fdf8e4e511f17e1d955"
+                 ],
+        "revision":  3,
+        "version":  9
+    },
+    {
+        "id":  "7f84046dc57c4a0991491cfc1e672f66",
+        "pid":  "G05",
+        "intro":  "生成组 ID：G05；关联分镜 ID：S05（单元04，马克凝视近景·内心声01续）；目标时长：5 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝scene-hill（4c1163b546864fdf8e4e511f17e1d955），无 Audio——内心声01为后期配音（需求 mark-vo-e1s04，pending，占位素材 953a3a588d564a56a891bc5c49aa5a50），本镜续句从“而她那”至“起舞；”；下一组衔接方式：内心声未完切 G06（S06）；入场衔接：承 S04 内心声与站位，凝视续接；剪辑建议：单镜整段保留；机位＝S03 观察区推近（M1）。",
+        "status":  "draft",
+        "selected":  false,
+        "segment_id":  "e74bdc7f962544088581f6876a2759f3",
+        "segment_order":  5,
+        "segment_no":  5,
+        "episode_id":  "f5f0c659523041d5b3a1816a6ad0cabf",
+        "project_id":  "d6ba26dbed4f436c84fe323f9900b07e",
+        "review":  {
+                       "status":  "none",
+                       "count":  0,
+                       "reason":  "",
+                       "issues":  [
+
+                                  ],
+                       "bypassed":  "",
+                       "updated_at":  "",
+                       "review_id":  "",
+                       "generation_job_id":  "",
+                       "generation_error":  "",
+                       "partial":  false,
+                       "failed_calls":  [
+
+                                        ],
+                       "covered_calls":  [
+
+                                         ],
+                       "queue_position":  null
+                   },
+        "refs":  [
+                     "c8f369cbf83b45ca86af07155914d37f",
+                     "4c1163b546864fdf8e4e511f17e1d955"
+                 ],
+        "revision":  3,
+        "version":  9
+    },
+    {
+        "id":  "b7820588d9c94ceb90c4e7d609488c43",
+        "pid":  "G06",
+        "intro":  "生成组 ID：G06；关联分镜 ID：S06（单元04，朱莉中近景·内心声01续）；目标时长：8 秒；输入参考素材：Picture 1＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 2＝scene-hill（4c1163b546864fdf8e4e511f17e1d955），无 Audio——内心声01为后期配音（mark-vo-e1s04，pending），本镜续句从“又或许是因为”至“双腿。”；下一组衔接方式：内心声未完切 G07（S07）；入场衔接：承 S04 同机位（J1）与观看状态；剪辑建议：单镜整段保留；机位 J1（承 S04）。",
+        "status":  "draft",
+        "selected":  false,
+        "segment_id":  "9c058c7039b143f59faa770fa1f6f64f",
+        "segment_order":  6,
+        "segment_no":  6,
+        "episode_id":  "f5f0c659523041d5b3a1816a6ad0cabf",
+        "project_id":  "d6ba26dbed4f436c84fe323f9900b07e",
+        "review":  {
+                       "status":  "none",
+                       "count":  0,
+                       "reason":  "",
+                       "issues":  [
+
+                                  ],
+                       "bypassed":  "",
+                       "updated_at":  "",
+                       "review_id":  "",
+                       "generation_job_id":  "",
+                       "generation_error":  "",
+                       "partial":  false,
+                       "failed_calls":  [
+
+                                        ],
+                       "covered_calls":  [
+
+                                         ],
+                       "queue_position":  null
+                   },
+        "refs":  [
+                     "8e39feffab6e4fbaa8aeea93779d50e1",
+                     "4c1163b546864fdf8e4e511f17e1d955"
+                 ],
+        "revision":  3,
+        "version":  7
+    },
+    {
+        "id":  "36cb0e5785c945e686786339081345c9",
+        "pid":  "G07",
+        "intro":  "生成组 ID：G07；关联分镜 ID：S07（单元04，马克凝视近景·内心声01末）；目标时长：6 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝scene-hill（4c1163b546864fdf8e4e511f17e1d955），无 Audio——内心声01为后期配音（mark-vo-e1s04，pending），本镜末句从“无论如何”至“来自过去。”说完即止；下一组衔接方式：内心声落完切 G08（S08），点烟不在本镜开始；入场衔接：承 S05 同机位（M1）与凝视；剪辑建议：单镜整段保留；机位 M1（承 S05）。",
+        "status":  "draft",
+        "selected":  false,
+        "segment_id":  "2aec134d4927490aa4e3aad0fefda819",
+        "segment_order":  7,
+        "segment_no":  7,
+        "episode_id":  "f5f0c659523041d5b3a1816a6ad0cabf",
+        "project_id":  "d6ba26dbed4f436c84fe323f9900b07e",
+        "review":  {
+                       "status":  "none",
+                       "count":  0,
+                       "reason":  "",
+                       "issues":  [
+
+                                  ],
+                       "bypassed":  "",
+                       "updated_at":  "",
+                       "review_id":  "",
+                       "generation_job_id":  "",
+                       "generation_error":  "",
+                       "partial":  false,
+                       "failed_calls":  [
+
+                                        ],
+                       "covered_calls":  [
+
+                                         ],
+                       "queue_position":  null
+                   },
+        "refs":  [
+                     "c8f369cbf83b45ca86af07155914d37f",
+                     "4c1163b546864fdf8e4e511f17e1d955"
+                 ],
+        "revision":  3,
+        "version":  6
+    },
+    {
+        "id":  "b6f78f55d4544d2db5294003ab8580b5",
+        "pid":  "G08",
+        "intro":  "生成组 ID：G08；关联分镜 ID：S08（单元05，马克点烟斗全过程）；目标时长：8 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝prop-pipe（2ee03848caa14420a40a47adb785b341）、Picture 3＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio：同步事件声（火柴划燃与猛吹吹气）随画面由本段生成，风声01为后期底声；下一组衔接方式：烟叶点燃后切 G09（S09）（同机位重构图，跨段硬接点稳定性待验证），点烟不跨镜重演；入场衔接：承 S07 凝视成立后开始点烟；剪辑建议：单镜整段保留；动作阶段估时见分镜稿 S08 卡（估算，试读后校准）。",
+        "status":  "draft",
+        "selected":  false,
+        "segment_id":  "ff213cc91e3941a7ac6eedd70e9122cf",
+        "segment_order":  8,
+        "segment_no":  8,
+        "episode_id":  "f5f0c659523041d5b3a1816a6ad0cabf",
+        "project_id":  "d6ba26dbed4f436c84fe323f9900b07e",
+        "review":  {
+                       "status":  "none",
+                       "count":  0,
+                       "reason":  "",
+                       "issues":  [
+
+                                  ],
+                       "bypassed":  "",
+                       "updated_at":  "",
+                       "review_id":  "",
+                       "generation_job_id":  "",
+                       "generation_error":  "",
+                       "partial":  false,
+                       "failed_calls":  [
+
+                                        ],
+                       "covered_calls":  [
+
+                                         ],
+                       "queue_position":  null
+                   },
+        "refs":  [
+                     "c8f369cbf83b45ca86af07155914d37f",
+                     "2ee03848caa14420a40a47adb785b341",
+                     "4c1163b546864fdf8e4e511f17e1d955"
+                 ],
+        "revision":  3,
+        "version":  6
+    },
+    {
+        "id":  "7c0b1c8b0ccf454eb0b0f37cd0f729b1",
+        "pid":  "G09",
+        "intro":  "生成组 ID：G09；关联分镜 ID：S09（单元06，马克面部烟斗吐烟）；目标时长：3 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝prop-pipe（2ee03848caa14420a40a47adb785b341）、Picture 3＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio：无生成声——S08 火柴与吹气音尾由成片剪辑跨镜延接、本镜内自然收束（状态待验证）；下一组衔接方式：接 S03 首次凝视不重复发现，直切 G10（S10）；入场衔接：承 S08 同机位重构图（跨段硬接点稳定性待验证），点烟已完成不重演；剪辑建议：单镜整段保留；同机位承 G08。",
+        "status":  "draft",
+        "selected":  false,
+        "segment_id":  "47410233ad4346208796607acf2a9504",
+        "segment_order":  9,
+        "segment_no":  9,
+        "episode_id":  "f5f0c659523041d5b3a1816a6ad0cabf",
+        "project_id":  "d6ba26dbed4f436c84fe323f9900b07e",
+        "review":  {
+                       "status":  "none",
+                       "count":  0,
+                       "reason":  "",
+                       "issues":  [
+
+                                  ],
+                       "bypassed":  "",
+                       "updated_at":  "",
+                       "review_id":  "",
+                       "generation_job_id":  "",
+                       "generation_error":  "",
+                       "partial":  false,
+                       "failed_calls":  [
+
+                                        ],
+                       "covered_calls":  [
+
+                                         ],
+                       "queue_position":  null
+                   },
+        "refs":  [
+                     "c8f369cbf83b45ca86af07155914d37f",
+                     "2ee03848caa14420a40a47adb785b341",
+                     "4c1163b546864fdf8e4e511f17e1d955"
+                 ],
+        "revision":  3,
+        "version":  6
+    },
+    {
+        "id":  "4b5e1d64522e43b3a15604df5cb3a8e3",
+        "pid":  "G10",
+        "intro":  "生成组 ID：G10；关联分镜 ID：S10（单元07，朱莉循声转身打量）；目标时长：4 秒；输入参考素材：Picture 1＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 2＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio：无生成声——开头余响淡出由成片 S08 音轨延接承担（状态待验证）；下一组衔接方式：转向完成后切 G11（S11）进入走近；入场衔接：接 S09 后同一时间，马克画外烟味与火柴余响入镜；剪辑建议：单镜整段保留；本机位记为 J2，后镜复用。",
+        "status":  "draft",
+        "selected":  false,
+        "segment_id":  "58edbd4cdddf4ba7b6e52c90754c32d1",
+        "segment_order":  10,
+        "segment_no":  10,
+        "episode_id":  "f5f0c659523041d5b3a1816a6ad0cabf",
+        "project_id":  "d6ba26dbed4f436c84fe323f9900b07e",
+        "review":  {
+                       "status":  "none",
+                       "count":  0,
+                       "reason":  "",
+                       "issues":  [
+
+                                  ],
+                       "bypassed":  "",
+                       "updated_at":  "",
+                       "review_id":  "",
+                       "generation_job_id":  "",
+                       "generation_error":  "",
+                       "partial":  false,
+                       "failed_calls":  [
+
+                                        ],
+                       "covered_calls":  [
+
+                                         ],
+                       "queue_position":  null
+                   },
+        "refs":  [
+                     "8e39feffab6e4fbaa8aeea93779d50e1",
+                     "4c1163b546864fdf8e4e511f17e1d955"
+                 ],
+        "revision":  3,
+        "version":  3
+    },
+    {
+        "id":  "d6f9c2c441c0467e8c1735449638bf44",
+        "pid":  "G11",
+        "intro":  "生成组 ID：G11；关联分镜 ID：S11（单元08，双人缓移走近）；目标时长：5 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 3＝scene-hill（4c1163b546864fdf8e4e511f17e1d955），无 Audio（风声01为后期底声）；下一组衔接方式：至他停在她面前数步为止、不跳过走近，停定后切 G12（S12）；入场衔接：接 S10 转向完成、她面向来人状态；剪辑建议：单镜缓移整段保留。",
+        "status":  "draft",
+        "selected":  false,
+        "segment_id":  "ca4c8b8971524e7eb3acc6db341a038a",
+        "segment_order":  11,
+        "segment_no":  11,
+        "episode_id":  "f5f0c659523041d5b3a1816a6ad0cabf",
+        "project_id":  "d6ba26dbed4f436c84fe323f9900b07e",
+        "review":  {
+                       "status":  "none",
+                       "count":  0,
+                       "reason":  "",
+                       "issues":  [
+
+                                  ],
+                       "bypassed":  "",
+                       "updated_at":  "",
+                       "review_id":  "",
+                       "generation_job_id":  "",
+                       "generation_error":  "",
+                       "partial":  false,
+                       "failed_calls":  [
+
+                                        ],
+                       "covered_calls":  [
+
+                                         ],
+                       "queue_position":  null
+                   },
+        "refs":  [
+                     "c8f369cbf83b45ca86af07155914d37f",
+                     "8e39feffab6e4fbaa8aeea93779d50e1",
+                     "4c1163b546864fdf8e4e511f17e1d955"
+                 ],
+        "revision":  3,
+        "version":  3
+    },
+    {
+        "id":  "81e7600d32434b57ad9350694d6bd85b",
+        "pid":  "G12",
+        "intro":  "生成组 ID：G12；关联分镜 ID：S12（单元09，朱莉近景蓝天外框）；目标时长：3 秒；输入参考素材：Picture 1＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 2＝scene-hill（4c1163b546864fdf8e4e511f17e1d955），无 Audio（风声01为后期底声）；下一组衔接方式：外观读清后切 G13（S13）；入场衔接：接 S11 停定后的面对面状态；剪辑建议：单镜整段保留。",
+        "status":  "draft",
+        "selected":  false,
+        "segment_id":  "fb8a1ae6815848cc9db7cff10c699cef",
+        "segment_order":  12,
+        "segment_no":  12,
+        "episode_id":  "f5f0c659523041d5b3a1816a6ad0cabf",
+        "project_id":  "d6ba26dbed4f436c84fe323f9900b07e",
+        "review":  {
+                       "status":  "none",
+                       "count":  0,
+                       "reason":  "",
+                       "issues":  [
+
+                                  ],
+                       "bypassed":  "",
+                       "updated_at":  "",
+                       "review_id":  "",
+                       "generation_job_id":  "",
+                       "generation_error":  "",
+                       "partial":  false,
+                       "failed_calls":  [
+
+                                        ],
+                       "covered_calls":  [
+
+                                         ],
+                       "queue_position":  null
+                   },
+        "refs":  [
+                     "8e39feffab6e4fbaa8aeea93779d50e1",
+                     "4c1163b546864fdf8e4e511f17e1d955"
+                 ],
+        "revision":  3,
+        "version":  3
+    },
+    {
+        "id":  "f754d035823e418d9b6603b5b5860972",
+        "pid":  "G13",
+        "intro":  "生成组 ID：G13；关联分镜 ID：S13（单元10，马克近景①②拍·心声02）；目标时长：10 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 3＝prop-pipe（2ee03848caa14420a40a47adb785b341）、Picture 4＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio：无生成声——马克内心声02为后期配音，需求 mark-vo-e1s13 状态 pending（占位素材 2e2c6280fc35449ab786d760ef777a70），本镜约 2 秒进入、收在镜末；下一组衔接方式：内心声收在镜末，切 G14（S14）承接③④拍，不重演①②；入场衔接：接 S12 面对面状态；剪辑建议：单镜整段保留；本机位记为 M2，后镜复用。",
+        "status":  "draft",
+        "selected":  false,
+        "segment_id":  "0481a837d959488d8d2bcf7220c4a612",
+        "segment_order":  13,
+        "segment_no":  13,
+        "episode_id":  "f5f0c659523041d5b3a1816a6ad0cabf",
+        "project_id":  "d6ba26dbed4f436c84fe323f9900b07e",
+        "review":  {
+                       "status":  "none",
+                       "count":  0,
+                       "reason":  "",
+                       "issues":  [
+
+                                  ],
+                       "bypassed":  "",
+                       "updated_at":  "",
+                       "review_id":  "",
+                       "generation_job_id":  "",
+                       "generation_error":  "",
+                       "partial":  false,
+                       "failed_calls":  [
+
+                                        ],
+                       "covered_calls":  [
+
+                                         ],
+                       "queue_position":  null
+                   },
+        "refs":  [
+                     "c8f369cbf83b45ca86af07155914d37f",
+                     "8e39feffab6e4fbaa8aeea93779d50e1",
+                     "2ee03848caa14420a40a47adb785b341",
+                     "4c1163b546864fdf8e4e511f17e1d955"
+                 ],
+        "revision":  3,
+        "version":  3
+    },
+    {
+        "id":  "3371f19d2f424583ac019e6151d0340c",
+        "pid":  "G14",
+        "intro":  "生成组 ID：G14；关联分镜 ID：S14（单元10，马克侧面近景③④拍开口）；目标时长：5 秒；输入参考素材：Picture 1＝char-mark（c8f369cbf83b45ca86af07155914d37f）、Picture 2＝prop-pipe（2ee03848caa14420a40a47adb785b341）、Picture 3＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio 1＝mark-voice（09480818e37b462d985c45dd440530f1，reference 只参照音色）；下一组衔接方式：招呼落音后切 G15（S15）她应答；本镜为单元10补切点，观看方向与 S13 可分辨，不重演强忍与自问；入场衔接：接 S13 末态（目光低垂、右手松开）承接③吞咽④抬眼开口；剪辑建议：单镜整段保留；本机位记为 M3，后镜复用。",
+        "status":  "draft",
+        "selected":  false,
+        "segment_id":  "c28c4a6e22ba41a287200199a9255129",
+        "segment_order":  14,
+        "segment_no":  14,
+        "episode_id":  "f5f0c659523041d5b3a1816a6ad0cabf",
+        "project_id":  "d6ba26dbed4f436c84fe323f9900b07e",
+        "review":  {
+                       "status":  "none",
+                       "count":  0,
+                       "reason":  "",
+                       "issues":  [
+
+                                  ],
+                       "bypassed":  "",
+                       "updated_at":  "",
+                       "review_id":  "",
+                       "generation_job_id":  "",
+                       "generation_error":  "",
+                       "partial":  false,
+                       "failed_calls":  [
+
+                                        ],
+                       "covered_calls":  [
+
+                                         ],
+                       "queue_position":  null
+                   },
+        "refs":  [
+                     "09480818e37b462d985c45dd440530f1",
+                     "c8f369cbf83b45ca86af07155914d37f",
+                     "2ee03848caa14420a40a47adb785b341",
+                     "4c1163b546864fdf8e4e511f17e1d955"
+                 ],
+        "revision":  3,
+        "version":  3
+    },
+    {
+        "id":  "c0d81bf21819455abd744c7c62bdb71d",
+        "pid":  "G15",
+        "intro":  "生成组 ID：G15；关联分镜 ID：S15（单元11，朱莉应答转身看景）；目标时长：5 秒；输入参考素材：Picture 1＝char-julie（8e39feffab6e4fbaa8aeea93779d50e1）、Picture 2＝scene-hill（4c1163b546864fdf8e4e511f17e1d955）；Audio 1＝julie-voice（1044b206d4864b86a27eadc33266b552，reference 只参照音色）；下一组衔接方式：她转回看景后切 G16（S16）马克随她望去并入位（并肩关系自 G16 建立）；入场衔接：接 S14 招呼落音、她已面向来人；剪辑建议：单镜整段保留；机位复用 J2（承 S10）。",
+        "status":  "draft",
+        "selected":  false,
+        "segment_id":  "603f24e28f5c401aa9b7da97744b45cd",
+        "segment_order":  15,
+        "segment_no":  15,
+        "episode_id":  "f5f0c659523041d5b3a1816a6ad0cabf",
+        "project_id":  "d6ba26dbed4f436c84fe323f9900b07e",
+        "review":  {
+                       "status":  "none",
+                       "count":  0,
+                       "reason":  "",
+                       "issues":  [
+
+                                  ],
+                       "bypassed":  "",
+                       "updated_at":  "",
+                       "review_id":  "",
+                       "generation_job_id":  "",
+                       "generation_error":  "",
+                       "partial":  false,
+                       "failed_calls":  [
+
+                                        ],
+                       "covered_calls":  [
+
+                                         ],
+                       "queue_position":  null
+                   },
+        "refs":  [
+                     "1044b206d4864b86a27eadc33266b552",
+                     "8e39feffab6e4fbaa8aeea93779d50e1",
+                     "4c1163b546864fdf8e4e511f17e1d955"
+                 ],
+        "revision":  3,
+        "version":  3
+    }
+]

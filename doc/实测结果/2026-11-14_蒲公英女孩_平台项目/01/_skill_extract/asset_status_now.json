@@ -1,0 +1,337 @@
+[
+ {
+  "image_no": "char-annie",
+  "status": "resolved",
+  "type": "人物参考",
+  "owner": "安妮",
+  "asset_status": "active",
+  "asset_file": "sha256/df7b7c043cb7579bef8d5b4bc652197fdd3f7d53afba15b6e7f449cf91c850b6",
+  "depends_on": [
+   {
+    "image_no": "char-julie",
+    "relation": "同人不同年龄＋服装相位，保留同一面部特征"
+   }
+  ],
+  "gen_prompt": "Full-color character reference photograph of a graceful middle-aged Caucasian woman in her late forties with shoulder-length light-brown hair, the same facial features as the project's young Julie aged twenty years, standing in the soft lamplight of a 1960s American living room at dusk. She wears a simple housedress in a warm neutral tone with a cardigan; composed reserved expression with a faint unnameable worry in the eyes, hands relaxed at her sides. Mid-shot, eye level, warm low lamplight with muted shadows, realistic photographic style, horizontal composition. No text, no watermark, no other people.",
+  "desc": "场十出场：居家家常服中年女性（马克妻子）；雨夜白色防水大衣相位由 char-annie-raincoat 另行登记；面部承接 char-julie 同一特征",
+  "main_image": ""
+ },
+ {
+  "image_no": "char-annie-raincoat",
+  "status": "resolved",
+  "type": "人物参考",
+  "owner": "安妮",
+  "asset_status": "active",
+  "asset_file": "sha256/36e228735c1d0b7e2e81c88a96381f9e8b8f60a07a683928c954e77d221bedf4",
+  "depends_on": [
+   {
+    "image_no": "char-annie",
+    "relation": "母版重绘"
+   },
+   {
+    "image_no": "char-julie",
+    "relation": "同一面部特征传承"
+   }
+  ],
+  "gen_prompt": "Full-color character reference photograph of the same middle-aged Caucasian woman as the project's Annie, face unchanged, standing on a rain-soaked city sidewalk at night beneath a streetlamp, November 1961. She wears a white waterproof raincoat with the collar up, hair and cheek wet with raindrops, streaks of water running down her face; guarded eyes carrying a deep unspoken fear, gaze toward an approaching figure off frame-left. Mid-shot, eye level, warm streetlamp light against dark wet surroundings, glistening reflections, realistic photographic style, horizontal composition. No text, no watermark, no other people, no umbrellas.",
+  "desc": "场十三出场：白色防水大衣，头发脸颊被雨打湿；面部承接 char-annie/char-julie 同一特征",
+  "main_image": ""
+ },
+ {
+  "image_no": "char-julie",
+  "status": "resolved",
+  "type": "人物参考",
+  "owner": "朱莉",
+  "asset_status": "active",
+  "asset_file": "sha256/bfca6d1041ca61e7eec83fbaafaffdbde9203df18a32c8cea1440e5f46ea9f04",
+  "depends_on": [],
+  "gen_prompt": "Full-color character reference photograph of a slender 21-year-old Caucasian woman, long dandelion-blonde hair loose in a light wind, standing in warm afternoon sunlight on a bare grassy mountain-top, early autumn 1961, blue and gold forest rolling down to a small lake with a hazy town silhouette far below. She wears a knee-length white dress in an unusual gauzy fabric like a mix of cotton candy, sea foam and snow, simple old-fashioned cut, flat shoes; calm curious expression, gaze slightly off camera. Mid-shot, eye level, soft natural daylight with a backlight edge on hair and skirt, warm autumn palette, realistic photographic style, horizontal composition. No text, no watermark, no other people, no modern objects.",
+  "desc": "21岁女性，自称来自240年后，白色连衣裙初见装束",
+  "main_image": ""
+ },
+ {
+  "image_no": "char-julie-black",
+  "status": "resolved",
+  "type": "人物参考",
+  "owner": "朱莉",
+  "asset_status": "active",
+  "asset_file": "sha256/2173693f9cd914748168ec54c349e9436036f482a55c6cc32153ac4216052d69",
+  "depends_on": [
+   {
+    "image_no": "char-julie",
+    "relation": "母版重绘"
+   }
+  ],
+  "gen_prompt": "Full-color character reference photograph of the same slender 21-year-old Caucasian woman as the project's Julie, face unchanged, loose dandelion-blonde hair stirring in a light cold wind, standing on a bare grassy mountain-top under an overcast sky with thin mist, early autumn 1961, dark golden forest below. She wears a knee-length plain black cotton dress with a simple 1961 cut, flat shoes; composed but sorrowful expression, faintly reddened eyes, gaze slightly off camera. Mid-shot, eye level, muted grey-warm daylight, restrained autumn palette, realistic photographic style, horizontal composition. No text, no watermark, no other people, no modern objects.",
+  "desc": "场七出场：黑色连衣裙，神情哀伤克制，其余同 char-julie",
+  "main_image": ""
+ },
+ {
+  "image_no": "char-julie-blue",
+  "status": "resolved",
+  "type": "人物参考",
+  "owner": "朱莉",
+  "asset_status": "active",
+  "asset_file": "sha256/82f8aaf838173d4a3a0386bf502247c615befc0db4a40d2c4188b9c432cea00e",
+  "depends_on": [
+   {
+    "image_no": "char-julie",
+    "relation": "母版重绘"
+   }
+  ],
+  "gen_prompt": "Full-color character reference photograph of a slender 21-year-old Caucasian woman, the same face and build as the project's Julie in her white dress, hair the color of dandelion fluff tied back with a blue satin ribbon, standing in warm afternoon sunlight on a bare grassy mountain-top, early autumn 1961, blue and gold forest rolling down to a small lake in the far background with a hazy town silhouette on the horizon. She wears a knee-length cornflower-blue cotton dress with a soft full skirt, simple 1961 cut, flat shoes; calm bright expression, gaze slightly off camera, gentle wind moving hair and skirt. Mid-shot, eye level, soft natural daylight, warm autumn palette, realistic photographic style, horizontal composition. No text, no watermark, no other people, no modern objects.",
+  "desc": "场三出场：蓝色连衣裙，蓝丝带束发，其余同 char-julie",
+  "main_image": ""
+ },
+ {
+  "image_no": "char-julie-yellow",
+  "status": "resolved",
+  "type": "人物参考",
+  "owner": "朱莉",
+  "asset_status": "active",
+  "asset_file": "sha256/d29dcd5fb1763c4c6e8a816c7e91bb1d8809597bb5e1d28e230d5ede7c40e032",
+  "depends_on": [
+   {
+    "image_no": "char-julie",
+    "relation": "母版重绘"
+   }
+  ],
+  "gen_prompt": "Full-color character reference photograph of the same slender 21-year-old Caucasian woman as the project's Julie, face unchanged, hair the color of dandelion fluff tied with a hair band of the same dandelion hue, standing in warm afternoon sunlight on a bare grassy mountain-top, early autumn 1961, blue and gold forest, small lake and hazy town far below. She wears a knee-length butter-yellow cotton dress with a soft full skirt, simple 1961 cut, flat shoes; lively smiling expression, gaze slightly off camera, light wind moving hair and skirt. Mid-shot, eye level, soft natural daylight, warm autumn palette, realistic photographic style, horizontal composition. No text, no watermark, no other people, no modern objects.",
+  "desc": "场五出场：黄色连衣裙，同发色的发带，其余同 char-julie",
+  "main_image": ""
+ },
+ {
+  "image_no": "char-mark",
+  "status": "resolved",
+  "type": "人物参考",
+  "owner": "马克",
+  "asset_status": "active",
+  "asset_file": "sha256/647e5189ba94913af463c60fa915e4bb34305ffd6ae95d048c268107120bae29",
+  "depends_on": [],
+  "gen_prompt": "Full-color character reference photograph of a 44-year-old Caucasian man, a successful lawyer in early autumn 1961, standing on a sunlit mountain-top path. He wears a dark tweed jacket over a light shirt and gray trousers, sensible walking shoes, holding a wooden smoking pipe in one hand and a box of matches in the other; short hair touched with gray, composed weathered face, steady tired eyes. Mid-shot, eye level, warm afternoon sunlight with soft backlight on his shoulder, blue-gold forest and a small lake with a hazy town far below. Realistic photographic style, horizontal composition. No text, no watermark, no other people, no modern objects.",
+  "desc": "44岁男性，律师，1961年，穿外套，手持烟斗，登山徒步装束",
+  "main_image": ""
+ },
+ {
+  "image_no": "char-mark-raincoat",
+  "status": "resolved",
+  "type": "人物参考",
+  "owner": "马克",
+  "asset_status": "active",
+  "asset_file": "sha256/74da3a72020acec6cf0cd8207faed0a503b1fdc00a9135d3e8bc24b3f2c6ec6c",
+  "depends_on": [
+   {
+    "image_no": "char-mark",
+    "relation": "母版重绘"
+   }
+  ],
+  "gen_prompt": "Full-color character reference photograph of the same 44-year-old Caucasian man as the project's Mark, face unchanged, standing on a rain-soaked city sidewalk at night beneath a streetlamp, November 1961. He wears a dark gabardine raincoat over his shirt, collar up, hair and cheek wet with raindrops, a few streaks running down his face; eyes bright and steady, expression tender and resolved. Mid-shot, eye level, warm streetlamp light against dark wet surroundings, glistening reflections on wet pavement, realistic photographic style, horizontal composition. No text, no watermark, no other people, no umbrellas.",
+  "desc": "场十三出场：深色雨衣，头发与脸颊被雨水打湿，其余同 char-mark",
+  "main_image": ""
+ },
+ {
+  "image_no": "char-postmaster",
+  "status": "resolved",
+  "type": "人物参考",
+  "owner": "邮局女局长",
+  "asset_status": "active",
+  "asset_file": "sha256/36e228735c1d0b7e2e81c88a96381f9e8b8f60a07a683928c954e77d221bedf4",
+  "depends_on": [],
+  "gen_prompt": "Full-color character reference photograph of a thin middle-aged Caucasian woman, a small-town postmistress in 1961 America, standing behind a wooden post-office counter with pigeonhole letter boxes on the wall behind her. She wears a plain buttoned blouse and cardigan, hair in a tight bun; brisk formal expression, chin slightly raised. Mid-shot, eye level, morning street light slanting through the front window onto the counter, muted wood and paper tones, realistic photographic style, horizontal composition. No readable text, no watermark, no other people.",
+  "desc": "小镇邮局女职员，场四、场九出场",
+  "main_image": ""
+ },
+ {
+  "image_no": "prop-dress",
+  "status": "resolved",
+  "type": "道具",
+  "owner": "朱莉",
+  "asset_status": "active",
+  "asset_file": "sha256/f415cf3c54cc173ac47f39fda6f66801108b1c6d03db7401c07e6477e3da0e92",
+  "depends_on": [],
+  "gen_prompt": "Full-color close-up photograph of an old-fashioned white dress suspended in mid-air, held out at the shoulders so its skirt unfolds like a slowly falling snowflake; the fabric has an impossible gauzy sheen like a mix of cotton candy, sea foam and snow, faint hemline visible, soft dim attic lamplight catching its translucency. Dark worn attic background out of focus, warm lamplight with cool fabric highlights, horizontal composition, realistic photographic style. No people, no text, no watermark, no modern objects.",
+  "desc": "场十二从手提箱中展开",
+  "main_image": ""
+ },
+ {
+  "image_no": "prop-note",
+  "status": "resolved",
+  "type": "道具",
+  "owner": "朱莉",
+  "asset_status": "active",
+  "asset_file": "sha256/b8d2ad26a5a1e3956188b21e65aac8af2570811785194a75dee6bed9193a0eb3",
+  "depends_on": [],
+  "gen_prompt": "Full-color close-up photograph of a small yellowed handwritten note pinned to the shoulder folds of a white gauzy dress, the paper showing soft handwriting in dark ink reading '前天我看见了一只兔子，昨天看见了一头鹿，今天则遇见了你。', creased edges, dim warm attic lamplight. The Chinese text is transcribed verbatim and centered, slight pen-pressure variation; dark attic background out of focus, horizontal composition, realistic photographic style. No other text, no watermark, no people.",
+  "desc": "附在白连衣裙上的字条，写有全作回环句",
+  "main_image": ""
+ },
+ {
+  "image_no": "prop-pipe",
+  "status": "resolved",
+  "type": "道具",
+  "owner": "马克",
+  "asset_status": "active",
+  "asset_file": "sha256/2562ccb573ba032f9f53a5628e70a01b7008680ade1cee4a1217791813fe1396",
+  "depends_on": [],
+  "gen_prompt": "Full-color close-up photograph of a 1960s wooden smoking pipe with a polished briar bowl and a box of paper matches beside it on a weathered wooden table; warm lamp light from the side, visible wood grain and a faint ring of old smoke stain, soft shadow falling to frame right. Dark background out of focus, horizontal composition, realistic photographic style. No people, no readable text, no watermark, no modern objects.",
+  "desc": "马克随身烟斗，场一点烟、场三吐烟圈、场七手抖划烧手指",
+  "main_image": ""
+ },
+ {
+  "image_no": "prop-suitcase",
+  "status": "resolved",
+  "type": "道具",
+  "owner": "安妮",
+  "asset_status": "active",
+  "asset_file": "sha256/7ac3dae45f32e131b5732da4efccd9e3814bb1d593c96f1b312bd258febe7faf",
+  "depends_on": [],
+  "gen_prompt": "Full-color close-up photograph of a worn 1960s leather suitcase lying open on a dusty attic floor after a fall, its rusted metal latch broken and sprung open, white dress-fabric folds peeking from inside; scuffed leather, tarnished brass fittings, thin dust motes in dim warm lamplight. Dark attic background out of focus, horizontal composition, realistic photographic style. No people, no readable text, no watermark, no modern objects.",
+  "desc": "场十二揭示：安妮结婚时带来的旧手提箱，锁已锈坏，内藏白裙与字条",
+  "main_image": ""
+ },
+ {
+  "image_no": "scene-cabin",
+  "status": "resolved",
+  "type": "场景",
+  "owner": "",
+  "asset_status": "active",
+  "asset_file": "sha256/6000c0de54bb36ea4259c598556cb6109b384e156298a83559ed3466560c6b1f",
+  "depends_on": [],
+  "gen_prompt": "Full-color interior photograph of a small 1960s log cabin living room at night, stone fireplace with low burning flames casting warm flickering light, built-in bookshelves with worn hardcovers beside it, a simple armchair and rug, wooden beams across the ceiling. Warm amber palette, deep shadows in the corners, wide view at eye level, realistic photographic style, horizontal composition. No people, no text, no watermark, no modern electronics.",
+  "desc": "松树下的小木屋，带壁炉的书架起居室与卧室，屋外门廊",
+  "main_image": ""
+ },
+ {
+  "image_no": "scene-hill",
+  "status": "resolved",
+  "type": "场景",
+  "owner": "",
+  "asset_status": "active",
+  "asset_file": "sha256/5ebd1dd60a64ac333425d3284dd1cff504839915fe612161590db1aab4697fd2",
+  "depends_on": [],
+  "gen_prompt": "Full-color landscape photograph of an open grassy mountain-top in early autumn 1961, warm afternoon light from the side and behind, thin haze softening the horizon. From the summit the land rolls downward in warm blue-gold forest, wrapping a small lake with a fishing bridge and a log cabin among pines, a small village beyond, and the serrated silhouette of a small city dissolving into haze like a castle in a dream. Wide view, eye level, gentle wind-blown grass, no people, realistic photographic style, horizontal composition. No text, no watermark, no modern structures.",
+  "desc": "1961年初秋山顶草地，可俯望秋林、小湖、湖畔小屋与远处薄雾中的小湾城",
+  "main_image": ""
+ },
+ {
+  "image_no": "scene-hill-autumn",
+  "status": "resolved",
+  "type": "场景",
+  "owner": "",
+  "asset_status": "active",
+  "asset_file": "sha256/452620f440e40ca756bf86b6c2c2c7274af081451f500580817e66ac7cf89931",
+  "depends_on": [
+   {
+    "image_no": "scene-hill",
+    "relation": "同机位变体：秋深金黄"
+   }
+  ],
+  "gen_prompt": "Full-color landscape photograph of the same open grassy mountain-top as the project's hill scene in deep November autumn under a deeper blue sky, the forest and the maple grove below entirely golden, long soft slanting light, the small lake and distant town crisper in the clear cold air. Wide view, eye level, no people, realistic photographic style, horizontal composition. No text, no watermark, no modern structures.",
+  "desc": "场十一出场：秋深、天更蓝、林转金黄的山顶变体",
+  "main_image": ""
+ },
+ {
+  "image_no": "scene-hill-cold",
+  "status": "resolved",
+  "type": "场景",
+  "owner": "",
+  "asset_status": "active",
+  "asset_file": "sha256/ca194aa3812e4f888365aa7c6edfb45987bd914df330f01757ba705af9af8b1e",
+  "depends_on": [
+   {
+    "image_no": "scene-hill",
+    "relation": "同机位变体：转冷黄昏"
+   }
+  ],
+  "gen_prompt": "Full-color landscape photograph of the same open grassy mountain-top as the project's hill scene, late afternoon fading toward dusk on colder days, long shadows creeping up the slope from the treeline, clear but cold slanting light, warm-to-cool forest colors, small lake and hazy town far below. Wide view, eye level, no people, realistic photographic style, horizontal composition. No text, no watermark, no modern structures.",
+  "desc": "场六、场八出场：转冷、影子拉长的晴至黄昏山顶变体",
+  "main_image": ""
+ },
+ {
+  "image_no": "scene-hill-overcast",
+  "status": "resolved",
+  "type": "场景",
+  "owner": "",
+  "asset_status": "active",
+  "asset_file": "sha256/e74bf092a8c8cc1f04566bcbb2d734edf420846abd01906c104e78df5cf452f7",
+  "depends_on": [
+   {
+    "image_no": "scene-hill",
+    "relation": "同机位变体：阴天薄雾"
+   }
+  ],
+  "gen_prompt": "Full-color landscape photograph of the same open grassy mountain-top as the project's hill scene, now under an overcast grey sky with thin drifting mist, early autumn 1961, cold muted light flattening shadows, dark golden forest rolling down to the small lake with a hazy town far below, thin mist grazing the summit grass. Wide view, eye level, no people, realistic photographic style, horizontal composition. No text, no watermark, no modern structures.",
+  "desc": "场七出场：阴天薄雾山顶，光转弱，其余同 scene-hill 机位",
+  "main_image": ""
+ },
+ {
+  "image_no": "scene-home",
+  "status": "resolved",
+  "type": "场景",
+  "owner": "",
+  "asset_status": "active",
+  "asset_file": "sha256/b087a29e0b2f55488247d2a68f71bb61c12a205ea9aefaf846dfeed1c98c6a72",
+  "depends_on": [],
+  "gen_prompt": "Full-color interior photograph of a 1960s American family home on a rainy November night: the living room with a stone fireplace and a wall clock above the mantel reading ten-fourteen, warm lamp light against dark rain-streaked windows, plus the attic landing with an old shelf of boxes and a worn leather suitcase silhouette. Deep blue-grey night outside, warm amber inside, quiet lived-in clutter, wide views at eye level, realistic photographic style, horizontal composition. No people, no readable text, no watermark, no modern electronics.",
+  "desc": "场十二雨夜：城中家中起居室与阁楼旧物架；场十傍晚由 scene-home-dusk 变体承担",
+  "main_image": ""
+ },
+ {
+  "image_no": "scene-home-dusk",
+  "status": "resolved",
+  "type": "场景",
+  "owner": "",
+  "asset_status": "active",
+  "asset_file": "sha256/5fa867d5851a35f4751a895b994344e9770e30bdbb70ce9a3b9b3f714b1ba09a",
+  "depends_on": [
+   {
+    "image_no": "scene-home",
+    "relation": "同机位变体：十月傍晚"
+   }
+  ],
+  "gen_prompt": "Full-color interior photograph of the same 1960s American family living room as the project's home scene on an overcast October dusk, lamps not fully lit, grey-blue evening light through the windows mixed with a single warm lamp pool on the sofa and tea table, a wall clock faintly lit, quiet lived-in furnishings. Muted warm-grey palette, soft shadows, wide view at eye level, realistic photographic style, horizontal composition. No people, no readable text, no watermark, no modern electronics.",
+  "desc": "场十出场：城中家中起居室，十月傍晚阴天暮光，室内灯未全开",
+  "main_image": ""
+ },
+ {
+  "image_no": "scene-postoffice",
+  "status": "resolved",
+  "type": "场景",
+  "owner": "",
+  "asset_status": "active",
+  "asset_file": "sha256/b5bfd3154a157bd189d0f040da3caa316bd7d7eeb12b3400b6ceb01dc433a2ba",
+  "depends_on": [],
+  "gen_prompt": "Full-color photograph of a small-town American post office interior in 1961, wooden counter and brass details, walls of pigeonhole letter boxes, morning sunlight slanting through the front window across the counter floor. Warm wood and paper tones with soft morning haze, wide view from the door side at eye level, realistic photographic style, horizontal composition. No people, no readable text, no watermark, no modern signs.",
+  "desc": "1961年美国小镇邮局门面与柜台",
+  "main_image": ""
+ },
+ {
+  "image_no": "scene-postoffice-pm",
+  "status": "resolved",
+  "type": "场景",
+  "owner": "",
+  "asset_status": "active",
+  "asset_file": "sha256/911ad1e8526ab6fd467ddbead2d96ca64618d679aebb265a4ffed06ff0ce9531",
+  "depends_on": [
+   {
+    "image_no": "scene-postoffice",
+    "relation": "同机位变体：阴天午后"
+   }
+  ],
+  "gen_prompt": "Full-color photograph of the same small-town American post office interior as the project's post-office scene on an overcast afternoon, no slanting morning light, interior lamps giving even warm-grey light across the wooden counter and pigeonhole boxes, the street beyond the window grey and damp. Muted warm-grey palette, wide view from the door side at eye level, realistic photographic style, horizontal composition. No people, no readable text, no watermark.",
+  "desc": "场九出场：村落邮局午后，阴天屋内灯，街道光不透窗",
+  "main_image": ""
+ },
+ {
+  "image_no": "scene-street",
+  "status": "resolved",
+  "type": "场景",
+  "owner": "",
+  "asset_status": "active",
+  "asset_file": "sha256/9d01af8c7df937814a46f0934ae63fd445be0a804aadaf7ee18e9700c84db5d6",
+  "depends_on": [],
+  "gen_prompt": "Full-color photograph of a 1960s American city street corner bus stop at night in the rain, a single warm streetlamp cutting through falling rain streaks, wet asphalt and sidewalk reflecting the lamp light, a dark bus approaching in the background with lit windows. Cool blue-grey night with a warm amber pool under the lamp, low eye-level wide view, realistic photographic style, horizontal composition. No readable text, no watermark, no extra people, no modern vehicles.",
+  "desc": "家门口附近街角公车站，夜雨街灯",
+  "main_image": ""
+ }
+]

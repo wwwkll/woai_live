@@ -1,0 +1,138 @@
+n	g	sc	b	d	shots	time	chars	props	scenes
+1	G01	1	B1	9	S01—S02	S01@0+4;S02@4+5	char-mark|char-julie		scene-hill
+2	G02	1	B2	7	S03—S04	S03@0+3;S04@3+4	char-mark	prop-pipe	scene-hill
+3	G03	1	B3	9	S05—S06	S05@0+2;S06@2+7	char-mark|char-julie		scene-hill
+4	G04	1	B4	7	S07—S08	S07@0+4;S08@4+3	char-mark|char-julie		scene-hill
+5	G05	1	B5	6	S09—S09	S09@0+6	char-mark|char-julie		scene-hill
+6	G06	1	B5	7	S10—S10	S10@0+7	char-julie		scene-hill
+7	G07	1	B5	5	S11—S11	S11@0+5	char-mark|char-julie		scene-hill
+8	G08	1	B6	7	S12—S12	S12@0+7	char-julie		scene-hill
+9	G09	1	B6	8	S13—S13	S13@0+8	char-julie		scene-hill
+10	G10	1	B6	6	S14—S14	S14@0+6	char-julie		scene-hill
+11	G11	1	B7	7	S15—S16	S15@0+2;S16@2+5	char-mark|char-julie		scene-hill
+12	G12	1	B8	5	S17—S17	S17@0+5	char-julie		scene-hill
+13	G13	1	B8	8	S18—S19	S18@0+3;S19@3+5	char-mark|char-julie		scene-hill
+14	G14	1	B8	7	S20—S20	S20@0+7	char-julie		scene-hill
+15	G15	1	B9	4	S21—S21	S21@0+4	char-mark		scene-hill
+16	G16	1	B9	10	S22—S22	S22@0+10	char-julie		scene-hill
+17	G17	1	B9	7	S23—S23	S23@0+7	char-julie		scene-hill
+18	G18	1	B10	4	S24—S24	S24@0+4	char-mark		scene-hill
+19	G19	1	B10	9	S25—S26	S25@0+5;S26@5+4	char-julie		scene-hill
+20	G20	1	B10	10	S27—S27	S27@0+10	char-julie		scene-hill
+21	G21	1	B10	4	S28—S28	S28@0+4	char-mark		scene-hill
+22	G22	1	B11	7	S29—S30	S29@0+3;S30@3+4	char-mark|char-julie		scene-hill
+23	G23	1	B11	10	S31—S31	S31@0+10	char-mark|char-julie		scene-hill
+24	G24	1	B11	4	S32—S32	S32@0+4	char-mark		scene-hill
+25	G25	1	B11	6	S33—S34	S33@0+3.5;S34@3.5+2.5	char-julie		scene-hill
+26	G26	1	B11	7	S35—S35	S35@0+7	char-mark		scene-hill
+27	G27	1	B12	7	S36—S36	S36@0+7	char-mark|char-julie		scene-hill
+28	G28	1	B12	6	S37—S37	S37@0+6	char-julie		scene-hill
+29	G29	1	B12	7	S38—S39	S38@0+2;S39@2+5	char-julie		scene-hill
+30	G30	1	B13	7	S40—S40	S40@0+7	char-mark|char-julie		scene-hill
+31	G31	1	B13	6	S41—S41	S41@0+6	char-mark		scene-hill
+32	G32	1	B13	4	S42—S42	S42@0+4	char-mark|char-julie		scene-hill
+33	G33	1	B13	4	S43—S43	S43@0+4	char-julie		scene-hill
+34	G34	1	B13	10	S44—S44	S44@0+10	char-mark		scene-hill
+35	G35	1	B14	5	S45—S45	S45@0+5	char-julie		scene-hill
+36	G36	1	B14	7	S46—S46	S46@0+7	char-mark|char-julie		scene-hill
+37	G37	1	B14	4	S47—S47	S47@0+4	char-mark		scene-hill
+38	G38	1	B14	8	S48—S48	S48@0+8	char-julie		scene-hill
+39	G39	1	B14	3	S49—S49	S49@0+3	char-mark		scene-hill
+40	G40	1	B14	9	S50—S51	S50@0+4;S51@4+5	char-mark|char-julie		scene-hill
+41	G41	2	B1	6	S52—S53	S52@0+3;S53@3+3	char-mark		scene-cabin
+42	G42	2	B2	5	S54—S55	S54@0+2;S55@2+3	char-mark	prop-pipe	scene-cabin
+43	G43	2	B3	8	S56—S56	S56@0+8	char-mark		scene-cabin
+44	G44	2	B4	10	S57—S58	S57@0+5;S58@5+5	char-mark		scene-cabin
+45	G45	3	B1	8	S59—S61	S59@0+3;S60@3+3;S61@6+2	char-mark|char-julie-blue	prop-pipe	scene-hill
+46	G46	3	B1	10	S62—S64	S62@0+4;S63@4+3;S64@7+3	char-mark|char-julie-blue		scene-hill
+47	G47	3	B2	7	S65—S66	S65@0+4;S66@4+3	char-mark|char-julie-blue	prop-pipe	scene-hill
+48	G48	3	B2	10	S67—S67	S67@0+10	char-mark|char-julie-blue	prop-pipe	scene-hill
+49	G49	3	B2	5	S68—S68	S68@0+5	char-mark|char-julie-blue		scene-hill
+50	G50	3	B3	7	S69—S70	S69@0+4;S70@4+3	char-mark|char-julie-blue		scene-hill
+51	G51	3	B3	10	S71—S71	S71@0+10	char-mark|char-julie-blue		scene-hill
+52	G52	3	B3	6	S72—S72	S72@0+6	char-mark|char-julie-blue		scene-hill
+53	G53	3	B4	10	S73—S73	S73@0+10	char-mark|char-julie-blue		scene-hill
+54	G54	3	B4	9	S74—S74	S74@0+9	char-mark|char-julie-blue		scene-hill
+55	G55	3	B4	7	S75—S75	S75@0+7	char-julie-blue		scene-hill
+56	G56	3	B5	6	S76—S76	S76@0+6	char-mark		scene-hill
+57	G57	3	B5	8	S77—S77	S77@0+8	char-mark|char-julie-blue		scene-hill
+58	G58	3	B5	10	S78—S78	S78@0+10	char-julie-blue		scene-hill
+59	G59	3	B5	4	S79—S79	S79@0+4	char-mark		scene-hill
+60	G60	3	B5	9	S80—S80	S80@0+9	char-mark|char-julie-blue		scene-hill
+61	G61	3	B6	5	S81—S81	S81@0+5	char-mark|char-julie-blue		scene-hill
+62	G62	3	B6	5	S82—S82	S82@0+5	char-mark		scene-hill
+63	G63	3	B6	9	S83—S83	S83@0+9	char-julie-blue		scene-hill
+64	G64	3	B6	7	S84—S84	S84@0+7	char-mark|char-julie-blue		scene-hill
+65	G65	3	B6	10	S85—S85	S85@0+10	char-mark|char-julie-blue		scene-hill
+66	G66	3	B6	6	S86—S86	S86@0+6	char-julie-blue		scene-hill
+67	G67	3	B6	8	S87—S87	S87@0+8	char-mark|char-julie-blue		scene-hill
+68	G68	3	B6	5	S88—S88	S88@0+5	char-mark|char-julie-blue		scene-hill
+69	G69	3	B6	5	S89—S89	S89@0+5	char-mark		scene-hill
+70	G70	3	B7	8	S90—S90	S90@0+8	char-mark|char-julie-blue		scene-hill
+71	G71	3	B7	10	S91—S91	S91@0+10	char-julie-blue		scene-hill
+72	G72	3	B7	6	S92—S92	S92@0+6	char-mark		scene-hill
+73	G73	3	B7	8	S93—S93	S93@0+8	char-mark|char-julie-blue		scene-hill
+74	G74	3	B7	8	S94—S95	S94@0+4;S95@4+4	char-mark|char-julie-blue		scene-hill
+75	G75	3	B7	5	S96—S96	S96@0+5	char-mark		scene-cabin
+76	G76	4	B1	5	S97—S98	S97@0+2;S98@2+3	char-mark|char-postmaster		scene-postoffice
+77	G77	4	B2	10	S99—S99	S99@0+10	char-mark		scene-postoffice
+78	G78	4	B2	5	S100—S100	S100@0+5	char-mark		scene-postoffice
+79	G79	5	B1	7	S101—S102	S101@0+3;S102@3+4	char-mark|char-julie-yellow		scene-hill
+80	G80	5	B2	6	S103—S104	S103@0+3;S104@3+3	char-mark|char-julie-yellow		scene-hill
+81	G81	5	B3	7	S105—S106	S105@0+4;S106@4+3	char-mark		scene-hill|scene-cabin
+82	G82	6	B1	10	S107—S109	S107@0+3;S108@3+5;S109@8+2	char-mark		scene-hill-cold
+83	G83	6	B2	6	S110—S111	S110@0+3;S111@3+3	char-mark		scene-hill-cold|scene-cabin
+84	G84	6	B3	10	S112—S112	S112@0+10	char-mark		scene-hill-cold
+85	G85	6	B3	6	S113—S113	S113@0+6	char-mark		scene-hill-cold
+86	G86	6	B3	8	S114—S114	S114@0+8	char-mark		scene-hill-cold
+87	G87	7	B1	6	S115—S116	S115@0+4;S116@4+2	char-mark|char-julie-black		scene-hill-overcast
+88	G88	7	B2	4	S117—S117	S117@0+4	char-mark		scene-hill-overcast
+89	G89	7	B3	6	S118—S119	S118@0+3;S119@3+3	char-mark|char-julie-black		scene-hill-overcast
+90	G90	7	B4	9	S120—S120	S120@0+9	char-mark|char-julie-black		scene-hill-overcast
+91	G91	7	B4	8	S121—S121	S121@0+8	char-mark|char-julie-black		scene-hill-overcast
+92	G92	7	B4	5	S122—S122	S122@0+5	char-mark|char-julie-black		scene-hill-overcast
+93	G93	7	B5	8	S123—S123	S123@0+8	char-mark|char-julie-black		scene-hill-overcast
+94	G94	7	B5	5	S124—S124	S124@0+5	char-mark|char-julie-black		scene-hill-overcast
+95	G95	7	B6	7	S125—S126	S125@0+2.5;S126@2.5+4.5	char-mark|char-julie-black		scene-hill-overcast
+96	G96	7	B6	5	S127—S128	S127@0+2;S128@2+3	char-mark|char-julie-black		scene-hill-overcast
+97	G97	7	B7	9	S129—S129	S129@0+9	char-mark|char-julie-black		scene-hill-overcast
+98	G98	7	B7	5	S130—S130	S130@0+5	char-julie-black		scene-hill-overcast
+99	G99	7	B7	4	S131—S131	S131@0+4	char-mark		scene-hill-overcast
+100	G100	7	B8	6	S132—S132	S132@0+6	char-julie-black		scene-hill-overcast
+101	G101	7	B8	5	S133—S133	S133@0+5	char-mark		scene-hill-overcast
+102	G102	7	B8	9	S134—S135	S134@0+4;S135@4+5	char-mark|char-julie-black		scene-hill-overcast
+103	G103	7	B8	6	S136—S136	S136@0+6	char-mark|char-julie-black		scene-hill-overcast
+104	G104	7	B8	5	S137—S137	S137@0+5	char-mark		scene-hill-overcast
+105	G105	7	B8	5	S138—S138	S138@0+5	char-julie-black		scene-hill-overcast
+106	G106	7	B9	4	S139—S139	S139@0+4	char-mark		scene-hill-overcast
+107	G107	7	B9	6	S140—S140	S140@0+6	char-mark|char-julie-black		scene-hill-overcast
+108	G108	7	B10	8	S141—S142	S141@0+4;S142@4+4	char-mark|char-julie-black	prop-pipe	scene-hill-overcast
+109	G109	8	B1	8	S143—S144	S143@0+5;S144@5+3	char-mark	prop-pipe	scene-hill-cold
+110	G110	8	B2	8	S145—S145	S145@0+8	char-mark		scene-hill-cold
+111	G111	9	B1	5	S146—S147	S146@0+2;S147@2+3	char-mark|char-postmaster		scene-postoffice-pm
+112	G112	9	B2	8	S148—S149	S148@0+5;S149@5+3	char-mark|char-postmaster		scene-postoffice-pm
+113	G113	9	B2	7	S150—S151	S150@0+4;S151@4+3	char-mark|char-postmaster		scene-postoffice-pm
+114	G114	9	B3	8	S152—S152	S152@0+8	char-mark		scene-hill-cold
+115	G115	10	B1	8	S153—S154	S153@0+4;S154@4+4	char-mark|char-annie		scene-home-dusk
+116	G116	10	B2	6	S155—S156	S155@0+3;S156@3+3	char-mark|char-annie		scene-home-dusk
+117	G117	10	B3	10	S157—S159	S157@0+2;S158@2+4;S159@6+4	char-mark|char-annie		scene-home-dusk
+118	G118	10	B3	6	S160—S160	S160@0+6	char-mark		scene-home-dusk
+119	G119	11	B1	8	S161—S162	S161@0+3;S162@3+5	char-mark		scene-hill-autumn
+120	G120	11	B2	8	S163—S163	S163@0+8	char-mark		scene-hill-autumn
+121	G121	12	B1	5	S164—S165	S164@0+2;S165@2+3	char-mark		scene-home
+122	G122	12	B2	7	S166—S168	S166@0+2.5;S167@2.5+2.5;S168@5.0+2	char-mark	prop-suitcase	scene-home
+123	G123	12	B3	6	S169—S170	S169@0+2.5;S170@2.5+3.5	char-mark	prop-suitcase|prop-dress	scene-home
+124	G124	12	B4	10	S171—S173	S171@0+2.5;S172@2.5+3;S173@5.5+4.5	char-mark	prop-dress	scene-home
+125	G125	12	B5	6	S174—S175	S174@0+3;S175@3+3	char-mark	prop-dress|prop-note	scene-home
+126	G126	12	B6	8	S176—S178	S176@0+3;S177@3+3;S178@6+2	char-mark	prop-suitcase|prop-dress	scene-home
+127	G127	12	B7	6	S179—S180	S179@0+2.5;S180@2.5+3.5	char-mark		scene-home
+128	G128	12	B8	8	S181—S181	S181@0+8	char-mark		scene-home
+129	G129	12	B8	6	S182—S182	S182@0+6	char-mark		scene-home
+130	G130	12	B9	7	S183—S183	S183@0+7	char-mark		scene-home
+131	G131	12	B9	6	S184—S184	S184@0+6	char-mark		scene-home
+132	G132	12	B9	9	S185—S185	S185@0+9	char-mark		scene-home
+133	G133	12	B10	6	S186—S187	S186@0+2;S187@2+4	char-mark		scene-home
+134	G134	13	B1	7	S188—S189	S188@0+3;S189@3+4	char-mark-raincoat|char-annie-raincoat		scene-street
+135	G135	13	B2	7	S190—S191	S190@0+5;S191@5+2	char-mark-raincoat|char-annie-raincoat		scene-street
+136	G136	13	B3	7	S192—S192	S192@0+7	char-mark-raincoat|char-annie-raincoat		scene-street
+137	G137	13	B4	6	S193—S193	S193@0+6	char-mark-raincoat|char-annie-raincoat		scene-street

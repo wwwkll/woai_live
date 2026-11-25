@@ -1,0 +1,505 @@
+{
+ "id": "64cc180549514de2a545c7df949fad44",
+ "work_key": "a16060d0ac1f49c4a086d05a38f15240:b6e9874ac5424359a22596a14c687fbe:转分镜:efa3aeda5913458caea94d64b2896f21:rule",
+ "stage": "转分镜",
+ "stage_label": "转分镜",
+ "line": "rule",
+ "project_id": "a16060d0ac1f49c4a086d05a38f15240",
+ "episode_id": "b6e9874ac5424359a22596a14c687fbe",
+ "document_id": "efa3aeda5913458caea94d64b2896f21",
+ "prompt_id": "",
+ "status": "failed",
+ "queued": false,
+ "queue_position": 0,
+ "attempt": 2,
+ "counted": false,
+ "matrix_count": 1,
+ "matrix_round": null,
+ "matrix_ran": false,
+ "regression_only": true,
+ "regression_used": 0,
+ "regression_limit": 1,
+ "skip_regression": false,
+ "released_with_issues": [],
+ "released": false,
+ "suggestions": [],
+ "suggestion_summary": {
+  "total": 0,
+  "by_status": {
+   "已确认": 0,
+   "待响应": 0,
+   "保留原案": 0,
+   "目标已变更": 0,
+   "已修改待比较": 0,
+   "已响应不采纳": 0,
+   "已采纳待修改": 0
+  },
+  "incomplete": 0,
+  "p0_pending": 0,
+  "p1_pending": 0,
+  "p2_pending": 0,
+  "by_severity": {
+   "P0": {
+    "final": 0,
+    "total": 0,
+    "pending": 0
+   },
+   "P1": {
+    "final": 0,
+    "total": 0,
+    "pending": 0
+   },
+   "P2": {
+    "final": 0,
+    "total": 0,
+    "pending": 0
+   }
+  },
+  "release_blocked": false,
+  "pending_by_severity": {
+   "P0": 0,
+   "P1": 0,
+   "P2": 0
+  }
+ },
+ "partial": false,
+ "failed_calls": [],
+ "covered_calls": [],
+ "total_calls": 0,
+ "matrix_total": 0,
+ "issues": [
+  {
+   "fix": "S130组首保持S129后退后的对峙距离；镜头内让她先收回半步、站稳，再陈情；组末才记距离缩回。马克保持原距离应承，不往前凑。",
+   "type": "动作与道具连续性",
+   "problem": "导演B7要求“她先收回半步、站稳，再陈情并请求——他留在原距离应承”；候选G98组首已写“距离缩回两三步”，S130开镜即已完成缩回，只余陈情，主动权与处理过程被前置。",
+   "location": "G98组首状态；S130 表演与动作",
+   "severity": "P1"
+  },
+  {
+   "fix": "按上游恢复“后退几步”，同步S128表演、连续性约束、G97组首/组末状态与后续对峙距离；不新增走位或改写台词。",
+   "type": "动作与道具连续性",
+   "problem": "导演与剧本均写马克“一惊，放开她，后退几步”；候选S128写“后退两步”，并在连续性约束与组表限定“后退不超过两步”，把已给的距离变化改小且限制后续。",
+   "location": "S128 表演与动作；连续性约束；G97组表/段块距离",
+   "severity": "P1"
+  },
+  {
+   "fix": "撤销反向机位，保持关系轴同侧；用同侧景别收紧、过肩、反应切或同一生成内切点承接原句，并重算画框左右。不得以换侧规避跨组同观察位硬接。",
+   "type": "空间与机位",
+   "problem": "导演场一运镜方案明确“关系轴同侧；跨切点：无反向换侧，问答方向连续”；候选S42显式标“反向机位”并把马克翻到画右2/3，违反导演已给的观看侧与轴线约束。",
+   "location": "S42 机位、人物画框左右；G32接点",
+   "severity": "P1"
+  },
+  {
+   "fix": "补小屋卧室独立基线/观察位（地面、床、光向、室内底声），把S97/S107按换场边界拆出或归属小屋场；S107底声改为室内夜底声并删“山风”；组表同步拆组。",
+   "type": "字段与自包含",
+   "problem": "卧室/小屋镜被嵌入场三、场五室外场次，但本场基线仍为山顶草坡，未提供卧室地面、床、室内锚点与光向；S107声音还写“山风留后期”，与室内地点矛盾；G82把山顶山径与卧室放进同一生成段，单读本场基线＋段块＋本组镜行无法重建室内段。",
+   "location": "场三镜头表S97；场五镜头表S107与组G82；场三/场五场景基线",
+   "severity": "P1"
+  },
+  {
+   "fix": "逐处写明同一连续音轨的实现：同一次生成内切、先期录音驱动，或改为后期配音单音轨并在声音清单改类别与锚点；未实现前在自然句末切分或合并到≤10秒组。不能用“主音源/话音继续”代替实现。",
+   "type": "台词与声音",
+   "problem": "同一现场同步对白被拆到多个独立生成段，部分只在清单写“主音源julie-voice/mark-voice”或“声音跨切”，部分甚至未标声音跨切（同句在逗号、破折号、省略号处被拆）；独立生成的两段音频不能因文字声明自动无缝，段块中的“话音继续”也依赖上一组。",
+   "location": "G20→G21、G54→G55、G58→G59、G71→G72、G90→G93及声音清单A8–A12；G65→G66、G66→G67、G68→G69、G103→G104",
+   "severity": "P1"
+  },
+  {
+   "fix": "改为同机位延续或动作匹配（侧身取烟斗、继续填烟叶），不写遮挡转场。",
+   "type": "空间与机位",
+   "problem": "标为遮挡转场，但实际只有马克侧身取烟斗，没有明确遮挡物；按规则无遮挡物不得标遮挡转场。",
+   "location": "接点“遮挡转场（他侧身取烟斗进入点烟）”",
+   "severity": "P2"
+  },
+  {
+   "fix": "按导演场五保留马克持烟斗；在S56—S57间写明取下/放下；S97删“持烟斗”或写已放在床旁，保持同一道具状态链。",
+   "type": "动作与道具连续性",
+   "problem": "烟斗在S56后切镜自动消失，未写取下；S97躺床仍持烟斗不合前态；场五基线写“本场不出现烟斗”，与导演场五“烟斗在马克手中”直接冲突。",
+   "location": "S56烟斗叼住→S57人物列“无”；S97躺床“持烟斗”；场五基线“本场不出现烟斗”",
+   "severity": "P1"
+  },
+  {
+   "fix": "S122→S123改为动作匹配（她仰起收束）；S123→S124改为反应切/换观察位，按实际机位与动作阶段写切点。",
+   "type": "空间与机位",
+   "problem": "S122到S123相机由朱莉侧近景变为关系位近景，不是同机位延续；S123到S124又标“对切”，实际为关系位→马克侧，接点类型与实际机位不符。",
+   "location": "S122朱莉侧近景→S123关系位近景；接点均标“同机位延续（仰起收束）”",
+   "severity": "P1"
+  },
+  {
+   "fix": "在S130表演起点补“朱莉先收回半步、站稳→再陈情”，组首状态改为开始收回，不先写成已缩回。",
+   "type": "动作与道具连续性",
+   "problem": "导演已给“她先收回半步、站稳，再陈情并请求”，候选没有可见的收回/站稳动作，组首直接写距离已缩回，状态变化缺少承载。",
+   "location": "表演“朱莉陈情→语气由怒转认真”；组首“距离缩回两三步”",
+   "severity": "P1"
+  },
+  {
+   "fix": "将G48组首首帧改为“两人站姿开始并肩下坐/下坐中段”，与S66的坐下动作和S65→S66动作匹配一致。",
+   "type": "动作与道具连续性",
+   "problem": "S65末两人仍站立，S66承接并肩坐下；但G48组首首帧写成已坐，导致坐下动作在第一可见帧前已完成，和动作匹配接点矛盾，可能重演或漏掉坐下。",
+   "location": "S66表演“两人坐下→俯望”；段块G48组首首帧“两人已并肩坐于花岗岩”",
+   "severity": "P1"
+  },
+  {
+   "fix": "逐项写明空间依据并标为待导演确认的新增观察需求；未确认前改用已枚举机位或保留未决，不把拟用位写成已批准。",
+   "type": "空间与机位",
+   "problem": "多处观察位不在导演层已给机位区枚举内，候选虽标“新增观察位”，却直接使用并部分声称已列/已获准；场六导演机位区枚举并无湖畔钓桥位。",
+   "location": "S111湖畔钓桥位；S97/S107床上侧；S153山道过渡位；S180/S182楼梯位",
+   "severity": "P1"
+  },
+  {
+   "fix": "声音类行仅保留声音编号，删除“依赖”字样及相关说明。",
+   "type": "字段与自包含",
+   "problem": "声音类素材仍写入“依赖：无（声音素材不设依赖）”，虽然声明无依赖，但仍出现了声音类不应有的依赖字段。",
+   "location": "mark-voice、julie-voice、annie-voice、postmaster-voice、mark-dub的“编号/依赖”字段",
+   "severity": "P2"
+  },
+  {
+   "fix": "保留一张台账：或删除子行只保留汇总范围，或把汇总行拆成不含子项的范围并在子行写覆盖；确保同一对白只有一个登记位置。",
+   "type": "台词与声音",
+   "problem": "同一对白被汇总行与跨组主音源子行重复登记（A1含S06–S50，A12重列S27–S28；A4含S118–S141，A11重列S120–S123；A13含S63–S94，A8–A10重列S74–S75、S78–S79、S91–S92），违反A.3.3声音清单只保留一处登记的原则。",
+   "location": "A1与A12；A4与A11；A13与A8–A10",
+   "severity": "P2"
+  },
+  {
+   "fix": "场五、场六补引用已登记prop-pipe并写明当前状态（场五手持，场六手持摩挲不点燃）；删除场五“不出现烟斗”；如要改变须先取得上游确认。",
+   "type": "动作与道具连续性",
+   "problem": "导演场五、场六状态表明确烟斗在马克手中（场六为摩挲不点燃），候选场五写成不出现烟斗，场六也未在人物/需求中引用已登记prop-pipe，造成道具需求与导演状态缺失/冲突。",
+   "location": "场五基线“持物与手：无（本场不出现烟斗）”；场六基线只列钓竿，未列烟斗",
+   "severity": "P1"
+  },
+  {
+   "fix": "把各镜人物列改为动作前状态（如S02无持物/烟斗在衣袋，S53未持书，S66站立/正欲坐下，S109画外入画），动作完成后再写持物或坐姿；同步连续性列。",
+   "type": "动作与道具连续性",
+   "problem": "S02人物列已“持烟斗”，S03才“取出烟斗”；S53人物列已“持诗集”，动作才“翻出诗集”；S66人物列已“坐”，动作才“坐下”；S109人物列已“坐”，动作才“入画→坐到花岗岩”。初始状态与动作起点互相矛盾，模型会提前呈现结果。",
+   "location": "人物初始姿态与持物列和表演动作起点",
+   "severity": "P1"
+  },
+  {
+   "fix": "逐镜补写实际可见背景（山坡/谷景/糖枫林/阴天薄雾/雨幕与街灯/室内家具等），删除“同上”式引用。",
+   "type": "字段与自包含",
+   "problem": "这些镜的机位列只写景别/角度/关系位，缺少人物身后实际可见的画框内背景，违反A.3.2；“同上”也不构成自包含背景说明。",
+   "location": "机位列缺画框内背景，如S11、S20、S23、S28、S43、S46、S47、S66、S68、S72、S78、S81、S85、S88、S92、S94、S95、S119、S120、S123、S126、S128、S130、S135、S137、S155、S191、S192、S194；S155/S192还用“同上”",
+   "severity": "P1"
+  },
+  {
+   "fix": "为场六S111–S112建立/登记室外湖畔钓桥空景（或改回导演枚举内且可由现有空景承载的机位），同步需求覆盖范围、依赖与镜头表。",
+   "type": "参考与绑定",
+   "problem": "scene-cabin生成提示词是室内起居室空景，却被绑定到场六S111–S112室外湖畔钓桥观察；现有空景无法提供湖面、钓桥、小屋外墙等实际背景，属参考与镜头空间冲突。",
+   "location": "scene-cabin覆盖范围写“场六钓桥位”；S111机位列“湖畔钓桥位”、背景“湖面与小屋”",
+   "severity": "P1"
+  },
+  {
+   "fix": "改用各场枚举内机位；若确需新增，先退回导演确认并把相关镜头标为待定，不得当作已采用机位。",
+   "type": "空间与机位",
+   "problem": "这些机位区不在导演层各场枚举区（场三枚举无床上侧；场五无床上侧；场六无湖畔钓桥位；场九无山道过渡位；场十二无楼梯位）。候选虽标“新增观察位/已获准”，但未给出导演确认，而A.3.2要求机位侧从枚举区选位。",
+   "location": "S97、S107、S111、S153、S180、S182机位列的“床上侧”“湖畔钓桥位”“山道过渡位”“楼梯位”",
+   "severity": "P1"
+  }
+ ],
+ "bypass": "",
+ "reason": "回归未通过，不能进入下一次矩阵",
+ "error": "",
+ "measure": {
+  "bytes": 581877,
+  "breakdown": [
+   {
+    "bytes": 285250,
+    "tokens": 142625,
+    "section": "candidate"
+   },
+   {
+    "bytes": 135033,
+    "tokens": 67517,
+    "section": "upstream"
+   },
+   {
+    "bytes": 161110,
+    "tokens": 80555,
+    "section": "required"
+   },
+   {
+    "bytes": 2,
+    "tokens": 1,
+    "section": "reads"
+   },
+   {
+    "bytes": 2,
+    "tokens": 1,
+    "section": "attachments"
+   },
+   {
+    "bytes": 2,
+    "tokens": 1,
+    "section": "asset_requests"
+   }
+  ],
+  "output_tokens": 50000,
+  "context_tokens": 500000,
+  "estimated_tokens": 290939,
+  "package_limit_bytes": 1200000
+ },
+ "usage": null,
+ "usage_total": {},
+ "round": 2,
+ "calls": [],
+ "regression": {
+  "usage": {
+   "total_tokens": 175764,
+   "prompt_tokens": 159870,
+   "cache_hit_rate": 0.0,
+   "cache_hit_tokens": 0,
+   "cache_miss_tokens": 159870,
+   "completion_tokens": 15894
+  },
+  "merges": [],
+  "status": "done",
+  "rulings": [
+   {
+    "status": "closed",
+    "issue_id": "ISS-000373",
+    "conclusion": "fixed"
+   },
+   {
+    "status": "closed",
+    "issue_id": "ISS-000372",
+    "conclusion": "fixed"
+   },
+   {
+    "status": "closed",
+    "issue_id": "ISS-000371",
+    "conclusion": "fixed"
+   },
+   {
+    "status": "closed",
+    "issue_id": "ISS-000370",
+    "conclusion": "fixed"
+   },
+   {
+    "status": "closed",
+    "issue_id": "ISS-000369",
+    "conclusion": "fixed"
+   },
+   {
+    "status": "closed",
+    "issue_id": "ISS-000368",
+    "conclusion": "fixed"
+   },
+   {
+    "status": "closed",
+    "issue_id": "ISS-000367",
+    "conclusion": "fixed"
+   },
+   {
+    "status": "closed",
+    "issue_id": "ISS-000366",
+    "conclusion": "fixed"
+   },
+   {
+    "status": "closed",
+    "issue_id": "ISS-000365",
+    "conclusion": "fixed"
+   },
+   {
+    "status": "open",
+    "issue_id": "ISS-000364",
+    "conclusion": "present"
+   },
+   {
+    "status": "open",
+    "issue_id": "ISS-000363",
+    "conclusion": "present"
+   },
+   {
+    "status": "closed",
+    "issue_id": "ISS-000362",
+    "conclusion": "fixed"
+   },
+   {
+    "status": "closed",
+    "issue_id": "ISS-000361",
+    "conclusion": "fixed"
+   },
+   {
+    "status": "open",
+    "issue_id": "ISS-000360",
+    "conclusion": "present"
+   },
+   {
+    "status": "closed",
+    "issue_id": "ISS-000359",
+    "conclusion": "fixed"
+   },
+   {
+    "status": "closed",
+    "issue_id": "ISS-000358",
+    "conclusion": "fixed"
+   },
+   {
+    "status": "closed",
+    "issue_id": "ISS-000357",
+    "conclusion": "fixed"
+   },
+   {
+    "status": "closed",
+    "issue_id": "ISS-000356",
+    "conclusion": "fixed"
+   },
+   {
+    "status": "open",
+    "issue_id": "ISS-000355",
+    "conclusion": "present"
+   },
+   {
+    "status": "open",
+    "issue_id": "ISS-000354",
+    "conclusion": "present"
+   },
+   {
+    "status": "closed",
+    "issue_id": "ISS-000353",
+    "conclusion": "fixed"
+   },
+   {
+    "status": "closed",
+    "issue_id": "ISS-000352",
+    "conclusion": "fixed"
+   },
+   {
+    "status": "closed",
+    "issue_id": "ISS-000351",
+    "conclusion": "fixed"
+   },
+   {
+    "status": "open",
+    "issue_id": "ISS-000350",
+    "conclusion": "present"
+   },
+   {
+    "status": "closed",
+    "issue_id": "ISS-000349",
+    "conclusion": "fixed"
+   },
+   {
+    "status": "open",
+    "issue_id": "ISS-000348",
+    "conclusion": "present"
+   },
+   {
+    "status": "closed",
+    "issue_id": "ISS-000347",
+    "conclusion": "fixed"
+   },
+   {
+    "status": "open",
+    "issue_id": "ISS-000346",
+    "conclusion": "present"
+   },
+   {
+    "status": "closed",
+    "issue_id": "ISS-000345",
+    "conclusion": "fixed"
+   },
+   {
+    "status": "open",
+    "issue_id": "ISS-000344",
+    "conclusion": "present"
+   },
+   {
+    "status": "closed",
+    "issue_id": "ISS-000343",
+    "conclusion": "fixed"
+   },
+   {
+    "status": "closed",
+    "issue_id": "ISS-000342",
+    "conclusion": "fixed"
+   },
+   {
+    "status": "closed",
+    "issue_id": "ISS-000341",
+    "conclusion": "fixed"
+   },
+   {
+    "status": "open",
+    "issue_id": "ISS-000340",
+    "conclusion": "present"
+   },
+   {
+    "status": "open",
+    "issue_id": "ISS-000339",
+    "conclusion": "present"
+   },
+   {
+    "status": "closed",
+    "issue_id": "ISS-000338",
+    "conclusion": "fixed"
+   },
+   {
+    "status": "closed",
+    "issue_id": "ISS-000337",
+    "conclusion": "fixed"
+   },
+   {
+    "status": "open",
+    "issue_id": "ISS-000336",
+    "conclusion": "present"
+   },
+   {
+    "status": "open",
+    "issue_id": "ISS-000335",
+    "conclusion": "present"
+   },
+   {
+    "status": "open",
+    "issue_id": "ISS-000334",
+    "conclusion": "present"
+   },
+   {
+    "status": "open",
+    "issue_id": "ISS-000333",
+    "conclusion": "present"
+   },
+   {
+    "status": "open",
+    "issue_id": "ISS-000332",
+    "conclusion": "present"
+   },
+   {
+    "status": "open",
+    "issue_id": "ISS-000331",
+    "conclusion": "present"
+   },
+   {
+    "status": "open",
+    "issue_id": "ISS-000330",
+    "conclusion": "present"
+   },
+   {
+    "status": "closed",
+    "issue_id": "ISS-000329",
+    "conclusion": "fixed"
+   }
+  ],
+  "rejected": []
+ },
+ "model": {
+  "model": "deepseek-v4.1-flash",
+  "params": {
+   "thinking": true,
+   "context_tokens": 500000,
+   "timeout_seconds": 900,
+   "max_output_tokens": 50000
+  },
+  "key_ref": "5ca0b20317444536aac84b8ec4892b9e",
+  "endpoint": "https://qianfan.baidubce.com/v2/tokenplan/personal",
+  "model_id": "48e88db93eb2457a908385e12c9669d1",
+  "provider": "deepseek",
+  "binding_id": "scene-review",
+  "service_id": "8fe2e9d053a64934b1d729374819bc18",
+  "service_name": "百度千帆",
+  "binding_revision": 16
+ },
+ "fingerprint": "163641ffb38f518cf7980a89c62061c586b6ed30a9d049dc079b1560bd4fd212",
+ "created_at": "2026-11-15T18:45:31+08:00",
+ "finished_at": "2026-11-15T18:47:09+08:00",
+ "stale": false
+}

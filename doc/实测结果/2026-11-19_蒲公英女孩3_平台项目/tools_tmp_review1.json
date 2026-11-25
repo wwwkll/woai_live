@@ -1,0 +1,439 @@
+﻿{
+    "id":  "1fb8d6f332c24fd8bc57f2750bdff830",
+    "work_key":  "d6ba26dbed4f436c84fe323f9900b07e:f5f0c659523041d5b3a1816a6ad0cabf:写提示词:b7820588d9c94ceb90c4e7d609488c43:rule",
+    "stage":  "写提示词",
+    "stage_label":  "视频提示词",
+    "line":  "rule",
+    "project_id":  "d6ba26dbed4f436c84fe323f9900b07e",
+    "episode_id":  "f5f0c659523041d5b3a1816a6ad0cabf",
+    "document_id":  "",
+    "prompt_id":  "b7820588d9c94ceb90c4e7d609488c43",
+    "status":  "failed",
+    "queued":  false,
+    "queue_position":  1,
+    "attempt":  2,
+    "counted":  false,
+    "matrix_count":  1,
+    "matrix_round":  null,
+    "matrix_ran":  false,
+    "regression_only":  true,
+    "regression_used":  0,
+    "regression_limit":  1,
+    "rounds":  {
+                   "matrix_used":  1,
+                   "matrix_limit":  1,
+                   "regression_used":  0,
+                   "regression_limit":  1,
+                   "exhausted":  true
+               },
+    "rounds_exhausted":  true,
+    "can_submit_review":  false,
+    "round_passed":  null,
+    "flow":  {
+                 "version":  2,
+                 "policy_hash":  "87da6e712f04695954e4a72b85b0db3005443a6e2b1f31effb5800f17a5548ed",
+                 "round":  1,
+                 "step_index":  0,
+                 "steps":  [
+
+                           ],
+                 "node_manifests":  [
+
+                                    ]
+             },
+    "next_action":  "本阶段审核额度已用尽，不再自动审核，本次结论按既有记录保留（失败），未放行；剩余问题只作记录，不再要求继续修改，也不会被自动关闭。正文仍可整篇上传，但重新上传不会再触发审核，再次提交审核只会返回本结论。需要继续推进请转人工处理。",
+    "skip_regression":  false,
+    "released_with_issues":  [
+
+                             ],
+    "released":  false,
+    "suggestions":  [
+
+                    ],
+    "open_suggestions":  [
+
+                         ],
+    "suggestion_summary":  {
+                               "total":  0,
+                               "by_status":  {
+                                                 "已确认":  0,
+                                                 "待响应":  0,
+                                                 "保留原案":  0,
+                                                 "目标已变更":  0,
+                                                 "已修改待比较":  0,
+                                                 "已响应不采纳":  0,
+                                                 "已采纳待修改":  0
+                                             },
+                               "incomplete":  0,
+                               "p0_pending":  0,
+                               "p1_pending":  0,
+                               "p2_pending":  0,
+                               "by_severity":  {
+                                                   "P0":  {
+                                                              "final":  0,
+                                                              "total":  0,
+                                                              "pending":  0
+                                                          },
+                                                   "P1":  {
+                                                              "final":  0,
+                                                              "total":  0,
+                                                              "pending":  0
+                                                          },
+                                                   "P2":  {
+                                                              "final":  0,
+                                                              "total":  0,
+                                                              "pending":  0
+                                                          }
+                                               },
+                               "release_blocked":  false,
+                               "pending_by_severity":  {
+                                                           "P0":  0,
+                                                           "P1":  0,
+                                                           "P2":  0
+                                                       }
+                           },
+    "partial":  false,
+    "failed_calls":  [
+
+                     ],
+    "covered_calls":  [
+
+                      ],
+    "total_calls":  0,
+    "matrix_total":  0,
+    "issues":  [
+                   {
+                       "fix":  "在 [Shot 1] 开头补写“S1 (FACE, HAIR, OUTFIT strictly from \u003cPicture 1\u003e)”，其余构图、动作、机位和静音处理不变。",
+                       "type":  "字段与自包含",
+                       "problem":  "H3 规则要求 Subject、summary、detailed_description 开头及各 Shot 三层加固身份绑定；[Shot 1] 只写“Medium-close of S1 from her front-side”，没有在 Shot 内重复“FACE, HAIR, OUTFIT strictly from \u003cPicture 1\u003e”的身份绑定。",
+                       "location":  "detailed_description → [Shot 1] 开头",
+                       "severity":  "P2"
+                   },
+                   {
+                       "fix":  "改为“机位来源：承 S04（J1）与观看状态；入场接点：G05（S05）末态待核”，把机位来源与上一组入场接点分开记录。",
+                       "type":  "字段与自包含",
+                       "problem":  "本组上一组应为 G05（S05），但“入场衔接”写成承 S04 同机位与观看状态，把机位来源当成入场接点；未说明从 G05（S05）切至 G06 的末态，无法核对入场衔接。",
+                       "location":  "intro → “入场衔接：承 S04 同机位（J1）与观看状态”",
+                       "severity":  "P2"
+                   },
+                   {
+                       "fix":  "补齐 S04 采用分镜/机位定义后再定稿；确认前不把具体取景方向写成已核参数，可改为“复用 S04（J1）取景，方向以 S04 为准”，并仅保留已确认要素（山顶、午后晴光、中近景、固定机位、单人、8秒、无对白生成）。",
+                       "type":  "依据与版本",
+                       "problem":  "采用分镜 S06 只写“复用S04机位（J1），取景与受风状态不变；固定”，本次资料包未提供 S04 采用分镜或机位定义。候选把 front-side、facing the lowland、back toward the trail side 写成已确定构图，无法核对是否与 S04（J1）的取景方向一致；若 S04 方向不同，本段人物朝向与背景会整体偏离。",
+                       "location":  "subject_definitions \u003cSubject 1\u003e 的 “front-side / facing the lowland / back toward the trail side”；retention_analysis \u003cSubject 1\u003e 的 “front-side medium-close”；detailed_description [Shot 1] 的 “from her front-side / toward the lowland / behind her”",
+                       "severity":  "P2"
+                   },
+                   {
+                       "fix":  "补齐 S04 采用段和首尾状态，并核对取景方向后再定稿；核对之前，不要把这些未见的 S04 取景细节写成确定参数，应按 S04 实际机位与观看状态同步 subject_definitions、summary、[Shot 1]。",
+                       "type":  "依据与版本",
+                       "problem":  "S06 采用分镜只规定：复用 S04 机位（J1），取景与受风状态不变。资料包内未提供 S04 采用段，候选正文却把“front-side medium-close”“facing the lowland”“back toward the trail side”“pale-yellow woods and sky ... on the trail side”写成确定的取景和背景参数；因此无法核对它们是否与 S04 一致，而且同一场景中 S01 的取景方向仍列为待决定。",
+                       "location":  "subject_definitions / summary / detailed_description [Shot 1]（取景与背景方位）",
+                       "severity":  "P2"
+                   },
+                   {
+                       "fix":  "在 [Shot 1] 首句补“S1 (FACE, HAIR, OUTFIT strictly from \u003cPicture 1\u003e)”，其余不变。",
+                       "type":  "参考与绑定",
+                       "problem":  "H3 规则要求 Subject、summary、detailed_description 开头及各 Shot 重复身份绑定（FACE, HAIR, OUTFIT strictly from \u003cPicture N\u003e）。[Shot 1] 仅写“Medium-close of S1”，没有在该镜再写身份绑定；8 秒静态近景可能让人物外形发生漂移。",
+                       "location":  "detailed_description [Shot 1]",
+                       "severity":  "P2"
+                   },
+                   {
+                       "fix":  "补齐 S04 采用分镜及末状态后核对，再保留或修正 front-side/same spot；确认前在 intro 标注待核，正文只写 S06 已明确的“中近景、复用 J1、固定、受风状态不变”，不把未核方向写成确定参数。",
+                       "type":  "依据与版本",
+                       "problem":  "候选声明“承 S04 同机位（J1）与观看状态”，正文据此写“front-side medium-close”和“same spot”；但本次资料包只提供 S06 分镜/结构化段，未提供 S04 采用分镜或末状态，无法核对 J1 的具体机位方向、取景和受风状态。这些具体化内容属于未核参数，不能仅凭简介声明视为已确认。",
+                       "location":  "intro 入场衔接/机位说明；subject_definitions \u003cSubject 1\u003e“feet planted in the same spot”；detailed_description [Shot 1]“front-side medium-close”",
+                       "severity":  "P2"
+                   },
+                   {
+                       "fix":  "在 [Shot 1] 开头补写“S1 (FACE, HAIR, OUTFIT strictly from \u003cPicture 1\u003e), at the summit lookout facing the lowland, back toward the trail side...”，并保留现有取景、风动发丝、固定机位与静音处理。",
+                       "type":  "参考与绑定",
+                       "problem":  "H3 规则要求 Subject、summary、detailed_description 开头及各 Shot 都加固“FACE, HAIR, OUTFIT strictly from \u003cPicture N\u003e＋位置动作”。候选在 Subject、summary 和 IDENTITY 行有身份绑定，但 [Shot 1] 内只写“Medium-close of S1...”，没有在镜内重复 Picture 1 的身份绑定；镜内身份约束不完整，存在参考漂移风险。",
+                       "location":  "detailed_description [Shot 1] 开头（“Medium-close of S1...”）",
+                       "severity":  "P2"
+                   },
+                   {
+                       "fix":  "改为渐进表述，如“his breathing gradually slows, his chest and shoulders visibly settling through the shot”，保留凝视、固定机位与 5 秒时长。",
+                       "type":  "动作与道具连续性",
+                       "problem":  "采用分镜 S05 的镜内过程是“马克保持凝视，呼吸渐缓”，即段内可见的渐进过程；候选把呼吸写成已完成的平复状态（settled／have settled），5 秒段内没有“渐缓”的可见节拍，模型可能演成完全静止，与分镜授权的表演过程不一致。",
+                       "location":  "summary“his chest and shoulders settled from the climb”；[Shot 1]“his chest and shoulders have settled from the climb”",
+                       "severity":  "P2"
+                   },
+                   {
+                       "fix":  "在 [Shot 1] 首句加入身份锁：“Close shot of S1 (FACE, HAIR, OUTFIT strictly from \u003cPicture 1\u003e) from his trail-side, his three-quarter profile facing the lowland…”；其余机位、时长、静音不变。",
+                       "type":  "参考与绑定",
+                       "problem":  "按 H3 规则第3条，Subject、summary、detailed_description 开头及各 Shot 需三层加固“身份（FACE, HAIR, OUTFIT strictly from \u003cPicture N\u003e）＋位置动作”。本段 Subject 1、summary 和 IDENTITY 行均已写，唯独 [Shot 1] 镜内只写“Close shot of S1 from his trail-side…”，缺少镜内身份绑定，进入该镜时不再重申 Picture 1 的外形锁定，与前述各层不一致。",
+                       "location":  "[Shot 1] 首句“Close shot of S1 from his trail-side, his three-quarter profile facing the lowland…”",
+                       "severity":  "P2"
+                   },
+                   {
+                       "fix":  "在 [Shot 1] 补入身份绑定：Close shot of S1 (FACE, HAIR, OUTFIT strictly from \u003cPicture 1\u003e) from his trail-side…，其余取景、时长、固定机位不变。",
+                       "type":  "参考与绑定",
+                       "problem":  "H3 规则要求 Subject、summary、detailed_description 开头及每个 Shot 三层加固“FACE, HAIR, OUTFIT strictly from \u003cPicture N\u003e”＋位置动作；本段 Subject 1、summary 及 detailed_description 的 IDENTITY 行已写，但 [Shot 1] 只写“Close shot of S1…”，Shot 层缺显式身份绑定，单镜段的可见身份只能靠上一行推断。",
+                       "location":  "detailed_description [Shot 1] 开头“Close shot of S1 from his trail-side…”",
+                       "severity":  "P2"
+                   },
+                   {
+                       "fix":  "改为镜内可见的渐缓，例如：his chest and shoulders still rise and fall visibly from the climb at first, then the breathing gradually slows through the shot；保留保持凝视、固定机位与显式静音处理。",
+                       "type":  "动作与道具连续性",
+                       "problem":  "采用分镜在本镜的表演节拍是“马克保持凝视，呼吸渐缓”，即呼吸应在5秒镜内由登山后的急促逐渐放缓、变化可读；候选把“渐缓”写成“settled/have settled”，变成镜头开始前就已完成的静止状态，镜内失去分镜规定的表演变化过程。",
+                       "location":  "summary 与 detailed_description [Shot 1] 的“his chest and shoulders settled from the climb / have settled from the climb”",
+                       "severity":  "P2"
+                   },
+                   {
+                       "fix":  "补齐 S03、S04 采用分镜/结构化段后核对；确认前删除或标注“trail side”这一未在本段结构化分镜出现的具体站位，正文只保留 S05 已明确的四分之三侧脸、面朝低地、望画外她所在方向、背景山下天空、固定机位。",
+                       "type":  "依据与版本",
+                       "problem":  "候选简介写“承 S04 内心声与站位”“机位＝S03观察区推近（M1）”，正文多处把“standing on the trail side / from his trail-side”写成确定站位；本次资料包未提供 S03、S04 采用分镜或结构化段，无法核对“trail side”与 S03观察区、S04站位是否一致，属于跨组接续证据缺口。",
+                       "location":  "subject_definitions / summary / retention_analysis / detailed_description [Shot 1] 的“trail side”站位与机位",
+                       "severity":  "P2"
+                   },
+                   {
+                       "fix":  "在 [Shot 1] 开头补写“S1 (FACE, HAIR, OUTFIT strictly from \u003cPicture 1\u003e)”，保留现有位置与动作描述。",
+                       "type":  "参考与绑定",
+                       "problem":  "H3 要求 Subject、summary、detailed_description 开头及各 Shot 三层加固身份（FACE, HAIR, OUTFIT strictly from Picture N）＋位置动作；本 Shot 只写“Close shot of S1...”，未在镜头层重复身份绑定，三层加固不完整。",
+                       "location":  "detailed_description [Shot 1]",
+                       "severity":  "P2"
+                   },
+                   {
+                       "fix":  "改为“his breathing visibly slows through the shot, chest and shoulders gradually settling from the climb”，保留5秒、固定机位、凝视和静音处理。",
+                       "type":  "动作与道具连续性",
+                       "problem":  "采用分镜要求“马克保持凝视，呼吸渐缓”，候选在 summary 写“chest and shoulders settled from the climb”，在 [Shot 1] 写“have settled from the climb”，把逐渐放缓写成已经稳定，丢失“渐缓”的过程节拍。",
+                       "location":  "detailed_description [Shot 1]；summary 同句",
+                       "severity":  "P2"
+                   },
+                   {
+                       "fix":  "在 [Shot 1] 开头补写“S1 (FACE, HAIR, OUTFIT strictly from \u003cPicture 1\u003e)”，其余构图、机位、时长和静音处理不变。",
+                       "type":  "参考与绑定",
+                       "problem":  "H3 要求 Subject、summary、detailed_description 开头及各 Shot 三层加固“FACE, HAIR, OUTFIT strictly from \u003cPicture 1\u003e”；候选 [Shot 1] 只写“Close shot of S1...”，未在该镜重复身份绑定，镜级身份锚缺失。",
+                       "location":  "detailed_description [Shot 1]",
+                       "severity":  "P2"
+                   },
+                   {
+                       "fix":  "改为“his breathing gradually slows through the shot, his chest and shoulders still visibly rising and falling from the climb, settling as he holds the gaze”，保留5秒、固定机位、单人可见和显式静音处理。",
+                       "type":  "动作与道具连续性",
+                       "problem":  "采用分镜 S05 明确写“马克保持凝视，呼吸渐缓”，但候选在 summary 和 [Shot 1] 中写成“his chest and shoulders settled / have settled from the climb”，把“呼吸渐缓”的渐进节拍变成了已平复的完成状态；再叠加“No environmental movement is staged”，模型可能把本镜演成完全静止站立，不再表现呼吸放慢。",
+                       "location":  "summary；detailed_description [Shot 1]（呼吸描述）",
+                       "severity":  "P2"
+                   },
+                   {
+                       "fix":  "改为：pale-yellow woods and sky behind her, on the side away from her gaze（或 behind her, toward the trail side），不新增地物。",
+                       "type":  "文本与可读性",
+                       "problem":  "「behind her watching direction」搭配不成立且有歧义：可能被读成「她注视方向的后方」，与 [Shot 1] 的「woods and sky fill the background（她身后背景）」不一致；分镜只要求背景为淡黄树林与天空。",
+                       "location":  "pale-yellow woods and sky behind her watching direction",
+                       "severity":  "P2"
+                   },
+                   {
+                       "fix":  "删除该句，正文只保留：No speech is generated in this pass; S1\u0027s lips stay closed and still throughout. Complete silence throughout; no ambient bed is generated in this pass. 内心声后期铺设说明留在简介栏。",
+                       "type":  "字段与自包含",
+                       "problem":  "正文声音字段写入了后期/剪辑制作信息（post-production dubbing laid in editing）并自指「this prompt」，属于不送入模型的制作/剪辑建议；简介栏已记录该后期计划。按 4.24 第3条的字段分工，制作信息不应写进正文六字段。",
+                       "location":  "The inner-monologue voice-over ... none of its wording appears in this prompt.",
+                       "severity":  "P2"
+                   },
+                   {
+                       "fix":  "在 [Shot 1] 开头补写：The camera is locked and static for the entire 10 seconds; no pan, tilt, zoom, push-in or handheld drift.",
+                       "type":  "字段与自包含",
+                       "problem":  "采用分镜 S04 明确写「机位J1；固定」，候选 [Shot 1] 只写 medium-close / front-side，没有写摄影机固定，也没有任何摄影机运动字段。十六项中的「摄影机运动」缺失，按 4.24/4.25 不通过；模型可自行加入推拉摇移。",
+                       "location":  "[Shot 1] 的机位与摄影机运动描述",
+                       "severity":  "P1"
+                   },
+                   {
+                       "fix":  "改为明确背景关系：the pale-yellow woods and sky form the background behind her.",
+                       "type":  "文本与可读性",
+                       "problem":  "“pale-yellow woods and sky behind her watching direction”语法和方位含义不成立，可能被模型理解为树林与天空位于她观看方向的后方（即前景/低地方向），与 [Shot 1] 的“fill the background”不一致。",
+                       "location":  "subject_definitions 的 \u003cSubject 2\u003e",
+                       "severity":  "P2"
+                   },
+                   {
+                       "fix":  "明确补写：She does not turn her head or body toward the trail side; her gaze remains off-frame toward the lowland for the full 10 seconds.",
+                       "type":  "动作与道具连续性",
+                       "problem":  "采用分镜两次明确“不回头”，候选只写“back stays toward the trail side”和结尾“same gaze”，没有明确排除头部回望；固定中近景下模型可能把这段演成回头看。",
+                       "location":  "detailed_description [Shot 1] 动作描述",
+                       "severity":  "P2"
+                   },
+                   {
+                       "fix":  "在 [Shot 1] 补充：The camera is locked off and remains completely static for the full 10 seconds; no pan, tilt, zoom or handheld movement.",
+                       "type":  "空间与机位",
+                       "problem":  "采用分镜 S04 明确写“固定（机位J1）”，候选正文只写中近景、时长和表演，未落实六字段中的摄影机运动，也没有写明镜头静止；模型可能自行加入推拉、摇移或手持运动。",
+                       "location":  "detailed_description [Shot 1]",
+                       "severity":  "P1"
+                   },
+                   {
+                       "fix":  "把这句人物取景移到\u003cSubject 1\u003e的retention，\u003cSubject 2\u003e只保留山顶几何、光线与午后相位的场景保留说明。",
+                       "type":  "文本与可读性",
+                       "problem":  "\u003cSubject 2\u003e是空场景条目，却把人物取景（on her face and wind-blown hair）写在场景的retention里，造成条目归属混乱，可能让模型把场景参考\u003cPicture 2\u003e牵到人脸构图上。",
+                       "location":  "retention_analysis \u003cSubject 2\u003e：\"framing is a front-side medium-close on her face and wind-blown hair\"",
+                       "severity":  "P2"
+                   },
+                   {
+                       "fix":  "在[Shot 1]补一句\"The camera remains fixed in position; no camera movement.\"，与分镜的固定机位对齐。",
+                       "type":  "字段与自包含",
+                       "problem":  "采用分镜明确标注机位“固定”，候选[Shot 1]只写构图、观看和风动发丝，没有写摄影机固定或无摄影机运动；六字段中的摄影机运动信息缺失，模型可能自行添加推拉或摇移。",
+                       "location":  "detailed_description [Shot 1]",
+                       "severity":  "P2"
+                   },
+                   {
+                       "fix":  "将\u003cSubject 2\u003e改为\"pale-yellow woods and sky behind her, on the trail side\"，与[Shot 1]的\"fill the background\"及她背对来路的朝向对齐；不新增低地景物或路径。",
+                       "type":  "空间与机位",
+                       "problem":  "场景条目把淡黄树林与天空写成在“her watching direction”后方，字面可读成位于她视线所向的低地远端；但本镜是前侧方中近景，且她背对来路，背景应是其身后来路侧的树林与天空。该措辞与[Shot 1]的背景及背对来路的方位不一致，模型可能把低地远景误作人物背景。",
+                       "location":  "subject_definitions \u003cSubject 2\u003e：\"pale-yellow woods and sky behind her watching direction\"；[Shot 1]：\"pale-yellow woods and sky fill the background\"、\"her back stays toward the trail side\"",
+                       "severity":  "P2"
+                   },
+                   {
+                       "fix":  "在 [Shot 1] 补 \"Camera: locked-off (J1), no camera movement\"；其余不变。",
+                       "type":  "字段与自包含",
+                       "problem":  "采用分镜标明「（机位J1）；固定」，候选六字段未写明摄影机固定/无运动；[Shot 1] 只写 Medium-close ...，10 秒静态段模型可能自行加推拉或移动，违背固定机位。",
+                       "location":  "detailed_description 中 [Shot 1]（摄影机运动）",
+                       "severity":  "P2"
+                   },
+                   {
+                       "fix":  "改为明确的背景关系，如 \"the pale-yellow woods and sky behind her\"；不新增地物或方向。",
+                       "type":  "文本与可读性",
+                       "problem":  "\"behind her watching direction\" 语义不明：可被读成淡黄树林位于她注视方向的后方（即她身后）或她注视方向的前方，与 detailed_description 中 [Shot 1] \"front-side medium-close ... pale-yellow woods and sky fill the background\"（树林应在她身后的背景）可能不一致，模型可能把树林放到她注视的低地方向。",
+                       "location":  "subject_definitions 中 \u003cSubject 2\u003e：\"the September summit in afternoon light, pale-yellow woods and sky behind her watching direction\"",
+                       "severity":  "P2"
+                   },
+                   {
+                       "fix":  "改为当前状态直述，如 \"already at the summit lookout, facing the lowland, her back to the trail side\"；与上一组的接续核对只留在简介栏，并注明待核 G03 末状态。",
+                       "type":  "体例与边界",
+                       "problem":  "正文（整篇送入模型）用 \"previous group\" 指代上一生成组，属于简介栏的制作层接续信息；本次资料包未提供 G03/S03 的末状态，无法核对所谓 \"unchanged\"，模型也无法据此执行，违反正文六字段不写生成组衔接/剪辑建议的边界要求。",
+                       "location":  "subject_definitions 中 \u003cSubject 1\u003e 的 \"unchanged from the previous group\"；retention_analysis 中 \u003cSubject 1\u003e 的 \"carried over unchanged from the previous group\"",
+                       "severity":  "P2"
+                   },
+                   {
+                       "fix":  "把“接 S02 同一时间与站位”移到入场衔接或关联分镜备注；下一组衔接方式只写“凝视可读后硬切 G04（S04）；内心声自 G04 起为后期配音”。",
+                       "type":  "字段与自包含",
+                       "problem":  "该字段写成“接 S02 同一时间与站位，凝视可读后硬切 G04”，把来自上一组（order 2 的 S02）的入场衔接和下一组衔接（G04）混在同一项；S02 并非下一组，简介栏读起来像下一组仍接 S02，且入场衔接没有独立记录。",
+                       "location":  "intro → “下一组衔接方式”",
+                       "severity":  "P2"
+                   },
+                   {
+                       "fix":  "在 summary 和 [Shot 1] 补“S1 (FACE, HAIR, OUTFIT strictly from \u003cPicture 1\u003e)”。",
+                       "type":  "参考与绑定",
+                       "problem":  "H3 规则要求 Subject、summary、detailed_description 开头及各 Shot 三层加固“FACE, HAIR, OUTFIT strictly from Picture N”＋位置动作；候选 summary 只写“S1: stopped...”，[Shot 1] 只写“Medium shot of S1”，未在 summary 和 Shot 内重复身份绑定。",
+                       "location":  "summary；detailed_description [Shot 1]",
+                       "severity":  "P2"
+                   },
+                   {
+                       "fix":  "在 intro 补注 S03 方位受 S01 取景方向待决定约束，确认前不定稿生成；导演确认后按采用方向同步 subjects/summary/[Shot 1] 的方位描述。",
+                       "type":  "依据与版本",
+                       "problem":  "制作交接表明确 S01 取景方向待决定，影响 S02／S03 方位衔接，并写明“确认前不据此定稿生成”。候选 intro 未标注该待决定，正文 [Shot 1] 仍把“from behind his trail-side shoulder / face the lowland / background open sky / trail-side woods out of view”写成已定方向，等于把待决定参数写成可提交内容。",
+                       "location":  "intro（下一组衔接方式/简介栏）；detailed_description [Shot 1] 取景方向",
+                       "severity":  "P1"
+                   },
+                   {
+                       "fix":  "导演确认取景方向、统一 S01—S03 的来路与山下方位后再定稿：按确认结果重写 CURRENT POSITION、summary 与 [Shot 1] 中的机位侧位、人物朝向和背景方向；确认前不提交本段生成，仅保留已确认要素（山顶草地、午后晴光、单人、4 秒、固定机位、无对白无内心声）。",
+                       "type":  "依据与版本",
+                       "problem":  "本次资料包中的分镜稿制作交接表把“取景方向”列为“待决定”，明确受影响范围为“S01取景方向与S02／S03方位衔接”，下一步为“由导演确认取景方向后统一；确认前不据此定稿生成”。本候选对应 S03，却在正文把机位侧位、人物朝向与背景方向写成已确定构图（“standing on the trail side”“his body turned toward the lowland”“the open sky over the lowland fills the background”），简介栏也没有保留这一待决定状态，等于把未确认的方位当作可提交的生成参数。这违反 H3 1.1“接续仍待验证或生成安排待决定时，交接受影响的具体段，不写成可提交参数”。",
+                       "location":  "subject_definitions 的 CURRENT POSITION；summary；detailed_description [Shot 1]",
+                       "severity":  "P1"
+                   },
+                   {
+                       "fix":  "导演确认取景方向前不提交该段生成；确认后仅同步修正 subject_definitions、summary、detailed_description [Shot 1] 的方位描述，保留4秒、固定机位、单人可见、风声后期与显式静音处理。",
+                       "type":  "依据与版本",
+                       "problem":  "分镜稿制作交接将“S01取景方向与S02／S03方位衔接”列为待决定，并写明确认前不据此定稿生成；候选在S03正文把“马克面向低地、背景为低地上空、来路树林出画、侧后方机位”写成确定可提交构图，intro未标明该段方位仍待确认。",
+                       "location":  "intro、subject_definitions、summary、detailed_description [Shot 1]（取景方向）",
+                       "severity":  "P1"
+                   },
+                   {
+                       "fix":  "补齐并引用分镜稿制作交接对应条目后再定稿；在此之前，按“方向待确认、不可提交”处理本段，不把方向写成已确定参数。",
+                       "type":  "依据与版本",
+                       "problem":  "候选与结构化段都引用“分镜稿制作交接”中的方向待决定条目，但本次资料包没有提供该制作交接原文，只能看到转述。因此无法核对它还约束了哪些内容（取景侧位、光线、机位、风声起点等），也无法判断本段方向冲突是否已有其他结论。这属于证据边界缺口，影响 detailed_description 的取景与光向字段。",
+                       "location":  "简介栏“S01 取景方向按分镜稿原文落字，方向冲突已在分镜稿制作交接标‘待决定’”",
+                       "severity":  "P2"
+                   },
+                   {
+                       "fix":  "改为“the pale-yellow autumn woods toward the trail side of the frame”（或“on the side toward the trail”），不引入画面可见路径或新增地物。",
+                       "type":  "文本与可读性",
+                       "problem":  "“on the trail direction”英文搭配不成立且有歧义：它可能被模型读成画面里应出现一条“来路小径”，也可能无法把淡黄树林定位到分镜所说的“来路方向”一侧。分镜原文只是用“来路方向”做方位说明，并没有要求画出路径。",
+                       "location":  "subject_definitions 与 [Shot 1]：“the pale-yellow autumn woods on the trail direction”",
+                       "severity":  "P2"
+                   },
+                   {
+                       "fix":  "将 retention 改为“afternoon light quality and clear-weather phase follow \u003cPicture 1\u003e; exact light/framing direction pending director confirmation”，并删除“warm low sunlight”这类未获授权的具体光线描述；确认后再定稿。",
+                       "type":  "依据与版本",
+                       "problem":  "采用分镜结构化段明确写着“午后光（导演稿单元01原文口径，方向待导演确认，见制作交接）”，即光向仍待确认；候选却在正文把光向写成已由 Picture 1 完全保留（fully retained），并额外写定“warm low sunlight”。这等于把分镜中待决定的参数固化成可提交的生成条件；简介栏只声明了“取景方向”待决定，没有覆盖这条光向断言。若导演最终口径与参考不一致，本段需要重做。",
+                       "location":  "retention_analysis：\u0027afternoon light direction and clear-weather phase fully retained from \u003cPicture 1\u003e\u0027；detailed_description：\u0027warm low sunlight\u0027",
+                       "severity":  "P1"
+                   },
+                   {
+                       "fix":  "方向确认前不要把正文写成已采用构图：删除‘Following the adopted storyboard framing’及‘light direction fully retained’这类已确认表述，只保留已确认的空间要素（山顶、低地、湖、小屋、钓鱼桥墩、午后晴光）与固定机位；按制作交接确认具体面向/侧位后再补入相应取景并定稿。",
+                       "type":  "依据与版本",
+                       "problem":  "采用分镜在‘午后光’后明确标注‘方向待导演确认，见制作交接’，候选简介也自述方向冲突待决定；但正文 subject_definitions 仍写‘Following the adopted storyboard framing’，retention_analysis 又称 afternoon light direction fully retained，[Shot 1] 的构图按 one side/the other side 落字。待确认的取景/光向被写成已采用参数，简介栏的不生成提示不随 prompt 送入模型，不能替代依据确认。",
+                       "location":  "intro 取景方向说明；subject_definitions 开头；retention_analysis；detailed_description [Shot 1]",
+                       "severity":  "P1"
+                   },
+                   {
+                       "fix":  "待导演确认方向后再定稿；确认后按采用分镜写明来路方向淡黄树林与小湖、湖畔小屋、钓鱼桥墩的屏幕左右，删除“Following the adopted storyboard framing”这类外部依据指代；确认前不要提交该段生成。",
+                       "type":  "依据与版本",
+                       "problem":  "采用分镜的制作交接已标明取景方向“待导演确认”，候选仍以完整可提交提示词进入定稿，并用“one side / the other side”让模型自行决定左右；简介虽注明“确认前不定稿生成”，但正文未把待决方向落实为已确认的屏幕关系，违反 H3 1.1“生成安排待决定时不写成可提交参数”。",
+                       "location":  "intro 取景方向说明；subject_definitions 的“Following the adopted storyboard framing...”与 Shot 1 的“one side...the other side”",
+                       "severity":  "P1"
+                   },
+                   {
+                       "fix":  "确认前不提交生成；导演确认左右/朝向后，仅同步修正 subject_definitions、summary、detailed_description [Shot 1] 的方位描述，保留4秒、固定机位、无人和静音处理。",
+                       "type":  "空间与机位",
+                       "problem":  "采用分镜已注明取景方向待导演确认（制作交接标“待决定”），候选在正文仍以“Following the adopted storyboard framing”把淡黄树林与小湖、小屋、桥墩分列两侧写成确定构图；intro 的“确认前不定稿生成”不能替代正文待定，提交后模型会按未确认方向生成。",
+                       "location":  "subject_definitions、summary、detailed_description [Shot 1]（取景方向）",
+                       "severity":  "P1"
+                   }
+               ],
+    "bypass":  "",
+    "reason":  "审核额度已用尽，仍有从未成功审核的分段，请转人工处理",
+    "error":  "",
+    "measure":  {
+                    "bytes":  152594,
+                    "breakdown":  [
+                                      {
+                                          "bytes":  4799,
+                                          "tokens":  2400,
+                                          "section":  "candidate"
+                                      },
+                                      {
+                                          "bytes":  39135,
+                                          "tokens":  19568,
+                                          "section":  "upstream"
+                                      },
+                                      {
+                                          "bytes":  80110,
+                                          "tokens":  40055,
+                                          "section":  "required"
+                                      },
+                                      {
+                                          "bytes":  2,
+                                          "tokens":  1,
+                                          "section":  "reads"
+                                      },
+                                      {
+                                          "bytes":  25047,
+                                          "tokens":  12524,
+                                          "section":  "attachments"
+                                      },
+                                      {
+                                          "bytes":  2979,
+                                          "tokens":  1490,
+                                          "section":  "asset_requests"
+                                      }
+                                  ],
+                    "output_tokens":  50000,
+                    "context_tokens":  500000,
+                    "estimated_tokens":  76297,
+                    "package_limit_bytes":  1200000
+                },
+    "usage":  null,
+    "usage_total":  {
+
+                    },
+    "round":  2,
+    "calls":  [
+
+              ],
+    "regression":  [
+
+                   ],
+    "model":  null,
+    "fingerprint":  "4b80fb246bd4157b4c90a293ef478c4662f0e150fff4c4dfff06001aea359bda",
+    "created_at":  "2026-11-19T08:19:23+08:00",
+    "finished_at":  "2026-11-19T08:19:24+08:00",
+    "stale":  false,
+    "reused":  true,
+    "already_finished":  true
+}

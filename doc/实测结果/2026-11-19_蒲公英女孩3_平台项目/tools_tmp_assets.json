@@ -1,0 +1,1321 @@
+﻿[
+    {
+        "id":  "c8f369cbf83b45ca86af07155914d37f",
+        "type":  "人物参考",
+        "name":  "马克 定妆参考",
+        "owner":  "马克",
+        "cat1":  "角色定妆",
+        "desc":  "44岁男性，律师，1961年，穿外套，手持烟斗，登山徒步装束",
+        "status":  "active",
+        "image_no":  "char-mark",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  true,
+        "file_url":  "/api/drama/assets/c8f369cbf83b45ca86af07155914d37f/file",
+        "preview_url":  "/api/drama/assets/c8f369cbf83b45ca86af07155914d37f/preview"
+    },
+    {
+        "id":  "8e39feffab6e4fbaa8aeea93779d50e1",
+        "type":  "人物参考",
+        "name":  "朱莉 定妆参考",
+        "owner":  "朱莉",
+        "cat1":  "角色定妆",
+        "desc":  "21岁女性，自称来自240年后，白色连衣裙初见装束",
+        "status":  "active",
+        "image_no":  "char-julie",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  true,
+        "file_url":  "/api/drama/assets/8e39feffab6e4fbaa8aeea93779d50e1/file",
+        "preview_url":  "/api/drama/assets/8e39feffab6e4fbaa8aeea93779d50e1/preview"
+    },
+    {
+        "id":  "f62856d9d22f461aa284cd8c2496119c",
+        "type":  "人物参考",
+        "name":  "安妮 定妆参考",
+        "owner":  "安妮",
+        "cat1":  "角色定妆",
+        "desc":  "场十出场：居家家常服中年女性（马克妻子）；雨夜白色防水大衣相位由 char-annie-raincoat 另行登记；面部承接 char-julie 同一特征",
+        "status":  "active",
+        "image_no":  "char-annie",
+        "depends_on":  [
+                           {
+                               "image_no":  "char-julie",
+                               "relation":  "同人不同年龄＋服装相位，保留同一面部特征"
+                           }
+                       ],
+        "main_image":  "",
+        "has_file":  true,
+        "file_url":  "/api/drama/assets/f62856d9d22f461aa284cd8c2496119c/file",
+        "preview_url":  "/api/drama/assets/f62856d9d22f461aa284cd8c2496119c/preview"
+    },
+    {
+        "id":  "6ac94c8250ba46cba203fd694d1fd396",
+        "type":  "人物参考",
+        "name":  "邮局女局长 定妆参考",
+        "owner":  "邮局女局长",
+        "cat1":  "角色定妆",
+        "desc":  "小镇邮局女职员，场四、场九出场",
+        "status":  "active",
+        "image_no":  "char-postmaster",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  true,
+        "file_url":  "/api/drama/assets/6ac94c8250ba46cba203fd694d1fd396/file",
+        "preview_url":  "/api/drama/assets/6ac94c8250ba46cba203fd694d1fd396/preview"
+    },
+    {
+        "id":  "4c1163b546864fdf8e4e511f17e1d955",
+        "type":  "场景",
+        "name":  "九月小山顶 空景",
+        "owner":  "",
+        "cat1":  "场景",
+        "desc":  "1961年初秋山顶草地，可俯望秋林、小湖、湖畔小屋与远处薄雾中的小湾城",
+        "status":  "active",
+        "image_no":  "scene-hill",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  true,
+        "file_url":  "/api/drama/assets/4c1163b546864fdf8e4e511f17e1d955/file",
+        "preview_url":  "/api/drama/assets/4c1163b546864fdf8e4e511f17e1d955/preview"
+    },
+    {
+        "id":  "b3adc717b96e45b180ff08c50c6b315b",
+        "type":  "场景",
+        "name":  "湖畔小屋内外 空景",
+        "owner":  "",
+        "cat1":  "场景",
+        "desc":  "松树下的小木屋，带壁炉的书架起居室与卧室，屋外门廊",
+        "status":  "active",
+        "image_no":  "scene-cabin",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  true,
+        "file_url":  "/api/drama/assets/b3adc717b96e45b180ff08c50c6b315b/file",
+        "preview_url":  "/api/drama/assets/b3adc717b96e45b180ff08c50c6b315b/preview"
+    },
+    {
+        "id":  "a943bc295cd040a78f31a85940b39604",
+        "type":  "场景",
+        "name":  "村落邮局 空景",
+        "owner":  "",
+        "cat1":  "场景",
+        "desc":  "1961年美国小镇邮局门面与柜台",
+        "status":  "active",
+        "image_no":  "scene-postoffice",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  true,
+        "file_url":  "/api/drama/assets/a943bc295cd040a78f31a85940b39604/file",
+        "preview_url":  "/api/drama/assets/a943bc295cd040a78f31a85940b39604/preview"
+    },
+    {
+        "id":  "c2f7a97d1a82496a8b63173e59bff429",
+        "type":  "场景",
+        "name":  "城里家中 空景",
+        "owner":  "",
+        "cat1":  "场景",
+        "desc":  "场十二雨夜：城中家中起居室与阁楼旧物架；场十傍晚由 scene-home-dusk 变体承担",
+        "status":  "active",
+        "image_no":  "scene-home",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  true,
+        "file_url":  "/api/drama/assets/c2f7a97d1a82496a8b63173e59bff429/file",
+        "preview_url":  "/api/drama/assets/c2f7a97d1a82496a8b63173e59bff429/preview"
+    },
+    {
+        "id":  "c1c337d52fd04a7b8dbdd876b89a4c34",
+        "type":  "场景",
+        "name":  "街角雨夜 空景",
+        "owner":  "",
+        "cat1":  "场景",
+        "desc":  "家门口附近街角公车站，夜雨街灯",
+        "status":  "active",
+        "image_no":  "scene-street",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  true,
+        "file_url":  "/api/drama/assets/c1c337d52fd04a7b8dbdd876b89a4c34/file",
+        "preview_url":  "/api/drama/assets/c1c337d52fd04a7b8dbdd876b89a4c34/preview"
+    },
+    {
+        "id":  "4061ea1b9841492ba6c3a82da3bd7573",
+        "type":  "道具",
+        "name":  "白色连衣裙（关键道具）",
+        "owner":  "朱莉",
+        "cat1":  "剧情道具",
+        "desc":  "场十二从手提箱中展开",
+        "status":  "active",
+        "image_no":  "prop-dress",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  true,
+        "file_url":  "/api/drama/assets/4061ea1b9841492ba6c3a82da3bd7573/file",
+        "preview_url":  "/api/drama/assets/4061ea1b9841492ba6c3a82da3bd7573/preview"
+    },
+    {
+        "id":  "8fb5f05e8cf94c7a84df779f8af91a50",
+        "type":  "道具",
+        "name":  "安妮的旧手提箱（关键道具）",
+        "owner":  "安妮",
+        "cat1":  "剧情道具",
+        "desc":  "场十二揭示：安妮结婚时带来的旧手提箱，锁已锈坏，内藏白裙与字条",
+        "status":  "active",
+        "image_no":  "prop-suitcase",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  true,
+        "file_url":  "/api/drama/assets/8fb5f05e8cf94c7a84df779f8af91a50/file",
+        "preview_url":  "/api/drama/assets/8fb5f05e8cf94c7a84df779f8af91a50/preview"
+    },
+    {
+        "id":  "2ee03848caa14420a40a47adb785b341",
+        "type":  "道具",
+        "name":  "烟斗",
+        "owner":  "马克",
+        "cat1":  "角色道具",
+        "desc":  "马克随身烟斗，场一点烟、场三吐烟圈、场七手抖划烧手指",
+        "status":  "active",
+        "image_no":  "prop-pipe",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  true,
+        "file_url":  "/api/drama/assets/2ee03848caa14420a40a47adb785b341/file",
+        "preview_url":  "/api/drama/assets/2ee03848caa14420a40a47adb785b341/preview"
+    },
+    {
+        "id":  "554e1c02d2d941cea3d99f9d15e86b0d",
+        "type":  "道具",
+        "name":  "字条（关键道具）",
+        "owner":  "朱莉",
+        "cat1":  "剧情道具",
+        "desc":  "附在白连衣裙上的字条，写有全作回环句",
+        "status":  "active",
+        "image_no":  "prop-note",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  true,
+        "file_url":  "/api/drama/assets/554e1c02d2d941cea3d99f9d15e86b0d/file",
+        "preview_url":  "/api/drama/assets/554e1c02d2d941cea3d99f9d15e86b0d/preview"
+    },
+    {
+        "id":  "2c5a6e92e86b4f259a80964f04b656a0",
+        "type":  "人物参考",
+        "name":  "朱莉 蓝裙定妆参考",
+        "owner":  "朱莉",
+        "cat1":  "角色定妆",
+        "desc":  "场三出场：蓝色连衣裙，蓝丝带束发，其余同 char-julie",
+        "status":  "active",
+        "image_no":  "char-julie-blue",
+        "depends_on":  [
+                           {
+                               "image_no":  "char-julie",
+                               "relation":  "母版重绘"
+                           }
+                       ],
+        "main_image":  "",
+        "has_file":  true,
+        "file_url":  "/api/drama/assets/2c5a6e92e86b4f259a80964f04b656a0/file",
+        "preview_url":  "/api/drama/assets/2c5a6e92e86b4f259a80964f04b656a0/preview"
+    },
+    {
+        "id":  "474920ddd80044fbb70d1123c0561f94",
+        "type":  "人物参考",
+        "name":  "朱莉 黄裙定妆参考",
+        "owner":  "朱莉",
+        "cat1":  "角色定妆",
+        "desc":  "场五出场：黄色连衣裙，同发色的发带，其余同 char-julie",
+        "status":  "active",
+        "image_no":  "char-julie-yellow",
+        "depends_on":  [
+                           {
+                               "image_no":  "char-julie",
+                               "relation":  "母版重绘"
+                           }
+                       ],
+        "main_image":  "",
+        "has_file":  true,
+        "file_url":  "/api/drama/assets/474920ddd80044fbb70d1123c0561f94/file",
+        "preview_url":  "/api/drama/assets/474920ddd80044fbb70d1123c0561f94/preview"
+    },
+    {
+        "id":  "03148ecb07564da9aa1d4de74c63a795",
+        "type":  "人物参考",
+        "name":  "朱莉 黑裙定妆参考",
+        "owner":  "朱莉",
+        "cat1":  "角色定妆",
+        "desc":  "场七出场：黑色连衣裙，神情哀伤克制，其余同 char-julie",
+        "status":  "active",
+        "image_no":  "char-julie-black",
+        "depends_on":  [
+                           {
+                               "image_no":  "char-julie",
+                               "relation":  "母版重绘"
+                           }
+                       ],
+        "main_image":  "",
+        "has_file":  true,
+        "file_url":  "/api/drama/assets/03148ecb07564da9aa1d4de74c63a795/file",
+        "preview_url":  "/api/drama/assets/03148ecb07564da9aa1d4de74c63a795/preview"
+    },
+    {
+        "id":  "3b7b39699104496480414a7e33c2e5c6",
+        "type":  "人物参考",
+        "name":  "马克 雨夜雨衣定妆参考",
+        "owner":  "马克",
+        "cat1":  "角色定妆",
+        "desc":  "场十三出场：深色雨衣，头发与脸颊被雨水打湿，其余同 char-mark",
+        "status":  "active",
+        "image_no":  "char-mark-raincoat",
+        "depends_on":  [
+                           {
+                               "image_no":  "char-mark",
+                               "relation":  "母版重绘"
+                           }
+                       ],
+        "main_image":  "",
+        "has_file":  true,
+        "file_url":  "/api/drama/assets/3b7b39699104496480414a7e33c2e5c6/file",
+        "preview_url":  "/api/drama/assets/3b7b39699104496480414a7e33c2e5c6/preview"
+    },
+    {
+        "id":  "f3de396d74924ea5a4b16f9c3f6cb1d1",
+        "type":  "场景",
+        "name":  "九月小山顶 空景（阴天薄雾）",
+        "owner":  "",
+        "cat1":  "场景",
+        "desc":  "场七出场：阴天薄雾山顶，光转弱，其余同 scene-hill 机位",
+        "status":  "active",
+        "image_no":  "scene-hill-overcast",
+        "depends_on":  [
+                           {
+                               "image_no":  "scene-hill",
+                               "relation":  "同机位变体：阴天薄雾"
+                           }
+                       ],
+        "main_image":  "",
+        "has_file":  true,
+        "file_url":  "/api/drama/assets/f3de396d74924ea5a4b16f9c3f6cb1d1/file",
+        "preview_url":  "/api/drama/assets/f3de396d74924ea5a4b16f9c3f6cb1d1/preview"
+    },
+    {
+        "id":  "7fa40b46349549328057d73f21848a1b",
+        "type":  "人物参考",
+        "name":  "安妮 雨夜白色防水大衣定妆参考",
+        "owner":  "安妮",
+        "cat1":  "角色定妆",
+        "desc":  "场十三出场：白色防水大衣，头发脸颊被雨打湿；面部承接 char-annie/char-julie 同一特征",
+        "status":  "active",
+        "image_no":  "char-annie-raincoat",
+        "depends_on":  [
+                           {
+                               "image_no":  "char-annie",
+                               "relation":  "母版重绘"
+                           },
+                           {
+                               "image_no":  "char-julie",
+                               "relation":  "同一面部特征传承"
+                           }
+                       ],
+        "main_image":  "",
+        "has_file":  true,
+        "file_url":  "/api/drama/assets/7fa40b46349549328057d73f21848a1b/file",
+        "preview_url":  "/api/drama/assets/7fa40b46349549328057d73f21848a1b/preview"
+    },
+    {
+        "id":  "61da502a56904a9baa583a939c5aa603",
+        "type":  "场景",
+        "name":  "九月小山顶 空景（转冷黄昏）",
+        "owner":  "",
+        "cat1":  "场景",
+        "desc":  "场六、场八出场：转冷、影子拉长的晴至黄昏山顶变体",
+        "status":  "active",
+        "image_no":  "scene-hill-cold",
+        "depends_on":  [
+                           {
+                               "image_no":  "scene-hill",
+                               "relation":  "同机位变体：转冷黄昏"
+                           }
+                       ],
+        "main_image":  "",
+        "has_file":  true,
+        "file_url":  "/api/drama/assets/61da502a56904a9baa583a939c5aa603/file",
+        "preview_url":  "/api/drama/assets/61da502a56904a9baa583a939c5aa603/preview"
+    },
+    {
+        "id":  "515969cfa905435e9f482c86353b6a32",
+        "type":  "场景",
+        "name":  "九月小山顶 空景（秋深金黄）",
+        "owner":  "",
+        "cat1":  "场景",
+        "desc":  "场十一出场：秋深、天更蓝、林转金黄的山顶变体",
+        "status":  "active",
+        "image_no":  "scene-hill-autumn",
+        "depends_on":  [
+                           {
+                               "image_no":  "scene-hill",
+                               "relation":  "同机位变体：秋深金黄"
+                           }
+                       ],
+        "main_image":  "",
+        "has_file":  true,
+        "file_url":  "/api/drama/assets/515969cfa905435e9f482c86353b6a32/file",
+        "preview_url":  "/api/drama/assets/515969cfa905435e9f482c86353b6a32/preview"
+    },
+    {
+        "id":  "42c21b3a90b740ea866f34d315501cde",
+        "type":  "场景",
+        "name":  "城里家中 空景（十月傍晚）",
+        "owner":  "",
+        "cat1":  "场景",
+        "desc":  "场十出场：城中家中起居室，十月傍晚阴天暮光，室内灯未全开",
+        "status":  "active",
+        "image_no":  "scene-home-dusk",
+        "depends_on":  [
+                           {
+                               "image_no":  "scene-home",
+                               "relation":  "同机位变体：十月傍晚"
+                           }
+                       ],
+        "main_image":  "",
+        "has_file":  true,
+        "file_url":  "/api/drama/assets/42c21b3a90b740ea866f34d315501cde/file",
+        "preview_url":  "/api/drama/assets/42c21b3a90b740ea866f34d315501cde/preview"
+    },
+    {
+        "id":  "18ba612a548b47d1afb73b00b935258c",
+        "type":  "场景",
+        "name":  "村落邮局 空景（阴天午后）",
+        "owner":  "",
+        "cat1":  "场景",
+        "desc":  "场九出场：村落邮局午后，阴天屋内灯，街道光不透窗",
+        "status":  "active",
+        "image_no":  "scene-postoffice-pm",
+        "depends_on":  [
+                           {
+                               "image_no":  "scene-postoffice",
+                               "relation":  "同机位变体：阴天午后"
+                           }
+                       ],
+        "main_image":  "",
+        "has_file":  true,
+        "file_url":  "/api/drama/assets/18ba612a548b47d1afb73b00b935258c/file",
+        "preview_url":  "/api/drama/assets/18ba612a548b47d1afb73b00b935258c/preview"
+    },
+    {
+        "id":  "09480818e37b462d985c45dd440530f1",
+        "type":  "声音",
+        "name":  "马克现场对白声线",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "马克（44岁男声）全场画内对白与跨组连续对白主音源；沉稳略沙哑，语速中缓；情绪层次：克制—动摇—崩溃—释然。用于现场对白口型对位与声音跨切连续音源。",
+        "status":  "active",
+        "image_no":  "mark-voice",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  true,
+        "file_url":  "/api/drama/assets/09480818e37b462d985c45dd440530f1/file",
+        "preview_url":  "/api/drama/assets/09480818e37b462d985c45dd440530f1/preview"
+    },
+    {
+        "id":  "1044b206d4864b86a27eadc33266b552",
+        "type":  "声音",
+        "name":  "朱莉现场对白声线",
+        "owner":  "朱莉",
+        "cat1":  "角色声音",
+        "desc":  "朱莉（21岁女声）画内对白与跨组连续对白主音源（含场七哭诉中与对白重叠的哭声）；清亮偏软，语速偏快；情绪跨度：好奇—哀伤—爆发—温柔。",
+        "status":  "active",
+        "image_no":  "julie-voice",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  true,
+        "file_url":  "/api/drama/assets/1044b206d4864b86a27eadc33266b552/file",
+        "preview_url":  "/api/drama/assets/1044b206d4864b86a27eadc33266b552/preview"
+    },
+    {
+        "id":  "07d25519820d4b268f45ba14596ae494",
+        "type":  "声音",
+        "name":  "安妮现场对白声线",
+        "owner":  "安妮",
+        "cat1":  "角色声音",
+        "desc":  "安妮（中年女声）场十寒暄两句（今天路上还好吧／……还好）；与朱莉同一人声线更低沉疲惫、克制；省略号停顿照剧本原样。",
+        "status":  "active",
+        "image_no":  "annie-voice",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  true,
+        "file_url":  "/api/drama/assets/07d25519820d4b268f45ba14596ae494/file",
+        "preview_url":  "/api/drama/assets/07d25519820d4b268f45ba14596ae494/preview"
+    },
+    {
+        "id":  "accf9dd8765944e69cac3a27ef9955fc",
+        "type":  "声音",
+        "name":  "邮局女局长现场对白声线",
+        "owner":  "邮局女局长",
+        "cat1":  "角色声音",
+        "desc":  "邮局女局长（中年女声）场四、场九柜台问答；公事化干脆，小镇口音轻。",
+        "status":  "active",
+        "image_no":  "postmaster-voice",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  true,
+        "file_url":  "/api/drama/assets/accf9dd8765944e69cac3a27ef9955fc/file",
+        "preview_url":  "/api/drama/assets/accf9dd8765944e69cac3a27ef9955fc/preview"
+    },
+    {
+        "id":  "5085826c0c79427995466fecc651b4a1",
+        "type":  "声音",
+        "name":  "马克VO旁白配音（后期）",
+        "owner":  "马克",
+        "cat1":  "配音",
+        "desc":  "马克第一人称旁白VO共18条（V01–V18），后期配音贴画外音；与画内对白同一声线（mark-voice），旁白语气比现场对白更内收。台词逐字见分镜稿声音清单。",
+        "status":  "active",
+        "image_no":  "mark-dub",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  true,
+        "file_url":  "/api/drama/assets/5085826c0c79427995466fecc651b4a1/file",
+        "preview_url":  "/api/drama/assets/5085826c0c79427995466fecc651b4a1/preview"
+    },
+    {
+        "id":  "953a3a588d564a56a891bc5c49aa5a50",
+        "type":  "声音",
+        "name":  "马克内心声01 后期配音（单元04，跨S04—S07）",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "第1集马克内心声01，后期配音（与 mark-voice 同声线，语气内收），逐字：这个女孩使我想起了埃德娜·文森特·米莱。或许是因为她站在午后的阳光下，而她那蒲公英般色泽的头发则在风中起舞；又或许是因为她那老式的白色连衣裙缠绕着其修长而苗条的双腿。无论如何，我都有个强烈的感觉——这位女孩来自过去。覆盖 S04—S07（成片约29秒，自 S04 约1秒进入，S07 内说完即止）。",
+        "status":  "pending",
+        "image_no":  "mark-vo-e1s04",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/953a3a588d564a56a891bc5c49aa5a50/file",
+        "preview_url":  "/api/drama/assets/953a3a588d564a56a891bc5c49aa5a50/preview"
+    },
+    {
+        "id":  "dcf9011af20341869adb119f425a7f96",
+        "type":  "场景",
+        "name":  "脚下树林边缘一带蝗虫群所在处远景（同机位变体）",
+        "owner":  "",
+        "cat1":  "场景",
+        "desc":  "与 scene-hill 母版同机位的午后晴光变体，视点收近至脚下树林边缘一带：淡黄糖枫林边缘上方有蝗虫群所在处的浮动浅色可辨，远处村落与薄雾不变。供第1集 S23（单元18）所指对象参考。",
+        "status":  "pending",
+        "image_no":  "hill-locusts",
+        "depends_on":  [
+                           {
+                               "image_no":  "scene-hill",
+                               "relation":  "同机位变体：蝗虫群所在处"
+                           }
+                       ],
+        "main_image":  "scene-hill",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/dcf9011af20341869adb119f425a7f96/file",
+        "preview_url":  "/api/drama/assets/dcf9011af20341869adb119f425a7f96/preview"
+    },
+    {
+        "id":  "2e2c6280fc35449ab786d760ef777a70",
+        "type":  "声音",
+        "name":  "马克内心声02 后期配音（单元10，S13内）",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "第1集马克内心声02，后期配音（与 mark-voice 同声线），逐字：怎么会这样？我已经44岁了，而她顶多刚过20岁，是什么抓住了我的心？覆盖 S13（10秒段内，自约2秒进入）。",
+        "status":  "pending",
+        "image_no":  "mark-vo-e1s13",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/2e2c6280fc35449ab786d760ef777a70/file",
+        "preview_url":  "/api/drama/assets/2e2c6280fc35449ab786d760ef777a70/preview"
+    },
+    {
+        "id":  "4b3dc6dd4a284a38a8ada9a0e3c58acb",
+        "type":  "声音",
+        "name":  "马克内心声03 后期配音（单元21，S32内）",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "第1集马克内心声03，后期配音（与 mark-voice 同声线），逐字：不过，我可不相信这裙子是240年后的产物。这大概是她自己做的衣服吧。覆盖 S32（10秒段内，自约1秒进入）。",
+        "status":  "pending",
+        "image_no":  "mark-vo-e1s32",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/4b3dc6dd4a284a38a8ada9a0e3c58acb/file",
+        "preview_url":  "/api/drama/assets/4b3dc6dd4a284a38a8ada9a0e3c58acb/preview"
+    },
+    {
+        "id":  "0d12750039b042ccae7ea32800d646fc",
+        "type":  "场景",
+        "name":  "山顶仰角天空天鹅群变体",
+        "owner":  "",
+        "cat1":  "场景",
+        "desc":  "山顶仰角天空的九月午后变体：\"V\"字型天鹅群懒洋洋地横过画面上部，纯环境变体、不含人物（两人仰望的身影由 char-mark、char-julie 角色参考在视频提示词阶段承担）。供第2集 S03（单元03）参考。",
+        "status":  "pending",
+        "image_no":  "hill-swans",
+        "depends_on":  [
+                           {
+                               "image_no":  "scene-hill",
+                               "relation":  "同环境仰角视图"
+                           }
+                       ],
+        "main_image":  "scene-hill",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/0d12750039b042ccae7ea32800d646fc/file",
+        "preview_url":  "/api/drama/assets/0d12750039b042ccae7ea32800d646fc/preview"
+    },
+    {
+        "id":  "c308a6be83f145b8bd366bb4a43d8d32",
+        "type":  "场景",
+        "name":  "湖畔大远景黄昏变体",
+        "owner":  "",
+        "cat1":  "场景",
+        "desc":  "湖畔大远景黄昏变体：深湖、沿湖畔延展的树木、一排松下的小屋在画面一侧、日落后天边余光与雾色；马克远小人形位由提示词阶段承担。供第2集 S46（单元22）参考。",
+        "status":  "pending",
+        "image_no":  "cabin-dusk-lake",
+        "depends_on":  [
+                           {
+                               "image_no":  "scene-cabin",
+                               "relation":  "同机位变体：黄昏相位"
+                           }
+                       ],
+        "main_image":  "scene-cabin",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/c308a6be83f145b8bd366bb4a43d8d32/file",
+        "preview_url":  "/api/drama/assets/c308a6be83f145b8bd366bb4a43d8d32/preview"
+    },
+    {
+        "id":  "d60ce0ef61ac4de4b8527acbfc56674a",
+        "type":  "场景",
+        "name":  "小屋前湖畔中景黄昏变体",
+        "owner":  "",
+        "cat1":  "场景",
+        "desc":  "小屋前湖畔一侧中景黄昏变体：松下小屋、曲折小路连钓鱼桥墩、屋后泥路通高速公路方向、停在后门边上的旅行车；与 cabin-dusk-lake 同黄昏相位同光。供第2集 S47（单元23）缓摇参考。",
+        "status":  "pending",
+        "image_no":  "cabin-dusk-yard",
+        "depends_on":  [
+                           {
+                               "image_no":  "cabin-dusk-lake",
+                               "relation":  "同相位同光（黄昏）"
+                           }
+                       ],
+        "main_image":  "scene-cabin",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/d60ce0ef61ac4de4b8527acbfc56674a/file",
+        "preview_url":  "/api/drama/assets/d60ce0ef61ac4de4b8527acbfc56674a/preview"
+    },
+    {
+        "id":  "b826798d5a1143d5a098f11d6a4fc999",
+        "type":  "场景",
+        "name":  "起居室夜变体",
+        "owner":  "",
+        "cat1":  "场景",
+        "desc":  "起居室夜变体：带壁炉的书架墙，屋灯与炉光暖光，窗外夜色。供第2集 S49—S57（单元25—33）参考。",
+        "status":  "pending",
+        "image_no":  "cabin-night-living",
+        "depends_on":  [
+                           {
+                               "image_no":  "scene-cabin",
+                               "relation":  "同机位变体：屋内夜光"
+                           }
+                       ],
+        "main_image":  "scene-cabin",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/b826798d5a1143d5a098f11d6a4fc999/file",
+        "preview_url":  "/api/drama/assets/b826798d5a1143d5a098f11d6a4fc999/preview"
+    },
+    {
+        "id":  "30ea1972d8be4a349d38fafd8c8cab27",
+        "type":  "场景",
+        "name":  "厨房一角夜灯变体",
+        "owner":  "",
+        "cat1":  "场景",
+        "desc":  "厨房一角夜灯变体：小木屋厨房一角，屋灯暖光，夜；与 cabin-night-living 同屋同夜光色。供第2集 S48（单元24）参考。",
+        "status":  "pending",
+        "image_no":  "cabin-night-kitchen",
+        "depends_on":  [
+                           {
+                               "image_no":  "cabin-night-living",
+                               "relation":  "同一屋内夜光色"
+                           }
+                       ],
+        "main_image":  "scene-cabin",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/30ea1972d8be4a349d38fafd8c8cab27/file",
+        "preview_url":  "/api/drama/assets/30ea1972d8be4a349d38fafd8c8cab27/preview"
+    },
+    {
+        "id":  "335fef0172354abc8f946513829a5193",
+        "type":  "场景",
+        "name":  "门廊夜变体",
+        "owner":  "",
+        "cat1":  "场景",
+        "desc":  "门廊夜变体：小屋门廊，屋内暖光从门与窗透出，廊外夜色，门廊立柱在画面左缘。供第2集 S58—S74（单元34—36）参考。",
+        "status":  "pending",
+        "image_no":  "cabin-porch-night",
+        "depends_on":  [
+                           {
+                               "image_no":  "scene-cabin",
+                               "relation":  "同机位变体：门廊夜"
+                           }
+                       ],
+        "main_image":  "scene-cabin",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/335fef0172354abc8f946513829a5193/file",
+        "preview_url":  "/api/drama/assets/335fef0172354abc8f946513829a5193/preview"
+    },
+    {
+        "id":  "a76c0c13bf23475e9afa113150ca2957",
+        "type":  "场景",
+        "name":  "卧室夜暖光变体",
+        "owner":  "",
+        "cat1":  "场景",
+        "desc":  "卧室夜暖光变体：小木屋卧室，床铺与床边屋灯暖光，窗外夜色（关灯前）。供第2集 S75（单元37）参考。",
+        "status":  "pending",
+        "image_no":  "cabin-bed-night",
+        "depends_on":  [
+                           {
+                               "image_no":  "cabin-night-living",
+                               "relation":  "同一屋内夜光色"
+                           }
+                       ],
+        "main_image":  "scene-cabin",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/a76c0c13bf23475e9afa113150ca2957/file",
+        "preview_url":  "/api/drama/assets/a76c0c13bf23475e9afa113150ca2957/preview"
+    },
+    {
+        "id":  "25698962bf2e4f1484e910ffd2009c17",
+        "type":  "声音",
+        "name":  "马克内心声01 后期配音（单元11，跨S17—S22）",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "第2集马克内心声01，后期配音（与 mark-voice 同声线，语气内收带端详的柔和），逐字：这名字就像这条白色连衣裙一样很适合她，还有这蓝色的天空、小山以及这九月的微风都很适合她。或许她就住在这树林里的某个小村落……但是这并没有关系，如果她想假装来自未来，那就让她继续装下去好了。我真正在意的是我第一眼看到朱莉时，那种心动的感觉，以及端详她那温柔的脸蛋时所产生的嫩滑感。覆盖 S17—S22（成片约44秒，自 S17 约1.5秒进入，S22 内说完即止；各镜承接字句见分镜稿各卡）。",
+        "status":  "pending",
+        "image_no":  "mark-vo-e2u11",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/25698962bf2e4f1484e910ffd2009c17/file",
+        "preview_url":  "/api/drama/assets/25698962bf2e4f1484e910ffd2009c17/preview"
+    },
+    {
+        "id":  "b7a178309db54a03b4e39ee217fcbe99",
+        "type":  "声音",
+        "name":  "马克内心声02 后期配音（单元13，S29内）",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "第2集马克内心声02，后期配音（与 mark-voice 同声线），逐字：哦，我怎么会说起这个。覆盖 S29（9秒段内，自约5.5秒进入，②续约3.1秒＋③约1.2秒＋④约1.2秒后进入，与 S29 卡阶段累计一致）。",
+        "status":  "pending",
+        "image_no":  "mark-vo-e2u13",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/b7a178309db54a03b4e39ee217fcbe99/file",
+        "preview_url":  "/api/drama/assets/b7a178309db54a03b4e39ee217fcbe99/preview"
+    },
+    {
+        "id":  "e0848f0a2dbf4bc1bb6341300e1fb194",
+        "type":  "声音",
+        "name":  "马克内心声03 后期配音（单元19，跨S39—S43）",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "第2集马克内心声03，后期配音（与 mark-voice 同声线，语气内收），逐字：多么可爱的女孩啊。一种难以抑制的好奇心就如同对生命的热情一样令我全身颤抖起来。正因为曾经否认过这两种价值，因此此刻，我更能体会它们的重要性。然而，今年我也许只能独自一人度过那两个礼拜了。唔，或许并非是单独一人。覆盖 S39—S43（成片约36秒，自 S39 约1.5秒进入，S43 内说完即止；各镜承接字句见分镜稿各卡）。",
+        "status":  "pending",
+        "image_no":  "mark-vo-e2u19",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/e0848f0a2dbf4bc1bb6341300e1fb194/file",
+        "preview_url":  "/api/drama/assets/e0848f0a2dbf4bc1bb6341300e1fb194/preview"
+    },
+    {
+        "id":  "ac1f93b1ff234a2890cf4609c4ceae10",
+        "type":  "声音",
+        "name":  "马克内心声04 后期配音（单元35前段，跨S59—S67）",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "第2集马克内心声04（单元35前段），后期配音（与 mark-voice 同声线，语气内收），逐字：我强迫自己想妻子。不多时，妻子的脸便呈现在眼前：坚实而又温和的下巴，温柔而又富有同情心的双眼，尽管里面总有一丝我至今无法了解的恐惧，还有那依旧柔软的脸颊以及那优雅的微笑。这些所有的优点都在她那波动的浅棕色长发以及那高挑身材、优美身姿的映衬下显得更加引人注目。每当我想起我的妻子，我总会惊叹于她那似乎永远不老的脸庞，惊叹于我如何能在这么多年后依旧像多年以前的那个早上——我第一眼见到她时那样可爱。覆盖 S59—S67（成片约64秒，自 S59 约2.1秒进入（与 S59 卡：0.8秒搭柱承接＋约1.3秒神态启动后进入，口径一致），S67 内说完即止；各镜承接字句见分镜稿各卡）。",
+        "status":  "pending",
+        "image_no":  "mark-vo-e2u35a",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/ac1f93b1ff234a2890cf4609c4ceae10/file",
+        "preview_url":  "/api/drama/assets/ac1f93b1ff234a2890cf4609c4ceae10/preview"
+    },
+    {
+        "id":  "bad3f36824844923840a7987df4a69ed",
+        "type":  "声音",
+        "name":  "马克内心声05 后期配音（单元35后段，跨S68—S73）",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "第2集马克内心声05（单元35后段），后期配音（与 mark-voice 同声线，语气内收），逐字：因此，很难想象仅仅过了20年之后，自己竟会那么期待与一个按年龄几乎可以做我女儿的、接近于虚构的女孩约会。哦，不是这样的——但似乎也不是完全无法想象。有一阵子，我甚至感觉自己的身体似乎离开了自己，完全无法掌握。所幸，过了不久，双腿又重新回到了我的控制之下，而这个世界似乎也回复到它原本健康有序的轨道上。覆盖 S68—S73（成片约46秒，紧接前段连续，自 S68 开口；各镜承接字句见分镜稿各卡）。",
+        "status":  "pending",
+        "image_no":  "mark-vo-e2u35b",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/bad3f36824844923840a7987df4a69ed/file",
+        "preview_url":  "/api/drama/assets/bad3f36824844923840a7987df4a69ed/preview"
+    },
+    {
+        "id":  "784bfe51d7c94565828effb64d83f626",
+        "type":  "声音",
+        "name":  "朱莉梦中声 后期配音（单元37，S77内）",
+        "owner":  "朱莉",
+        "cat1":  "角色声音",
+        "desc":  "第2集朱莉梦中声（单元37），后期配音（与 julie-voice 同声线，梦中回响质感），逐字：前天我看见了一只兔子，昨天是一头鹿，而今天则是你。覆盖 S77（10秒段内，自梦碎片来临后进入；约25个口语字按常速3.5—4字/秒计需约6.3—7.1秒，梦中回响不压快，说完余音散尽至段末；不配音乐）。",
+        "status":  "pending",
+        "image_no":  "julie-dream-e2u37",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/784bfe51d7c94565828effb64d83f626/file",
+        "preview_url":  "/api/drama/assets/784bfe51d7c94565828effb64d83f626/preview"
+    },
+    {
+        "id":  "463d976f671f4b55a1865966b940dec3",
+        "type":  "声音",
+        "name":  "马克内心声01 后期配音（单元01，S01内）",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "第4集马克内心声01（单元01），后期配音（与 mark-voice 同声线，语气内收），逐字：我本应在猜测为何她这几天没来，然而我并没有。覆盖 S01（成片约8秒，自约2秒进入，镜内说完即止）。",
+        "status":  "pending",
+        "image_no":  "mark-vo-e4u01",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/463d976f671f4b55a1865966b940dec3/file",
+        "preview_url":  "/api/drama/assets/463d976f671f4b55a1865966b940dec3/preview"
+    },
+    {
+        "id":  "9b461133a4ab4c2391ef78b1bcfc3eb9",
+        "type":  "声音",
+        "name":  "马克内心声02 后期配音（单元05，跨S06—S07）",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "第4集马克内心声02（单元05），后期配音（与 mark-voice 同声线，语气内收），逐字：不知为何，我知道这是她第一次流泪。在葬礼和守丧的整个过程，她一滴眼泪也没流过，直到现在崩溃为止。覆盖 S06—S07（成片约16秒，S06自轻抱开始后进入，S07内说完即止；承接字句见各卡）。",
+        "status":  "pending",
+        "image_no":  "mark-vo-e4u02",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/9b461133a4ab4c2391ef78b1bcfc3eb9/file",
+        "preview_url":  "/api/drama/assets/9b461133a4ab4c2391ef78b1bcfc3eb9/preview"
+    },
+    {
+        "id":  "5ea0659ee3d54f3388c6add1012038d1",
+        "type":  "声音",
+        "name":  "马克内心声03 后期配音（单元10，S14内）",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "第4集马克内心声03（单元10），后期配音（与 mark-voice 同声线，语气内收），逐字：我还从未见过她生气的样子。覆盖 S14（成片约7秒，第②拍进入）。",
+        "status":  "pending",
+        "image_no":  "mark-vo-e4u03",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/5ea0659ee3d54f3388c6add1012038d1/file",
+        "preview_url":  "/api/drama/assets/5ea0659ee3d54f3388c6add1012038d1/preview"
+    },
+    {
+        "id":  "c9a687a90c4442458901a726f733baeb",
+        "type":  "声音",
+        "name":  "马克内心声04 后期配音（单元22，跨S28—S29）",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "第4集马克内心声04（单元22），后期配音（与 mark-voice 同声线，语气内收），逐字：那一晚我是如何回到小屋、如何做的晚饭、如何上的床，我已经完全不记得——但我确实做了这些。覆盖 S28—S29（成片约14秒，S28自睁眼后进入，S29内说完即止）。",
+        "status":  "pending",
+        "image_no":  "mark-vo-e4u04",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/c9a687a90c4442458901a726f733baeb/file",
+        "preview_url":  "/api/drama/assets/c9a687a90c4442458901a726f733baeb/preview"
+    },
+    {
+        "id":  "9d7870496b524c2fa8879736753552c7",
+        "type":  "声音",
+        "name":  "马克内心声05 后期配音（单元24，跨S31—S33）",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "第4集马克内心声05（单元24），后期配音（与 mark-voice 同声线，语气内收），逐字：我想过会儿再面对现实。我的脑子里都是有关于女孩向我表白的事。再过几个小时就能见面了——当然，即使那“时间机器”出了问题，也完全能将女孩从“未来”带到山上的。覆盖 S31—S33（成片约24秒，S31自约1秒进入，S33内说完即止；承接字句见各卡）。",
+        "status":  "pending",
+        "image_no":  "mark-vo-e4u05",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/9d7870496b524c2fa8879736753552c7/file",
+        "preview_url":  "/api/drama/assets/9d7870496b524c2fa8879736753552c7/preview"
+    },
+    {
+        "id":  "1029b53c84294c5baded29a105fa8996",
+        "type":  "声音",
+        "name":  "马克内心声06 后期配音（单元25，S34内）",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "第4集马克内心声06（单元25），后期配音（与 mark-voice 同声线，语气内收），逐字：前天我看见了一只兔子，昨天是一头鹿，而今天则是你。覆盖 S34（成片约9秒，自静坐确立后进入，完整落定）。",
+        "status":  "pending",
+        "image_no":  "mark-vo-e4u06",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/1029b53c84294c5baded29a105fa8996/file",
+        "preview_url":  "/api/drama/assets/1029b53c84294c5baded29a105fa8996/preview"
+    },
+    {
+        "id":  "9ec158d15f84480281825c35268054b9",
+        "type":  "声音",
+        "name":  "马克内心声07 后期配音（单元32，跨S43—S44）",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "第4集马克内心声07（单元32），后期配音（与 mark-voice 同声线，语气内收），逐字：我心里知道，女孩再也不会回来了；她已经不再属于我，完完全全，彻彻底底的，就像她从未属于过我一样。覆盖 S43—S44（成片约17秒，S43自重复确立后进入，S44内说完即止）。",
+        "status":  "pending",
+        "image_no":  "mark-vo-e4u07",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/9ec158d15f84480281825c35268054b9/file",
+        "preview_url":  "/api/drama/assets/9ec158d15f84480281825c35268054b9/preview"
+    },
+    {
+        "id":  "e349c684f4af4724a42a48c8ac51ba1b",
+        "type":  "声音",
+        "name":  "马克内心声08 后期配音（单元33，S45内）",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "第4集马克内心声08（单元33），后期配音（与 mark-voice 同声线，语气内收），逐字：我近乎绝望地认为，或许是那个女局长搞错了。覆盖 S45（成片约10秒，自游荡确立后进入）。",
+        "status":  "pending",
+        "image_no":  "mark-vo-e4u08",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/e349c684f4af4724a42a48c8ac51ba1b/file",
+        "preview_url":  "/api/drama/assets/e349c684f4af4724a42a48c8ac51ba1b/preview"
+    },
+    {
+        "id":  "68d15a38834b4b55bedfe07aa362b8e8",
+        "type":  "声音",
+        "name":  "马克内心声09 后期配音（单元36，S48内）",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "第4集马克内心声09（单元36），后期配音（与 mark-voice 同声线，语气内收），逐字：前天我看见了一只兔子，昨天是一头鹿，而今天则是你。覆盖 S48（成片约9秒，自凝视确立后进入，完整落定）。",
+        "status":  "pending",
+        "image_no":  "mark-vo-e4u09",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/68d15a38834b4b55bedfe07aa362b8e8/file",
+        "preview_url":  "/api/drama/assets/68d15a38834b4b55bedfe07aa362b8e8/preview"
+    },
+    {
+        "id":  "2cab12f10254409daa2abcc5a08978e5",
+        "type":  "声音",
+        "name":  "马克内心声10 后期配音（单元39，S51内）",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "第4集马克内心声10（单元39），后期配音（与 mark-voice 同声线，语气内收），逐字：为了寻找一些东西——任何东西——以使自己忘记朱莉。覆盖 S51（成片约7秒，自起身前进入，说完即止）。",
+        "status":  "pending",
+        "image_no":  "mark-vo-e4u10",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/2cab12f10254409daa2abcc5a08978e5/file",
+        "preview_url":  "/api/drama/assets/2cab12f10254409daa2abcc5a08978e5/preview"
+    },
+    {
+        "id":  "1d38b89b47ec4689946260dd6e489e18",
+        "type":  "声音",
+        "name":  "马克内心声11 后期配音（单元41，跨S53—S54）",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "第4集马克内心声11（单元41），后期配音（与 mark-voice 同声线，语气内收），逐字：我还记得，安妮总是锁着它，并笑着对我说，这里面放着一些秘密，这些秘密即使是对老公也要保密。覆盖 S53—S54（成片约16秒，S53自拾起后进入，S54内说完即止）。",
+        "status":  "pending",
+        "image_no":  "mark-vo-e4u11",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/1d38b89b47ec4689946260dd6e489e18/file",
+        "preview_url":  "/api/drama/assets/1d38b89b47ec4689946260dd6e489e18/preview"
+    },
+    {
+        "id":  "6e55d3c916fa48a0ac1a6fb73006d3d5",
+        "type":  "声音",
+        "name":  "马克内心声12 后期配音（单元42，跨S55—S56）",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "第4集马克内心声12（单元42），后期配音（与 mark-voice 同声线，语气内收），逐字：那是一种似曾相识的料子——我曾经在不久之前见过类似的料子：那种由棉花糖、海水泡沫以及雪花混合而成的料子。覆盖 S55—S56（成片约16秒，S55自目光停住后进入，S56内说完即止）。",
+        "status":  "pending",
+        "image_no":  "mark-vo-e4u12",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/6e55d3c916fa48a0ac1a6fb73006d3d5/file",
+        "preview_url":  "/api/drama/assets/6e55d3c916fa48a0ac1a6fb73006d3d5/preview"
+    },
+    {
+        "id":  "930b7aef8a6a460bb54ec24ee7ff6580",
+        "type":  "声音",
+        "name":  "马克内心声13 后期配音（单元50，跨S64—S65）",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "第4集马克内心声13（单元50），后期配音（与 mark-voice 同声线，语气内收），逐字：再过几分钟，公车便会载着安妮在街角停下；安妮下车后，将沿着人行道走到前门。覆盖 S64—S65（成片约14秒，S64自进屋后进入，S65内说完即止）。",
+        "status":  "pending",
+        "image_no":  "mark-vo-e4u13",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/930b7aef8a6a460bb54ec24ee7ff6580/file",
+        "preview_url":  "/api/drama/assets/930b7aef8a6a460bb54ec24ee7ff6580/preview"
+    },
+    {
+        "id":  "b082af1a733f4d2190200874d3f8b3aa",
+        "type":  "声音",
+        "name":  "马克内心声14 后期配音（单元51内心声一，跨S66—S69）",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "第4集马克内心声14（单元51内心声一），后期配音（与 mark-voice 同声线，语气内收），逐字：安妮？朱莉？朱莉安妮？那是她的全名吗？或许是的——人们在使用别名时总会保留自己原名的一部分。在完全更改了自己的姓氏后，她或许认为保留自己的名字是安全的；除了改姓氏外，她必定还做过其他的一些事，以躲避那些时空警察。而她不愿意照相的事，现在看来也不足为奇了。覆盖 S66—S69（成片约35秒，S66自静坐确立后进入，S69内一段说完即止；承接字句见各卡）。",
+        "status":  "pending",
+        "image_no":  "mark-vo-e4u14",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/b082af1a733f4d2190200874d3f8b3aa/file",
+        "preview_url":  "/api/drama/assets/b082af1a733f4d2190200874d3f8b3aa/preview"
+    },
+    {
+        "id":  "a6e7017c82494c89961778c0234ad1ad",
+        "type":  "声音",
+        "name":  "马克内心声15 后期配音（单元51内心声二，跨S70—S73）",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "第4集马克内心声15（单元51内心声二），后期配音（与 mark-voice 同声线，语气内收），逐字：现在想来，当时羞涩地走入我办公室谋求一份工作的她，该是多么诚惶诚恐：孤身一人在一个陌生的年代，既不确定父亲关于时空的观点是否正确，也不确定那个会在40岁时爱上她的男人在20岁时是否对她也有同样的感觉。但她还是来了，就像她说的那样。覆盖 S70—S73（成片约35秒，S70第②拍进入，S73内说完即止；承接字句见各卡）。",
+        "status":  "pending",
+        "image_no":  "mark-vo-e4u15",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/a6e7017c82494c89961778c0234ad1ad/file",
+        "preview_url":  "/api/drama/assets/a6e7017c82494c89961778c0234ad1ad/preview"
+    },
+    {
+        "id":  "69b9e05102bc45d99e5cf1445368581f",
+        "type":  "声音",
+        "name":  "马克内心声16 后期配音（单元51内心声三，跨S74—S77前半）",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "第4集马克内心声16（单元51内心声三），后期配音（与 mark-voice 同声线，语气内收），逐字：二十年了，她一直都知道，有一天我将会爬上一座小山，并看见年轻而又可爱的她站在阳光下，知道我会再一次地爱上她。她一定知道这些，因为这些作为我未来人生的一部分，也正是她过去的一部分。但是她为何不提前告诉我呢？为什么她到现在也还不告诉我呢？覆盖 S74—S77前段（约33秒，S74第③拍进入，末句“为什么她到现在也还不告诉我呢？”落于S77开头约前4秒；承接字句见分镜稿各卡）。",
+        "status":  "pending",
+        "image_no":  "mark-vo-e4u16",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/69b9e05102bc45d99e5cf1445368581f/file",
+        "preview_url":  "/api/drama/assets/69b9e05102bc45d99e5cf1445368581f/preview"
+    },
+    {
+        "id":  "c05f0dc2ae06483eaad9070d9caed12f",
+        "type":  "声音",
+        "name":  "马克内心声17 后期配音（单元51内心声四，S77后半）",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "第4集马克内心声17（单元51内心声四），后期配音（与 mark-voice 同声线，语气内收），逐字：我不断地思考着。忽然，我明白了。覆盖 S77后段（约10秒段内的后约6秒，第④拍进入、上一段落音后；与内心声16在S77内以句界分界连续铺放，无重叠）。",
+        "status":  "pending",
+        "image_no":  "mark-vo-e4u17",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/c05f0dc2ae06483eaad9070d9caed12f/file",
+        "preview_url":  "/api/drama/assets/c05f0dc2ae06483eaad9070d9caed12f/preview"
+    },
+    {
+        "id":  "e6e24f1c7980432e907d275241bb2009",
+        "type":  "声音",
+        "name":  "马克内心声18 后期配音（单元53，跨S80—S83）",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "第4集马克内心声18（单元53），后期配音（与 mark-voice 同声线，语气内收），逐字：一个人若拥有像安妮或者说朱莉那样的不老容颜，该多么惧怕变老啊。可是她难道不知道，在我眼里，其实她一点也没变老？对于我而言，从在办公室里见到她并爱上她的那时起，她就一天也未老过。难道她不明白，这就是为什么山上的那个女孩对我而言，就如同一个陌生人一样的原因？覆盖 S80—S83（成片约37秒，S80自行走稳定后进入，S83内说完即止；承接字句见各卡）。",
+        "status":  "pending",
+        "image_no":  "mark-vo-e4u18",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/e6e24f1c7980432e907d275241bb2009/file",
+        "preview_url":  "/api/drama/assets/e6e24f1c7980432e907d275241bb2009/preview"
+    },
+    {
+        "id":  "c59780dba48244bb96b45c87996ca340",
+        "type":  "声音",
+        "name":  "马克内心声19 后期配音（单元56，S86内）",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "第4集马克内心声19（单元56），后期配音（与 mark-voice 同声线，语气内收），逐字：我知道那是为何。覆盖 S86（成片约9秒，自她走近时进入，说完即止）。",
+        "status":  "pending",
+        "image_no":  "mark-vo-e4u19",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/c59780dba48244bb96b45c87996ca340/file",
+        "preview_url":  "/api/drama/assets/c59780dba48244bb96b45c87996ca340/preview"
+    },
+    {
+        "id":  "7daad2380a4845de81aa7f8d4e74bfec",
+        "type":  "声音",
+        "name":  "马克内心声01 后期配音（单元20，跨S25—S26）",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "第3集马克内心声01（单元20，覆盖S25—S26），后期配音（底子 mark-dub＝5085826c0c79427995466fecc651b4a1，与 mark-voice 同声线，语气内收），逐字：聆听朱莉说话是如此的愉快，以至于并不用考虑她讲的是什么内容。我非常希望她继续讲下去，不管她讲的话题在我听来是多么的牵强。纯配音约14秒，自S25约0.7秒进入，S26内说完即止；跨S25—S26连续铺放，覆盖段余韵与静默为覆盖安排、不计入音频时长。",
+        "status":  "pending",
+        "image_no":  "mark-vo-e3u20",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/7daad2380a4845de81aa7f8d4e74bfec/file",
+        "preview_url":  "/api/drama/assets/7daad2380a4845de81aa7f8d4e74bfec/preview"
+    },
+    {
+        "id":  "03d422035b1c47f8af63fba59b1cf51c",
+        "type":  "声音",
+        "name":  "马克内心声02 后期配音（单元27，跨S45—S46）",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "第3集马克内心声02（单元27，覆盖S45—S46），后期配音（底子 mark-dub＝5085826c0c79427995466fecc651b4a1，与 mark-voice 同声线，语气内收），逐字：直到这时我才意识到，我已经四十四岁，而朱莉才二十一岁——先验主义、贝克莱主义以及相对论，并不是适合我们两人在九月的小山顶上谈论的话题。纯配音约16秒，自S45约1.5秒进入，S46内说完即止；跨S45—S46连续铺放，覆盖段余韵与静默为覆盖安排、不计入音频时长。",
+        "status":  "pending",
+        "image_no":  "mark-vo-e3u27",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/03d422035b1c47f8af63fba59b1cf51c/file",
+        "preview_url":  "/api/drama/assets/03d422035b1c47f8af63fba59b1cf51c/preview"
+    },
+    {
+        "id":  "3676d9da9c20416aaa145476214f5393",
+        "type":  "声音",
+        "name":  "马克内心声03 后期配音（单元29前半，跨S48—S50）",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "第3集马克内心声03（单元29前半，覆盖S48—S50），后期配音（底子 mark-dub＝5085826c0c79427995466fecc651b4a1，与 mark-voice 同声线，语气内收），逐字：那天下午的感觉令我久久难以忘怀，直到我上床后仍是念念不忘。这一次我不再试图想起妻子，而是躺在黑暗中，任由各种想法不断地向自己涌来——而这些想法，都是有关于一个有着蒲公英般色泽长发的女孩。纯配音约22秒，自S48约2.5秒进入，S50内说完即止（S51为朱莉回响句）；跨S48—S50连续铺放，覆盖段余韵与静默为覆盖安排、不计入音频时长。",
+        "status":  "pending",
+        "image_no":  "mark-vo-e3u29",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/3676d9da9c20416aaa145476214f5393/file",
+        "preview_url":  "/api/drama/assets/3676d9da9c20416aaa145476214f5393/preview"
+    },
+    {
+        "id":  "6422e2cd1fd841c2ba96448fc234186c",
+        "type":  "声音",
+        "name":  "朱莉回响句 后期配音（单元29，S51）",
+        "owner":  "朱莉",
+        "cat1":  "角色声音",
+        "desc":  "第3集朱莉回响句（单元29末段，整句落在S51），记忆回响画外呈现（与 julie-voice 同声线，声音清晰、轻、近，像就在耳边，只此一次，承第2集集尾梦中声音的记忆印象），逐字：前天我看见了一只兔子，昨天是一头鹿，而今天则是你。纯配音约6秒；S51前静一拍与落定余韵为覆盖安排、不计入音频时长。",
+        "status":  "pending",
+        "image_no":  "julie-echo-e3u29",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/6422e2cd1fd841c2ba96448fc234186c/file",
+        "preview_url":  "/api/drama/assets/6422e2cd1fd841c2ba96448fc234186c/preview"
+    },
+    {
+        "id":  "19089e3003a4410f977728bb1c42707a",
+        "type":  "声音",
+        "name":  "马克内心声04 后期配音（单元31，跨S53—S55）",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "第3集马克内心声04（单元31，覆盖S53—S55），后期配音（底子 mark-dub＝5085826c0c79427995466fecc651b4a1，与 mark-voice 同声线，语气内收），逐字：杰夫跟我一样，都不爱写信。妻子此时此刻，则很可能是被禁止写信的；至于律师事务所方面，我已要求秘书不得打扰我，除非是极其重要的事情。纯配音约15秒，自S53约4秒进入，S55内说完即止；跨S53—S55连续铺放，覆盖段余韵与静默为覆盖安排、不计入音频时长。",
+        "status":  "pending",
+        "image_no":  "mark-vo-e3u31",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/19089e3003a4410f977728bb1c42707a/file",
+        "preview_url":  "/api/drama/assets/19089e3003a4410f977728bb1c42707a/preview"
+    },
+    {
+        "id":  "9c0e527611bb447b97d2b0794fca8918",
+        "type":  "声音",
+        "name":  "马克内心声05 后期配音（单元32，跨S57—S58）",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "第3集马克内心声05（单元32，覆盖S57—S58），后期配音（底子 mark-dub＝5085826c0c79427995466fecc651b4a1，与 mark-voice 同声线，语气内收），逐字：这样做便会破坏朱莉所精心虚构的故事。虽然我并不相信这一故事的真实性，但我却不想将这美妙的故事破坏掉。纯配音约13秒，自S57约0.5秒进入，S58内说完即止；跨S57—S58连续铺放，覆盖段余韵与静默为覆盖安排、不计入音频时长。",
+        "status":  "pending",
+        "image_no":  "mark-vo-e3u32",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/9c0e527611bb447b97d2b0794fca8918/file",
+        "preview_url":  "/api/drama/assets/9c0e527611bb447b97d2b0794fca8918/preview"
+    },
+    {
+        "id":  "4ea326ba75a24a3a8a7de7bf4a961644",
+        "type":  "声音",
+        "name":  "马克内心声06 后期配音（单元37，S64）",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "第3集马克内心声06（单元37，覆盖S64），后期配音（底子 mark-dub＝5085826c0c79427995466fecc651b4a1，与 mark-voice 同声线，语气内收），逐字：这还是朱莉第一次这么问——或许，这仅仅是朱莉从我嘴边偷出的问题而已。纯配音约8秒，自S64约0.5秒进入，说完即止；覆盖段余韵为覆盖安排、不计入音频时长。",
+        "status":  "pending",
+        "image_no":  "mark-vo-e3u37",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/4ea326ba75a24a3a8a7de7bf4a961644/file",
+        "preview_url":  "/api/drama/assets/4ea326ba75a24a3a8a7de7bf4a961644/preview"
+    },
+    {
+        "id":  "8e7f10618b494fd08b75253a4ef23dde",
+        "type":  "声音",
+        "name":  "马克内心声07 后期配音（单元41，S69）",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "第3集马克内心声07（单元41，覆盖S69），后期配音（底子 mark-dub＝5085826c0c79427995466fecc651b4a1，与 mark-voice 同声线，语气内收），逐字：失望之情淹没了我，但只一会我便想到，朱莉可能是迟到了，或许她立马就要来了。纯配音约9秒，自S69约0.5秒进入，说完即止；覆盖段余韵为覆盖安排、不计入音频时长。",
+        "status":  "pending",
+        "image_no":  "mark-vo-e3u41",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/8e7f10618b494fd08b75253a4ef23dde/file",
+        "preview_url":  "/api/drama/assets/8e7f10618b494fd08b75253a4ef23dde/preview"
+    },
+    {
+        "id":  "afb1a455dc444356a9553a6bfa110868",
+        "type":  "声音",
+        "name":  "马克内心声08 后期配音（单元50，跨S79—S82）",
+        "owner":  "马克",
+        "cat1":  "角色声音",
+        "desc":  "第3集马克内心声08（单元50，覆盖S79—S82），后期配音（底子 mark-dub＝5085826c0c79427995466fecc651b4a1，与 mark-voice 同声线，语气内收），逐字：自始至终，我都在恨自己——恨自己就像个害相思病的小男生，恨自己就像其他40岁的傻瓜一样，对一张漂亮的脸蛋和一对修长的大腿起了那么大的反应。就在不久前，除了妻子外，我还从未如此关注过另外一个女人；然而现在就在这里，在短短不到一个礼拜的时间里，我不仅关注甚至还爱上了那个女人。纯配音约32秒，自S79约3秒进入，S82内说完即止；跨S79—S82连续铺放，覆盖段余韵与静默为覆盖安排、不计入音频时长。",
+        "status":  "pending",
+        "image_no":  "mark-vo-e3u50",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/afb1a455dc444356a9553a6bfa110868/file",
+        "preview_url":  "/api/drama/assets/afb1a455dc444356a9553a6bfa110868/preview"
+    },
+    {
+        "id":  "de4586bbb33043d3a1439a79d362ecf4",
+        "type":  "声音",
+        "name":  "朱莉萦绕回声 后期配音（单元38，跨S65—S66）",
+        "owner":  "朱莉",
+        "cat1":  "角色声音",
+        "desc":  "第3集朱莉萦绕回声（单元38，覆盖S65—S66），记忆回声画外呈现（与 julie-voice 同声线，与单元29回响同一记忆印象），逐字：明天你还会来吗？纯配音约3秒残响（时隐时现，不逐次完整重复），伴随走回小屋全程为覆盖安排，S66入睡处淡出。",
+        "status":  "pending",
+        "image_no":  "julie-echo-e3u38",
+        "depends_on":  [
+
+                       ],
+        "main_image":  "",
+        "has_file":  false,
+        "file_url":  "/api/drama/assets/de4586bbb33043d3a1439a79d362ecf4/file",
+        "preview_url":  "/api/drama/assets/de4586bbb33043d3a1439a79d362ecf4/preview"
+    }
+]

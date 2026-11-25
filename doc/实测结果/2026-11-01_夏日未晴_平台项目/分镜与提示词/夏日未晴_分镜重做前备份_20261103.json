@@ -1,0 +1,1668 @@
+{
+  "snapshot_date": "2026-11-03",
+  "purpose": "用户授权重做前的数据备份；通过 MCP 读取。只备份对象数据，不包含媒体文件。",
+  "project": {
+    "id": "5e18b87ae297443d8389e21077586ab3",
+    "kind": "drama_project",
+    "parent": null,
+    "status": "planning",
+    "version": 1,
+    "created": 1793540885.3341308,
+    "updated": 1793540885.3341308,
+    "desc": "",
+    "name": "盛夏的碧海",
+    "intro": "",
+    "style": "",
+    "format": "横屏",
+    "rule_set": [],
+    "settings": {},
+    "default_roles": [],
+    "target_duration": "",
+    "episodes": [
+      {
+        "id": "eb4bbb610d8441ffba88727fa5226851",
+        "kind": "drama_episode",
+        "parent": "5e18b87ae297443d8389e21077586ab3",
+        "status": "draft",
+        "version": 5,
+        "created": 1793541671.0264223,
+        "updated": 1793637102.635744,
+        "no": 1,
+        "intro": "夏天，林间相遇，海边、雨里奔跑，到山腰看落日。",
+        "title": "夏日未晴",
+        "duration": ""
+      }
+    ],
+    "documents": []
+  },
+  "episode": {
+    "id": "eb4bbb610d8441ffba88727fa5226851",
+    "kind": "drama_episode",
+    "parent": "5e18b87ae297443d8389e21077586ab3",
+    "status": "draft",
+    "version": 5,
+    "created": 1793541671.0264223,
+    "updated": 1793637102.635744,
+    "no": 1,
+    "intro": "夏天，林间相遇，海边、雨里奔跑，到山腰看落日。",
+    "title": "夏日未晴",
+    "duration": "",
+    "segments": [
+      {
+        "id": "60be88981abd4b159b44c59352e4baf5",
+        "order": 1,
+        "no": 14,
+        "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+        "episode_no": 1,
+        "project_id": "5e18b87ae297443d8389e21077586ab3",
+        "duration": 4,
+        "intro": "S01 空镜（4s）：树冠叶隙、光斑落向地面，蝉鸣最密；无人（E1/LM1）",
+        "status": "selected",
+        "prompts": 1,
+        "selected_prompt_id": "d98d96112f49424ca6b20a9d135e5689",
+        "version": 6
+      },
+      {
+        "id": "a7a1fd54e8cc492db8b8d79597b777b7",
+        "order": 2,
+        "no": 15,
+        "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+        "episode_no": 1,
+        "project_id": "5e18b87ae297443d8389e21077586ab3",
+        "duration": 5,
+        "intro": "S02（5s）：看书→画右脚步渐近→长影扫过书页→抬眼转头，切在转头中；无台词（E1/LM1）",
+        "status": "selected",
+        "prompts": 3,
+        "selected_prompt_id": "c9a7c3563b4248f48b9868da805f985c",
+        "version": 13
+      },
+      {
+        "id": "aa4d4558ad1a4722a6693159d10bbb4c",
+        "order": 3,
+        "no": 17,
+        "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+        "episode_no": 1,
+        "project_id": "5e18b87ae297443d8389e21077586ab3",
+        "duration": 3,
+        "intro": "S03a（3s）：书页落影→她的白色厚底鞋入画停步→裙摆晃一下，不露脸；无台词（E1/LM1）",
+        "status": "selected",
+        "prompts": 1,
+        "selected_prompt_id": "2d0ddf73abb4438193c37fdb0d0bd56c",
+        "version": 6
+      },
+      {
+        "id": "843f0b90667c49c89633bcb113e14168",
+        "order": 4,
+        "no": 18,
+        "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+        "episode_no": 1,
+        "project_id": "5e18b87ae297443d8389e21077586ab3",
+        "duration": 5,
+        "intro": "S03b（5s）：过肩——他已抬头看向画右，她两步外站定问一句（E1/LM1）",
+        "status": "selected",
+        "prompts": 1,
+        "selected_prompt_id": "c2085288183143b3a7537d9b48d97003",
+        "version": 6
+      },
+      {
+        "id": "7d4ab99b74e04fc2827aaad66e79de9f",
+        "order": 5,
+        "no": 4,
+        "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+        "episode_no": 1,
+        "project_id": "5e18b87ae297443d8389e21077586ab3",
+        "duration": 10,
+        "intro": "夏海僵住、合上书起身、抬下巴示意方向，两人离开树下（D04｜S07–S09｜E1）",
+        "status": "selected",
+        "prompts": 2,
+        "selected_prompt_id": "b2ec2eb507f648249afcf02615e6d778",
+        "version": 13
+      },
+      {
+        "id": "20948576233544598dc8af7f07b6050a",
+        "order": 6,
+        "no": 5,
+        "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+        "episode_no": 1,
+        "project_id": "5e18b87ae297443d8389e21077586ab3",
+        "duration": 10,
+        "intro": "沿海石阶步道下行，未晴蹦跳踩空摔下矮坡，镜头不追（D05｜S10–S12｜E2）",
+        "status": "selected",
+        "prompts": 2,
+        "selected_prompt_id": "acd5e14bc4b249cc9bd5a963566e0fa8",
+        "version": 11
+      },
+      {
+        "id": "6f3af6c8bdff4e6d98256c9d1b774f27",
+        "order": 7,
+        "no": 6,
+        "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+        "episode_no": 1,
+        "project_id": "5e18b87ae297443d8389e21077586ab3",
+        "duration": 8,
+        "intro": "夏海快步到坡边向下看，未晴在矮坡上撑起身抬脸；无台词（D06｜S13–S14｜E2）",
+        "status": "selected",
+        "prompts": 1,
+        "selected_prompt_id": "84f9075de326403697459f9746f48151",
+        "version": 9
+      },
+      {
+        "id": "44914cff0f344343a1467bb3e2b6fb42",
+        "order": 8,
+        "no": 7,
+        "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+        "episode_no": 1,
+        "project_id": "5e18b87ae297443d8389e21077586ab3",
+        "duration": 3,
+        "intro": "空镜 S01a：树林地面落叶与光斑慢移，蝉声最密，无人（E1）",
+        "status": "selected",
+        "prompts": 1,
+        "selected_prompt_id": "d972ebbe3b9b41a2a52e1ca2ee9b27ed",
+        "version": 9
+      },
+      {
+        "id": "0c3bb1df250c43dca20e8032a5225342",
+        "order": 9,
+        "no": 8,
+        "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+        "episode_no": 1,
+        "project_id": "5e18b87ae297443d8389e21077586ab3",
+        "duration": 3,
+        "intro": "空镜 S10a：石阶与海的白亮空镜，海面反光在阶沿跳动（E2）",
+        "status": "selected",
+        "prompts": 1,
+        "selected_prompt_id": "b998ae6fcae14e56919fa5694993cdd3",
+        "version": 9
+      },
+      {
+        "id": "8533dac6ff064e5797c1255b4851329d",
+        "order": 10,
+        "no": 9,
+        "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+        "episode_no": 1,
+        "project_id": "5e18b87ae297443d8389e21077586ab3",
+        "duration": 3,
+        "intro": "空镜 S15a：浪推上湿沙再退回，留下一层水膜反光（E3）",
+        "status": "selected",
+        "prompts": 1,
+        "selected_prompt_id": "192d74d8668f43d5b72d6393b1cddf05",
+        "version": 9
+      },
+      {
+        "id": "78cd2b693843417aafdbcb81bc8270d3",
+        "order": 11,
+        "no": 10,
+        "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+        "episode_no": 1,
+        "project_id": "5e18b87ae297443d8389e21077586ab3",
+        "duration": 3,
+        "intro": "空镜 S22a：树荫叶隙光落在沙地与膝头高度，风动叶影（E4）",
+        "status": "selected",
+        "prompts": 1,
+        "selected_prompt_id": "28c8286022b94613a2b180c791e3cf2a",
+        "version": 9
+      },
+      {
+        "id": "ba00b59c8d7a45a0b565d29c372a5d09",
+        "order": 12,
+        "no": 11,
+        "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+        "episode_no": 1,
+        "project_id": "5e18b87ae297443d8389e21077586ab3",
+        "duration": 4,
+        "intro": "片尾空镜 S69a：山顶余晖退去、海面反光收窄、晚风掠草叶，蝉鸣淡入（LM6 待传）",
+        "status": "selected",
+        "prompts": 1,
+        "selected_prompt_id": "a890175130744d299a8a87057bb0c063",
+        "version": 9
+      }
+    ],
+    "documents": [
+      {
+        "id": "efe5aa7d7d8f495abc79c8ac5ea0abf4",
+        "type": "script",
+        "title": "第01集 · 剧本",
+        "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+        "revision": 16,
+        "saved_versions": 0,
+        "preview": "# 第一集《夏日未晴》\n\n状态：2026-11-01，v7 剧本稿。在 v6 基础上按用户改稿修改：外套处改回“才不要。”；后文她仍穿着他的外套、连衣裙在旁边晾干。\n\n**外景·树林·午后**\n\n夏天。少年与少女。他们脚下的这片土地。\n\n蝉鸣裹着燥热的风卷过林间。\n\n夏海靠在一棵树旁，低头捧着书，专注地看。\n\n书页的白光映在他的瞳仁里。\n\n一道影子落在书页上。\n\n他抬起头。\n\n一个垂着栗红棕色长卷",
+        "archived": false,
+        "status": "draft",
+        "version": 16
+      },
+      {
+        "id": "179168c3948d4e64b16aa7780c393d9c",
+        "type": "storyboard",
+        "title": "第01集 · 分镜稿 B（漫剧全生成式）",
+        "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+        "revision": 25,
+        "saved_versions": 1,
+        "preview": "# 第01集《夏日未晴》· 分镜稿 B（漫剧全生成式版）\n\n对应平台剧本：项目「盛夏的碧海」→ 第01集「夏日未晴」→ 文档「第01集 · 剧本」revision 9。\n本稿替代分镜稿 A（S01–S69 镜号不变）。改动只有一件事：**场地、环境、光、天候、声音、人物细节全部写进每个生成段**，因为漫剧是全生成式的，模型看不到上一段，也没有共享实拍场地。\n\n## 0. 为什么要改成这样\n\n分镜稿",
+        "archived": false,
+        "status": "draft",
+        "version": 25
+      }
+    ]
+  },
+  "segments": [
+    {
+      "id": "60be88981abd4b159b44c59352e4baf5",
+      "kind": "drama_segment",
+      "parent": "eb4bbb610d8441ffba88727fa5226851",
+      "status": "selected",
+      "version": 6,
+      "created": 1793635951.8089466,
+      "updated": 1793637075.7564955,
+      "no": 14,
+      "refs": [],
+      "intro": "S01 空镜（4s）：树冠叶隙、光斑落向地面，蝉鸣最密；无人（E1/LM1）",
+      "order": 1,
+      "dialogue": "",
+      "duration": 4,
+      "scene_id": "",
+      "storyboard": "",
+      "video_status": "completed",
+      "selected_prompt_id": "d98d96112f49424ca6b20a9d135e5689",
+      "workflow_profile_id": "d3d5d4b1a94e4241b4ef2121e112a6a7",
+      "selected_video_asset_id": "64f264ec60124661a74f74c79e657673",
+      "prompts": [
+        {
+          "id": "d98d96112f49424ca6b20a9d135e5689",
+          "pid": "A",
+          "intro": "S01 空镜：树冠叶隙、光斑落向地面，蝉鸣最密；无人无台词（4s）",
+          "status": "draft",
+          "selected": true,
+          "segment_id": "60be88981abd4b159b44c59352e4baf5",
+          "segment_order": 1,
+          "segment_no": 14,
+          "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+          "project_id": "5e18b87ae297443d8389e21077586ab3",
+          "refs": [
+            "8a5c148506b34f758d972ce9cedec647"
+          ],
+          "revision": 1,
+          "version": 4
+        }
+      ]
+    },
+    {
+      "id": "a7a1fd54e8cc492db8b8d79597b777b7",
+      "kind": "drama_segment",
+      "parent": "eb4bbb610d8441ffba88727fa5226851",
+      "status": "selected",
+      "version": 13,
+      "created": 1793635956.291804,
+      "updated": 1793637371.8206034,
+      "no": 15,
+      "refs": [],
+      "intro": "S02（5s）：看书→画右脚步渐近→长影扫过书页→抬眼转头，切在转头中；无台词（E1/LM1）",
+      "order": 2,
+      "dialogue": "",
+      "duration": 5,
+      "scene_id": "",
+      "storyboard": "",
+      "video_status": "failed",
+      "selected_prompt_id": "c9a7c3563b4248f48b9868da805f985c",
+      "workflow_profile_id": "d3d5d4b1a94e4241b4ef2121e112a6a7",
+      "selected_video_asset_id": "4ada96242732446ea957a0467c21fbfe",
+      "prompts": [
+        {
+          "id": "a900d5b9b294430684d1b27aa1435d38",
+          "pid": "A",
+          "intro": "S02：他靠树看书，听到动静但不抬头（5s，无台词）",
+          "status": "draft",
+          "selected": false,
+          "segment_id": "a7a1fd54e8cc492db8b8d79597b777b7",
+          "segment_order": 2,
+          "segment_no": 15,
+          "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+          "project_id": "5e18b87ae297443d8389e21077586ab3",
+          "refs": [
+            "12e252e8dd41480baad109281d72f6df",
+            "8a5c148506b34f758d972ce9cedec647"
+          ],
+          "revision": 1,
+          "version": 6
+        },
+        {
+          "id": "2430a25c541046449b3dd4b61a80b9da",
+          "pid": "B",
+          "intro": "S02（B）：看书，听到动静不抬头；不皱眉、不给苦大仇深的表情（5s）",
+          "status": "draft",
+          "selected": false,
+          "segment_id": "a7a1fd54e8cc492db8b8d79597b777b7",
+          "segment_order": 2,
+          "segment_no": 15,
+          "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+          "project_id": "5e18b87ae297443d8389e21077586ab3",
+          "refs": [
+            "12e252e8dd41480baad109281d72f6df",
+            "8a5c148506b34f758d972ce9cedec647"
+          ],
+          "revision": 1,
+          "version": 5
+        },
+        {
+          "id": "c9a7c3563b4248f48b9868da805f985c",
+          "pid": "C",
+          "intro": "S02（C）：看书→听见脚步→影子扫过书页→抬眼转头，切在转头中（5s）",
+          "status": "draft",
+          "selected": true,
+          "segment_id": "a7a1fd54e8cc492db8b8d79597b777b7",
+          "segment_order": 2,
+          "segment_no": 15,
+          "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+          "project_id": "5e18b87ae297443d8389e21077586ab3",
+          "refs": [
+            "12e252e8dd41480baad109281d72f6df",
+            "8a5c148506b34f758d972ce9cedec647"
+          ],
+          "revision": 1,
+          "version": 4
+        }
+      ]
+    },
+    {
+      "id": "aa4d4558ad1a4722a6693159d10bbb4c",
+      "kind": "drama_segment",
+      "parent": "eb4bbb610d8441ffba88727fa5226851",
+      "status": "selected",
+      "version": 6,
+      "created": 1793637083.8080025,
+      "updated": 1793637379.1696973,
+      "no": 17,
+      "refs": [],
+      "intro": "S03a（3s）：书页落影→她的白色厚底鞋入画停步→裙摆晃一下，不露脸；无台词（E1/LM1）",
+      "order": 3,
+      "dialogue": "",
+      "duration": 3,
+      "scene_id": "",
+      "storyboard": "",
+      "video_status": "failed",
+      "selected_prompt_id": "2d0ddf73abb4438193c37fdb0d0bd56c",
+      "workflow_profile_id": "d3d5d4b1a94e4241b4ef2121e112a6a7",
+      "prompts": [
+        {
+          "id": "2d0ddf73abb4438193c37fdb0d0bd56c",
+          "pid": "A",
+          "intro": "S03（A）：书页落影→她的白鞋入画停步→裙摆晃动，不露脸（3s，无台词）",
+          "status": "draft",
+          "selected": true,
+          "segment_id": "aa4d4558ad1a4722a6693159d10bbb4c",
+          "segment_order": 3,
+          "segment_no": 17,
+          "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+          "project_id": "5e18b87ae297443d8389e21077586ab3",
+          "refs": [
+            "12e252e8dd41480baad109281d72f6df",
+            "afc795e6b6a04b7993dfe353ce78b6a2",
+            "8a5c148506b34f758d972ce9cedec647"
+          ],
+          "revision": 1,
+          "version": 4
+        }
+      ]
+    },
+    {
+      "id": "843f0b90667c49c89633bcb113e14168",
+      "kind": "drama_segment",
+      "parent": "eb4bbb610d8441ffba88727fa5226851",
+      "status": "selected",
+      "version": 6,
+      "created": 1793637083.8187966,
+      "updated": 1793637379.259815,
+      "no": 18,
+      "refs": [],
+      "intro": "S03b（5s）：过肩——他已抬头看向画右，她两步外站定问一句（E1/LM1）",
+      "order": 4,
+      "dialogue": "**未晴：**你就是夏海吗？",
+      "duration": 5,
+      "scene_id": "",
+      "storyboard": "",
+      "video_status": "failed",
+      "selected_prompt_id": "c2085288183143b3a7537d9b48d97003",
+      "workflow_profile_id": "d3d5d4b1a94e4241b4ef2121e112a6a7",
+      "prompts": [
+        {
+          "id": "c2085288183143b3a7537d9b48d97003",
+          "pid": "A",
+          "intro": "S04（A）：过肩双人——他已抬头，她两步外问一句（5s）",
+          "status": "draft",
+          "selected": true,
+          "segment_id": "843f0b90667c49c89633bcb113e14168",
+          "segment_order": 4,
+          "segment_no": 18,
+          "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+          "project_id": "5e18b87ae297443d8389e21077586ab3",
+          "refs": [
+            "12e252e8dd41480baad109281d72f6df",
+            "afc795e6b6a04b7993dfe353ce78b6a2",
+            "8a5c148506b34f758d972ce9cedec647"
+          ],
+          "revision": 1,
+          "version": 4
+        }
+      ]
+    },
+    {
+      "id": "7d4ab99b74e04fc2827aaad66e79de9f",
+      "kind": "drama_segment",
+      "parent": "eb4bbb610d8441ffba88727fa5226851",
+      "status": "selected",
+      "version": 13,
+      "created": 1793595749.747936,
+      "updated": 1793637102.635744,
+      "no": 4,
+      "refs": [],
+      "intro": "夏海僵住、合上书起身、抬下巴示意方向，两人离开树下（D04｜S07–S09｜E1）",
+      "order": 5,
+      "dialogue": "**夏海：**那，去转转？",
+      "duration": 10,
+      "scene_id": "",
+      "storyboard": "",
+      "video_status": "completed",
+      "selected_prompt_id": "b2ec2eb507f648249afcf02615e6d778",
+      "workflow_profile_id": "",
+      "selected_video_asset_id": "52f60fc0c8444e109f8b94567c70bd35",
+      "prompts": [
+        {
+          "id": "38a042bd34304330836f5e073edb9079",
+          "pid": "A",
+          "intro": "夏海僵住、合上书起身示意方向，未晴眼睛一亮跟上；一句台词（D04｜S07–S09｜E1）",
+          "status": "draft",
+          "selected": false,
+          "segment_id": "7d4ab99b74e04fc2827aaad66e79de9f",
+          "segment_order": 5,
+          "segment_no": 4,
+          "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+          "project_id": "5e18b87ae297443d8389e21077586ab3",
+          "refs": [
+            "afc795e6b6a04b7993dfe353ce78b6a2",
+            "8a5c148506b34f758d972ce9cedec647",
+            "1f4e623050fa4eef9953c3a63b3c245a",
+            "12e252e8dd41480baad109281d72f6df"
+          ],
+          "revision": 5,
+          "version": 10
+        },
+        {
+          "id": "b2ec2eb507f648249afcf02615e6d778",
+          "pid": "B",
+          "intro": "B版：僵住→合书起身→抬下巴示意；动作中段切（D04｜S07–S09）",
+          "status": "draft",
+          "selected": true,
+          "segment_id": "7d4ab99b74e04fc2827aaad66e79de9f",
+          "segment_order": 5,
+          "segment_no": 4,
+          "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+          "project_id": "5e18b87ae297443d8389e21077586ab3",
+          "refs": [
+            "1f4e623050fa4eef9953c3a63b3c245a",
+            "12e252e8dd41480baad109281d72f6df",
+            "afc795e6b6a04b7993dfe353ce78b6a2",
+            "8a5c148506b34f758d972ce9cedec647"
+          ],
+          "revision": 1,
+          "version": 4
+        }
+      ]
+    },
+    {
+      "id": "20948576233544598dc8af7f07b6050a",
+      "kind": "drama_segment",
+      "parent": "eb4bbb610d8441ffba88727fa5226851",
+      "status": "selected",
+      "version": 11,
+      "created": 1793595797.70674,
+      "updated": 1793637102.635744,
+      "no": 5,
+      "refs": [],
+      "intro": "沿海石阶步道下行，未晴蹦跳踩空摔下矮坡，镜头不追（D05｜S10–S12｜E2）",
+      "order": 6,
+      "dialogue": "",
+      "duration": 10,
+      "scene_id": "",
+      "storyboard": "",
+      "video_status": "completed",
+      "selected_prompt_id": "acd5e14bc4b249cc9bd5a963566e0fa8",
+      "workflow_profile_id": "",
+      "selected_video_asset_id": "179bd75941f7473ab0707c9d63fb323f",
+      "prompts": [
+        {
+          "id": "95bd49003a78449e9a50e6e5dfaaf2d8",
+          "pid": "A",
+          "intro": "石阶下行大远景、未晴踩空摔下矮坡；无台词（D05｜S10–S12｜E2）",
+          "status": "draft",
+          "selected": false,
+          "segment_id": "20948576233544598dc8af7f07b6050a",
+          "segment_order": 6,
+          "segment_no": 5,
+          "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+          "project_id": "5e18b87ae297443d8389e21077586ab3",
+          "refs": [
+            "afc795e6b6a04b7993dfe353ce78b6a2",
+            "ab98c5fad13c46b0bd9bf9739a959aba",
+            "12e252e8dd41480baad109281d72f6df"
+          ],
+          "revision": 3,
+          "version": 8
+        },
+        {
+          "id": "acd5e14bc4b249cc9bd5a963566e0fa8",
+          "pid": "B",
+          "intro": "B版：石阶下行大远景→她蹦跳→脚离台阶瞬间切走（D05｜S10–S12）",
+          "status": "draft",
+          "selected": true,
+          "segment_id": "20948576233544598dc8af7f07b6050a",
+          "segment_order": 6,
+          "segment_no": 5,
+          "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+          "project_id": "5e18b87ae297443d8389e21077586ab3",
+          "refs": [
+            "12e252e8dd41480baad109281d72f6df",
+            "afc795e6b6a04b7993dfe353ce78b6a2",
+            "ab98c5fad13c46b0bd9bf9739a959aba"
+          ],
+          "revision": 1,
+          "version": 2
+        }
+      ]
+    },
+    {
+      "id": "6f3af6c8bdff4e6d98256c9d1b774f27",
+      "kind": "drama_segment",
+      "parent": "eb4bbb610d8441ffba88727fa5226851",
+      "status": "selected",
+      "version": 9,
+      "created": 1793595831.9953513,
+      "updated": 1793637102.635744,
+      "no": 6,
+      "refs": [],
+      "intro": "夏海快步到坡边向下看，未晴在矮坡上撑起身抬脸；无台词（D06｜S13–S14｜E2）",
+      "order": 7,
+      "dialogue": "",
+      "duration": 8,
+      "scene_id": "",
+      "storyboard": "",
+      "video_status": "completed",
+      "selected_prompt_id": "84f9075de326403697459f9746f48151",
+      "workflow_profile_id": "",
+      "selected_video_asset_id": "34b5d7766aa941728292f69fc5902b31",
+      "prompts": [
+        {
+          "id": "84f9075de326403697459f9746f48151",
+          "pid": "A",
+          "intro": "夏海到坡边下望，未晴撑起身抬脸；无台词（D06｜S13–S14｜E2）",
+          "status": "draft",
+          "selected": true,
+          "segment_id": "6f3af6c8bdff4e6d98256c9d1b774f27",
+          "segment_order": 7,
+          "segment_no": 6,
+          "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+          "project_id": "5e18b87ae297443d8389e21077586ab3",
+          "refs": [
+            "afc795e6b6a04b7993dfe353ce78b6a2",
+            "60db2b1c36b54e579827cdba441d5390",
+            "12e252e8dd41480baad109281d72f6df"
+          ],
+          "revision": 3,
+          "version": 6
+        }
+      ]
+    },
+    {
+      "id": "44914cff0f344343a1467bb3e2b6fb42",
+      "kind": "drama_segment",
+      "parent": "eb4bbb610d8441ffba88727fa5226851",
+      "status": "selected",
+      "version": 9,
+      "created": 1793597907.5896013,
+      "updated": 1793637102.635744,
+      "no": 7,
+      "refs": [],
+      "intro": "空镜 S01a：树林地面落叶与光斑慢移，蝉声最密，无人（E1）",
+      "order": 8,
+      "dialogue": "",
+      "duration": 3,
+      "scene_id": "",
+      "storyboard": "",
+      "video_status": "completed",
+      "selected_prompt_id": "d972ebbe3b9b41a2a52e1ca2ee9b27ed",
+      "workflow_profile_id": "",
+      "selected_video_asset_id": "46060ce57fef460abbfa7d37e2207adc",
+      "prompts": [
+        {
+          "id": "d972ebbe3b9b41a2a52e1ca2ee9b27ed",
+          "pid": "A",
+          "intro": "空镜 S01a：树林地面落叶与光斑慢移，蝉声最密；无人、无台词（E1）",
+          "status": "draft",
+          "selected": true,
+          "segment_id": "44914cff0f344343a1467bb3e2b6fb42",
+          "segment_order": 8,
+          "segment_no": 7,
+          "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+          "project_id": "5e18b87ae297443d8389e21077586ab3",
+          "refs": [
+            "8a5c148506b34f758d972ce9cedec647"
+          ],
+          "revision": 1,
+          "version": 4
+        }
+      ]
+    },
+    {
+      "id": "0c3bb1df250c43dca20e8032a5225342",
+      "kind": "drama_segment",
+      "parent": "eb4bbb610d8441ffba88727fa5226851",
+      "status": "selected",
+      "version": 9,
+      "created": 1793597940.7780526,
+      "updated": 1793637102.635744,
+      "no": 8,
+      "refs": [],
+      "intro": "空镜 S10a：石阶与海的白亮空镜，海面反光在阶沿跳动（E2）",
+      "order": 9,
+      "dialogue": "",
+      "duration": 3,
+      "scene_id": "",
+      "storyboard": "",
+      "video_status": "completed",
+      "selected_prompt_id": "b998ae6fcae14e56919fa5694993cdd3",
+      "workflow_profile_id": "",
+      "selected_video_asset_id": "07100cc0aea6465f8351a1d71a9abf9e",
+      "prompts": [
+        {
+          "id": "b998ae6fcae14e56919fa5694993cdd3",
+          "pid": "A",
+          "intro": "空镜 S10a：石阶与海的白亮空镜，海面反光在阶沿跳动；无人、无台词（E2）",
+          "status": "draft",
+          "selected": true,
+          "segment_id": "0c3bb1df250c43dca20e8032a5225342",
+          "segment_order": 9,
+          "segment_no": 8,
+          "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+          "project_id": "5e18b87ae297443d8389e21077586ab3",
+          "refs": [
+            "ab98c5fad13c46b0bd9bf9739a959aba"
+          ],
+          "revision": 1,
+          "version": 4
+        }
+      ]
+    },
+    {
+      "id": "8533dac6ff064e5797c1255b4851329d",
+      "kind": "drama_segment",
+      "parent": "eb4bbb610d8441ffba88727fa5226851",
+      "status": "selected",
+      "version": 9,
+      "created": 1793597963.4594007,
+      "updated": 1793637102.635744,
+      "no": 9,
+      "refs": [],
+      "intro": "空镜 S15a：浪推上湿沙再退回，留下一层水膜反光（E3）",
+      "order": 10,
+      "dialogue": "",
+      "duration": 3,
+      "scene_id": "",
+      "storyboard": "",
+      "video_status": "completed",
+      "selected_prompt_id": "192d74d8668f43d5b72d6393b1cddf05",
+      "workflow_profile_id": "",
+      "selected_video_asset_id": "e94a20903cb64db4ba7075b18cefe34d",
+      "prompts": [
+        {
+          "id": "192d74d8668f43d5b72d6393b1cddf05",
+          "pid": "A",
+          "intro": "空镜 S15a：浪推上湿沙再退回，留下水膜反光；无人、无台词（E3）",
+          "status": "draft",
+          "selected": true,
+          "segment_id": "8533dac6ff064e5797c1255b4851329d",
+          "segment_order": 10,
+          "segment_no": 9,
+          "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+          "project_id": "5e18b87ae297443d8389e21077586ab3",
+          "refs": [
+            "27b02631b75e442ab744033a14f86164"
+          ],
+          "revision": 1,
+          "version": 4
+        }
+      ]
+    },
+    {
+      "id": "78cd2b693843417aafdbcb81bc8270d3",
+      "kind": "drama_segment",
+      "parent": "eb4bbb610d8441ffba88727fa5226851",
+      "status": "selected",
+      "version": 9,
+      "created": 1793597990.8671987,
+      "updated": 1793637102.635744,
+      "no": 10,
+      "refs": [],
+      "intro": "空镜 S22a：树荫叶隙光落在沙地与膝头高度，风动叶影（E4）",
+      "order": 11,
+      "dialogue": "",
+      "duration": 3,
+      "scene_id": "",
+      "storyboard": "",
+      "video_status": "completed",
+      "selected_prompt_id": "28c8286022b94613a2b180c791e3cf2a",
+      "workflow_profile_id": "",
+      "selected_video_asset_id": "1a2f62f10b4642709b7dd931a1a9f4df",
+      "prompts": [
+        {
+          "id": "28c8286022b94613a2b180c791e3cf2a",
+          "pid": "A",
+          "intro": "空镜 S22a：树荫叶隙光落在沙地与膝头高度，风动叶影；无人、无台词（E4）",
+          "status": "draft",
+          "selected": true,
+          "segment_id": "78cd2b693843417aafdbcb81bc8270d3",
+          "segment_order": 11,
+          "segment_no": 10,
+          "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+          "project_id": "5e18b87ae297443d8389e21077586ab3",
+          "refs": [
+            "eb9b52bc612a41eba99c6fb593ff507f"
+          ],
+          "revision": 1,
+          "version": 4
+        }
+      ]
+    },
+    {
+      "id": "ba00b59c8d7a45a0b565d29c372a5d09",
+      "kind": "drama_segment",
+      "parent": "eb4bbb610d8441ffba88727fa5226851",
+      "status": "selected",
+      "version": 9,
+      "created": 1793598041.059889,
+      "updated": 1793637102.635744,
+      "no": 11,
+      "refs": [],
+      "intro": "片尾空镜 S69a：山顶余晖退去、海面反光收窄、晚风掠草叶，蝉鸣淡入（LM6 待传）",
+      "order": 12,
+      "dialogue": "",
+      "duration": 4,
+      "scene_id": "",
+      "storyboard": "",
+      "video_status": "completed",
+      "selected_prompt_id": "a890175130744d299a8a87057bb0c063",
+      "workflow_profile_id": "",
+      "selected_video_asset_id": "009f344239754226b9fc273fa5924130",
+      "prompts": [
+        {
+          "id": "a890175130744d299a8a87057bb0c063",
+          "pid": "A",
+          "intro": "片尾空镜 S69a：山顶余晖退去、海面反光收窄、晚风掠草叶；无人、无台词（未绑定环境图）",
+          "status": "draft",
+          "selected": true,
+          "segment_id": "ba00b59c8d7a45a0b565d29c372a5d09",
+          "segment_order": 12,
+          "segment_no": 11,
+          "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+          "project_id": "5e18b87ae297443d8389e21077586ab3",
+          "refs": [],
+          "revision": 1,
+          "version": 4
+        }
+      ]
+    }
+  ],
+  "prompts": [
+    {
+      "id": "d98d96112f49424ca6b20a9d135e5689",
+      "kind": "drama_prompt",
+      "parent": "60be88981abd4b159b44c59352e4baf5",
+      "status": "draft",
+      "version": 4,
+      "created": 1793635974.543462,
+      "updated": 1793636337.3636665,
+      "pid": "A",
+      "refs": [
+        "8a5c148506b34f758d972ce9cedec647"
+      ],
+      "intro": "S01 空镜：树冠叶隙、光斑落向地面，蝉鸣最密；无人无台词（4s）",
+      "slots": {
+        "ref_image_3": "8a5c148506b34f758d972ce9cedec647"
+      },
+      "prompt": "subject_definitions:\n<Subject 1> is the empty location from <Picture 3>: a sparse summer grove on a gentle slope; dry leaf litter and short grass underfoot, one thick trunk at the left foreground edge, canopy overhead with small gaps of sky, cool green-white light falling in slow patches. No people, no animals, no vehicles, no cloth in motion.\n\nsummary:\n[reference generation] 4 seconds, landscape 16:9, no BGM.\nEmpty shot, zero figures. A fixed low-angle shot up into the canopy: leaves move in a light breeze and small light patches drift down across the ground below. Camera locked.\n\nretention_analysis:\n<Subject 1>: geography locked to <Picture 3> — leaf litter, short grass, thick trunk at frame left, cool canopy light. Nothing added or removed.\n\ndetailed_description:\nRealistic live-action film still, cinematic, landscape 16:9, 35mm film grain, natural texture, shallow depth of field, soft directional daylight through leaves, muted low-saturation cool-green grade. Not anime, not illustration, not 3D render, not cel shading. No morphing, no warping, no flickering.\nEMPTY SHOT LOCK: no people, no animals, no vehicles; nothing enters or exits the frame.\n[Shot 1] At 00:00.000, duration 4 seconds. [Static shot] Low angle up into the canopy: leaf gaps and small sky patches; a light breeze moves the leaves and the small light patches slide slowly across the dry ground and grass below; nothing else moves. No camera movement.\n\noverall_soundscape:\nDense nearby summer cicadas, very light wind through leaves, one faint leaf tick.\nNo spoken content and no music. No narration.\n\nnon_diegetic_music:\nN/A",
+      "videos": [
+        {
+          "size": 2498246,
+          "stage": "pass1",
+          "asset_id": "64f264ec60124661a74f74c79e657673",
+          "checksum": "1de62cb52bd27e2d7d4027a1c6280979ad5315db571070ef01ec692e7b7d1eec",
+          "filename": "一采_00001-audio.mp4",
+          "media_key": "sha256/1de62cb52bd27e2d7d4027a1c6280979ad5315db571070ef01ec692e7b7d1eec"
+        }
+      ],
+      "latents": {
+        "audio": "drama_864f96b9_audio.latent",
+        "video": "drama_864f96b9_video.latent"
+      },
+      "revision": 1,
+      "selected": true,
+      "rerun_reason": "",
+      "video_status": "completed",
+      "video_asset_id": "64f264ec60124661a74f74c79e657673",
+      "rerun_suggested": false,
+      "rerun_suggested_at": "",
+      "segment_id": "60be88981abd4b159b44c59352e4baf5",
+      "segment_order": 1,
+      "segment_no": 14,
+      "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+      "project_id": "5e18b87ae297443d8389e21077586ab3"
+    },
+    {
+      "id": "a900d5b9b294430684d1b27aa1435d38",
+      "kind": "drama_prompt",
+      "parent": "a7a1fd54e8cc492db8b8d79597b777b7",
+      "status": "draft",
+      "version": 6,
+      "created": 1793635987.7528367,
+      "updated": 1793637326.179059,
+      "pid": "A",
+      "refs": [
+        "12e252e8dd41480baad109281d72f6df",
+        "8a5c148506b34f758d972ce9cedec647"
+      ],
+      "intro": "S02：他靠树看书，听到动静但不抬头（5s，无台词）",
+      "slots": {
+        "ref_image_1": "12e252e8dd41480baad109281d72f6df",
+        "ref_image_3": "8a5c148506b34f758d972ce9cedec647"
+      },
+      "prompt": "subject_definitions:\n<Subject 1> is S1, the boy Haixia, 16, East Asian, 175 cm, lean, narrow shoulders. FACE and HAIR from <Picture 1>: messy deep brown-black hair with one pale-gold streak at his right temple; small face, narrow jaw; tiny red mole under his left eye; no glasses; calm tired eyes. CURRENT OUTFIT LOCKED: heather-grey hooded jacket with burnt-orange sleeve stripes and a pale khaki lower panel, unzipped, over the cream ringer tee; dark grey-brown cargo trousers; off-white canvas sneakers; black watch on his left wrist. No voice is bound; he does not speak.\n<Subject 2> is the empty location from <Picture 3>: sparse summer grove, dry leaf litter and short grass, thick trunk at frame left, cool green-white canopy light, warm humid air with a light breeze.\n\nsummary:\n[reference generation] 5 seconds, landscape 16:9, no BGM.\nOne static medium shot, no cut. He is absorbed in the book and does not want the afternoon interrupted; someone arrives off-screen and he refuses to look up.\n\nretention_analysis:\n<Subject 1>: identity and outfit as locked; the open dark-covered book stays in both hands.\n<Subject 2>: geography locked to <Picture 3>.\n\ndetailed_description:\nRealistic live-action film still, cinematic, landscape 16:9, 35mm film grain, natural skin texture with visible pores, soft highlight rolloff, shallow depth of field, muted low-saturation cool-green grade. Not anime, not illustration, not 3D render, not cel shading. No morphing, no warping, no distorted face, no extra fingers, no flickering.\n[Shot 1] At 00:00.000, duration 5 seconds. [Static shot] Medium shot at eye level, camera completely still; he leans on the thick trunk at frame left, body angled right, head down over the open book, page light across his eyes and hands. BEATS: 00:00.0–02.0 he reads, thumb resting on the page edge, only his eyes travelling along the lines, one slow blink; 02.0–03.5 his thumb pinches the page corner, his jaw tightens slightly and he exhales through the nose — the first sign he has heard something off-screen; 03.5–5.0 his eyes stop moving along the line but do not lift, his head turns a few degrees toward frame right, brows drawn together, and he stays that way to the end of the shot. No idle swaying, no extra gestures, no page turn.\n\noverall_soundscape:\nThin cicadas, light wind through leaves, one dry leaf shifting under a shoe off-screen at the end.\nNo spoken content and no music. No narration.\n\nnon_diegetic_music:\nN/A",
+      "videos": [
+        {
+          "size": 1095622,
+          "stage": "pass1",
+          "asset_id": "4ada96242732446ea957a0467c21fbfe",
+          "checksum": "058e37803938af6fee9ee6411b12cf7e96150cb1cc5efe8b58bca84efb937716",
+          "filename": "一采_00001-audio.mp4",
+          "media_key": "sha256/058e37803938af6fee9ee6411b12cf7e96150cb1cc5efe8b58bca84efb937716"
+        }
+      ],
+      "latents": {
+        "audio": "drama_297ccea1_audio.latent",
+        "video": "drama_297ccea1_video.latent"
+      },
+      "revision": 1,
+      "selected": false,
+      "rerun_reason": "",
+      "video_status": "completed",
+      "video_asset_id": "4ada96242732446ea957a0467c21fbfe",
+      "rerun_suggested": false,
+      "rerun_suggested_at": "",
+      "segment_id": "a7a1fd54e8cc492db8b8d79597b777b7",
+      "segment_order": 2,
+      "segment_no": 15,
+      "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+      "project_id": "5e18b87ae297443d8389e21077586ab3"
+    },
+    {
+      "id": "2430a25c541046449b3dd4b61a80b9da",
+      "kind": "drama_prompt",
+      "parent": "a7a1fd54e8cc492db8b8d79597b777b7",
+      "status": "draft",
+      "version": 5,
+      "created": 1793636680.753189,
+      "updated": 1793637326.179059,
+      "pid": "B",
+      "refs": [
+        "12e252e8dd41480baad109281d72f6df",
+        "8a5c148506b34f758d972ce9cedec647"
+      ],
+      "intro": "S02（B）：看书，听到动静不抬头；不皱眉、不给苦大仇深的表情（5s）",
+      "slots": {
+        "ref_image_1": "12e252e8dd41480baad109281d72f6df",
+        "ref_image_3": "8a5c148506b34f758d972ce9cedec647"
+      },
+      "prompt": "subject_definitions:\n<Subject 1> is S1, the boy Haixia, 16, East Asian, 175 cm, lean, narrow shoulders. FACE and HAIR from <Picture 1>: messy deep brown-black hair with one pale-gold streak at his right temple; small face, narrow jaw; tiny red mole under his left eye; no glasses; quiet, slightly tired eyes. CURRENT OUTFIT LOCKED: heather-grey hooded jacket with burnt-orange sleeve stripes and a pale khaki lower panel, unzipped, over the cream ringer tee; dark grey-brown cargo trousers; off-white canvas sneakers; black watch on his left wrist. His face is relaxed and absorbed, not angry, not sad, not intense.\n<Subject 2> is the empty location from <Picture 3>: sparse summer grove, dry leaf litter and short grass, thick trunk at frame left, cool green-white canopy light, warm humid air with a light breeze.\n\nsummary:\n[reference generation] 5 seconds, landscape 16:9, no BGM.\nOne static medium shot, no cut. He is absorbed in the book and does not want the afternoon interrupted; someone arrives off-screen and he simply chooses not to look up.\n\nretention_analysis:\n<Subject 1>: identity and outfit as locked; the open dark-covered book stays in both hands; face neutral, never scowling.\n<Subject 2>: geography locked to <Picture 3>.\n\ndetailed_description:\nRealistic live-action film still, cinematic, landscape 16:9, 35mm film grain, natural skin texture with visible pores, soft highlight rolloff, shallow depth of field, muted low-saturation cool-green grade. Not anime, not illustration, not 3D render, not cel shading. No morphing, no warping, no distorted face, no extra fingers, no flickering. No furrowed brows, no glaring, no angry expression, no staring into the lens.\n[Shot 1] At 00:00.000, duration 5 seconds. [Static shot] Medium shot at eye level, camera completely still; he leans on the thick trunk at frame left, body angled right, head down over the open book, page light across his eyes and hands. BEATS: 00:00.0–02.0 he reads, thumb resting on the page edge, only his eyes travelling along the lines, one slow blink, face at rest like someone alone with a book; 02.0–03.5 his thumb pinches the page corner and he exhales once through the nose — the only sign he has heard something off-screen; 03.5–5.0 his eyes stay down on the page, his head turns just a few degrees toward frame right, and he keeps reading; his face does not change, he does not frown, does not look up and does not look toward the lens. No idle swaying, no extra gestures, no page turn.\n\noverall_soundscape:\nThin cicadas, light wind through leaves, a dry leaf shifting under a shoe off-screen at the end. No voices anywhere in this segment.\nNo music. No narration.\n\nnon_diegetic_music:\nN/A",
+      "revision": 1,
+      "selected": false,
+      "video_status": "draft",
+      "segment_id": "a7a1fd54e8cc492db8b8d79597b777b7",
+      "segment_order": 2,
+      "segment_no": 15,
+      "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+      "project_id": "5e18b87ae297443d8389e21077586ab3"
+    },
+    {
+      "id": "c9a7c3563b4248f48b9868da805f985c",
+      "kind": "drama_prompt",
+      "parent": "a7a1fd54e8cc492db8b8d79597b777b7",
+      "status": "draft",
+      "version": 4,
+      "created": 1793637282.8451686,
+      "updated": 1793637340.1821222,
+      "pid": "C",
+      "refs": [
+        "12e252e8dd41480baad109281d72f6df",
+        "8a5c148506b34f758d972ce9cedec647"
+      ],
+      "intro": "S02（C）：看书→听见脚步→影子扫过书页→抬眼转头，切在转头中（5s）",
+      "slots": {
+        "ref_image_1": "12e252e8dd41480baad109281d72f6df",
+        "ref_image_3": "8a5c148506b34f758d972ce9cedec647"
+      },
+      "prompt": "subject_definitions:\n<Subject 1> is S1, the boy Haixia, 16, East Asian, 175 cm, lean, narrow shoulders. FACE and HAIR from <Picture 1>: messy deep brown-black hair with one pale-gold streak at his right temple; small face, narrow jaw; tiny red mole under his left eye; no glasses; quiet, slightly tired eyes. CURRENT OUTFIT LOCKED: heather-grey hooded jacket with burnt-orange sleeve stripes and a pale khaki lower panel, unzipped, over the cream ringer tee; dark grey-brown cargo trousers; off-white canvas sneakers; black watch on his left wrist. His face is relaxed and absorbed, not angry, not sad, not intense.\n<Subject 2> is the empty location from <Picture 3>: sparse summer grove, dry leaf litter and short grass, thick trunk at frame left, an open path toward frame right, cool green-white canopy light, warm humid air with a light breeze.\n\nsummary:\n[reference generation] 5 seconds, landscape 16:9, no BGM.\nOne static medium shot, no cut, at the base of the tree trunk. He reads alone; footsteps approach off-screen from frame right, a shadow sweeps over the page, and at the very end he lifts his eyes and begins to turn his head toward frame right. Cut on the middle of the head turn. No speech in this segment.\n\nretention_analysis:\n<Subject 1>: identity and outfit as locked; the open dark-covered book stays on his lap; face neutral, never scowling; ends mid-turn with his eyes off the page.\n<Subject 2>: geography locked to <Picture 3>; trunk stays at frame left, the path opens to frame right.\n\ndetailed_description:\nRealistic live-action film still, cinematic, landscape 16:9, 35mm film grain, natural skin texture with visible pores, soft highlight rolloff, shallow depth of field, muted low-saturation cool-green grade. Not anime, not illustration, not 3D render, not cel shading. No morphing, no warping, no distorted face, no extra fingers, no flickering. No furrowed brows, no glaring, no angry expression, no staring into the lens.\n[Shot 1] At 00:00.000, duration 5 seconds. [Static shot] Medium shot at eye level, camera completely still; he sits at the base of the thick trunk at frame left, knees slightly up, body angled toward frame right, head down over the open book. BEATS: 00:00.0-02.6 he reads, left hand holding the book open, right thumb resting on the page corner, only his eyes travelling along the lines, one slow blink, one quiet page turn at about 00:01.6, face at rest like someone alone with a book; 02.6-03.8 dry-grass footsteps approach off-screen from frame right, growing closer, and at 00:03.4 the edge of a long soft shadow slides across the open page from frame right; 03.8-05.0 his eyes leave the page, his chin lifts, and his head begins to turn toward frame right - the turn is only halfway when the shot ends. He does not frown, does not look toward the lens, does not stand up. No page turn after 00:02.0, no idle swaying.\n\noverall_soundscape:\nThin cicadas, light wind through leaves, one page turn at about 00:01.6, then dry-grass footsteps approaching from frame right and stopping just off-screen near 00:04.6. No voices anywhere in this segment. No music. No narration.\n\nnon_diegetic_music:\nN/A",
+      "revision": 1,
+      "selected": true,
+      "video_status": "failed",
+      "segment_id": "a7a1fd54e8cc492db8b8d79597b777b7",
+      "segment_order": 2,
+      "segment_no": 15,
+      "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+      "project_id": "5e18b87ae297443d8389e21077586ab3"
+    },
+    {
+      "id": "2d0ddf73abb4438193c37fdb0d0bd56c",
+      "kind": "drama_prompt",
+      "parent": "aa4d4558ad1a4722a6693159d10bbb4c",
+      "status": "draft",
+      "version": 4,
+      "created": 1793637299.2818925,
+      "updated": 1793637342.7085526,
+      "pid": "A",
+      "refs": [
+        "12e252e8dd41480baad109281d72f6df",
+        "afc795e6b6a04b7993dfe353ce78b6a2",
+        "8a5c148506b34f758d972ce9cedec647"
+      ],
+      "intro": "S03（A）：书页落影→她的白鞋入画停步→裙摆晃动，不露脸（3s，无台词）",
+      "slots": {
+        "ref_image_1": "12e252e8dd41480baad109281d72f6df",
+        "ref_image_2": "afc795e6b6a04b7993dfe353ce78b6a2",
+        "ref_image_3": "8a5c148506b34f758d972ce9cedec647"
+      },
+      "prompt": "subject_definitions:\n<Subject 1> is S1, the boy Haixia, 16, East Asian, 175 cm, lean. Only his left forearm, left hand and the black watch enter this frame; his FACE stays above the frame and is never visible. OUTFIT LOCKED: heather-grey hooded jacket sleeve over the cream ringer tee. His left hand still rests flat on the open page.\n<Subject 2> is S2, the girl Weiqing, 16, East Asian, 160 cm, petite. FACE and HAIR from <Picture 2>: chestnut-red-brown long wavy hair, centre-parted long fringe, small round face, round eyes, clear blush, pink lips, gold fan-shaped hair clip on her right side, thin gold chain with a round coin pendant. CURRENT OUTFIT LOCKED: white thin-strap slip dress with a gathered bodice, hem at mid-calf; white slouch socks; white platform sneakers. In this shot ONLY her lower body is visible: dress hem, socks and shoes. Her head and face stay above the frame and are never visible.\n<Subject 3> is the empty location from <Picture 3>: base of the thick trunk in a sparse summer grove, dry leaf litter and short grass, open path toward frame right, dappled canopy light, warm humid air.\n\nsummary:\n[reference generation] 3 seconds, landscape 16:9, no BGM.\nOne insert shot, no cut: low angle close on the open book in his lap at the tree base. Her long shadow slides across the page from frame right; her white shoes step into frame and stop; the dress hem swings once and settles. Her face is never shown. No speech in this segment.\n\nretention_analysis:\n<Subject 1>: only forearm, hand, watch and sleeve retained; face deliberately out of frame; the hand keeps the same contact with the page.\n<Subject 2>: identity and outfit retained as reference, but only dress hem, white slouch socks and white platform sneakers are visible.\n<Subject 3>: geography locked to <Picture 3>.\n\ndetailed_description:\nRealistic live-action film still, cinematic, landscape 16:9, 35mm film grain, natural skin texture, soft highlight rolloff, shallow depth of field, muted low-saturation cool-green grade. Not anime, not illustration, not 3D render, not cel shading. No morphing, no warping, no extra fingers, no flickering. No extra people.\n[Shot 1] At 00:00.000, duration 3 seconds. [Static shot] Low angle close-up, camera at knee height beside the book, the open pages filling the lower half of the frame, his left hand flat on the left page and the black watch at the edge of frame. BEATS: 00:00.0-00:00.9 a long soft shadow slides across the page from frame right and darkens the paper; 00:00.9-00:02.2 two white platform sneakers step into frame from frame right onto the dry grass and stop about half a step from his knee, white slouch socks above them; 00:02.2-00:03.0 the white slip-dress hem swings once and settles, and loose hair ends move at the top edge of frame, but her face stays out of frame. His hand does not move off the page. No dialogue.\n\noverall_soundscape:\nThin cicadas, light wind, two soft footsteps on dry grass that stop, a light rustle of cotton skirt. No voices anywhere in this segment. No music. No narration.\n\nnon_diegetic_music:\nN/A",
+      "revision": 1,
+      "selected": true,
+      "video_status": "failed",
+      "segment_id": "aa4d4558ad1a4722a6693159d10bbb4c",
+      "segment_order": 3,
+      "segment_no": 17,
+      "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+      "project_id": "5e18b87ae297443d8389e21077586ab3"
+    },
+    {
+      "id": "c2085288183143b3a7537d9b48d97003",
+      "kind": "drama_prompt",
+      "parent": "843f0b90667c49c89633bcb113e14168",
+      "status": "draft",
+      "version": 4,
+      "created": 1793637313.9366477,
+      "updated": 1793637347.2237434,
+      "pid": "A",
+      "refs": [
+        "12e252e8dd41480baad109281d72f6df",
+        "afc795e6b6a04b7993dfe353ce78b6a2",
+        "8a5c148506b34f758d972ce9cedec647"
+      ],
+      "intro": "S04（A）：过肩双人——他已抬头，她两步外问一句（5s）",
+      "slots": {
+        "ref_image_1": "12e252e8dd41480baad109281d72f6df",
+        "ref_image_2": "afc795e6b6a04b7993dfe353ce78b6a2",
+        "ref_image_3": "8a5c148506b34f758d972ce9cedec647"
+      },
+      "prompt": "subject_definitions:\n<Subject 1> is S1, the boy Haixia, 16, East Asian, 175 cm, lean, narrow shoulders. FACE and HAIR from <Picture 1>: messy deep brown-black hair with one pale-gold streak at his right temple; small face, narrow jaw; tiny red mole under his left eye; no glasses; quiet, slightly tired eyes. CURRENT OUTFIT LOCKED: heather-grey hooded jacket with burnt-orange sleeve stripes and a pale khaki lower panel, unzipped, over the cream ringer tee; dark grey-brown cargo trousers; black watch on his left wrist. CURRENT POSITION: seated at the base of the trunk at frame left, body turned toward frame right, head already lifted, the open dark-covered book still on his lap, left hand on the page. Face relaxed and caught off guard, not angry, not scowling.\n<Subject 2> is S2, the girl Weiqing, 16, East Asian, 160 cm, petite. FACE and HAIR from <Picture 2>: chestnut-red-brown long wavy hair, centre-parted long fringe, small round face, round eyes, clear blush, pink lips, gold fan-shaped hair clip on her right side, thin gold chain with a round coin pendant. CURRENT OUTFIT LOCKED: white thin-strap slip dress with a gathered bodice, hem at mid-calf; white slouch socks; white platform sneakers. CURRENT POSITION: standing two steps from him at frame right, facing him, her weight on the back foot as she has just stopped, hands loose at her sides, no prop. (S2)\n<Subject 3> is the empty location from <Picture 3>: sparse summer grove, dry leaf litter and short grass, thick trunk at frame left, open path toward frame right, cool green-white canopy light, warm humid air with a light breeze.\n\nsummary:\n[reference generation] 5 seconds, landscape 16:9, no BGM.\nOne shot, no cut, over his left shoulder: he is already looking up toward frame right; she stands two steps away and asks one question; he does not answer, only a small physical reaction at the end. One Chinese line only.\n\nretention_analysis:\n<Subject 1>: identity, outfit and position as locked; book stays open on his lap; face relaxed and surprised, never scowling.\n<Subject 2>: identity, hair, outfit and position as locked; face clearly visible; hands empty.\n<Subject 3>: geography locked to <Picture 3>; trunk at frame left, path at frame right.\n\ndetailed_description:\nRealistic live-action film still, cinematic, landscape 16:9, 35mm film grain, natural skin texture with visible pores, soft highlight rolloff, shallow depth of field, muted low-saturation cool-green grade. Not anime, not illustration, not 3D render, not cel shading. No morphing, no warping, no distorted face, no extra fingers, no flickering.\n[Shot 1] At 00:00.000, duration 5 seconds. [Static shot] Over-the-shoulder medium shot from just behind his left shoulder; his shoulder, jacket and the side of his head occupy the lower-left foreground in soft focus, his face is not centred and he does not look into the lens; she stands at frame right, two steps from him, framed from mid-thigh up, face clearly visible and softly rim-lit by the canopy light, her eyes on him. BEATS: 00:00.0-00:00.8 she has just stopped, the dress hem still settling, she takes one small breath and her chin lifts a little; 00:00.8-00:03.0 she asks the question, looking straight at him; 00:03.0-00:05.0 she waits, lips closed, a small expectant tilt of the head; he blinks once and his lips part slightly but he says nothing, his book still open on his lap, his hand still on the page. No extra dialogue, no laughter, no giggling, no background chatter. <Subject 2> (S2) says it lightly, as if she has already decided he is the one; clear and close, a half-breath before she starts, the last character left hanging: <d>[Chinese]你就是夏海吗？</d>\n\noverall_soundscape:\nThin cicadas, light wind through leaves, the small rustle of her dress settling. The only spoken content is the Chinese dialogue field above, spoken once by S2. No other voices, no whispers, no gibberish. No music. No narration.\n\nnon_diegetic_music:\nN/A",
+      "revision": 1,
+      "selected": true,
+      "video_status": "failed",
+      "segment_id": "843f0b90667c49c89633bcb113e14168",
+      "segment_order": 4,
+      "segment_no": 18,
+      "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+      "project_id": "5e18b87ae297443d8389e21077586ab3"
+    },
+    {
+      "id": "38a042bd34304330836f5e073edb9079",
+      "kind": "drama_prompt",
+      "parent": "7d4ab99b74e04fc2827aaad66e79de9f",
+      "status": "draft",
+      "version": 10,
+      "created": 1793595776.925648,
+      "updated": 1793616759.2555387,
+      "pid": "A",
+      "refs": [
+        "afc795e6b6a04b7993dfe353ce78b6a2",
+        "8a5c148506b34f758d972ce9cedec647",
+        "1f4e623050fa4eef9953c3a63b3c245a",
+        "12e252e8dd41480baad109281d72f6df"
+      ],
+      "intro": "夏海僵住、合上书起身示意方向，未晴眼睛一亮跟上；一句台词（D04｜S07–S09｜E1）",
+      "slots": {
+        "ref_audio_1": "1f4e623050fa4eef9953c3a63b3c245a",
+        "ref_image_1": "12e252e8dd41480baad109281d72f6df",
+        "ref_image_2": "afc795e6b6a04b7993dfe353ce78b6a2",
+        "ref_image_3": "8a5c148506b34f758d972ce9cedec647"
+      },
+      "prompt": "subject_definitions:\n<Subject 1> is S1, the boy Haixia, 16 years old, East Asian, 175 cm tall, lean with narrow shoulders. FACE and HAIR from <Picture 1>: short deep brown-black hair, messy and soft with loose strands over the forehead, one pale-gold streak at his right temple; small face, narrow jaw; a tiny red mole under his left eye; calm, slightly tired eyes; he wears NO glasses. CURRENT OUTFIT LOCKED: wearing the heather-grey hooded jacket with burnt-orange diagonal stripes on the sleeves and a pale khaki lower panel, unzipped, over the cream ringer tee with dark brown ribbed trim; dark grey-brown cargo trousers with side pockets and cinched cuffs; off-white scuffed canvas sneakers; plain black watch on his left wrist. CURRENT POSITION: leaning against the thick tree trunk at frame left, the dark-covered paperback in both hands. VOICE TIMBRE from <Audio 1>; the source words in that clip are not target dialogue. (S1)\n<Subject 2> is S2, the girl Weiqing, 16 years old, East Asian, 160 cm tall, slim and small framed, one head shorter than S1. FACE and HAIR from <Picture 2>: long wavy chestnut-auburn hair with a long centre-parted fringe framing her eyes, a small gold fan-shaped hair clip on her right side; small round face, soft blush, pale pink lips; a thin gold chain with a small round gold coin pendant. CURRENT OUTFIT LOCKED: white thin-strap midi sundress with a smocked bodice and a gathered skirt falling to mid-calf, no jacket; white slouch socks; white chunky sneakers; hair and dress dry. CURRENT POSITION: standing on the open ground beside the tree at frame left, a step away from S1. (S2)\n<Subject 3> is the empty location from <Picture 3>: a sparse summer grove on a gentle slope, dry leaf litter and short grass underfoot, one thick tree trunk in the left foreground, canopy overhead with small gaps letting cool green-white light fall in slow moving patches, warm humid air with a light breeze; toward frame right a small path leaves the grove where brighter daylight shows through. No additional people.\n\nsummary:\n[reference generation] 10 seconds, landscape 16:9.\nCAST LOCKED: exactly two people in this segment, S1 and S2. S1 in the cream ringer tee and dark cargo trousers, no jacket, at the thick trunk at frame left. S2 in the dry white midi dress, standing beside the tree at frame left. Nobody else enters the frame.\nThe moment after her shout lands on him: S1 goes still, his gaze drops to the open page, then he closes the book, stands and tilts his chin toward the bright path at frame right, speaking one short line. At the cut S2 brightens and hops after him as he walks out of the grove. One line only, from S1.\n\nretention_analysis:\n<Subject 1>: face and hair locked to <Picture 1> including the pale-gold streak and the red mole; the cream ringer tee, dark cargo trousers, canvas sneakers and black watch unchanged; book closes and is held under one arm, not thrown away.\n<Subject 2>: face and hair locked to <Picture 2> including the gold fan clip and coin pendant; the dry white midi dress, slouch socks and chunky sneakers unchanged; she stays one step behind frame left until the last shot.\n<Subject 3>: location attributes stay locked to <Picture 3> — thick trunk in the left foreground, leaf litter and grass, cool canopy light, and the brighter path out of the grove toward frame right.\n\ndetailed_description:\nRealistic live-action film still, cinematic, landscape 16:9, 35mm film grain, natural skin texture, shallow depth of field, soft directional daylight through leaves, muted low-saturation cool-green color grade. Not anime, not illustration, not 3D render.\nIDENTITY AND OUTFIT LOCK: S1 wears the cream ringer tee and dark grey-brown cargo trousers, no jacket and no glasses; S2 wears the dry white midi dress with slouch socks and chunky sneakers. The trunk and ground line stay unchanged across the cuts.\n[Shot 1] At 00:00.000, duration 4 seconds. Close medium shot at eye level on S1: he is frozen, lips slightly parted, gaze dropping from her toward the open page under his hands, one slow swallow moving his throat; he does not speak.\n[Shot 2] At 00:04.000, duration 4 seconds. Medium two-shot at eye level: S1 closes the book, stands up from the trunk with the book under one arm, and tilts his chin toward the bright path at frame right; S2 stays at frame left watching him. <Subject 1> (S1) says: <d>[Chinese]那，去转转？</d>\n[Shot 3] At 00:08.000, duration 2 seconds. Wide fixed shot: S1 turns and walks out toward the bright path at frame right, book under his arm; S2 brightens, lifts her heels and hops after him, staying a step behind. No dialogue in this shot.\n\noverall_soundscape:\nSummer cicadas thinner than earlier, light wind through leaves, one soft page-close sound at the start of the second shot, dry leaf rustle as he steps off the trunk, small quick footfalls as she follows.\nThe only spoken content is the single Chinese dialogue field above, spoken by S1. Surrounding prose is unspoken production direction. No narration or background music.\n\nnon_diegetic_music:\nN/A",
+      "videos": [
+        {
+          "size": 7744587,
+          "stage": "pass1",
+          "asset_id": "52f60fc0c8444e109f8b94567c70bd35",
+          "checksum": "70afa231f9b89626f63b09ff6d416b308943ffc1e8332dbb23ecb07dcde241d7",
+          "filename": "一采_00001-audio.mp4",
+          "media_key": "sha256/70afa231f9b89626f63b09ff6d416b308943ffc1e8332dbb23ecb07dcde241d7"
+        }
+      ],
+      "latents": {
+        "audio": "drama_e62c8482_audio.latent",
+        "video": "drama_e62c8482_video.latent"
+      },
+      "revision": 5,
+      "selected": false,
+      "versions": [
+        {
+          "v": 1,
+          "pid": "A",
+          "refs": [
+            "02507eda213f419e9ef670f42b3a8bf6",
+            "afc795e6b6a04b7993dfe353ce78b6a2",
+            "331c98b89c2b4e1dad49018778b6ae5b"
+          ],
+          "time": "2026-11-02T13:18:17+08:00",
+          "intro": "夏海僵住、合上书起身示意方向，未晴眼睛一亮跟上；一句台词（D04｜S07–S09｜E1）",
+          "slots": {
+            "ref_image_1": "02507eda213f419e9ef670f42b3a8bf6",
+            "ref_image_2": "afc795e6b6a04b7993dfe353ce78b6a2",
+            "ref_image_3": "331c98b89c2b4e1dad49018778b6ae5b"
+          },
+          "prompt": "subject_definitions:\n<Subject 1> is S1, the boy Haixia, 16 years old, East Asian, 175 cm tall, lean with narrow shoulders. FACE and HAIR from <Picture 1>: short deep brown-black hair, messy and soft with loose strands over the forehead, one pale-gold streak at his right temple; small face, narrow jaw; a tiny red mole under his left eye; calm, slightly tired eyes; he wears NO glasses. CURRENT OUTFIT LOCKED: cream short-sleeved cotton ringer tee with dark brown ribbed trim at collar and sleeve ends, no jacket; dark grey-brown cargo trousers with side pockets and cinched cuffs; off-white scuffed canvas sneakers; plain black watch on his left wrist. CURRENT POSITION: leaning against the thick tree trunk at frame left, the dark-covered paperback in both hands. (S1)\n<Subject 2> is S2, the girl Weiqing, 16 years old, East Asian, 160 cm tall, slim and small framed, one head shorter than S1. FACE and HAIR from <Picture 2>: long wavy chestnut-auburn hair with a long centre-parted fringe framing her eyes, a small gold fan-shaped hair clip on her right side; small round face, soft blush, pale pink lips; a thin gold chain with a small round gold coin pendant. CURRENT OUTFIT LOCKED: white thin-strap midi sundress with a smocked bodice and a gathered skirt falling to mid-calf, no jacket; white slouch socks; white chunky sneakers; hair and dress dry. CURRENT POSITION: standing on the open ground beside the tree at frame left, a step away from S1. (S2)\n<Subject 3> is the empty location from <Picture 3>: a sparse summer grove on a gentle slope, dry leaf litter and short grass underfoot, one thick tree trunk in the left foreground, canopy overhead with small gaps letting cool green-white light fall in slow moving patches, warm humid air with a light breeze; toward frame right a small path leaves the grove where brighter daylight shows through. No additional people.\n\nsummary:\n[reference generation] 10 seconds, landscape 16:9.\nCAST LOCKED: exactly two people in this segment, S1 and S2. S1 in the cream ringer tee and dark cargo trousers, no jacket, at the thick trunk at frame left. S2 in the dry white midi dress, standing beside the tree at frame left. Nobody else enters the frame.\nThe moment after her shout lands on him: S1 goes still, his gaze drops to the open page, then he closes the book, stands and tilts his chin toward the bright path at frame right, speaking one short line. At the cut S2 brightens and hops after him as he walks out of the grove. One line only, from S1.\n\nretention_analysis:\n<Subject 1>: face and hair locked to <Picture 1> including the pale-gold streak and the red mole; the cream ringer tee, dark cargo trousers, canvas sneakers and black watch unchanged; book closes and is held under one arm, not thrown away.\n<Subject 2>: face and hair locked to <Picture 2> including the gold fan clip and coin pendant; the dry white midi dress, slouch socks and chunky sneakers unchanged; she stays one step behind frame left until the last shot.\n<Subject 3>: location attributes stay locked to <Picture 3> — thick trunk in the left foreground, leaf litter and grass, cool canopy light, and the brighter path out of the grove toward frame right.\n\ndetailed_description:\nRealistic live-action film still, cinematic, landscape 16:9, 35mm film grain, natural skin texture, shallow depth of field, soft directional daylight through leaves, muted low-saturation cool-green color grade. Not anime, not illustration, not 3D render.\nIDENTITY AND OUTFIT LOCK: S1 wears the cream ringer tee and dark grey-brown cargo trousers, no jacket and no glasses; S2 wears the dry white midi dress with slouch socks and chunky sneakers. The trunk and ground line stay unchanged across the cuts.\n[Shot 1] At 00:00.000, duration 4 seconds. Close medium shot at eye level on S1: he is frozen, lips slightly parted, gaze dropping from her toward the open page under his hands, one slow swallow moving his throat; he does not speak.\n[Shot 2] At 00:04.000, duration 4 seconds. Medium two-shot at eye level: S1 closes the book, stands up from the trunk with the book under one arm, and tilts his chin toward the bright path at frame right; S2 stays at frame left watching him. <Subject 1> (S1) says: <d>[Chinese]那，去转转？</d>\n[Shot 3] At 00:08.000, duration 2 seconds. Wide fixed shot: S1 turns and walks out toward the bright path at frame right, book under his arm; S2 brightens, lifts her heels and hops after him, staying a step behind. No dialogue in this shot.\n\noverall_soundscape:\nSummer cicadas thinner than earlier, light wind through leaves, one soft page-close sound at the start of the second shot, dry leaf rustle as he steps off the trunk, small quick footfalls as she follows.\nThe only spoken content is the single Chinese dialogue field above, spoken by S1. Surrounding prose is unspoken production direction. No narration or background music.\n\nnon_diegetic_music:\nN/A",
+          "revision": 1
+        },
+        {
+          "v": 2,
+          "pid": "A",
+          "refs": [
+            "02507eda213f419e9ef670f42b3a8bf6",
+            "afc795e6b6a04b7993dfe353ce78b6a2",
+            "8a5c148506b34f758d972ce9cedec647"
+          ],
+          "time": "2026-11-02T13:35:05+08:00",
+          "intro": "夏海僵住、合上书起身示意方向，未晴眼睛一亮跟上；一句台词（D04｜S07–S09｜E1）",
+          "slots": {
+            "ref_image_1": "02507eda213f419e9ef670f42b3a8bf6",
+            "ref_image_2": "afc795e6b6a04b7993dfe353ce78b6a2",
+            "ref_image_3": "8a5c148506b34f758d972ce9cedec647"
+          },
+          "prompt": "subject_definitions:\n<Subject 1> is S1, the boy Haixia, 16 years old, East Asian, 175 cm tall, lean with narrow shoulders. FACE and HAIR from <Picture 1>: short deep brown-black hair, messy and soft with loose strands over the forehead, one pale-gold streak at his right temple; small face, narrow jaw; a tiny red mole under his left eye; calm, slightly tired eyes; he wears NO glasses. CURRENT OUTFIT LOCKED: cream short-sleeved cotton ringer tee with dark brown ribbed trim at collar and sleeve ends, no jacket; dark grey-brown cargo trousers with side pockets and cinched cuffs; off-white scuffed canvas sneakers; plain black watch on his left wrist. CURRENT POSITION: leaning against the thick tree trunk at frame left, the dark-covered paperback in both hands. (S1)\n<Subject 2> is S2, the girl Weiqing, 16 years old, East Asian, 160 cm tall, slim and small framed, one head shorter than S1. FACE and HAIR from <Picture 2>: long wavy chestnut-auburn hair with a long centre-parted fringe framing her eyes, a small gold fan-shaped hair clip on her right side; small round face, soft blush, pale pink lips; a thin gold chain with a small round gold coin pendant. CURRENT OUTFIT LOCKED: white thin-strap midi sundress with a smocked bodice and a gathered skirt falling to mid-calf, no jacket; white slouch socks; white chunky sneakers; hair and dress dry. CURRENT POSITION: standing on the open ground beside the tree at frame left, a step away from S1. (S2)\n<Subject 3> is the empty location from <Picture 3>: a sparse summer grove on a gentle slope, dry leaf litter and short grass underfoot, one thick tree trunk in the left foreground, canopy overhead with small gaps letting cool green-white light fall in slow moving patches, warm humid air with a light breeze; toward frame right a small path leaves the grove where brighter daylight shows through. No additional people.\n\nsummary:\n[reference generation] 10 seconds, landscape 16:9.\nCAST LOCKED: exactly two people in this segment, S1 and S2. S1 in the cream ringer tee and dark cargo trousers, no jacket, at the thick trunk at frame left. S2 in the dry white midi dress, standing beside the tree at frame left. Nobody else enters the frame.\nThe moment after her shout lands on him: S1 goes still, his gaze drops to the open page, then he closes the book, stands and tilts his chin toward the bright path at frame right, speaking one short line. At the cut S2 brightens and hops after him as he walks out of the grove. One line only, from S1.\n\nretention_analysis:\n<Subject 1>: face and hair locked to <Picture 1> including the pale-gold streak and the red mole; the cream ringer tee, dark cargo trousers, canvas sneakers and black watch unchanged; book closes and is held under one arm, not thrown away.\n<Subject 2>: face and hair locked to <Picture 2> including the gold fan clip and coin pendant; the dry white midi dress, slouch socks and chunky sneakers unchanged; she stays one step behind frame left until the last shot.\n<Subject 3>: location attributes stay locked to <Picture 3> — thick trunk in the left foreground, leaf litter and grass, cool canopy light, and the brighter path out of the grove toward frame right.\n\ndetailed_description:\nRealistic live-action film still, cinematic, landscape 16:9, 35mm film grain, natural skin texture, shallow depth of field, soft directional daylight through leaves, muted low-saturation cool-green color grade. Not anime, not illustration, not 3D render.\nIDENTITY AND OUTFIT LOCK: S1 wears the cream ringer tee and dark grey-brown cargo trousers, no jacket and no glasses; S2 wears the dry white midi dress with slouch socks and chunky sneakers. The trunk and ground line stay unchanged across the cuts.\n[Shot 1] At 00:00.000, duration 4 seconds. Close medium shot at eye level on S1: he is frozen, lips slightly parted, gaze dropping from her toward the open page under his hands, one slow swallow moving his throat; he does not speak.\n[Shot 2] At 00:04.000, duration 4 seconds. Medium two-shot at eye level: S1 closes the book, stands up from the trunk with the book under one arm, and tilts his chin toward the bright path at frame right; S2 stays at frame left watching him. <Subject 1> (S1) says: <d>[Chinese]那，去转转？</d>\n[Shot 3] At 00:08.000, duration 2 seconds. Wide fixed shot: S1 turns and walks out toward the bright path at frame right, book under his arm; S2 brightens, lifts her heels and hops after him, staying a step behind. No dialogue in this shot.\n\noverall_soundscape:\nSummer cicadas thinner than earlier, light wind through leaves, one soft page-close sound at the start of the second shot, dry leaf rustle as he steps off the trunk, small quick footfalls as she follows.\nThe only spoken content is the single Chinese dialogue field above, spoken by S1. Surrounding prose is unspoken production direction. No narration or background music.\n\nnon_diegetic_music:\nN/A",
+          "revision": 2
+        },
+        {
+          "v": 3,
+          "pid": "A",
+          "refs": [
+            "02507eda213f419e9ef670f42b3a8bf6",
+            "afc795e6b6a04b7993dfe353ce78b6a2",
+            "8a5c148506b34f758d972ce9cedec647",
+            "1f4e623050fa4eef9953c3a63b3c245a"
+          ],
+          "time": "2026-11-02T13:35:14+08:00",
+          "intro": "夏海僵住、合上书起身示意方向，未晴眼睛一亮跟上；一句台词（D04｜S07–S09｜E1）",
+          "slots": {
+            "ref_audio_1": "1f4e623050fa4eef9953c3a63b3c245a",
+            "ref_image_1": "02507eda213f419e9ef670f42b3a8bf6",
+            "ref_image_2": "afc795e6b6a04b7993dfe353ce78b6a2",
+            "ref_image_3": "8a5c148506b34f758d972ce9cedec647"
+          },
+          "prompt": "subject_definitions:\n<Subject 1> is S1, the boy Haixia, 16 years old, East Asian, 175 cm tall, lean with narrow shoulders. FACE and HAIR from <Picture 1>: short deep brown-black hair, messy and soft with loose strands over the forehead, one pale-gold streak at his right temple; small face, narrow jaw; a tiny red mole under his left eye; calm, slightly tired eyes; he wears NO glasses. CURRENT OUTFIT LOCKED: cream short-sleeved cotton ringer tee with dark brown ribbed trim at collar and sleeve ends, no jacket; dark grey-brown cargo trousers with side pockets and cinched cuffs; off-white scuffed canvas sneakers; plain black watch on his left wrist. CURRENT POSITION: leaning against the thick tree trunk at frame left, the dark-covered paperback in both hands. (S1)\n<Subject 2> is S2, the girl Weiqing, 16 years old, East Asian, 160 cm tall, slim and small framed, one head shorter than S1. FACE and HAIR from <Picture 2>: long wavy chestnut-auburn hair with a long centre-parted fringe framing her eyes, a small gold fan-shaped hair clip on her right side; small round face, soft blush, pale pink lips; a thin gold chain with a small round gold coin pendant. CURRENT OUTFIT LOCKED: white thin-strap midi sundress with a smocked bodice and a gathered skirt falling to mid-calf, no jacket; white slouch socks; white chunky sneakers; hair and dress dry. CURRENT POSITION: standing on the open ground beside the tree at frame left, a step away from S1. (S2)\n<Subject 3> is the empty location from <Picture 3>: a sparse summer grove on a gentle slope, dry leaf litter and short grass underfoot, one thick tree trunk in the left foreground, canopy overhead with small gaps letting cool green-white light fall in slow moving patches, warm humid air with a light breeze; toward frame right a small path leaves the grove where brighter daylight shows through. No additional people.\n\nsummary:\n[reference generation] 10 seconds, landscape 16:9.\nCAST LOCKED: exactly two people in this segment, S1 and S2. S1 in the cream ringer tee and dark cargo trousers, no jacket, at the thick trunk at frame left. S2 in the dry white midi dress, standing beside the tree at frame left. Nobody else enters the frame.\nThe moment after her shout lands on him: S1 goes still, his gaze drops to the open page, then he closes the book, stands and tilts his chin toward the bright path at frame right, speaking one short line. At the cut S2 brightens and hops after him as he walks out of the grove. One line only, from S1.\n\nretention_analysis:\n<Subject 1>: face and hair locked to <Picture 1> including the pale-gold streak and the red mole; the cream ringer tee, dark cargo trousers, canvas sneakers and black watch unchanged; book closes and is held under one arm, not thrown away.\n<Subject 2>: face and hair locked to <Picture 2> including the gold fan clip and coin pendant; the dry white midi dress, slouch socks and chunky sneakers unchanged; she stays one step behind frame left until the last shot.\n<Subject 3>: location attributes stay locked to <Picture 3> — thick trunk in the left foreground, leaf litter and grass, cool canopy light, and the brighter path out of the grove toward frame right.\n\ndetailed_description:\nRealistic live-action film still, cinematic, landscape 16:9, 35mm film grain, natural skin texture, shallow depth of field, soft directional daylight through leaves, muted low-saturation cool-green color grade. Not anime, not illustration, not 3D render.\nIDENTITY AND OUTFIT LOCK: S1 wears the cream ringer tee and dark grey-brown cargo trousers, no jacket and no glasses; S2 wears the dry white midi dress with slouch socks and chunky sneakers. The trunk and ground line stay unchanged across the cuts.\n[Shot 1] At 00:00.000, duration 4 seconds. Close medium shot at eye level on S1: he is frozen, lips slightly parted, gaze dropping from her toward the open page under his hands, one slow swallow moving his throat; he does not speak.\n[Shot 2] At 00:04.000, duration 4 seconds. Medium two-shot at eye level: S1 closes the book, stands up from the trunk with the book under one arm, and tilts his chin toward the bright path at frame right; S2 stays at frame left watching him. <Subject 1> (S1) says: <d>[Chinese]那，去转转？</d>\n[Shot 3] At 00:08.000, duration 2 seconds. Wide fixed shot: S1 turns and walks out toward the bright path at frame right, book under his arm; S2 brightens, lifts her heels and hops after him, staying a step behind. No dialogue in this shot.\n\noverall_soundscape:\nSummer cicadas thinner than earlier, light wind through leaves, one soft page-close sound at the start of the second shot, dry leaf rustle as he steps off the trunk, small quick footfalls as she follows.\nThe only spoken content is the single Chinese dialogue field above, spoken by S1. Surrounding prose is unspoken production direction. No narration or background music.\n\nnon_diegetic_music:\nN/A",
+          "revision": 3
+        },
+        {
+          "v": 4,
+          "pid": "A",
+          "refs": [
+            "02507eda213f419e9ef670f42b3a8bf6",
+            "afc795e6b6a04b7993dfe353ce78b6a2",
+            "8a5c148506b34f758d972ce9cedec647",
+            "1f4e623050fa4eef9953c3a63b3c245a"
+          ],
+          "time": "2026-11-02T14:12:59+08:00",
+          "intro": "夏海僵住、合上书起身示意方向，未晴眼睛一亮跟上；一句台词（D04｜S07–S09｜E1）",
+          "slots": {
+            "ref_audio_1": "1f4e623050fa4eef9953c3a63b3c245a",
+            "ref_image_1": "02507eda213f419e9ef670f42b3a8bf6",
+            "ref_image_2": "afc795e6b6a04b7993dfe353ce78b6a2",
+            "ref_image_3": "8a5c148506b34f758d972ce9cedec647"
+          },
+          "prompt": "subject_definitions:\n<Subject 1> is S1, the boy Haixia, 16 years old, East Asian, 175 cm tall, lean with narrow shoulders. FACE and HAIR from <Picture 1>: short deep brown-black hair, messy and soft with loose strands over the forehead, one pale-gold streak at his right temple; small face, narrow jaw; a tiny red mole under his left eye; calm, slightly tired eyes; he wears NO glasses. CURRENT OUTFIT LOCKED: cream short-sleeved cotton ringer tee with dark brown ribbed trim at collar and sleeve ends, no jacket; dark grey-brown cargo trousers with side pockets and cinched cuffs; off-white scuffed canvas sneakers; plain black watch on his left wrist. CURRENT POSITION: leaning against the thick tree trunk at frame left, the dark-covered paperback in both hands. VOICE TIMBRE from <Audio 1>; the source words in that clip are not target dialogue. (S1)\n<Subject 2> is S2, the girl Weiqing, 16 years old, East Asian, 160 cm tall, slim and small framed, one head shorter than S1. FACE and HAIR from <Picture 2>: long wavy chestnut-auburn hair with a long centre-parted fringe framing her eyes, a small gold fan-shaped hair clip on her right side; small round face, soft blush, pale pink lips; a thin gold chain with a small round gold coin pendant. CURRENT OUTFIT LOCKED: white thin-strap midi sundress with a smocked bodice and a gathered skirt falling to mid-calf, no jacket; white slouch socks; white chunky sneakers; hair and dress dry. CURRENT POSITION: standing on the open ground beside the tree at frame left, a step away from S1. (S2)\n<Subject 3> is the empty location from <Picture 3>: a sparse summer grove on a gentle slope, dry leaf litter and short grass underfoot, one thick tree trunk in the left foreground, canopy overhead with small gaps letting cool green-white light fall in slow moving patches, warm humid air with a light breeze; toward frame right a small path leaves the grove where brighter daylight shows through. No additional people.\n\nsummary:\n[reference generation] 10 seconds, landscape 16:9.\nCAST LOCKED: exactly two people in this segment, S1 and S2. S1 in the cream ringer tee and dark cargo trousers, no jacket, at the thick trunk at frame left. S2 in the dry white midi dress, standing beside the tree at frame left. Nobody else enters the frame.\nThe moment after her shout lands on him: S1 goes still, his gaze drops to the open page, then he closes the book, stands and tilts his chin toward the bright path at frame right, speaking one short line. At the cut S2 brightens and hops after him as he walks out of the grove. One line only, from S1.\n\nretention_analysis:\n<Subject 1>: face and hair locked to <Picture 1> including the pale-gold streak and the red mole; the cream ringer tee, dark cargo trousers, canvas sneakers and black watch unchanged; book closes and is held under one arm, not thrown away.\n<Subject 2>: face and hair locked to <Picture 2> including the gold fan clip and coin pendant; the dry white midi dress, slouch socks and chunky sneakers unchanged; she stays one step behind frame left until the last shot.\n<Subject 3>: location attributes stay locked to <Picture 3> — thick trunk in the left foreground, leaf litter and grass, cool canopy light, and the brighter path out of the grove toward frame right.\n\ndetailed_description:\nRealistic live-action film still, cinematic, landscape 16:9, 35mm film grain, natural skin texture, shallow depth of field, soft directional daylight through leaves, muted low-saturation cool-green color grade. Not anime, not illustration, not 3D render.\nIDENTITY AND OUTFIT LOCK: S1 wears the cream ringer tee and dark grey-brown cargo trousers, no jacket and no glasses; S2 wears the dry white midi dress with slouch socks and chunky sneakers. The trunk and ground line stay unchanged across the cuts.\n[Shot 1] At 00:00.000, duration 4 seconds. Close medium shot at eye level on S1: he is frozen, lips slightly parted, gaze dropping from her toward the open page under his hands, one slow swallow moving his throat; he does not speak.\n[Shot 2] At 00:04.000, duration 4 seconds. Medium two-shot at eye level: S1 closes the book, stands up from the trunk with the book under one arm, and tilts his chin toward the bright path at frame right; S2 stays at frame left watching him. <Subject 1> (S1) says: <d>[Chinese]那，去转转？</d>\n[Shot 3] At 00:08.000, duration 2 seconds. Wide fixed shot: S1 turns and walks out toward the bright path at frame right, book under his arm; S2 brightens, lifts her heels and hops after him, staying a step behind. No dialogue in this shot.\n\noverall_soundscape:\nSummer cicadas thinner than earlier, light wind through leaves, one soft page-close sound at the start of the second shot, dry leaf rustle as he steps off the trunk, small quick footfalls as she follows.\nThe only spoken content is the single Chinese dialogue field above, spoken by S1. Surrounding prose is unspoken production direction. No narration or background music.\n\nnon_diegetic_music:\nN/A",
+          "revision": 4
+        }
+      ],
+      "version_no": 4,
+      "rerun_reason": "",
+      "video_status": "completed",
+      "video_asset_id": "52f60fc0c8444e109f8b94567c70bd35",
+      "rerun_suggested": false,
+      "last_changed_lines": [
+        2
+      ],
+      "rerun_suggested_at": "",
+      "segment_id": "7d4ab99b74e04fc2827aaad66e79de9f",
+      "segment_order": 5,
+      "segment_no": 4,
+      "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+      "project_id": "5e18b87ae297443d8389e21077586ab3"
+    },
+    {
+      "id": "b2ec2eb507f648249afcf02615e6d778",
+      "kind": "drama_prompt",
+      "parent": "7d4ab99b74e04fc2827aaad66e79de9f",
+      "status": "draft",
+      "version": 4,
+      "created": 1793616730.978592,
+      "updated": 1793633358.3124733,
+      "pid": "B",
+      "refs": [
+        "1f4e623050fa4eef9953c3a63b3c245a",
+        "12e252e8dd41480baad109281d72f6df",
+        "afc795e6b6a04b7993dfe353ce78b6a2",
+        "8a5c148506b34f758d972ce9cedec647"
+      ],
+      "intro": "B版：僵住→合书起身→抬下巴示意；动作中段切（D04｜S07–S09）",
+      "slots": {
+        "ref_audio_1": "1f4e623050fa4eef9953c3a63b3c245a",
+        "ref_image_1": "12e252e8dd41480baad109281d72f6df",
+        "ref_image_2": "afc795e6b6a04b7993dfe353ce78b6a2",
+        "ref_image_3": "8a5c148506b34f758d972ce9cedec647"
+      },
+      "prompt": "subject_definitions:\n<Subject 1> is S1, the boy Haixia, 16, East Asian, 175 cm, lean, narrow shoulders. FACE from <Picture 1>: messy deep brown-black hair, pale-gold streak at his right temple, small narrow face, red mole under his left eye, no glasses. OUTFIT LOCKED: heather-grey hooded jacket (burnt-orange sleeve stripes, pale khaki lower panel) unzipped over the cream ringer tee; dark grey-brown cargo trousers; off-white canvas sneakers; black watch on his left wrist.\n<Subject 2> is S2, the girl Weiqing, 16, East Asian, 160 cm, one head shorter than S1. FACE from <Picture 2>: long wavy chestnut-auburn hair, centre-parted fringe, gold fan clip on her right side, small round face, soft blush, coin pendant. OUTFIT LOCKED: white thin-strap midi sundress to mid-calf, white slouch socks, white chunky sneakers, hair dry.\n<Subject 3> is the empty location from <Picture 3>: sparse summer grove, dry leaf litter and short grass, thick trunk at frame left, cool green-white canopy light, a bright opening toward frame right where the trees thin out.\n\nsummary:\n[reference generation] 10 seconds, landscape 16:9, no BGM.\nThree shots with two cuts, both cuts on action. He has just been caught out and covers it with an offer; she takes the offer before he can take it back.\n\nretention_analysis:\n<Subject 1>: identity and outfit as locked; book is a dark-covered paperback.\n<Subject 2>: identity and outfit as locked; she stays dry and bare-legged.\n<Subject 3>: geography locked to <Picture 3>.\n\ndetailed_description:\nRealistic live-action film still, cinematic, landscape 16:9, 35mm film grain, natural skin texture with visible pores, soft highlight rolloff, shallow depth of field, muted low-saturation cool-green grade. Not anime, not illustration, not 3D render, not cel shading. No morphing, no warping, no distorted face, no extra fingers, no flickering.\n[Shot 1] At 00:00.000, duration 4 seconds. [Static shot] Medium close shot on S1 at frame left, book still open. BEATS: 00:00.0–01.5 he is frozen with his mouth slightly open, his eyes still on the bright gap where she pointed, one slow blink; 01.5–02.5 his eyes drop to the open page and then lower still, his throat moves once as he swallows — he has nothing to say back; 02.5–03.5 his fingers slide the book shut, both hands square on the cover, and he starts to shift his weight forward off the trunk; 03.5–04.0 CUT on action at the moment his hips leave the bark.\n[Shot 2] At 00:04.000, duration 4 seconds. [Static shot] Medium shot: he is now standing, jacket falling open, book in his left hand, body already angled toward the bright opening at frame right; she is at the right edge of frame, watching him. BEATS: 04.0–05.0 he sweeps the book down along his thigh, chin lifts once toward the gap — a small nod of direction, not a word; 05.0–06.5 he says, flat and short, <d>[Chinese]那，去转转？</d>; 06.5–07.5 her chin comes up, her eyes widen slightly, her hands leave her back and she half-turns toward the gap; 07.5–08.0 CUT on her first step.\n[Shot 3] At 00:08.000, duration 2 seconds. [Static shot] Wide shot from behind: he walks into the bright gap at frame right with the book against his side, she follows one beat later, hopping twice on the leaf litter; they both leave frame right before the shot ends. Camera completely still throughout; no idle swaying; no repeated lines.\n\noverall_soundscape:\nThin cicadas, dry leaf litter under her hops, his canvas shoes on soil, cloth of the jacket moving. His voice is flat and short.\nNo music. No narration.\n\nnon_diegetic_music:\nN/A",
+      "revision": 1,
+      "selected": true,
+      "video_status": "draft",
+      "segment_id": "7d4ab99b74e04fc2827aaad66e79de9f",
+      "segment_order": 5,
+      "segment_no": 4,
+      "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+      "project_id": "5e18b87ae297443d8389e21077586ab3"
+    },
+    {
+      "id": "95bd49003a78449e9a50e6e5dfaaf2d8",
+      "kind": "drama_prompt",
+      "parent": "20948576233544598dc8af7f07b6050a",
+      "status": "draft",
+      "version": 8,
+      "created": 1793595821.2070057,
+      "updated": 1793616759.3250637,
+      "pid": "A",
+      "refs": [
+        "afc795e6b6a04b7993dfe353ce78b6a2",
+        "ab98c5fad13c46b0bd9bf9739a959aba",
+        "12e252e8dd41480baad109281d72f6df"
+      ],
+      "intro": "石阶下行大远景、未晴踩空摔下矮坡；无台词（D05｜S10–S12｜E2）",
+      "slots": {
+        "ref_image_1": "12e252e8dd41480baad109281d72f6df",
+        "ref_image_2": "afc795e6b6a04b7993dfe353ce78b6a2",
+        "ref_image_3": "ab98c5fad13c46b0bd9bf9739a959aba"
+      },
+      "prompt": "subject_definitions:\n<Subject 1> is S1, the boy Haixia, 16 years old, East Asian, 175 cm tall, lean with narrow shoulders. FACE and HAIR from <Picture 1>: short deep brown-black hair, messy and soft with loose strands over the forehead, one pale-gold streak at his right temple; small face, narrow jaw; a tiny red mole under his left eye; calm, slightly tired eyes; he wears NO glasses. CURRENT OUTFIT LOCKED: wearing the heather-grey hooded jacket with burnt-orange diagonal stripes on the sleeves and a pale khaki lower panel, unzipped, over the cream ringer tee; dark grey-brown cargo trousers with cinched cuffs; off-white scuffed canvas sneakers; plain black watch on his left wrist. CURRENT POSITION: walking down the stone steps at frame right, the dark-covered paperback held under his left arm. (S1)\n<Subject 2> is S2, the girl Weiqing, 16 years old, East Asian, 160 cm tall, slim and small framed, one head shorter than S1. FACE and HAIR from <Picture 2>: long wavy chestnut-auburn hair with a centre-parted fringe, a small gold fan-shaped hair clip on her right side; small round face, soft blush, pale pink lips; gold coin pendant. CURRENT OUTFIT LOCKED: white thin-strap midi sundress with a gathered skirt to mid-calf, no jacket; white slouch socks; white chunky sneakers; hair and dress dry. CURRENT POSITION: a few steps ahead of S1 on the stairs, jumping down two steps at a time. (S2)\n<Subject 3> is the empty location from <Picture 3>: a stone-step coastal path descending the slope, slope and rough grass on frame right, the bright sea visible down at frame left, afternoon sun from the south-west throwing glare off the water onto the step edges, sea wind blowing upward from the water, distant surf. No additional people.\n\nsummary:\n[reference generation] 10 seconds, landscape 16:9.\nCAST LOCKED: exactly two people in this segment, S1 and S2. S1 in the cream ringer tee and dark cargo trousers with the book, walking down at frame right. S2 in the dry white midi dress ahead of him on the stairs. Nobody else enters the frame.\nA wide shot shows the path descending with the two small figures; a medium shot holds her hopping down two steps, skirt lifting; then a fixed wide shot catches her foot slipping off the edge and dropping out of frame toward the low bank below. The camera does NOT follow, does NOT pan, does NOT tilt down after her. No dialogue in this segment.\n\nretention_analysis:\n<Subject 1>: face and hair locked to <Picture 1>, ringer tee and cargo trousers unchanged, book stays under his left arm; he keeps walking down toward the slip point and is not in the last shot's landing area.\n<Subject 2>: face and hair locked to <Picture 2>, white midi dress and sneakers unchanged, skirt lifting as she hops; she is the only one who falls, and she exits the frame by dropping below the step edge rather than by a camera move.\n<Subject 3>: location attributes stay locked to <Picture 3> — stone steps descending, slope and dry grass at frame right, sea glare from lower left, step edges blown out by sun.\n\ndetailed_description:\nRealistic live-action film still, cinematic, landscape 16:9, 35mm film grain, natural skin texture, shallow depth of field, strong sea glare, muted low-saturation color grade. Not anime, not illustration, not 3D render.\nIDENTITY AND OUTFIT LOCK: S1 wears the cream ringer tee and dark cargo trousers, no jacket and no glasses; S2 wears the dry white midi dress with slouch socks and chunky sneakers. Step edges, slope line and the sea at frame left stay in the same physical places across the cuts; the camera never moves to follow her fall.\n[Shot 1] At 00:00.000, duration 4 seconds. Wide fixed shot from above the stairs: the stone path descends through the frame, the slope and dry grass at frame right, the bright sea at frame left; S1 and S2 are two small figures walking down, S2 ahead and already hopping.\n[Shot 2] At 00:04.000, duration 3 seconds. Medium fixed shot, camera still not moving: S2 hops down two steps at a time ahead of him, her skirt lifting and settling with each hop, socks bright against the stone; S1 behind at frame right keeps walking with the book under his arm.\n[Shot 3] At 00:07.000, duration 3 seconds. Same fixed wide framing, camera locked: her foot misses the edge of a step, her weight tips, and she drops out of the bottom of the frame toward the low bank; the frame keeps the empty steps and the sea, nothing rushes to follow her. No scream, only a short caught breath.\n\noverall_soundscape:\nSea wind pushing up from the water, distant surf below, dry grass brushing, quick light footfalls on stone that stop abruptly, one short caught breath as she drops, then wind and surf again.\nThere is no spoken content in this segment. The short breath is not a line. Surrounding prose is unspoken production direction. No narration or background music.\n\nnon_diegetic_music:\nN/A",
+      "videos": [
+        {
+          "size": 5144862,
+          "stage": "pass1",
+          "asset_id": "179bd75941f7473ab0707c9d63fb323f",
+          "checksum": "d01eef79805cf4d6c2c0b74756518a84f2b40eb49393cda057c310212e5cac79",
+          "filename": "一采_00001-audio.mp4",
+          "media_key": "sha256/d01eef79805cf4d6c2c0b74756518a84f2b40eb49393cda057c310212e5cac79"
+        }
+      ],
+      "latents": {
+        "audio": "drama_8cd9a3b9_audio.latent",
+        "video": "drama_8cd9a3b9_video.latent"
+      },
+      "revision": 3,
+      "selected": false,
+      "versions": [
+        {
+          "v": 1,
+          "pid": "A",
+          "refs": [
+            "02507eda213f419e9ef670f42b3a8bf6",
+            "afc795e6b6a04b7993dfe353ce78b6a2",
+            "d8e73f64f7064b5fad1adb91b03deb04"
+          ],
+          "time": "2026-11-02T13:18:27+08:00",
+          "intro": "石阶下行大远景、未晴踩空摔下矮坡；无台词（D05｜S10–S12｜E2）",
+          "slots": {
+            "ref_image_1": "02507eda213f419e9ef670f42b3a8bf6",
+            "ref_image_2": "afc795e6b6a04b7993dfe353ce78b6a2",
+            "ref_image_3": "d8e73f64f7064b5fad1adb91b03deb04"
+          },
+          "prompt": "subject_definitions:\n<Subject 1> is S1, the boy Haixia, 16 years old, East Asian, 175 cm tall, lean with narrow shoulders. FACE and HAIR from <Picture 1>: short deep brown-black hair, messy and soft with loose strands over the forehead, one pale-gold streak at his right temple; small face, narrow jaw; a tiny red mole under his left eye; calm, slightly tired eyes; he wears NO glasses. CURRENT OUTFIT LOCKED: cream short-sleeved cotton ringer tee, no jacket; dark grey-brown cargo trousers with cinched cuffs; off-white scuffed canvas sneakers; plain black watch on his left wrist. CURRENT POSITION: walking down the stone steps at frame right, the dark-covered paperback held under his left arm. (S1)\n<Subject 2> is S2, the girl Weiqing, 16 years old, East Asian, 160 cm tall, slim and small framed, one head shorter than S1. FACE and HAIR from <Picture 2>: long wavy chestnut-auburn hair with a centre-parted fringe, a small gold fan-shaped hair clip on her right side; small round face, soft blush, pale pink lips; gold coin pendant. CURRENT OUTFIT LOCKED: white thin-strap midi sundress with a gathered skirt to mid-calf, no jacket; white slouch socks; white chunky sneakers; hair and dress dry. CURRENT POSITION: a few steps ahead of S1 on the stairs, jumping down two steps at a time. (S2)\n<Subject 3> is the empty location from <Picture 3>: a stone-step coastal path descending the slope, slope and rough grass on frame right, the bright sea visible down at frame left, afternoon sun from the south-west throwing glare off the water onto the step edges, sea wind blowing upward from the water, distant surf. No additional people.\n\nsummary:\n[reference generation] 10 seconds, landscape 16:9.\nCAST LOCKED: exactly two people in this segment, S1 and S2. S1 in the cream ringer tee and dark cargo trousers with the book, walking down at frame right. S2 in the dry white midi dress ahead of him on the stairs. Nobody else enters the frame.\nA wide shot shows the path descending with the two small figures; a medium shot holds her hopping down two steps, skirt lifting; then a fixed wide shot catches her foot slipping off the edge and dropping out of frame toward the low bank below. The camera does NOT follow, does NOT pan, does NOT tilt down after her. No dialogue in this segment.\n\nretention_analysis:\n<Subject 1>: face and hair locked to <Picture 1>, ringer tee and cargo trousers unchanged, book stays under his left arm; he keeps walking down toward the slip point and is not in the last shot's landing area.\n<Subject 2>: face and hair locked to <Picture 2>, white midi dress and sneakers unchanged, skirt lifting as she hops; she is the only one who falls, and she exits the frame by dropping below the step edge rather than by a camera move.\n<Subject 3>: location attributes stay locked to <Picture 3> — stone steps descending, slope and dry grass at frame right, sea glare from lower left, step edges blown out by sun.\n\ndetailed_description:\nRealistic live-action film still, cinematic, landscape 16:9, 35mm film grain, natural skin texture, shallow depth of field, strong sea glare, muted low-saturation color grade. Not anime, not illustration, not 3D render.\nIDENTITY AND OUTFIT LOCK: S1 wears the cream ringer tee and dark cargo trousers, no jacket and no glasses; S2 wears the dry white midi dress with slouch socks and chunky sneakers. Step edges, slope line and the sea at frame left stay in the same physical places across the cuts; the camera never moves to follow her fall.\n[Shot 1] At 00:00.000, duration 4 seconds. Wide fixed shot from above the stairs: the stone path descends through the frame, the slope and dry grass at frame right, the bright sea at frame left; S1 and S2 are two small figures walking down, S2 ahead and already hopping.\n[Shot 2] At 00:04.000, duration 3 seconds. Medium fixed shot, camera still not moving: S2 hops down two steps at a time ahead of him, her skirt lifting and settling with each hop, socks bright against the stone; S1 behind at frame right keeps walking with the book under his arm.\n[Shot 3] At 00:07.000, duration 3 seconds. Same fixed wide framing, camera locked: her foot misses the edge of a step, her weight tips, and she drops out of the bottom of the frame toward the low bank; the frame keeps the empty steps and the sea, nothing rushes to follow her. No scream, only a short caught breath.\n\noverall_soundscape:\nSea wind pushing up from the water, distant surf below, dry grass brushing, quick light footfalls on stone that stop abruptly, one short caught breath as she drops, then wind and surf again.\nThere is no spoken content in this segment. The short breath is not a line. Surrounding prose is unspoken production direction. No narration or background music.\n\nnon_diegetic_music:\nN/A",
+          "revision": 1
+        },
+        {
+          "v": 2,
+          "pid": "A",
+          "refs": [
+            "02507eda213f419e9ef670f42b3a8bf6",
+            "afc795e6b6a04b7993dfe353ce78b6a2",
+            "ab98c5fad13c46b0bd9bf9739a959aba"
+          ],
+          "time": "2026-11-02T14:12:59+08:00",
+          "intro": "石阶下行大远景、未晴踩空摔下矮坡；无台词（D05｜S10–S12｜E2）",
+          "slots": {
+            "ref_image_1": "02507eda213f419e9ef670f42b3a8bf6",
+            "ref_image_2": "afc795e6b6a04b7993dfe353ce78b6a2",
+            "ref_image_3": "ab98c5fad13c46b0bd9bf9739a959aba"
+          },
+          "prompt": "subject_definitions:\n<Subject 1> is S1, the boy Haixia, 16 years old, East Asian, 175 cm tall, lean with narrow shoulders. FACE and HAIR from <Picture 1>: short deep brown-black hair, messy and soft with loose strands over the forehead, one pale-gold streak at his right temple; small face, narrow jaw; a tiny red mole under his left eye; calm, slightly tired eyes; he wears NO glasses. CURRENT OUTFIT LOCKED: cream short-sleeved cotton ringer tee, no jacket; dark grey-brown cargo trousers with cinched cuffs; off-white scuffed canvas sneakers; plain black watch on his left wrist. CURRENT POSITION: walking down the stone steps at frame right, the dark-covered paperback held under his left arm. (S1)\n<Subject 2> is S2, the girl Weiqing, 16 years old, East Asian, 160 cm tall, slim and small framed, one head shorter than S1. FACE and HAIR from <Picture 2>: long wavy chestnut-auburn hair with a centre-parted fringe, a small gold fan-shaped hair clip on her right side; small round face, soft blush, pale pink lips; gold coin pendant. CURRENT OUTFIT LOCKED: white thin-strap midi sundress with a gathered skirt to mid-calf, no jacket; white slouch socks; white chunky sneakers; hair and dress dry. CURRENT POSITION: a few steps ahead of S1 on the stairs, jumping down two steps at a time. (S2)\n<Subject 3> is the empty location from <Picture 3>: a stone-step coastal path descending the slope, slope and rough grass on frame right, the bright sea visible down at frame left, afternoon sun from the south-west throwing glare off the water onto the step edges, sea wind blowing upward from the water, distant surf. No additional people.\n\nsummary:\n[reference generation] 10 seconds, landscape 16:9.\nCAST LOCKED: exactly two people in this segment, S1 and S2. S1 in the cream ringer tee and dark cargo trousers with the book, walking down at frame right. S2 in the dry white midi dress ahead of him on the stairs. Nobody else enters the frame.\nA wide shot shows the path descending with the two small figures; a medium shot holds her hopping down two steps, skirt lifting; then a fixed wide shot catches her foot slipping off the edge and dropping out of frame toward the low bank below. The camera does NOT follow, does NOT pan, does NOT tilt down after her. No dialogue in this segment.\n\nretention_analysis:\n<Subject 1>: face and hair locked to <Picture 1>, ringer tee and cargo trousers unchanged, book stays under his left arm; he keeps walking down toward the slip point and is not in the last shot's landing area.\n<Subject 2>: face and hair locked to <Picture 2>, white midi dress and sneakers unchanged, skirt lifting as she hops; she is the only one who falls, and she exits the frame by dropping below the step edge rather than by a camera move.\n<Subject 3>: location attributes stay locked to <Picture 3> — stone steps descending, slope and dry grass at frame right, sea glare from lower left, step edges blown out by sun.\n\ndetailed_description:\nRealistic live-action film still, cinematic, landscape 16:9, 35mm film grain, natural skin texture, shallow depth of field, strong sea glare, muted low-saturation color grade. Not anime, not illustration, not 3D render.\nIDENTITY AND OUTFIT LOCK: S1 wears the cream ringer tee and dark cargo trousers, no jacket and no glasses; S2 wears the dry white midi dress with slouch socks and chunky sneakers. Step edges, slope line and the sea at frame left stay in the same physical places across the cuts; the camera never moves to follow her fall.\n[Shot 1] At 00:00.000, duration 4 seconds. Wide fixed shot from above the stairs: the stone path descends through the frame, the slope and dry grass at frame right, the bright sea at frame left; S1 and S2 are two small figures walking down, S2 ahead and already hopping.\n[Shot 2] At 00:04.000, duration 3 seconds. Medium fixed shot, camera still not moving: S2 hops down two steps at a time ahead of him, her skirt lifting and settling with each hop, socks bright against the stone; S1 behind at frame right keeps walking with the book under his arm.\n[Shot 3] At 00:07.000, duration 3 seconds. Same fixed wide framing, camera locked: her foot misses the edge of a step, her weight tips, and she drops out of the bottom of the frame toward the low bank; the frame keeps the empty steps and the sea, nothing rushes to follow her. No scream, only a short caught breath.\n\noverall_soundscape:\nSea wind pushing up from the water, distant surf below, dry grass brushing, quick light footfalls on stone that stop abruptly, one short caught breath as she drops, then wind and surf again.\nThere is no spoken content in this segment. The short breath is not a line. Surrounding prose is unspoken production direction. No narration or background music.\n\nnon_diegetic_music:\nN/A",
+          "revision": 2
+        }
+      ],
+      "version_no": 2,
+      "rerun_reason": "",
+      "video_status": "completed",
+      "video_asset_id": "179bd75941f7473ab0707c9d63fb323f",
+      "rerun_suggested": false,
+      "last_changed_lines": [
+        2
+      ],
+      "rerun_suggested_at": "",
+      "segment_id": "20948576233544598dc8af7f07b6050a",
+      "segment_order": 6,
+      "segment_no": 5,
+      "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+      "project_id": "5e18b87ae297443d8389e21077586ab3"
+    },
+    {
+      "id": "acd5e14bc4b249cc9bd5a963566e0fa8",
+      "kind": "drama_prompt",
+      "parent": "20948576233544598dc8af7f07b6050a",
+      "status": "draft",
+      "version": 2,
+      "created": 1793616749.2857852,
+      "updated": 1793616759.3250637,
+      "pid": "B",
+      "refs": [
+        "12e252e8dd41480baad109281d72f6df",
+        "afc795e6b6a04b7993dfe353ce78b6a2",
+        "ab98c5fad13c46b0bd9bf9739a959aba"
+      ],
+      "intro": "B版：石阶下行大远景→她蹦跳→脚离台阶瞬间切走（D05｜S10–S12）",
+      "slots": {
+        "ref_image_1": "12e252e8dd41480baad109281d72f6df",
+        "ref_image_2": "afc795e6b6a04b7993dfe353ce78b6a2",
+        "ref_image_3": "ab98c5fad13c46b0bd9bf9739a959aba"
+      },
+      "prompt": "subject_definitions:\n<Subject 1> is S1, the boy Haixia, 16, East Asian, 175 cm, lean. FACE from <Picture 1>: messy deep brown-black hair, pale-gold streak at his right temple, red mole under his left eye, no glasses. OUTFIT LOCKED: heather-grey hooded jacket (burnt-orange sleeve stripes, pale khaki lower panel) unzipped over the cream ringer tee; dark grey-brown cargo trousers; off-white canvas sneakers; black watch; dark-covered paperback under his left arm.\n<Subject 2> is S2, the girl Weiqing, 16, East Asian, 160 cm, one head shorter. FACE from <Picture 2>: long wavy chestnut-auburn hair, centre-parted fringe, gold fan clip on her right side, coin pendant. OUTFIT LOCKED: white thin-strap midi sundress to mid-calf, white slouch socks, white chunky sneakers; still dry.\n<Subject 3> is the empty location from <Picture 3>: stone steps descending the slope, slope and dry grass at frame right, bright sea and its glare down at frame left, afternoon sun from the south-west, dry sea wind.\n\nsummary:\n[reference generation] 10 seconds, landscape 16:9, no BGM.\nThree shots. No dialogue in this segment. She is running downhill ahead of him; he is walking behind and does not chase. The camera never follows her fall.\n\nretention_analysis:\n<Subject 1>: identity and outfit as locked; he never runs in this segment.\n<Subject 2>: identity and outfit as locked; no blood, no torn dress, no wet clothes yet.\n<Subject 3>: geography locked to <Picture 3>; the stairs, slope and sea glare stay fixed.\n\ndetailed_description:\nRealistic live-action film still, cinematic, landscape 16:9, 35mm film grain, natural skin texture with visible pores, soft highlight rolloff, deep focus for the wide shots, muted low-saturation grade with strong sea glare. Not anime, not illustration, not 3D render, not cel shading. No morphing, no warping, no distorted face, no extra fingers, no flickering.\n[Shot 1] At 00:00.000, duration 4 seconds. [Static shot] Extreme wide shot from above the stairs: the stone path descends through the frame toward the sea at frame left; two small figures enter at the top edge, her ahead, him behind with the book under his arm; sea glare pulses on the step edges. No camera movement.\n[Shot 2] At 00:04.000, duration 4 seconds. [Static shot] Full shot at the top of the stairs, camera locked: she hops down two steps at a time, dress hem swinging, socks pulled high; behind her he keeps walking at an even pace. BEATS: 04.0–05.5 she lands one step, gathers, hops again, arms swinging out for balance; 05.5–06.5 her right foot lands on the edge of the next step and her weight starts to go past it, her arms lift; 06.5–07.0 CUT on action at the instant her foot leaves the stone, before the fall is shown.\n[Shot 3] At 00:08.000, duration 2 seconds. [Static shot] Empty steps, same framing as Shot 2: nobody in frame, only dry grass moving and sea glare on the stone; his even footsteps enter from the top edge at the very end. The camera does NOT tilt down, does NOT pan, does NOT reveal the fall. Her short breath is off-screen only, never treated as dialogue.\n\noverall_soundscape:\nSea wind, distant surf below, dry grass, two light hops on stone, then a short off-screen breath and grit on stone, then his measured footsteps on the steps.\nNo spoken content and no music. No narration.\n\nnon_diegetic_music:\nN/A",
+      "revision": 1,
+      "selected": true,
+      "segment_id": "20948576233544598dc8af7f07b6050a",
+      "segment_order": 6,
+      "segment_no": 5,
+      "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+      "project_id": "5e18b87ae297443d8389e21077586ab3"
+    },
+    {
+      "id": "84f9075de326403697459f9746f48151",
+      "kind": "drama_prompt",
+      "parent": "6f3af6c8bdff4e6d98256c9d1b774f27",
+      "status": "draft",
+      "version": 6,
+      "created": 1793595853.4896102,
+      "updated": 1793607194.129362,
+      "pid": "A",
+      "refs": [
+        "afc795e6b6a04b7993dfe353ce78b6a2",
+        "60db2b1c36b54e579827cdba441d5390",
+        "12e252e8dd41480baad109281d72f6df"
+      ],
+      "intro": "夏海到坡边下望，未晴撑起身抬脸；无台词（D06｜S13–S14｜E2）",
+      "slots": {
+        "ref_image_1": "12e252e8dd41480baad109281d72f6df",
+        "ref_image_2": "afc795e6b6a04b7993dfe353ce78b6a2",
+        "ref_image_3": "60db2b1c36b54e579827cdba441d5390"
+      },
+      "prompt": "subject_definitions:\n<Subject 1> is S1, the boy Haixia, 16 years old, East Asian, 175 cm tall, lean with narrow shoulders. FACE and HAIR from <Picture 1>: short deep brown-black hair with loose strands over the forehead, one pale-gold streak at his right temple; small face, narrow jaw; a tiny red mole under his left eye; calm eyes; he wears NO glasses. CURRENT OUTFIT LOCKED: wearing the heather-grey hooded jacket with burnt-orange diagonal stripes on the sleeves and a pale khaki lower panel, unzipped, over the cream ringer tee; dark grey-brown cargo trousers; off-white scuffed canvas sneakers; plain black watch on his left wrist. CURRENT POSITION: standing on the stone-step path near its edge at frame right, leaning forward, looking down over the low bank, book still under his left arm. (S1)\n<Subject 2> is S2, the girl Weiqing, 16 years old, East Asian, 160 cm tall, slim and small framed. FACE and HAIR from <Picture 2>: long wavy chestnut-auburn hair with a centre-parted fringe, a small gold fan-shaped hair clip on her right side; small round face, soft blush, pale pink lips; gold coin pendant. CURRENT OUTFIT LOCKED: white thin-strap midi sundress with a gathered skirt to mid-calf, no jacket; white slouch socks; white chunky sneakers; hair and dress dry but dusted with dry grass and soil at the hip and skirt. CURRENT POSITION: down on the low grassy bank below the steps, pushing herself up on her hands and knees, lifting her face toward him. (S2)\n<Subject 3> is the empty location from <Picture 3>: the lower bank below the stone steps, low dry grass and bare soil, the stone path edge above at frame right, the bright sea further off at frame left, hard afternoon sun, sea wind. No additional people.\n\nsummary:\n[reference generation] 8 seconds, landscape 16:9.\nCAST LOCKED: exactly two people, S1 above on the path at frame right, S2 below on the bank. S1 in the cream ringer tee and dark cargo trousers with the book, no jacket. S2 in the dry white midi dress, now dusted with grass and soil, no fall injuries shown. Nobody else enters the frame.\nHe steps quickly to the edge and looks down; at the cut the camera is down on the bank with her pushing herself up and lifting her face to him. No dialogue in this segment; the two are not yet speaking.\n\nretention_analysis:\n<Subject 1>: face and hair locked to <Picture 1>, ringer tee and cargo trousers unchanged, book under his left arm retained; he stays at the path edge and does not jump down.\n<Subject 2>: face and hair locked to <Picture 2>, the same white midi dress now lightly dusted with dry grass and soil, slouch socks and sneakers unchanged; she goes from hands-and-knees to lifting her face, no blood, no torn dress.\n<Subject 3>: location attributes stay locked to <Picture 3> — low bank below the steps, dry grass and bare soil, stone edge above at frame right, sea beyond at frame left.\n\ndetailed_description:\nRealistic live-action film still, cinematic, landscape 16:9, 35mm film grain, natural skin texture, shallow depth of field, hard afternoon sun from the south-west, muted low-saturation color grade. Not anime, not illustration, not 3D render.\nIDENTITY AND OUTFIT LOCK: S1 wears the cream ringer tee and dark cargo trousers, no jacket, no glasses, book under his arm; S2 wears the white midi dress with slouch socks and sneakers, lightly dusted with grass and soil. The path edge above and the bank surface stay in the same physical places across the cut.\n[Shot 1] At 00:00.000, duration 4 seconds. Fixed medium shot at eye level from behind S1 at frame right: he steps quickly to the step edge, leans forward and looks down over the bank, one hand on his knee, the other still holding the book; his shoulders drop with relief when he sees her moving.\n[Shot 2] At 00:04.000, duration 4 seconds. Fixed wide shot down on the low bank: S2 pushes herself up on hands and knees out of the dry grass, hair falling forward, then lifts her dusty face toward the camera and toward him; her expression is more dazed than hurt. No dialogue.\n\noverall_soundscape:\nDry grass crushed under her hands and knees, loose soil sliding, one quick footfall as he reaches the edge, sea wind, distant surf, his breath easing.\nThere is no spoken content in this segment. Surrounding prose is unspoken production direction. No narration or background music.\n\nnon_diegetic_music:\nN/A",
+      "videos": [
+        {
+          "size": 4586756,
+          "stage": "pass1",
+          "asset_id": "34b5d7766aa941728292f69fc5902b31",
+          "checksum": "529e7a538510f04512388d792e9fdae41480c13aaa3021a6270a6761ed0b2900",
+          "filename": "一采_00001-audio.mp4",
+          "media_key": "sha256/529e7a538510f04512388d792e9fdae41480c13aaa3021a6270a6761ed0b2900"
+        }
+      ],
+      "latents": {
+        "audio": "drama_5cbb9298_audio.latent",
+        "video": "drama_5cbb9298_video.latent"
+      },
+      "revision": 3,
+      "selected": true,
+      "versions": [
+        {
+          "v": 1,
+          "pid": "A",
+          "refs": [
+            "02507eda213f419e9ef670f42b3a8bf6",
+            "afc795e6b6a04b7993dfe353ce78b6a2",
+            "d8e73f64f7064b5fad1adb91b03deb04"
+          ],
+          "time": "2026-11-02T13:18:27+08:00",
+          "intro": "夏海到坡边下望，未晴撑起身抬脸；无台词（D06｜S13–S14｜E2）",
+          "slots": {
+            "ref_image_1": "02507eda213f419e9ef670f42b3a8bf6",
+            "ref_image_2": "afc795e6b6a04b7993dfe353ce78b6a2",
+            "ref_image_3": "d8e73f64f7064b5fad1adb91b03deb04"
+          },
+          "prompt": "subject_definitions:\n<Subject 1> is S1, the boy Haixia, 16 years old, East Asian, 175 cm tall, lean with narrow shoulders. FACE and HAIR from <Picture 1>: short deep brown-black hair with loose strands over the forehead, one pale-gold streak at his right temple; small face, narrow jaw; a tiny red mole under his left eye; calm eyes; he wears NO glasses. CURRENT OUTFIT LOCKED: cream short-sleeved cotton ringer tee with dark brown ribbed trim, no jacket; dark grey-brown cargo trousers; off-white scuffed canvas sneakers; plain black watch on his left wrist. CURRENT POSITION: standing on the stone-step path near its edge at frame right, leaning forward, looking down over the low bank, book still under his left arm. (S1)\n<Subject 2> is S2, the girl Weiqing, 16 years old, East Asian, 160 cm tall, slim and small framed. FACE and HAIR from <Picture 2>: long wavy chestnut-auburn hair with a centre-parted fringe, a small gold fan-shaped hair clip on her right side; small round face, soft blush, pale pink lips; gold coin pendant. CURRENT OUTFIT LOCKED: white thin-strap midi sundress with a gathered skirt to mid-calf, no jacket; white slouch socks; white chunky sneakers; hair and dress dry but dusted with dry grass and soil at the hip and skirt. CURRENT POSITION: down on the low grassy bank below the steps, pushing herself up on her hands and knees, lifting her face toward him. (S2)\n<Subject 3> is the empty location from <Picture 3>: the lower bank below the stone steps, low dry grass and bare soil, the stone path edge above at frame right, the bright sea further off at frame left, hard afternoon sun, sea wind. No additional people.\n\nsummary:\n[reference generation] 8 seconds, landscape 16:9.\nCAST LOCKED: exactly two people, S1 above on the path at frame right, S2 below on the bank. S1 in the cream ringer tee and dark cargo trousers with the book, no jacket. S2 in the dry white midi dress, now dusted with grass and soil, no fall injuries shown. Nobody else enters the frame.\nHe steps quickly to the edge and looks down; at the cut the camera is down on the bank with her pushing herself up and lifting her face to him. No dialogue in this segment; the two are not yet speaking.\n\nretention_analysis:\n<Subject 1>: face and hair locked to <Picture 1>, ringer tee and cargo trousers unchanged, book under his left arm retained; he stays at the path edge and does not jump down.\n<Subject 2>: face and hair locked to <Picture 2>, the same white midi dress now lightly dusted with dry grass and soil, slouch socks and sneakers unchanged; she goes from hands-and-knees to lifting her face, no blood, no torn dress.\n<Subject 3>: location attributes stay locked to <Picture 3> — low bank below the steps, dry grass and bare soil, stone edge above at frame right, sea beyond at frame left.\n\ndetailed_description:\nRealistic live-action film still, cinematic, landscape 16:9, 35mm film grain, natural skin texture, shallow depth of field, hard afternoon sun from the south-west, muted low-saturation color grade. Not anime, not illustration, not 3D render.\nIDENTITY AND OUTFIT LOCK: S1 wears the cream ringer tee and dark cargo trousers, no jacket, no glasses, book under his arm; S2 wears the white midi dress with slouch socks and sneakers, lightly dusted with grass and soil. The path edge above and the bank surface stay in the same physical places across the cut.\n[Shot 1] At 00:00.000, duration 4 seconds. Fixed medium shot at eye level from behind S1 at frame right: he steps quickly to the step edge, leans forward and looks down over the bank, one hand on his knee, the other still holding the book; his shoulders drop with relief when he sees her moving.\n[Shot 2] At 00:04.000, duration 4 seconds. Fixed wide shot down on the low bank: S2 pushes herself up on hands and knees out of the dry grass, hair falling forward, then lifts her dusty face toward the camera and toward him; her expression is more dazed than hurt. No dialogue.\n\noverall_soundscape:\nDry grass crushed under her hands and knees, loose soil sliding, one quick footfall as he reaches the edge, sea wind, distant surf, his breath easing.\nThere is no spoken content in this segment. Surrounding prose is unspoken production direction. No narration or background music.\n\nnon_diegetic_music:\nN/A",
+          "revision": 1
+        },
+        {
+          "v": 2,
+          "pid": "A",
+          "refs": [
+            "02507eda213f419e9ef670f42b3a8bf6",
+            "afc795e6b6a04b7993dfe353ce78b6a2",
+            "60db2b1c36b54e579827cdba441d5390"
+          ],
+          "time": "2026-11-02T14:13:14+08:00",
+          "intro": "夏海到坡边下望，未晴撑起身抬脸；无台词（D06｜S13–S14｜E2）",
+          "slots": {
+            "ref_image_1": "02507eda213f419e9ef670f42b3a8bf6",
+            "ref_image_2": "afc795e6b6a04b7993dfe353ce78b6a2",
+            "ref_image_3": "60db2b1c36b54e579827cdba441d5390"
+          },
+          "prompt": "subject_definitions:\n<Subject 1> is S1, the boy Haixia, 16 years old, East Asian, 175 cm tall, lean with narrow shoulders. FACE and HAIR from <Picture 1>: short deep brown-black hair with loose strands over the forehead, one pale-gold streak at his right temple; small face, narrow jaw; a tiny red mole under his left eye; calm eyes; he wears NO glasses. CURRENT OUTFIT LOCKED: cream short-sleeved cotton ringer tee with dark brown ribbed trim, no jacket; dark grey-brown cargo trousers; off-white scuffed canvas sneakers; plain black watch on his left wrist. CURRENT POSITION: standing on the stone-step path near its edge at frame right, leaning forward, looking down over the low bank, book still under his left arm. (S1)\n<Subject 2> is S2, the girl Weiqing, 16 years old, East Asian, 160 cm tall, slim and small framed. FACE and HAIR from <Picture 2>: long wavy chestnut-auburn hair with a centre-parted fringe, a small gold fan-shaped hair clip on her right side; small round face, soft blush, pale pink lips; gold coin pendant. CURRENT OUTFIT LOCKED: white thin-strap midi sundress with a gathered skirt to mid-calf, no jacket; white slouch socks; white chunky sneakers; hair and dress dry but dusted with dry grass and soil at the hip and skirt. CURRENT POSITION: down on the low grassy bank below the steps, pushing herself up on her hands and knees, lifting her face toward him. (S2)\n<Subject 3> is the empty location from <Picture 3>: the lower bank below the stone steps, low dry grass and bare soil, the stone path edge above at frame right, the bright sea further off at frame left, hard afternoon sun, sea wind. No additional people.\n\nsummary:\n[reference generation] 8 seconds, landscape 16:9.\nCAST LOCKED: exactly two people, S1 above on the path at frame right, S2 below on the bank. S1 in the cream ringer tee and dark cargo trousers with the book, no jacket. S2 in the dry white midi dress, now dusted with grass and soil, no fall injuries shown. Nobody else enters the frame.\nHe steps quickly to the edge and looks down; at the cut the camera is down on the bank with her pushing herself up and lifting her face to him. No dialogue in this segment; the two are not yet speaking.\n\nretention_analysis:\n<Subject 1>: face and hair locked to <Picture 1>, ringer tee and cargo trousers unchanged, book under his left arm retained; he stays at the path edge and does not jump down.\n<Subject 2>: face and hair locked to <Picture 2>, the same white midi dress now lightly dusted with dry grass and soil, slouch socks and sneakers unchanged; she goes from hands-and-knees to lifting her face, no blood, no torn dress.\n<Subject 3>: location attributes stay locked to <Picture 3> — low bank below the steps, dry grass and bare soil, stone edge above at frame right, sea beyond at frame left.\n\ndetailed_description:\nRealistic live-action film still, cinematic, landscape 16:9, 35mm film grain, natural skin texture, shallow depth of field, hard afternoon sun from the south-west, muted low-saturation color grade. Not anime, not illustration, not 3D render.\nIDENTITY AND OUTFIT LOCK: S1 wears the cream ringer tee and dark cargo trousers, no jacket, no glasses, book under his arm; S2 wears the white midi dress with slouch socks and sneakers, lightly dusted with grass and soil. The path edge above and the bank surface stay in the same physical places across the cut.\n[Shot 1] At 00:00.000, duration 4 seconds. Fixed medium shot at eye level from behind S1 at frame right: he steps quickly to the step edge, leans forward and looks down over the bank, one hand on his knee, the other still holding the book; his shoulders drop with relief when he sees her moving.\n[Shot 2] At 00:04.000, duration 4 seconds. Fixed wide shot down on the low bank: S2 pushes herself up on hands and knees out of the dry grass, hair falling forward, then lifts her dusty face toward the camera and toward him; her expression is more dazed than hurt. No dialogue.\n\noverall_soundscape:\nDry grass crushed under her hands and knees, loose soil sliding, one quick footfall as he reaches the edge, sea wind, distant surf, his breath easing.\nThere is no spoken content in this segment. Surrounding prose is unspoken production direction. No narration or background music.\n\nnon_diegetic_music:\nN/A",
+          "revision": 2
+        }
+      ],
+      "version_no": 2,
+      "rerun_reason": "",
+      "video_status": "completed",
+      "video_asset_id": "34b5d7766aa941728292f69fc5902b31",
+      "rerun_suggested": false,
+      "last_changed_lines": [
+        2
+      ],
+      "rerun_suggested_at": "",
+      "segment_id": "6f3af6c8bdff4e6d98256c9d1b774f27",
+      "segment_order": 7,
+      "segment_no": 6,
+      "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+      "project_id": "5e18b87ae297443d8389e21077586ab3"
+    },
+    {
+      "id": "d972ebbe3b9b41a2a52e1ca2ee9b27ed",
+      "kind": "drama_prompt",
+      "parent": "44914cff0f344343a1467bb3e2b6fb42",
+      "status": "draft",
+      "version": 4,
+      "created": 1793597920.1856534,
+      "updated": 1793607326.1317296,
+      "pid": "A",
+      "refs": [
+        "8a5c148506b34f758d972ce9cedec647"
+      ],
+      "intro": "空镜 S01a：树林地面落叶与光斑慢移，蝉声最密；无人、无台词（E1）",
+      "slots": {
+        "ref_image_3": "8a5c148506b34f758d972ce9cedec647"
+      },
+      "prompt": "subject_definitions:\n<Subject 1> is the empty location from <Picture 3>: a sparse summer grove on a gentle slope, dry leaf litter and short grass underfoot, one thick tree trunk at the left foreground edge, canopy overhead with small gaps letting cool green-white light fall in slow moving patches. No people of any kind. No animals, no vehicles, no objects in motion other than leaves and light.\n\nsummary:\n[reference generation] 3 seconds, landscape 16:9.\nEmpty shot. Zero people, zero figures, zero animals. A fixed low shot grazing the ground: dry leaf litter and short grass, small cool light patches sliding slowly across the ground as leaves move overhead. No camera movement, no dialogue.\n\nretention_analysis:\n<Subject 1>: location attributes stay locked to <Picture 3> — leaf litter, short grass, thick trunk edge at frame left, cool green-white canopy light. Nothing is added or removed.\n\ndetailed_description:\nRealistic live-action film still, cinematic, landscape 16:9, 35mm film grain, natural texture, shallow depth of field, soft directional daylight through leaves, muted low-saturation cool-green color grade. Not anime, not illustration, not 3D render.\nEMPTY SHOT LOCK: the frame contains no people, no animals, no vehicles, no flying cloth. Only leaves, grass, soil and drifting light.\n[Shot 1] At 00:00.000, duration 3 seconds. Fixed shot at ground level: dry leaf litter and short grass fill the lower frame, the thick trunk edge at frame left; small patches of cool green-white light slide slowly across the ground as a light breeze moves the canopy; nothing enters or exits the frame.\n\noverall_soundscape:\nDense nearby summer cicadas, very light wind through leaves, one faint leaf tick as litter moves.\nThere is no spoken content and no music. Surrounding prose is unspoken production direction. No narration.\n\nnon_diegetic_music:\nN/A",
+      "videos": [
+        {
+          "size": 1008228,
+          "stage": "pass1",
+          "asset_id": "46060ce57fef460abbfa7d37e2207adc",
+          "checksum": "ce38965be3c60e7a4bb56977e88cd66a08846e96a0c9e69f30ec3c06b6ffc0df",
+          "filename": "一采_00001-audio.mp4",
+          "media_key": "sha256/ce38965be3c60e7a4bb56977e88cd66a08846e96a0c9e69f30ec3c06b6ffc0df"
+        }
+      ],
+      "latents": {
+        "audio": "drama_7919a9b6_audio.latent",
+        "video": "drama_7919a9b6_video.latent"
+      },
+      "revision": 1,
+      "selected": true,
+      "rerun_reason": "",
+      "video_status": "completed",
+      "video_asset_id": "46060ce57fef460abbfa7d37e2207adc",
+      "rerun_suggested": false,
+      "rerun_suggested_at": "",
+      "segment_id": "44914cff0f344343a1467bb3e2b6fb42",
+      "segment_order": 8,
+      "segment_no": 7,
+      "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+      "project_id": "5e18b87ae297443d8389e21077586ab3"
+    },
+    {
+      "id": "b998ae6fcae14e56919fa5694993cdd3",
+      "kind": "drama_prompt",
+      "parent": "0c3bb1df250c43dca20e8032a5225342",
+      "status": "draft",
+      "version": 4,
+      "created": 1793597951.8160865,
+      "updated": 1793607849.5597503,
+      "pid": "A",
+      "refs": [
+        "ab98c5fad13c46b0bd9bf9739a959aba"
+      ],
+      "intro": "空镜 S10a：石阶与海的白亮空镜，海面反光在阶沿跳动；无人、无台词（E2）",
+      "slots": {
+        "ref_image_3": "ab98c5fad13c46b0bd9bf9739a959aba"
+      },
+      "prompt": "subject_definitions:\n<Subject 1> is the empty location from <Picture 3>: a stone-step coastal path descending the slope, slope and rough dry grass on frame right, the bright sea down at frame left, afternoon sun from the south-west throwing hard glare off the water onto the step edges, sea wind pushing up from the water. No people, no animals, no vehicles, no cloth in motion.\n\nsummary:\n[reference generation] 3 seconds, landscape 16:9.\nEmpty shot. Zero figures. Fixed wide framing down the stairs toward the sea; the sea glare flickers across the stone step edges with the swell. Camera locked, no pan, no push.\n\nretention_analysis:\n<Subject 1>: location attributes stay locked to <Picture 3> — descending stone steps, slope and dry grass at frame right, bright sea at frame left, blown-out step edges from sun.\n\ndetailed_description:\nRealistic live-action film still, cinematic, landscape 16:9, 35mm film grain, strong sea glare, shallow depth of field, muted low-saturation color grade. Not anime, not illustration, not 3D render.\nEMPTY SHOT LOCK: no people, no animals, no vehicles; nothing enters or exits the frame.\n[Shot 1] At 00:00.000, duration 3 seconds. Fixed wide shot from above the stairs: the stone path descends through the frame toward the sea at frame left, slope and dry grass at frame right; the hard white glare on the water pulses with the swell and slides along the step edges.\n\noverall_soundscape:\nSea wind, distant surf below, dry grass brushing, no voices.\nThere is no spoken content and no music. No narration.\n\nnon_diegetic_music:\nN/A",
+      "videos": [
+        {
+          "size": 2154121,
+          "stage": "pass1",
+          "asset_id": "07100cc0aea6465f8351a1d71a9abf9e",
+          "checksum": "24483b724f2e5ce98800107689fad98f18f7c80a30cdf6715c231b9405df51f4",
+          "filename": "一采_00001-audio.mp4",
+          "media_key": "sha256/24483b724f2e5ce98800107689fad98f18f7c80a30cdf6715c231b9405df51f4"
+        }
+      ],
+      "latents": {
+        "audio": "drama_880d36e7_audio.latent",
+        "video": "drama_880d36e7_video.latent"
+      },
+      "revision": 1,
+      "selected": true,
+      "rerun_reason": "",
+      "video_status": "completed",
+      "video_asset_id": "07100cc0aea6465f8351a1d71a9abf9e",
+      "rerun_suggested": false,
+      "rerun_suggested_at": "",
+      "segment_id": "0c3bb1df250c43dca20e8032a5225342",
+      "segment_order": 9,
+      "segment_no": 8,
+      "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+      "project_id": "5e18b87ae297443d8389e21077586ab3"
+    },
+    {
+      "id": "192d74d8668f43d5b72d6393b1cddf05",
+      "kind": "drama_prompt",
+      "parent": "8533dac6ff064e5797c1255b4851329d",
+      "status": "draft",
+      "version": 4,
+      "created": 1793597978.5915,
+      "updated": 1793607597.4081225,
+      "pid": "A",
+      "refs": [
+        "27b02631b75e442ab744033a14f86164"
+      ],
+      "intro": "空镜 S15a：浪推上湿沙再退回，留下水膜反光；无人、无台词（E3）",
+      "slots": {
+        "ref_image_3": "27b02631b75e442ab744033a14f86164"
+      },
+      "prompt": "subject_definitions:\n<Subject 1> is the empty location from <Picture 3>: the shoreline of the same cove, wet dark sand and a thin tide line, shallow gentle surf, bright afternoon sea glare, the slope exit just visible at the top edge. No people, no animals, no boats, no cloth in motion.\n\nsummary:\n[reference generation] 3 seconds, landscape 16:9.\nEmpty shot. Zero figures. Fixed low shot at the water line: one gentle wave pushes up over the wet sand, thins out and withdraws, leaving a film of water that reflects the bright sky. Camera locked, no pan.\n\nretention_analysis:\n<Subject 1>: location attributes stay locked to <Picture 3> — wet dark sand, thin tide line, shallow cove, sea glare, slope exit at top edge.\n\ndetailed_description:\nRealistic live-action film still, cinematic, landscape 16:9, 35mm film grain, strong sea glare, shallow depth of field, muted low-saturation color grade. Not anime, not illustration, not 3D render.\nEMPTY SHOT LOCK: no people, no animals, no boats; only water, sand and light.\n[Shot 1] At 00:00.000, duration 3 seconds. Fixed low shot at the tide line: a gentle wave slides up over the wet sand, spreads thin, stops, and pulls back; the wet surface left behind mirrors the bright sky in a soft glare band.\n\noverall_soundscape:\nSoft wave wash over sand, thin water retreat, distant surf, light wind.\nThere is no spoken content and no music. No narration.\n\nnon_diegetic_music:\nN/A",
+      "videos": [
+        {
+          "size": 2230382,
+          "stage": "pass1",
+          "asset_id": "e94a20903cb64db4ba7075b18cefe34d",
+          "checksum": "35902c81caab5134c6bf668015abc4f4c9294360d429ea1ecae1891b562dcdff",
+          "filename": "一采_00001-audio.mp4",
+          "media_key": "sha256/35902c81caab5134c6bf668015abc4f4c9294360d429ea1ecae1891b562dcdff"
+        }
+      ],
+      "latents": {
+        "audio": "drama_04f95d2c_audio.latent",
+        "video": "drama_04f95d2c_video.latent"
+      },
+      "revision": 1,
+      "selected": true,
+      "rerun_reason": "",
+      "video_status": "completed",
+      "video_asset_id": "e94a20903cb64db4ba7075b18cefe34d",
+      "rerun_suggested": false,
+      "rerun_suggested_at": "",
+      "segment_id": "8533dac6ff064e5797c1255b4851329d",
+      "segment_order": 10,
+      "segment_no": 9,
+      "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+      "project_id": "5e18b87ae297443d8389e21077586ab3"
+    },
+    {
+      "id": "28c8286022b94613a2b180c791e3cf2a",
+      "kind": "drama_prompt",
+      "parent": "78cd2b693843417aafdbcb81bc8270d3",
+      "status": "draft",
+      "version": 4,
+      "created": 1793598028.8578699,
+      "updated": 1793607723.8610854,
+      "pid": "A",
+      "refs": [
+        "eb9b52bc612a41eba99c6fb593ff507f"
+      ],
+      "intro": "空镜 S22a：树荫叶隙光落在沙地与膝头高度，风动叶影；无人、无台词（E4）",
+      "slots": {
+        "ref_image_3": "eb9b52bc612a41eba99c6fb593ff507f"
+      },
+      "prompt": "subject_definitions:\n<Subject 1> is the empty location from <Picture 3>: the shaded patch on the shore side under the thick tree, the low branch fork at lower left, dry sand and short grass on the ground, warm dappled leaf light, the sea past the shade. No people, no animals, no cloth hanging yet.\n\nsummary:\n[reference generation] 3 seconds, landscape 16:9.\nEmpty shot. Zero figures, no garment on the branch yet. Fixed low shot at sitting height: warm dappled light patches drift across sand and dry grass as leaves move; the low branch fork stays empty at lower left. Camera locked.\n\nretention_analysis:\n<Subject 1>: location attributes stay locked to <Picture 3> — thick trunk, low branch fork at lower left, dry sand and short grass, warm dappled light. Nothing is added or removed; the branch is empty in this shot.\n\ndetailed_description:\nRealistic live-action film still, cinematic, landscape 16:9, 35mm film grain, shallow depth of field, warm dappled sunlight, muted low-saturation grade. Not anime, not illustration, not 3D render.\nEMPTY SHOT LOCK: no people, no animals; no garment on the branch yet.\n[Shot 1] At 00:00.000, duration 3 seconds. Fixed shot at sitting height: dry sand and short grass in the lower frame, the thick trunk edge at frame left, the empty low branch fork at lower left; warm light patches drift slowly across the ground as a light breeze moves the leaves.\n\noverall_soundscape:\nThin summer cicadas, light wind through leaves, distant surf low under the wind, one soft leaf rasp.\nThere is no spoken content and no music. No narration.\n\nnon_diegetic_music:\nN/A",
+      "videos": [
+        {
+          "size": 1575521,
+          "stage": "pass1",
+          "asset_id": "1a2f62f10b4642709b7dd931a1a9f4df",
+          "checksum": "b457dae26610f33bb48e7671acd0330f9407dc71cc056128fad529c7f6f08d5a",
+          "filename": "一采_00001-audio.mp4",
+          "media_key": "sha256/b457dae26610f33bb48e7671acd0330f9407dc71cc056128fad529c7f6f08d5a"
+        }
+      ],
+      "latents": {
+        "audio": "drama_c570deab_audio.latent",
+        "video": "drama_c570deab_video.latent"
+      },
+      "revision": 1,
+      "selected": true,
+      "rerun_reason": "",
+      "video_status": "completed",
+      "video_asset_id": "1a2f62f10b4642709b7dd931a1a9f4df",
+      "rerun_suggested": false,
+      "rerun_suggested_at": "",
+      "segment_id": "78cd2b693843417aafdbcb81bc8270d3",
+      "segment_order": 11,
+      "segment_no": 10,
+      "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+      "project_id": "5e18b87ae297443d8389e21077586ab3"
+    },
+    {
+      "id": "a890175130744d299a8a87057bb0c063",
+      "kind": "drama_prompt",
+      "parent": "ba00b59c8d7a45a0b565d29c372a5d09",
+      "status": "draft",
+      "version": 4,
+      "created": 1793598053.6854715,
+      "updated": 1793607470.890741,
+      "pid": "A",
+      "refs": [],
+      "intro": "片尾空镜 S69a：山顶余晖退去、海面反光收窄、晚风掠草叶；无人、无台词（未绑定环境图）",
+      "slots": {},
+      "prompt": "subject_definitions:\n<Subject 1> is the empty location: the open summit clearing after sunset — short grass and flat stones underfoot, only low shrubs behind the camera, an unobstructed view down over the sea and layered distant hills. No environment reference picture is bound yet in this segment; the place is defined by this text only. No people, no animals, no vehicles, no cloth in motion.\n\nsummary:\n[reference generation] 4 seconds, landscape 16:9.\nEmpty closing shot. Zero figures. Fixed shot at standing eye level from the summit looking out over the sea: the last warm tint drains from the sky, the golden reflection on the water narrows and fades, evening wind bends the grass in the foreground. Camera locked, no pan, no push.\n\nretention_analysis:\n<Subject 1>: summit attributes retained from the text — short grass, flat stones, low shrubs behind camera, open sea view, layered hills, horizon one third from the top. No reference image bound; nothing is claimed as existing.\n\ndetailed_description:\nRealistic live-action film still, cinematic, landscape 16:9, 35mm film grain, shallow depth of field, muted low-saturation cool grade with fading amber, blue hour. Not anime, not illustration, not 3D render.\nEMPTY SHOT LOCK: no people, no animals, no vehicles; only grass, stone, sea and sky.\n[Shot 1] At 00:00.000, duration 4 seconds. Fixed shot from the summit at eye level: short grass and flat stones in the foreground, open sea beyond with a narrow band of reflection that dims as the light goes, layered hills turning deep blue; the evening wind presses the grass down in slow gusts.\n\noverall_soundscape:\nEvening wind over grass, distant surf far below, a few sparse cicadas fading in at the very end to echo the opening shot.\nThere is no spoken content and no music. No narration.\n\nnon_diegetic_music:\nN/A",
+      "videos": [
+        {
+          "size": 778486,
+          "stage": "pass1",
+          "asset_id": "009f344239754226b9fc273fa5924130",
+          "checksum": "b1dbfc243042e026e0dda6cf5f55bff12c3088a7e958b0eee25d501d16f11a5d",
+          "filename": "一采_00001-audio.mp4",
+          "media_key": "sha256/b1dbfc243042e026e0dda6cf5f55bff12c3088a7e958b0eee25d501d16f11a5d"
+        }
+      ],
+      "latents": {
+        "audio": "drama_21c5c637_audio.latent",
+        "video": "drama_21c5c637_video.latent"
+      },
+      "revision": 1,
+      "selected": true,
+      "rerun_reason": "",
+      "video_status": "completed",
+      "video_asset_id": "009f344239754226b9fc273fa5924130",
+      "rerun_suggested": false,
+      "rerun_suggested_at": "",
+      "segment_id": "ba00b59c8d7a45a0b565d29c372a5d09",
+      "segment_order": 12,
+      "segment_no": 11,
+      "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+      "project_id": "5e18b87ae297443d8389e21077586ab3"
+    }
+  ],
+  "documents": [
+    {
+      "id": "efe5aa7d7d8f495abc79c8ac5ea0abf4",
+      "kind": "drama_document",
+      "parent": "eb4bbb610d8441ffba88727fa5226851",
+      "status": "draft",
+      "version": 16,
+      "created": 1793541700.8318045,
+      "updated": 1793594397.0241115,
+      "type": "script",
+      "draft": "# 第一集《夏日未晴》\n\n状态：2026-11-01，v7 剧本稿。在 v6 基础上按用户改稿修改：外套处改回“才不要。”；后文她仍穿着他的外套、连衣裙在旁边晾干。\n\n**外景·树林·午后**\n\n夏天。少年与少女。他们脚下的这片土地。\n\n蝉鸣裹着燥热的风卷过林间。\n\n夏海靠在一棵树旁，低头捧着书，专注地看。\n\n书页的白光映在他的瞳仁里。\n\n一道影子落在书页上。\n\n他抬起头。\n\n一个垂着栗红棕色长卷发的少女站在他跟前。\n\n**未晴：**你就是夏海吗？\n\n夏海愣了愣，反问她是谁。\n\n**未晴：**（弯起眼睛笑）你妈妈给了我地址，让我来找你一起玩。\n\n夏海皱了皱眉，露出不耐烦的神色。\n\n**夏海：**我可没空陪小孩子玩。\n\n她丝毫没被他冷淡的语气击退。\n\n她认真地看着他，声音清亮地大声说。\n\n**未晴：**我！喜欢！海！\n\n夏海一下子僵在原地，完全没料到她会突然说出这样的话。\n\n他看着少女兴奋地张开手臂，眼里全是对大海的憧憬。\n\n他才后知后觉反应过来——她说的是喜欢大海。\n\n他心里暗自咕咕：怎么突然讲这种话。\n\n犹豫了片刻，夏海合上书，站起身。\n\n他朝一个方向抬了抬下巴。\n\n**夏海：**那，去转转？\n\n他转身往前走去。\n\n未晴眼睛一亮，蹦蹦跳跳地跟在他身后。\n\n---\n\n**外景·沿海步道·午后**\n\n沿海的步道顺着地势延伸。\n\n一侧是山坡，一侧是逐渐亮起来的蓝。\n\n海风从下面涌上来，把蝉鸣吹到身后。\n\n台阶一格一格地往下。\n\n未晴活力满满地在台阶上蹦跳奔跑。\n\n脚下忽然一滑，整个人踩空，从台阶上摔落下去。\n\n夏海心里一紧，快步朝她的方向看去。\n\n所幸只是矮坡。\n\n---\n\n**外景·海岸·午后**\n\n两人顺利抵达海岸。\n\n一见到翻涌的蓝色海面，未晴欢呼着冲进浅水里。\n\n海水漫过她的裙摆。\n\n脚下一绊，她整个人扑进水里，水花溅起来。\n\n她从水里冒出头，头发全贴在脸上，水顺着下巴往下淌。\n\n她舔了舔嘴角的水，又低头尝了一口。\n\n**未晴：**（笑得眼睛都弯起来）原来有这么咸啊！\n\n夏海站在岸边看着她毫无顾忌的样子。\n\n他心里默默想着：这丫头，真是个傻瓜。\n\n浑身湿透的未晴从水里走回来，拽了拽黏在身上的衣服。\n\n**未晴：**外套借我穿。\n\n**夏海：**才不要。\n\n---\n\n**外景·岸边树荫·午后**\n\n午后的阳光正好。\n\n两人坐在岸边的树荫下休息。\n\n未晴穿着他的外套，抱着膝盖，说起了自己的故事。\n\n**未晴：**我奶奶不久前去世了。\n\n**未晴：**她从前就生活在地球。留下的旧照片里，全是地球的山川与海洋。\n\n**未晴：**我想亲眼看看奶奶喜爱过的这片大地。走过她见过的每一处风景。\n\n（闪回）\n\n火星封闭的水畔。\n\n林间的空地。\n\n神社的鸟居之下。\n\n她一直都在认真地寻找、认真地感受。\n\n她不想像奶奶那样，把喜欢留在来不及说出口的遗憾里。\n\n（回到树荫下）\n\n**未晴：**正因如此，一旦注意到了，就会立马说出口。\n\n---\n\n**外景·岸边树荫·起雨前**\n\n歇够了起身时，未晴走到树杈边，把已经半干的连衣裙取下来。\n\n她背过身，脱下外套还给他，换回自己的裙子。\n\n**未晴：**谢谢。\n\n夏海接过外套，抖了一下，搭在手臂上。\n\n未晴眼睛一亮。\n\n**未晴：**我们一起去夕阳山吧！我在书上看到，在那里能看到很好看的落日。\n\n说起风景，她的语气里带着点感慨。\n\n**未晴：**在火星上，能看见的景色千篇一律。放眼望去，全是封闭的人工水域，我早就看腻了。\n\n**未晴：**来到地球之后，树、风、花、海，全是没见过的模样。\n\n夏海却低声说。\n\n**夏海：**但是我很讨厌。\n\n**夏海：**我要努力学习，要成为出色的大人，不想把时间浪费在跑出去玩这种事上。\n\n未晴偏过头看他。\n\n**未晴：**夏海，你见过夕阳山的落日吗？\n\n**夏海：**（声音小了一点）没见过。\n\n**未晴：**如果没有亲眼见过，是不是不该直接就说自己讨厌？\n\n话音刚落，天空忽然落下雨丝。\n\n雨丝穿过林间枝叶，落在泥土与草叶上。\n\n夏海抱着胳膊，皱起眉，语气硬邦邦的。\n\n**夏海：**下雨了，夕阳肯定看不到了，回去吧，去了也是浪费时间。\n\n未晴一点都没有泄气。雨水沾在她的脸颊和发梢，她仰起头，眼睛亮晶晶地反驳。\n\n**未晴：**说不定登上山顶之后，上方是一片晴天！\n\n夏海被她这股执拗的劲头弄得无可奈何，少年人别扭的脾气涌上来，赌气扭过头。\n\n**夏海：**想看的话你自己一个人去吧！\n\n未晴没再说话。\n\n她一步上前，抓住他的手腕。\n\n拽着他就往山上的方向去。\n\n---\n\n**外景·雨中山道·细雨**\n\n雨还在下。\n\n未晴跑在前面，裙摆被雨水打湿，轻飘飘地扬起来。\n\n**未晴：**不要突然停下啊！\n\n夏海被拽着往前奔，手忙脚乱。\n\n他抬手抹了一把斜扫过来的雨，一边忍不住跟着她迈开步子。\n\n细雨斜斜地扫过脸颊。\n\n树林里满是两人哒哒的脚步声。\n\n雨水顺着未晴的发尾往下滴。\n\n她跑着跑着，脸上始终挂着毫无保留的快活的笑。\n\n他们穿过层层叠叠的树林，踩着湿滑的石块，一路向着夕阳山的方向奔跑。\n\n---\n\n**外景·山顶·雨停**\n\n跑到山顶的时候，雨忽然停了。\n\n未晴猛地停下脚步。\n\n夏海收不住势头，直直撞在了她的后背。\n\n**夏海：**啊！！\n\n他惊呼一声，整个人僵在原地。\n\n脸颊唰地烧起来，手慌慌张张地往后缩。\n\n未晴却浑然不觉这份慌乱。\n\n她抬眼望向远方的天际。\n\n云层破开一道巨大的缺口。\n\n暖融融的落日霞光从缝隙里漫出来，铺在远处的海面与连绵的山头上。\n\n**夏海：**（喃喃）夕阳……\n\n他呆呆地站在未晴身侧，目光顺着她望向那片黄昏。\n\n广阔的水面倒映着落日。\n\n云絮被染成温柔的橘色。\n\n远山静静伏在天地之间。\n\n晚风掠过水面，吹起少女的长发。\n\n夏海看得失神，低声吐出一句。\n\n**夏海：**好漂亮……\n\n水珠还挂在未晴的脸颊上。\n\n她侧过头看向身旁愣愣的少年。\n\n**未晴：**你怎么了？\n\n夏海猛地回过神，慌忙抬手捂住发烫的脸，含糊地小声掩塞。\n\n**夏海：**……没、没什么。\n\n未晴弯起眼睛，笑意软软的。\n\n**未晴：**脸红喔。\n\n---\n\n**外景·山顶·落日**\n\n她重新转回头，望向落日沉落的方向。\n\n**未晴：**我果然，还是喜欢夕阳山的落日。\n\n**未晴：**夏海，你知道吗？这些话，是奶奶告诉我的。\n\n风慢慢安静下来。她的声音轻轻的，像落在水面的雨珠。\n\n**未晴：**奶奶说，“喜欢”，是悲伤的。\n\n夏海愣住了，静静听她说下去。\n\n**未晴：**当发觉自己“喜欢”的时候，或许一切都晚了。\n\n她轻轻按住自己的胸口，眼底盛着落日的光。\n\n---\n\n**外景·山顶·晚风**\n\n她转过身，认真地看向夏海。\n\n伸出手，轻轻握住他的手。\n\n**未晴：**夏海，你要是找到了自己喜欢的东西，要记得告诉我喔。\n\n夏海的心脏砰砰狂跳，一下子手足无措。\n\n他慌张地挣开一点，耳根通红，大声嚷嚷。\n\n**夏海：**你、你管太宽啦！\n\n未晴只是笑眯眯地看着他。\n\n**未晴：**我会在这边待上一个月。明天有空没？我会帮你一起去找，你喜欢的东西。\n\n夏海攥紧拳头。\n\n他本来满脑子都是学习、是要成为出色的大人。\n\n从来没有想过，自己要去寻找什么“喜欢”。\n\n可对上她明亮的眼睛，他没办法拒绝。\n\n未晴看着他，又轻轻补上一句奶奶教给她的话。\n\n**未晴：**等哪天你的“喜欢”多过了“讨厌”，或许就能成为出色的大人。\n\n话音落下，她笑着转身，再次往前奔跑起来。\n\n**未晴：**走啦！\n\n夏海望着她奔跑的背影，愣了一瞬。\n\n随即迈开步子追了上去。\n\n少年的呼喊混着晚风，飘在山间。\n\n**完。**\n",
+      "title": "第01集 · 剧本",
+      "archived": false,
+      "revision": 16,
+      "versions": [],
+      "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+      "project_id": "5e18b87ae297443d8389e21077586ab3",
+      "version_no": 0,
+      "last_changed_lines": [
+        293
+      ]
+    },
+    {
+      "id": "179168c3948d4e64b16aa7780c393d9c",
+      "kind": "drama_document",
+      "parent": "eb4bbb610d8441ffba88727fa5226851",
+      "status": "draft",
+      "version": 25,
+      "created": 1793544473.010771,
+      "updated": 1793600004.364611,
+      "type": "storyboard",
+      "draft": "# 第01集《夏日未晴》· 分镜稿 B（漫剧全生成式版）\n\n对应平台剧本：项目「盛夏的碧海」→ 第01集「夏日未晴」→ 文档「第01集 · 剧本」revision 9。\n本稿替代分镜稿 A（S01–S69 镜号不变）。改动只有一件事：**场地、环境、光、天候、声音、人物细节全部写进每个生成段**，因为漫剧是全生成式的，模型看不到上一段，也没有共享实拍场地。\n\n## 0. 为什么要改成这样\n\n分镜稿 A 用的是传统分镜写法：场头写一次\"外景·树林·午后\"，后面每镜只写动作和人。人类读得懂，但送进模型的提示词里没有那行场头——模型不知道地面是落叶还是沙、光从哪边来、蝉还在不在叫。所以本稿：\n\n1. 先做**人物卡**（C1/C2）和**环境卡**（E1–E8、F1–F3），每张卡是一段可直接粘进提示词的完整描述。\n2. 分镜表（S01–S69）保持在镜层，写画与表演、对白；环境不在这里重复。\n3. **每个生成段（D）单独成块**，写明它引用的环境卡＋本段变化、入画人物与当前服装、可听见的声音、只有在场台词。只看一个 D 块，就应该能重建出这场戏。\n\n> 引用环境卡的写法在本稿是给人工审阅用的缩写。写 H3 提示词时必须把环境卡正文**整段展开复制**进该段，不许只写\"见 E3\"。这是规则第 7 节要求。\n\n## 1. 文艺片视听设计（沿用，未改）\n\n1. **色温一条线**：林间冷绿（偏青）→ 海边白亮 → 雨灰（低饱和）→ 霞光暖橘。每场不混色温。\n2. **机位以固定为主**：全片只有 4 处运动镜头——S02、S55、S60 极缓推，S68 极缓拉。不用手持、甩镜、快速推拉。雨奔段靠人物进出画面做节奏。\n3. **构图留白**：人物靠画面一侧，另一侧给风、海、天、树影；不居中、不给正脸大特写。\n4. **景别重心**：中景与中远景为主。近景只 3 处（S18、S51、S65），真正特写只有 S64 握手的半秒。\n5. **剪辑节奏**：一场 2—4 镜为主，连续对白尽量同镜完成，不按句切镜。\n6. **声音线**：无 BGM。蝉鸣只在 D01 与 D42；雨声 S39 先入画，雨停只留滴水（S49）；浪声贯穿海岸与山顶。\n7. **留白**：每场结尾除 S43 外，留 2 秒静默再切。\n8. **情绪落地**：她靠声音与身体（喊、跑、扑进水里）；他靠视线与手的去处，不做表情特写堆叠。\n\n9. **换装用硬切，不给过程**：全片不出现脱衣、穿衣、拉袖子、系扣子这类动作。她在树杈边只拍到\"背影＋把手放上去\"，下一次切回来人已经换好了（S30→S32）。这是文艺片的省略法，也避免生成时把换衣服拍成动作戏或走光。\n\n## 1.1 画面质感规格（全片统一，写素材需求与提示词都要带）\n\n- **要的是实拍电影质感**，不是动画、插画、CG 渲染、漫画分格。参考语汇：35mm 胶片、真实皮肤质感（毛孔、汗、晒红）、实景自然光、浅景深、轻微胶片颗粒、空气透视。\n- 色彩：低饱和、靠环境色温做戏（冷绿/白亮/雨灰/暖橘），不做高饱和、不做动漫式的纯色块与描边。\n- 光比：保留真实明暗，允许人影一半在暗部里；不打均匀的大平光，不加动漫式高光。\n- 人物：写实比例、写实五官，写清年龄 16 岁少年的骨架与 16 岁少女的体态；不要大头、大眼、塑料皮肤、发光轮廓。\n- 提示词写法：用 `live-action film still`、`cinematic`、`natural skin texture`、`shallow depth of field`、`35mm film grain`、`soft directional light` 这类正面描述；不写 `anime`、`illustration`、`2.5D`、`render`、`cartoon`。画质描述放在每个场景/角色素材需求的生成提示词里，写作 H3 提示词时同样带一句质感锚点。\n\n## 2. 人物卡（每段按卡整段引用，写提示词时展开）\n\n### C1 夏海\n16 岁少年，男，**身高 175 cm**，偏瘦，肩不宽，比未晴高约一头（15 cm）。\n**外形（依参考图）**：深褐黑短发蓬松略乱、额前碎发，右侧鬓角一撮浅金挑染；小脸窄下巴，左眼下方一颗小红痣；眼神偏冷带倦；**不戴眼镜**。\n服装（常态）：**米白色圆领短袖 T 恤（领口与袖口深褐色撞色包边，ringer tee）**、深灰褐工装长裤（侧袋、裤脚收口）、米白做旧帆布鞋、左手腕黑色手表。\n外套状态：**场一至场三穿在身上**（灰褐连帽外套，袖上橙色斜条纹、下摆浅卡其拼接，拉链半开）；场三末至场四之间脱下，借给未晴，之后搭在手臂不再穿上。\n道具：一本书，深色封面；S02 起在手，S08 合上收起。\n当场惯用姿态：靠树、低头、手压书页；说话时视线常避开对方；被戳中时耳根先红、手往回收。\n表演幅度：不夸张、不变脸；情绪靠视线落点、手的去处、声音大小做。\n\n### C2 未晴\n16 岁少女，女，**身高 160 cm**，纤小，头顶到夏海眉眼一带（他没有眼镜，不写“镜片下缘”）。\n**外形（依参考图）**：栗红棕长卷发、中分长刘海到眼角，右侧一枚金色扇形发夹（两片）；小圆脸、圆眼、腮红明显、粉唇；金色细链＋圆形金币吊坠。\n服装（常态）：**白色细吊带连衣长裙**（胸下抽褶、裙长到小腿中段）、白色堆堆袜、白色厚底运动鞋。\n湿透状态（S17 起）：头发贴脸、水顺下巴滴，连衣裙贴在身上、颜色变深，裙摆下垂。\n穿外套状态（S22–S31）：套着夏海的外套，肩线明显过宽、袖口盖过手背、下摆到膝上；里面仍是湿的连衣裙；S32 换回连衣裙，外套递还。\n道具：无随身物；奶奶留下的旧照片只在叙述里出现，不做实体道具。\n当场惯用姿态：蹦跳、跑在前面、仰头看天、伸手抓人手腕就走。\n\n## 3. 环境卡（每段按卡整段引用，写提示词时展开）\n\n### E1 林间树林·午后（冷绿）\n稀疏树林长在缓坡上，地面是落叶与短草，一棵粗树树干在画面前景遮挡。午后太阳高，光从头顶叶隙透下来，斑光落在落叶、草叶和书页上，缓慢移动。空气湿热，微风，蝉鸣密集近耳。色温偏青绿，阴影偏冷。可用锚点：那棵粗树、树旁的空地、朝林外小路的方向。\n\n### E2 沿海步道·石阶·午后（白亮）\n石阶顺着山坡一级级向下，右侧是土坡和杂草，左侧下方是亮起来的海面。太阳在南偏西，海面反光打在台阶和人物身上，石阶边缘发白。海风从下往上吹，远处浪声。可用锚点：石阶、右侧矮土坡、左下海面。\n\n### E3 海岸·浅水与沙滩·午后（白亮，浪声近）\n海岸线平缓，湿沙反光，浅水漫上沙滩又退下。天空白得发亮，海面反光强，浪声近而连续，风比坡上大。可用锚点：水线、北侧坡口、南侧岸边树荫。\n\n### E4 岸边树荫·午后偏西（叶隙暖光）\n岸线南侧一片树荫，沙地上有落叶，叶隙光斑落在沙与膝头。光比海边柔，暖，偏西。微风，浪声在近处低下去。可用锚点：树荫边缘、树杈（西侧偏左，挂衣物用）、坐着的沙地。\n\n### E5 岸边树荫·起雨前（暖光转灰）\n同 E4 的树荫，但云从海那边压上来，天光转灰变平，光斑消失，湿度上来先起风，蝉声停了。色温从暖转低饱和灰。可用锚点：树杈、树荫边缘、朝山的坡道口。\n\n### E6 雨中山道·细雨（灰、低饱和）\n山道自东南向西北上行，地面是湿土与石块，两侧树林密，枝叶把天遮成灰绿色。阴雨散射光，没有方向性硬光，低饱和。细雨斜斜扫过，能见度比晴天低一档。声音是雨声、脚步、叶上滴水。可用锚点：山道转弯处、湿滑石块、树隙。\n\n### E7 山顶开阔地·雨停（转暖）\n山顶一小片开阔地，地面是浅草与砥石，背后只有低矮灌木（没有高树），视野开阔，前方是海面与连绵山头。雨刚停，叶尖还在滴水，天光开始变暖。云层破开一道缺口，霞光从缺口漫出来，暖橘逆光自西北低角度铺在海面和山头。风还有，吹得动长发。可用锚点：山顶边缘的砥石、缺口方向的天、倒映落日的水面。\n\n### E8 山顶开阔地·落日到余晖（暖橘逆光）\n同 E7 的平台，太阳更低，光更暖偏橙红，人物逆光、头发边缘发亮，天空的橘色往下压，风渐渐安静。最后一段两人沿山道往下走远，蝉鸣淡入收尾。\n\n### F1 闪回·火星封闭水域\n封闭室内空间，人工水域平得像镜子，没有风也没有水纹，冷白灯光，无自然光。声音是空洞的水声回响。\n\n### F2 闪回·地球林间空地\n地球树林中的一片空地，草与落叶，天光从树冠下来，有风，树叶轻响。\n\n### F3 闪回·神社鸟居\n红色鸟居立在林间小径上，木料旧，天光从侧面来，风穿过鸟居。\n\n## 4. 分镜表（镜层：画面与表演、对白）\n\n### 场一｜E1 林间·午后\n\n| 镜 | 段 | 秒 | 景别·机位·运动 | 画面与表演 | 对白／声音 |\n|---|---|---|---|---|---|\n| S01 | D01 | 4 | 空镜·仰角固定 | 树冠叶隙，风穿过，斑光落在落叶与草叶 | 蝉鸣、风 |\n| S02 | D01 | 5 | 中景·固定，极缓推 | 夏海靠树看书；书页白光反在镜片；翻页一次 | 蝉鸣续；翻页声 |\n| S03 | D02 | 4 | 中近景·过肩（自他身后） | 一道影子落在书页；他抬头；未晴立于画左 | 未晴：「你就是夏海吗？」 |\n| S04 | D02 | 6 | 双人中景·同轴 | 他愣、皱眉；她弯眼笑 | 未晴：「你妈妈给了我地址，让我来找你一起玩。」 |\n| S05 | D03 | 5 | 中景·双人 | 他别开视线，语气不耐烦，手还压在书上 | 夏海：「我可没空陪小孩子玩。」 |\n| S06 | D03 | 5 | 中近景·她为主 | 她认真看他，声音放大；说完手臂朝林外张开；他僵住 | 未晴：「我！喜欢！海！」 |\n| S07 | D04 | 4 | 近景·他 | 僵住；视线先落到她手臂方向，再垂到书页；喉结动一下 | 无对白 |\n| S08 | D04 | 4 | 中景·双人 | 他合上书，起身，抬下巴示意方向 | 夏海：「那，去转转？」 |\n| S09 | D04 | 2 | 全景·固定 | 他转身走；她眼睛一亮，蹦跳跟上 | 脚步、蝉 |\n\n### 场二｜E2 沿海石阶·午后\n\n| 镜 | 段 | 秒 | 景别·机位·运动 | 画面与表演 | 对白／声音 |\n|---|---|---|---|---|---|\n| S10 | D05 | 4 | 大远景·固定 | 石阶顺坡下行，海在左下发亮，两人是两个小身影 | 风、远处浪 |\n| S11 | D05 | 3 | 中景·固定 | 她在石阶上蹦跳两级，裙摆扬起 | 脚步 |\n| S12 | D05 | 3 | 全景·固定，机位不动 | 她脚下踩空，摔落到右侧矮土坡；镜头不追、不摇 | 短促气声（非台词）、摩擦 |\n| S13 | D06 | 4 | 中景·固定 | 他快步到坡边，向下看 | 脚步 |\n| S14 | D06 | 4 | 全景·固定 | 矮坡上她已撑起身，抬脸 | 无对白 |\n\n### 场三｜E3 海岸·午后\n\n| 镜 | 段 | 秒 | 景别·机位·运动 | 画面与表演 | 对白／声音 |\n|---|---|---|---|---|---|\n| S15 | D07 | 4 | 大远景·固定 | 海岸线，浪推岸线；两人自坡口入画 | 浪、风 |\n| S16 | D07 | 4 | 中景·固定 | 她冲进浅水，海水漫过裙摆 | 欢呼声（非台词）、水声 |\n| S17 | D07 | 2 | 中景·固定 | 她脚下一绊，整个人扑进水里，水花起来 | 水声 |\n| S18 | D08 | 5 | 近景·固定 | 她冒出头，头发全贴脸，水顺下巴滴；舔嘴角，低头尝一口 | 水声 |\n| S19 | D08 | 3 | 近景·固定 | 她笑得眼睛都弯起来 | 未晴：「原来有这么咸啊！」 |\n| S20 | D09 | 5 | 中景·固定 | 岸上他站着看她；嘴角动一下又收住，摇头 | 浪、风 |\n| S21 | D09 | 5 | 中景·双人 | 她走回来拽湿裙；他别过脸 | 未晴：「外套借我穿。」／夏海：「才不要。」 |\n\n### 场四｜E4 树荫·午后偏西\n\n| 镜 | 段 | 秒 | 景别·机位·运动 | 画面与表演 | 对白／声音 |\n|---|---|---|---|---|---|\n| S22 | D10 | 6 | 中远景·固定 | 两人在沙地坐着；她穿他的外套、抱膝，袖子长一截 | 蝉弱、风、浪 |\n| S23 | D10 | 4 | 中近景·她 | 她说话，眼睛不看他，看膝头 | 未晴：「我奶奶不久前去世了。」 |\n| S24 | D11 | 8 | 中景·双人 | 他听，不插话，手指抵着书角 | 未晴：「她从前就生活在地球。留下的旧照片里，全是地球的山川与海洋。」 |\n| S25 | D12 | 7 | 中景·她 | 语气慢下来 | 未晴：「我想亲眼看看奶奶喜爱过的这片大地。走过她见过的每一处风景。」 |\n| S26 | D13 | 3 | 闪回·空镜 | 火星封闭人工水域，冷白灯，无风无水纹 | 空洞水声 |\n| S27 | D13 | 3 | 闪回·中景 | 林间空地，她站在中央 | 风 |\n| S28 | D13 | 3 | 闪回·中景仰角 | 鸟居之下，她仰头看 | 风 |\n| S29 | D14 | 5 | 回到树荫·中近景 | 她说完停一拍；他愣住听 | 未晴：「正因如此，一旦注意到了，就会立马说出口。」 |\n\n### 场五｜E5 树荫·起雨前\n\n| 镜 | 段 | 秒 | 景别·机位·运动 | 画面与表演 | 对白／声音 |\n|---|---|---|---|---|---|\n| S30 | D15 | 4 | 中景·固定，背影 | 她起身走到树杈，把外套搭在杈上、取下连衣裙——只拍背影与手，**不拍脱衣、不拍穿衣** | 布料声 |\n| S31 | D15 | 3 | 中景·他 | 他转身朝海，把视线避开，等着 | 风、浪 |\n| S32 | D15 | 3 | 中景·双人 | **一次硬切**：切回时她已换回裙子，递还外套；他接过抖一下搭在手臂 | 未晴：「谢谢。」 |\n| S33 | D16 | 7 | 中景·双人 | 她眼睛一亮，往前半步 | 未晴：「我们一起去夕阳山吧！我在书上看到，在那里能看到很好看的落日。」 |\n| S34 | D17 | 8 | 中景·她 | 语气带感慨，视线从海移到山 | 未晴：「在火星上，能看见的景色千篇一律。放眼望去，全是封闭的人工水域，我早就看腻了。」 |\n| S35 | D18 | 5 | 中景·双人 | 她说得越来越亮；他低头看自己手里 | 未晴：「来到地球之后，树、风、花、海，全是没见过的模样。」 |\n| S36 | D19 | 9 | 中景·双人 | 他低声，眼睛没抬 | 夏海：「但是我很讨厌。」／「我要努力学习，要成为出色的大人，不想把时间花在跑出去玩这种事上。」 |\n| S37 | D20 | 5 | 中近景·她偏头 | 她偏头看他；他声音小 | 未晴：「夏海，你见过夕阳山的落日吗？」／夏海：「没见过。」 |\n| S38 | D21 | 6 | 中景·双人 | 她问得不重，只是认真 | 未晴：「如果没有亲眼见过，是不是不该直接就说自己讨厌？」 |\n| S39 | D22 | 4 | 空镜·固定 | 雨丝穿过叶隙，落在泥土与草叶上，由疏到密 | 雨声先入画 |\n| S40 | D23 | 7 | 中景·双人 | 他抱胳膊，皱眉，语气硬 | 夏海：「下雨了，夕阳肯定看不到了，回去吧，去了也是浪费时间。」 |\n| S41 | D24 | 5 | 近景·她 | 仰起头，雨沾在脸和发梢，眼睛亮 | 未晴：「说不定登上山顶之后，上方是一片晴天！」 |\n| S42 | D25 | 4 | 中景·他 | 赌气扭过头 | 夏海：「想看的话你自己一个人去吧！」 |\n| S43 | D25 | 6 | 中景·双人 | 她没说话，一步上前抓住他手腕，拽着就走 | 布料、雨声 |\n\n### 场六｜E6 雨中山道\n\n| 镜 | 段 | 秒 | 景别·机位·运动 | 画面与表演 | 对白／声音 |\n|---|---|---|---|---|---|\n| S44 | D26 | 5 | 全景·固定 | 山道向上，两人跑进画面，雨丝斜 | 雨、脚步 |\n| S45 | D26 | 4 | 中景·固定跟 | 她跑在前面，裙摆被打湿扬起来 | 未晴：「不要突然停下啊！」 |\n| S46 | D27 | 5 | 中景·固定 | 他被拽着往前奔，手忙脚乱，抬手臂抹一把斜扫过来的雨 | 脚步声、雨 |\n| S47 | D28 | 5 | 近景·固定 | 雨顺她发尾滴；她跑着跑着笑开 | 雨、呼吸 |\n| S48 | D29 | 5 | 大远景·固定 | 他们穿过层层树林，踩湿滑石块，向上 | 雨、脚步远去 |\n\n### 场七｜E7 山顶·雨停\n\n| 镜 | 段 | 秒 | 景别·机位·运动 | 画面与表演 | 对白／声音 |\n|---|---|---|---|---|---|\n| S49 | D30 | 3 | 空镜·固定 | 雨停；叶尖滴水两滴；天光开始变暖 | 只留滴水 |\n| S50 | D30 | 4 | 中景·固定 | 她猛地停；他收不住，撞上她后背 | 夏海：「啊！！」 |\n| S51 | D30 | 3 | 近景·他 | 僵在原地，脸烧起来，手慌慌张张往后缩 | 无对白；滴水、风 |\n| S52 | D31 | 4 | 中景·她 | 浑然不觉；抬眼望向天际（背对镜头侧脸） | 风 |\n| S53 | D31 | 4 | 大远景·空镜 | 云层破开一道缺口，霞光从缝隙漫出，铺在海面与山头 | 风、远处浪 |\n| S54 | D31 | 2 | 中景·他 | 顺着她的视线看过去，喃喃 | 夏海：「夕阳……」 |\n| S55 | D32 | 5 | 大远景·固定，极缓推 | 水面倒映落日，云絮被染成橘；远山伏在天地间；晚风吹起她的长发 | 风 |\n| S56 | D32 | 3 | 近景·他 | 看得出神，低声 | 夏海：「好漂亮……」 |\n| S57 | D33 | 4 | 中近景·她 | 侧过头看他 | 未晴：「你怎么了？」 |\n| S58 | D33 | 3 | 近景·他 | 慌忙抬手捂住发烫的脸 | 夏海：「……没、没什么。」 |\n| S59 | D33 | 3 | 中近景·她 | 弯眼，笑意软 | 未晴：「脸红喔。」 |\n\n### 场八｜E8 山顶·落日\n\n| 镜 | 段 | 秒 | 景别·机位·运动 | 画面与表演 | 对白／声音 |\n|---|---|---|---|---|---|\n| S60 | D34 | 6 | 中景·固定，极缓推 | 她重新转回头，望向落日沉落的方向 | 未晴：「我果然，还是喜欢夕阳山的落日。」 |\n| S61 | D35 | 6 | 中近景·她 | 逆光，头发边缘亮 | 未晴：「夏海，你知道吗？这些话，是奶奶告诉我的。」 |\n| S62 | D36 | 5 | 双人中景 | 风安静下来，她声音轻 | 未晴：「奶奶说，'喜欢'，是悲伤的。」 |\n| S63 | D37 | 6 | 近景·她 | 手轻轻按住自己胸口，眼底盛着落日的光 | 未晴：「当发觉自己'喜欢'的时候，或许一切都晚了。」 |\n\n### 场九｜E8 山顶·晚风\n\n| 镜 | 段 | 秒 | 景别·机位·运动 | 画面与表演 | 对白／声音 |\n|---|---|---|---|---|---|\n| S64 | D38 | 7 | 中景·双人（手部特写给半秒） | 她转身，认真看他，伸手轻轻握住他的手 | 未晴：「夏海，你要是找到了自己喜欢的东西，要记得告诉我喔。」 |\n| S65 | D39 | 5 | 近景·他 | 手足无措，挣开一点，耳根通红，大声 | 夏海：「你、你管太宽啦！」 |\n| S66 | D40 | 8 | 中景·她 | 笑眯眯看他，说完转身半步 | 未晴：「我会在这边待上一个月。明天有空没？我会帮你一起去找，你喜欢的东西。」 |\n| S67 | D41 | 5 | 中景·他 | 攥紧拳头，对上她的眼睛，没接话 | 风 |\n| S68 | D41b | 8 | 中景·固定，极缓拉 | 她补一句，声音轻 | 未晴：「等哪天你的'喜欢'多过了'讨厌'，或许就能成为出色的大人。」 |\n| S69 | D42 | 5 | 全景·固定 | 她笑着转身跑起来；他愣一瞬，迈步追上；两人背影沿山道远去 | 未晴：「走啦！」／脚步、风（蝉鸣淡入，收） |\n\n## 5. 生成段块（每段自带场景，可直接转提示词）\n\n每块格式：**环境**（引用卡＋本段变化，写提示词时展开全文）／**人物**（卡片号＋当前服装与位置）／**声音**／**台词**。\n\n### 场一·林间（E1）\n\n**D01（9s｜S01–S02｜E1）**\n环境：E1 林间树林、午后冷绿；斑光在地面与书页上缓慢移动，蝉鸣密集。\n人物：S01 无人物；S02 夏海（C1，ringer T＋工装长裤，无外套）靠树看书。\n声音：蝉鸣、风、一次翻页。\n台词：无。\n\n**D02（10s｜S03–S04｜E1）**\n环境：E1；斑光斜落在书页与他侧脸，她站在树旁空地、画面左侧，微风动叶。\n人物：夏海（C1）；未晴（C2，连衣裙、干燥、双马尾）。\n声音：蝉鸣略退、风、叶响。\n台词：未晴「你就是夏海吗？」／「你妈妈给了我地址，让我来找你一起玩。」\n\n**D03（10s｜S05–S06｜E1）**\n环境：E1；风把树叶吹响一次，斑光落在她张开的手臂上。\n人物：夏海（C1，手压书页）；未晴（C2，站于画左）。\n声音：蝉鸣、风、她提高的音量。\n台词：夏海「我可没空陪小孩子玩。」／未晴「我！喜欢！海！」\n\n**D04（10s｜S07–S09｜E1→林外小路）**\n环境：E1；他起身后斑光落在树根，两人朝林外小路方向，远处漏出更亮的天光。\n人物：夏海（C1，书已合上收起）；未晴（C2）。\n声音：蝉鸣、脚步。\n台词：夏海「那，去转转？」\n\n### 场二·沿海石阶（E2）\n\n**D05（10s｜S10–S12｜E2）**\n环境：E2；午后白亮，海面反光打在石阶与人物，海风自下往上，远处浪声。\n人物：夏海（C1）；未晴（C2，裙摆扬起，摔落时裙沾土、小腿擦痕可不显）。\n声音：风、远处浪、脚步、短促气声（非台词）。\n台词：无。\n\n**D06（8s｜S13–S14｜E2）**\n环境：E2；坡边是土坡与杂草，没有岩石；下方海光发亮。\n人物：夏海（C1，站在坡边，手扶膝）；未晴（C2，撑起身，裙上有土）。\n声音：脚步、风、远处浪。\n台词：无。\n\n### 场三·海岸（E3）\n\n**D07（10s｜S15–S17｜E3）**\n环境：E3；白亮天光、海面强反光、浪推湿沙，风比坡上大。\n人物：夏海（C1，站岸上）；未晴（C2，从干燥到湿透：裙摆先浸水，扑倒后全身湿）。\n声音：浪、风、欢呼（非台词）、水花。\n台词：无。\n\n**D08（8s｜S18–S19｜E3）**\n环境：E3；近景，海面反光在她湿脸上，水珠挂在下巴。\n人物：未晴（C2，湿透：发贴脸、裙贴身、颜色变深）。\n声音：水声、浪。\n台词：未晴「原来有这么咸啊！」\n\n**D09（10s｜S20–S21｜E3）**\n环境：E3；岸边湿沙有脚印，浪声在背景，风把她湿发吹起。\n人物：夏海（C1，站岸上）；未晴（C2，湿透，走回来拽裙）。\n声音：浪、风、布料。\n台词：未晴「外套借我穿。」／夏海「才不要。」\n\n### 场四·树荫（E4／F1–F3）\n\n**D10（10s｜S22–S23｜E4）**\n环境：E4；岸线南侧树荫，沙地有落叶，叶隙光斑落在沙与膝头，浪声低下去。\n人物：未晴（C2，穿夏海的灰褐连帽外套：袖口盖手背、下摆到臀下，里面是湿长裙，抱膝坐）；夏海（C1，无外套、ringer T＋工装长裤，坐在她侧后，手臂空着）。\n声音：蝉弱、风、远处浪。\n台词：未晴「我奶奶不久前去世了。」\n\n**D11（8s｜S24｜E4）**\n环境：E4；叶隙光移到他侧脸和书角。\n人物：未晴（C2，外套，抱膝）；夏海（C1，坐着听，手指抵书角）。\n声音：风、浪。\n台词：未晴「她从前就生活在地球。留下的旧照片里，全是地球的山川与海洋。」\n\n**D12（7s｜S25｜E4）**\n环境：E4；光斑移到她膝头，她声音慢下来。\n人物：未晴（C2，外套）；夏海（C1）。\n声音：风、浪。\n台词：未晴「我想亲眼看看奶奶喜爱过的这片大地。走过她见过的每一处风景。」\n\n**D13（9s｜S26–S28｜F1→F2→F3）**\n环境：F1 火星封闭水域（冷白灯、水面平、无风）→ F2 地球林间空地（树冠天光、有风）→ F3 神社鸟居（木料旧、侧面光、风穿鸟居）。\n人物：未晴（C2，连衣裙、干燥，闪回中不穿外套），单人在画面。\n声音：空洞水声 → 风声 → 风声。\n台词：无（闪回不说话）。\n\n**D14（5s｜S29｜E4）**\n环境：E4；回到树荫，叶隙光恢复，她说完停一拍。\n人物：未晴（C2，外套）；夏海（C1，愣住听）。\n声音：风、远处浪。\n台词：未晴「正因如此，一旦注意到了，就会立马说出口。」\n\n### 场五·树荫起雨（E5）\n\n**D15（10s｜S30–S32｜E5）**\n环境：E5；云从海面压上来，光斑消失、天光转灰，先起风；树杈在左侧。\n人物：S30 未晴（C2，外套，背影朝树杈，手在树杈上——**不出现脱衣或穿衣动作**）；S31 夏海（C1，转身朝海，视线避开）；S32 **硬切后她已换回连衣裙**（头发半干、裙半干），递外套，夏海（C1，接过后外套搭在手臂）。\n声音：布料、风、浪。\n台词：未晴「谢谢。」\n换装处理：换衣过程一律用硬切完成，只拍\"走向树杈的背影\"与\"已换好的正面\"，中间不给任何脱穿镜头；写提示词时明确不要 undress / dress / changing clothes 动作。\n\n**D16（7s｜S33｜E5）**\n环境：E5；天光变平，风把她的裙摆和头发往山侧吹。\n人物：未晴（C2，连衣裙，半干）；夏海（C1，外套搭在手臂）。\n声音：风、浪。\n台词：未晴「我们一起去夕阳山吧！我在书上看到，在那里能看到很好看的落日。」\n\n**D17（8s｜S34｜E5）**\n环境：E5；她的视线从海移到山，云影压得更低。\n人物：同 D16。\n声音：风、远处浪。\n台词：未晴「在火星上，能看见的景色千篇一律。放眼望去，全是封闭的人工水域，我早就看腻了。」\n\n**D18（5s｜S35｜E5）**\n环境：E5；湿度上来，她说话时裙摆微动，他低头看自己手里。\n人物：同 D16。\n声音：风。\n台词：未晴「来到地球之后，树、风、花、海，全是没见过的模样。」\n\n**D19（9s｜S36｜E5）**\n环境：E5；光更灰，云底压到树梢。\n人物：夏海（C1，低声，眼睛没抬，外套在手臂）；未晴（C2，看着他）。\n声音：风。\n台词：夏海「但是我很讨厌。」／「我要努力学习，要成为出色的大人，不想把时间花在跑出去玩这种事上。」\n\n**D20（5s｜S37｜E5）**\n环境：E5；她偏头，风把她额前头发吹动。\n人物：同 D19。\n声音：风、远处闷雷感（仅风声，不写雷）。\n台词：未晴「夏海，你见过夕阳山的落日吗？」／夏海「没见过。」\n\n**D21（6s｜S38｜E5）**\n环境：E5；雨来前的潮湿空气，树叶开始翻面。\n人物：同 D19。\n声音：风。\n台词：未晴「如果没有亲眼见过，是不是不该直接就说自己讨厌？」\n\n**D22（4s｜S39｜E5）**\n环境：E5；雨丝穿过叶隙，落在泥土与草叶上，由疏到密，地面开始变深。\n人物：无人物入画（空镜）。\n声音：雨声先入画。\n台词：无。\n\n**D23（7s｜S40｜E5）**\n环境：E5；雨已落下，树叶滴水，泥土气味，光更暗一档。\n人物：夏海（C1，抱胳膊、皱眉，外套搭在手臂、肩袖沾雨）；未晴（C2，仰头，雨沾脸与发梢之前）。\n声音：雨、滴水。\n台词：夏海「下雨了，夕阳肯定看不到了，回去吧，去了也是浪费时间。」\n\n**D24（5s｜S41｜E5）**\n环境：E5；雨丝斜落，光在湿叶上反出灰白。\n人物：未晴（C2，近景，雨沾脸与发梢，眼睛亮）。\n声音：雨。\n台词：未晴「说不定登上山顶之后，上方是一片晴天！」\n\n**D25（10s｜S42–S43｜E5）**\n环境：E5；雨落在树荫边与坡道口，地面湿滑；她拽他往山的方向去，画面从树荫转向坡道口。\n人物：夏海（C1，赌气扭过头）；未晴（C2，抓他手腕）。\n声音：雨、布料、脚步。\n台词：夏海「想看的话你自己一个人去吧！」\n\n### 场六·雨中山道（E6）\n\n**D26（9s｜S44–S45｜E6）**\n环境：E6；山道向上，湿土与石块，两侧密林遮天，细雨斜扫，低饱和灰绿。\n人物：夏海（C1，被拽着跑，外套在手臂、衬衫开始湿）；未晴（C2，跑在前面，裙摆湿透贴腿）。\n声音：雨、脚步。\n台词：未晴「不要突然停下啊！」\n\n**D27（5s｜S46｜E6）**\n环境：E6；树林更密，雨在叶上成串滴下。\n人物：夏海（C1，手忙脚乱，抬手臂挡雨）；未晴（C2，画面前方，仍牵着他）。\n声音：脚步、雨。\n台词：无。\n\n**D28（5s｜S47｜E6）**\n环境：E6；近景，雨顺她发尾滴，树叶在背景失焦。\n人物：未晴（C2，湿透，跑着跑着笑开）。\n声音：雨、呼吸。\n台词：无。\n\n**D29（5s｜S48｜E6）**\n环境：E6；大远景，层层树林与湿滑石块，山道向西北延伸。\n人物：两人（C1、C2）背影，上行。\n声音：雨、脚步远去。\n台词：无。\n\n### 场七·山顶雨停（E7）\n\n**D30（10s｜S49–S51｜E7）**\n环境：E7；石阶平台，雨停，叶尖滴水两滴，天光开始变暖，云层边缘透光。\n人物：未晴（C2，湿透，站定）；夏海（C1，湿，撞上她后背，后退半步、捂脸）。\n声音：滴水、风。\n台词：夏海「啊！！」\n\n**D31（10s｜S52–S54｜E7）**\n环境：E7；云层破开一道缺口，霞光从缝隙漫出，铺在海面与连绵山头，暖橘逆光自西北低角度。\n人物：未晴（C2，背对镜头侧脸，抬眼望天）；夏海（C1，站她身侧，顺着她视线看）。\n声音：风、远处浪。\n台词：夏海「夕阳……」\n\n**D32（8s｜S55–S56｜E7）**\n环境：E7；大远景，水面倒映落日，云絮被染成橘，远山伏在天地间；晚风吹起她的长发。\n人物：未晴（C2，头发被风吹起）；夏海（C1，近景看得出神）。\n声音：风、远处浪。\n台词：夏海「好漂亮……」\n\n**D33（10s｜S57–S59｜E7）**\n环境：E7；霞光在他脸上形成暖边光，水珠仍挂在她脸颊。\n人物：未晴（C2）；夏海（C1，抬手捂脸，耳根红）。\n声音：风、滴水。\n台词：未晴「你怎么了？」／夏海「……没、没什么。」／未晴「脸红喔。」\n\n### 场八·落日（E8）\n\n**D34（6s｜S60｜E8）**\n环境：E8；落日更低，光更暖偏橙红，她逆光、头发边缘发亮。\n人物：未晴（C2）；夏海（C1）在旁。\n声音：风渐静、远处浪。\n台词：未晴「我果然，还是喜欢夕阳山的落日。」\n\n**D35（6s｜S61｜E8）**\n环境：E8；逆光更强，脸的暗部靠天光反补。\n人物：未晴（C2）。\n声音：风。\n台词：未晴「夏海，你知道吗？这些话，是奶奶告诉我的。」\n\n**D36（5s｜S62｜E8）**\n环境：E8；风安静下来，橘色往下压，海面变成一条亮线。\n人物：未晴（C2）；夏海（C1，中景中听）。\n声音：极轻的风。\n台词：未晴「奶奶说，'喜欢'，是悲伤的。」\n\n**D37（6s｜S63｜E8）**\n环境：E8；近景，落日的光在她眼底。\n人物：未晴（C2，手按住自己胸口）。\n声音：风。\n台词：未晴「当发觉自己'喜欢'的时候，或许一切都晚了。」\n\n### 场九·晚风（E8）\n\n**D38（7s｜S64｜E8）**\n环境：E8；平台边缘，余晖贴着水面，风把两人的衣角吹起。\n人物：未晴（C2，转身面对他，伸手握住他的手）；夏海（C1，被握住，愣）。\n声音：风。\n台词：未晴「夏海，你要是找到了自己喜欢的东西，要记得告诉我喔。」\n\n**D39（5s｜S65｜E8）**\n环境：E8；近景，逆光光斑在他耳侧。\n人物：夏海（C1，挣开一点，耳根通红）；未晴（C2，画面边缘）。\n声音：风、他的提高音量。\n台词：夏海「你、你管太宽啦！」\n\n**D40（8s｜S66｜E8）**\n环境：E8；她笑眯眯，余晖在她脸的一侧。\n人物：未晴（C2）；夏海（C1）。\n声音：风。\n台词：未晴「我会在这边待上一个月。明天有空没？我会帮你一起去找，你喜欢的东西。」\n\n**D41（5s｜S67｜E8）**\n环境：E8；他攥拳，画面安静，只留风。\n人物：夏海（C1）；未晴（C2，在旁）。\n声音：风。\n台词：无。\n\n**D41b（8s｜S68｜E8）**\n环境：E8；镜头极缓拉，平台与远山一起入画，光开始暗。\n人物：未晴（C2，补一句，声音轻）；夏海（C1）。\n声音：风。\n台词：未晴「等哪天你的'喜欢'多过了'讨厌'，或许就能成为出色的大人。」\n\n**D42（5s｜S69｜E8→山道）**\n环境：E8 转山道；余晖最后一层橘，山道向下的方向树影深，蝉鸣淡入收尾。\n人物：未晴（C2，转身跑起）；夏海（C1，愣一瞬后追上）；两人背影。\n声音：脚步、风、蝉鸣淡入。\n台词：未晴「走啦！」\n\n## 6. 生成段总表（核对用）\n\n| 段 | 镜 | 秒 | 卡 | 段 | 镜 | 秒 | 卡 |\n|---|---|---|---|---|---|---|---|\n| D01 | S01–S02 | 9 | E1 | D23 | S40 | 7 | E5 |\n| D02 | S03–S04 | 10 | E1 | D24 | S41 | 5 | E5 |\n| D03 | S05–S06 | 10 | E1 | D25 | S42–S43 | 10 | E5 |\n| D04 | S07–S09 | 10 | E1 | D26 | S44–S45 | 9 | E6 |\n| D05 | S10–S12 | 10 | E2 | D27 | S46 | 5 | E6 |\n| D06 | S13–S14 | 8 | E2 | D28 | S47 | 5 | E6 |\n| D07 | S15–S17 | 10 | E3 | D29 | S48 | 5 | E6 |\n| D08 | S18–S19 | 8 | E3 | D30 | S49–S51 | 10 | E7 |\n| D09 | S20–S21 | 10 | E3 | D31 | S52–S54 | 10 | E7 |\n| D10 | S22–S23 | 10 | E4 | D32 | S55–S56 | 8 | E7 |\n| D11 | S24 | 8 | E4 | D33 | S57–S59 | 10 | E7 |\n| D12 | S25 | 7 | E4 | D34 | S60 | 6 | E8 |\n| D13 | S26–S28 | 9 | F1–F3 | D35 | S61 | 6 | E8 |\n| D14 | S29 | 5 | E4 | D36 | S62 | 5 | E8 |\n| D15 | S30–S32 | 10 | E5 | D37 | S63 | 6 | E8 |\n| D16 | S33 | 7 | E5 | D38 | S64 | 7 | E8 |\n| D17 | S34 | 8 | E5 | D39 | S65 | 5 | E8 |\n| D18 | S35 | 5 | E5 | D40 | S66 | 8 | E8 |\n| D19 | S36 | 9 | E5 | D41 | S67 | 5 | E8 |\n| D20 | S37 | 5 | E5 | D41b | S68 | 8 | E8 |\n| D21 | S38 | 6 | E5 | D42 | S69 | 5 | E8 |\n| D22 | S39 | 4 | E5 | | | | |\n\n共 43 段，整数秒全部 ≤10，合计 323 秒（约 5 分 23 秒）。\n\n## 7. 需要你确认的（不擅自改）\n\n1. **外套来路**：S21 他答「才不要。」，但场四她已经穿着他的外套。本稿按场间换装处理、不给过程镜头。\n2. **\"正因如此\"的指代**：挪到树荫闲聊后指前文的寻找与感受；用原句还是改\"所以\"，由你定。\n3. **服装配色**：C1/C2 里写的是\"浅色/深色\"，具体色值待定；外套颜色待定。\n4. **身高已按 175 / 160 写进人物卡**，与\"约一头\"的构图描述配套。\n\n## 8. 素材状态（当前都没有现成参考）\n\n| 类别 | 需要 | 状态 |\n|---|---|---|\n| 角色参考 | 夏海（正/侧/背）、未晴（正/侧/背） | 未登记，待用户页面导入 |\n| 服装 | 夏海衬衫长裤＋外套、未晴连衣裙 | 未定稿 |\n| 场景参考 | 树林、沿海石阶、海岸、岸边树荫、雨中山道、山顶开阔地、火星水域、林间空地、鸟居 | E1–E4、F1–F3 已上传；SC/LM/山顶变体待传 |\n| 声音 | 蝉鸣、风、浪、脚步、雨、滴水、布料 | 无人声样本 |\n\n环境卡与人物卡都是**文字描述**，不等于参考图已上传；写提示词时不得写成\"已有参考\"。\n\n## 9. 可删镜头（若压到 4 分半）\n\nS10（4s）、S15（4s）、S48（5s）、S52（4s）、S55（5s）、S67（5s）、S22（6s）共 33 秒，删后约 4 分 50 秒。建议优先删 S10、S15、S48。\n\n## 10. 交付前自检（静态）\n\n- 16:9、无 BGM、每段整数秒且 ≤10 秒：43 段全部合规（原 D41 的 13 秒已拆为 D41 5 秒 + D41b 8 秒）。\n- 台词与剧本逐句一致，未改写、未删、未加旁白。\n- **每段自带场景**：43 个生成段逐个写了环境卡、本段变化、入画人物与当前服装、声音、台词；任取一段都能独立重建\"在哪、什么光、什么天气、谁、穿什么、多高\"。\n- 全片没有\"见上段/同上/延续前文/保持一致/参照前段\"这类跨段指代。\n- 服装连续性：D10–D14 她穿外套、他无外套且外套在她身上；D15 换回并把外套还给他；D16 起外套搭在他手臂，D26 起衬衫湿。\n- 身高 175/160 与\"约一头\"写进 C1/C2，并在需要时用于构图（不靠拉远镜头表现身高差）。\n- 未声称任何视听效果已通过：没有实际生成，以上只是拍摄与生成条件。\n",
+      "title": "第01集 · 分镜稿 B（漫剧全生成式）",
+      "archived": false,
+      "revision": 25,
+      "versions": [
+        {
+          "v": 1,
+          "body": "# 第01集《夏日未晴》· 分镜稿 B（漫剧全生成式版）\n\n对应平台剧本：项目「盛夏的碧海」→ 第01集「夏日未晴」→ 文档「第01集 · 剧本」revision 9。\n本稿替代分镜稿 A（S01–S69 镜号不变）。改动只有一件事：**场地、环境、光、天候、声音、人物细节全部写进每个生成段**，因为漫剧是全生成式的，模型看不到上一段，也没有共享实拍场地。\n\n## 0. 为什么要改成这样\n\n分镜稿 A 用的是传统分镜写法：场头写一次“外景·树林·午后”，后面每镜只写动作和人。人类读得懂，但送进模型的提示词里没有那行场头——模型不知道地面是落叶还是沙、光从哪边来、蝉还在不在叫。所以本稿：\n\n1. 先做**人物卡**（C1/C2）和**环境卡**（E1–E8、F1–F3），每张卡是一段可直接粘进提示词的完整描述。\n2. 分镜表（S01–S69）保持在镜层，写画与表演、对白；环境不在这里重复。\n3. **每个生成段（D）单独成块**，写明它引用的环境卡＋本段变化、入画人物与当前服装、可听见的声音、只有在场台词。只看一个 D 块，就应该能重建出这场戏。\n\n> 引用环境卡的写法在本稿是给人工审阅用的缩写。写 H3 提示词时必须把环境卡正文**整段展开复制**进该段，不许只写“见 E3”。这是规则第 7 节要求。\n\n## 1. 文艺片视听设计（沿用，未改）\n\n1. **色温一条线**：林间冷绿（偏青）→ 海边白亮 → 雨灰（低饱和）→ 霞光暖橘。每场不混色温。\n2. **机位以固定为主**：全片只有 4 处运动镜头——S02、S55、S60 极缓推，S68 极缓拉。不用手持、甩镜、快速推拉。雨奔段靠人物进出画面做节奏。\n3. **构图留白**：人物靠画面一侧，另一侧给风、海、天、树影；不居中、不给正脸大特写。\n4. **景别重心**：中景与中远景为主。近景只 3 处（S18、S51、S65），真正特写只有 S64 握手的半秒。\n5. **剪辑节奏**：一场 2—4 镜为主，连续对白尽量同镜完成，不按句切镜。\n6. **声音线**：无 BGM。蝉鸣只在 D01 与 D42；雨声 S39 先入画，雨停只留滴水（S49）；浪声贯穿海岸与半山腰。\n7. **留白**：每场结尾除 S43 外，留 2 秒静默再切。\n8. **情绪落地**：她靠声音与身体（喊、跑、扑进水里）；他靠视线与手的去处，不做表情特写堆叠。\n\n## 2. 人物卡（每段按卡整段引用，写提示词时展开）\n\n### C1 夏海\n16 岁少年，男，**身高 175 cm**，偏瘦，肩不宽，比未晴高约一头（15 cm）。\n黑色短发，发梢略乱；细框眼镜，镜片会反出书页的白光。\n服装（常态）：浅色短袖衬衫（下摆塞进腰）、深色长裤、深色鞋；**无外套**时衬衫袖口到肘上。\n外套状态：S32 起多一件外套（浅灰/米色待定），脱下来后搭在手臂上，不再穿上。\n道具：一本书，深色封面；S02 起在手，S08 合上收起。\n当场惯用姿态：靠树、低头、手压书页；说话时视线常避开对方；被戳中时耳根先红、手往回收。\n表演幅度：不夸张、不变脸；情绪靠视线落点、手的去处、声音大小做。\n\n### C2 未晴\n16 岁少女，女，**身高 160 cm**，纤小，头顶到夏海眉毛/眼镜下缘。\n金色双马尾，发尾到肩下；眼睛亮，笑起来眼睛弯成弧。\n服装（常态）：浅色连衣裙（及膝、短袖、裙摆有褶），浅色平底鞋。\n湿透状态（S17 起）：头发贴脸、水顺下巴滴，连衣裙贴在身上、颜色变深，裙摆下垂。\n穿外套状态（S22–S31）：套着夏海的外套，肩线明显过宽、袖口盖过手背、下摆到膝上；里面仍是湿的连衣裙；S32 换回连衣裙，外套递还。\n道具：无随身物；奶奶留下的旧照片只在叙述里出现，不做实体道具。\n当场惯用姿态：蹦跳、跑在前面、仰头看天、伸手抓人手腕就走。\n\n## 3. 环境卡（每段按卡整段引用，写提示词时展开）\n\n### E1 林间树林·午后（冷绿）\n稀疏树林长在缓坡上，地面是落叶与短草，一棵粗树树干在画面前景遮挡。午后太阳高，光从头顶叶隙透下来，斑光落在落叶、草叶和书页上，缓慢移动。空气湿热，微风，蝉鸣密集近耳。色温偏青绿，阴影偏冷。可用锚点：那棵粗树、树旁的空地、朝林外小路的方向。\n\n### E2 沿海步道·石阶·午后（白亮）\n石阶顺着山坡一级级向下，右侧是土坡和杂草，左侧下方是亮起来的海面。太阳在南偏西，海面反光打在台阶和人物身上，石阶边缘发白。海风从下往上吹，远处浪声。可用锚点：石阶、右侧矮土坡、左下海面。\n\n### E3 海岸·浅水与沙滩·午后（白亮，浪声近）\n海岸线平缓，湿沙反光，浅水漫上沙滩又退下。天空白得发亮，海面反光强，浪声近而连续，风比坡上大。可用锚点：水线、北侧坡口、南侧岸边树荫。\n\n### E4 岸边树荫·午后偏西（叶隙暖光）\n岸线南侧一片树荫，沙地上有落叶，叶隙光斑落在沙与膝头。光比海边柔，暖，偏西。微风，浪声在近处低下去。可用锚点：树荫边缘、树杈（西侧偏左，挂衣物用）、坐着的沙地。\n\n### E5 岸边树荫·起雨前（暖光转灰）\n同 E4 的树荫，但云从海那边压上来，天光转灰变平，光斑消失，湿度上来先起风，蝉声停了。色温从暖转低饱和灰。可用锚点：树杈、树荫边缘、朝山的坡道口。\n\n### E6 雨中山道·细雨（灰、低饱和）\n山道自东南向西北上行，地面是湿土与石块，两侧树林密，枝叶把天遮成灰绿色。阴雨散射光，没有方向性硬光，低饱和。细雨斜斜扫过，能见度比晴天低一档。声音是雨声、脚步、叶上滴水。可用锚点：山道转弯处、湿滑石块、树隙。\n\n### E7 半山腰石阶平台·雨停（转暖）\n半山腰一块石阶平台，视野开阔，前方是海面与连绵山头。雨刚停，叶尖还在滴水，天光开始变暖。云层破开一道缺口，霞光从缺口漫出来，暖橘逆光自西北低角度铺在海面和山头。风还有，吹得动长发。可用锚点：石阶平台边缘、缺口方向的天、倒映落日的水面。\n\n### E8 半山腰石阶平台·落日到余晖（暖橘逆光）\n同 E7 的平台，太阳更低，光更暖偏橙红，人物逆光、头发边缘发亮，天空的橘色往下压，风渐渐安静。最后一段两人沿山道往下走远，蝉鸣淡入收尾。\n\n### F1 闪回·火星封闭水域\n封闭室内空间，人工水域平得像镜子，没有风也没有水纹，冷白灯光，无自然光。声音是空洞的水声回响。\n\n### F2 闪回·地球林间空地\n地球树林中的一片空地，草与落叶，天光从树冠下来，有风，树叶轻响。\n\n### F3 闪回·神社鸟居\n红色鸟居立在林间小径上，木料旧，天光从侧面来，风穿过鸟居。\n\n## 4. 分镜表（镜层：画面与表演、对白）\n\n### 场一｜E1 林间·午后\n\n| 镜 | 段 | 秒 | 景别·机位·运动 | 画面与表演 | 对白／声音 |\n|---|---|---|---|---|---|\n| S01 | D01 | 4 | 空镜·仰角固定 | 树冠叶隙，风穿过，斑光落在落叶与草叶 | 蝉鸣、风 |\n| S02 | D01 | 5 | 中景·固定，极缓推 | 夏海靠树看书；书页白光反在镜片；翻页一次 | 蝉鸣续；翻页声 |\n| S03 | D02 | 4 | 中近景·过肩（自他身后） | 一道影子落在书页；他抬头；未晴立于画左 | 未晴：「你就是夏海吗？」 |\n| S04 | D02 | 6 | 双人中景·同轴 | 他愣、皱眉；她弯眼笑 | 未晴：「你妈妈给了我地址，让我来找你一起玩。」 |\n| S05 | D03 | 5 | 中景·双人 | 他别开视线，语气不耐烦，手还压在书上 | 夏海：「我可没空陪小孩子玩。」 |\n| S06 | D03 | 5 | 中近景·她为主 | 她认真看他，声音放大；说完手臂朝林外张开；他僵住 | 未晴：「我！喜欢！海！」 |\n| S07 | D04 | 4 | 近景·他 | 僵住；视线先落到她手臂方向，再垂到书页；喉结动一下 | 无对白 |\n| S08 | D04 | 4 | 中景·双人 | 他合上书，起身，抬下巴示意方向 | 夏海：「那，去转转？」 |\n| S09 | D04 | 2 | 全景·固定 | 他转身走；她眼睛一亮，蹦跳跟上 | 脚步、蝉 |\n\n### 场二｜E2 沿海石阶·午后\n\n| 镜 | 段 | 秒 | 景别·机位·运动 | 画面与表演 | 对白／声音 |\n|---|---|---|---|---|---|\n| S10 | D05 | 4 | 大远景·固定 | 石阶顺坡下行，海在左下发亮，两人是两个小身影 | 风、远处浪 |\n| S11 | D05 | 3 | 中景·固定 | 她在石阶上蹦跳两级，裙摆扬起 | 脚步 |\n| S12 | D05 | 3 | 全景·固定，机位不动 | 她脚下踩空，摔落到右侧矮土坡；镜头不追、不摇 | 短促气声（非台词）、摩擦 |\n| S13 | D06 | 4 | 中景·固定 | 他快步到坡边，向下看 | 脚步 |\n| S14 | D06 | 4 | 全景·固定 | 矮坡上她已撑起身，抬脸 | 无对白 |\n\n### 场三｜E3 海岸·午后\n\n| 镜 | 段 | 秒 | 景别·机位·运动 | 画面与表演 | 对白／声音 |\n|---|---|---|---|---|---|\n| S15 | D07 | 4 | 大远景·固定 | 海岸线，浪推岸线；两人自坡口入画 | 浪、风 |\n| S16 | D07 | 4 | 中景·固定 | 她冲进浅水，海水漫过裙摆 | 欢呼声（非台词）、水声 |\n| S17 | D07 | 2 | 中景·固定 | 她脚下一绊，整个人扑进水里，水花起来 | 水声 |\n| S18 | D08 | 5 | 近景·固定 | 她冒出头，头发全贴脸，水顺下巴滴；舔嘴角，低头尝一口 | 水声 |\n| S19 | D08 | 3 | 近景·固定 | 她笑得眼睛都弯起来 | 未晴：「原来有这么咸啊！」 |\n| S20 | D09 | 5 | 中景·固定 | 岸上他站着看她；嘴角动一下又收住，摇头 | 浪、风 |\n| S21 | D09 | 5 | 中景·双人 | 她走回来拽湿裙；他别过脸 | 未晴：「外套借我穿。」／夏海：「才不要。」 |\n\n### 场四｜E4 树荫·午后偏西\n\n| 镜 | 段 | 秒 | 景别·机位·运动 | 画面与表演 | 对白／声音 |\n|---|---|---|---|---|---|\n| S22 | D10 | 6 | 中远景·固定 | 两人在沙地坐着；她穿他的外套、抱膝，袖子长一截 | 蝉弱、风、浪 |\n| S23 | D10 | 4 | 中近景·她 | 她说话，眼睛不看他，看膝头 | 未晴：「我奶奶不久前去世了。」 |\n| S24 | D11 | 8 | 中景·双人 | 他听，不插话，手指抵着书角 | 未晴：「她从前就生活在地球。留下的旧照片里，全是地球的山川与海洋。」 |\n| S25 | D12 | 7 | 中景·她 | 语气慢下来 | 未晴：「我想亲眼看看奶奶喜爱过的这片大地。走过她见过的每一处风景。」 |\n| S26 | D13 | 3 | 闪回·空镜 | 火星封闭人工水域，冷白灯，无风无水纹 | 空洞水声 |\n| S27 | D13 | 3 | 闪回·中景 | 林间空地，她站在中央 | 风 |\n| S28 | D13 | 3 | 闪回·中景仰角 | 鸟居之下，她仰头看 | 风 |\n| S29 | D14 | 5 | 回到树荫·中近景 | 她说完停一拍；他愣住听 | 未晴：「正因如此，一旦注意到了，就会立马说出口。」 |\n\n### 场五｜E5 树荫·起雨前\n\n| 镜 | 段 | 秒 | 景别·机位·运动 | 画面与表演 | 对白／声音 |\n|---|---|---|---|---|---|\n| S30 | D15 | 4 | 中景·固定 | 她起身走到树杈，取下半干的连衣裙，背过身 | 布料声 |\n| S31 | D15 | 3 | 中景·他 | 他转身朝海，把视线避开，等着 | 风、浪 |\n| S32 | D15 | 3 | 中景·双人 | 她已换回裙子，把外套递还；他接过抖一下搭在手臂 | 未晴：「谢谢。」 |\n| S33 | D16 | 7 | 中景·双人 | 她眼睛一亮，往前半步 | 未晴：「我们一起去夕阳山吧！我在书上看到，在那里能看到很好看的落日。」 |\n| S34 | D17 | 8 | 中景·她 | 语气带感慨，视线从海移到山 | 未晴：「在火星上，能看见的景色千篇一律。放眼望去，全是封闭的人工水域，我早就看腻了。」 |\n| S35 | D18 | 5 | 中景·双人 | 她说得越来越亮；他低头看自己手里 | 未晴：「来到地球之后，树、风、花、海，全是没见过的模样。」 |\n| S36 | D19 | 9 | 中景·双人 | 他低声，眼睛没抬 | 夏海：「但是我很讨厌。」／「我要努力学习，要成为出色的大人，不想把时间花在跑出去玩这种事上。」 |\n| S37 | D20 | 5 | 中近景·她偏头 | 她偏头看他；他声音小 | 未晴：「夏海，你见过夕阳山的落日吗？」／夏海：「没见过。」 |\n| S38 | D21 | 6 | 中景·双人 | 她问得不重，只是认真 | 未晴：「如果没有亲眼见过，是不是不该直接就说自己讨厌？」 |\n| S39 | D22 | 4 | 空镜·固定 | 雨丝穿过叶隙，落在泥土与草叶上，由疏到密 | 雨声先入画 |\n| S40 | D23 | 7 | 中景·双人 | 他抱胳膊，皱眉，语气硬 | 夏海：「下雨了，夕阳肯定看不到了，回去吧，去了也是浪费时间。」 |\n| S41 | D24 | 5 | 近景·她 | 仰起头，雨沾在脸和发梢，眼睛亮 | 未晴：「说不定登上山顶之后，上方是一片晴天！」 |\n| S42 | D25 | 4 | 中景·他 | 赌气扭过头 | 夏海：「想看的话你自己一个人去吧！」 |\n| S43 | D25 | 6 | 中景·双人 | 她没说话，一步上前抓住他手腕，拽着就走 | 布料、雨声 |\n\n### 场六｜E6 雨中山道\n\n| 镜 | 段 | 秒 | 景别·机位·运动 | 画面与表演 | 对白／声音 |\n|---|---|---|---|---|---|\n| S44 | D26 | 5 | 全景·固定 | 山道向上，两人跑进画面，雨丝斜 | 雨、脚步 |\n| S45 | D26 | 4 | 中景·固定跟 | 她跑在前面，裙摆被打湿扬起来 | 未晴：「不要突然停下啊！」 |\n| S46 | D27 | 5 | 中景·固定 | 他被拽着往前奔，手忙脚乱，一手按住快滑的眼镜 | 脚步声、雨 |\n| S47 | D28 | 5 | 近景·固定 | 雨顺她发尾滴；她跑着跑着笑开 | 雨、呼吸 |\n| S48 | D29 | 5 | 大远景·固定 | 他们穿过层层树林，踩湿滑石块，向上 | 雨、脚步远去 |\n\n### 场七｜E7 半山腰·雨停\n\n| 镜 | 段 | 秒 | 景别·机位·运动 | 画面与表演 | 对白／声音 |\n|---|---|---|---|---|---|\n| S49 | D30 | 3 | 空镜·固定 | 雨停；叶尖滴水两滴；天光开始变暖 | 只留滴水 |\n| S50 | D30 | 4 | 中景·固定 | 她猛地停；他收不住，撞上她后背 | 夏海：「啊！！」 |\n| S51 | D30 | 3 | 近景·他 | 僵在原地，脸烧起来，手慌慌张张往后缩 | 无对白；滴水、风 |\n| S52 | D31 | 4 | 中景·她 | 浑然不觉；抬眼望向天际（背对镜头侧脸） | 风 |\n| S53 | D31 | 4 | 大远景·空镜 | 云层破开一道缺口，霞光从缝隙漫出，铺在海面与山头 | 风、远处浪 |\n| S54 | D31 | 2 | 中景·他 | 顺着她的视线看过去，喃喃 | 夏海：「夕阳……」 |\n| S55 | D32 | 5 | 大远景·固定，极缓推 | 水面倒映落日，云絮被染成橘；远山伏在天地间；晚风吹起她的长发 | 风 |\n| S56 | D32 | 3 | 近景·他 | 看得出神，低声 | 夏海：「好漂亮……」 |\n| S57 | D33 | 4 | 中近景·她 | 侧过头看他 | 未晴：「你怎么了？」 |\n| S58 | D33 | 3 | 近景·他 | 慌忙抬手捂住发烫的脸 | 夏海：「……没、没什么。」 |\n| S59 | D33 | 3 | 中近景·她 | 弯眼，笑意软 | 未晴：「脸红喔。」 |\n\n### 场八｜E8 半山腰·落日\n\n| 镜 | 段 | 秒 | 景别·机位·运动 | 画面与表演 | 对白／声音 |\n|---|---|---|---|---|---|\n| S60 | D34 | 6 | 中景·固定，极缓推 | 她重新转回头，望向落日沉落的方向 | 未晴：「我果然，还是喜欢夕阳山的落日。」 |\n| S61 | D35 | 6 | 中近景·她 | 逆光，头发边缘亮 | 未晴：「夏海，你知道吗？这些话，是奶奶告诉我的。」 |\n| S62 | D36 | 5 | 双人中景 | 风安静下来，她声音轻 | 未晴：「奶奶说，'喜欢'，是悲伤的。」 |\n| S63 | D37 | 6 | 近景·她 | 手轻轻按住自己胸口，眼底盛着落日的光 | 未晴：「当发觉自己'喜欢'的时候，或许一切都晚了。」 |\n\n### 场九｜E8 半山腰·晚风\n\n| 镜 | 段 | 秒 | 景别·机位·运动 | 画面与表演 | 对白／声音 |\n|---|---|---|---|---|---|\n| S64 | D38 | 7 | 中景·双人（手部特写给半秒） | 她转身，认真看他，伸手轻轻握住他的手 | 未晴：「夏海，你要是找到了自己喜欢的东西，要记得告诉我喔。」 |\n| S65 | D39 | 5 | 近景·他 | 手足无措，挣开一点，耳根通红，大声 | 夏海：「你、你管太宽啦！」 |\n| S66 | D40 | 8 | 中景·她 | 笑眯眯看他，说完转身半步 | 未晴：「我会在这边待上一个月。明天有空没？我会帮你一起去找，你喜欢的东西。」 |\n| S67 | D41 | 5 | 中景·他 | 攥紧拳头，对上她的眼睛，没接话 | 风 |\n| S68 | D41b | 8 | 中景·固定，极缓拉 | 她补一句，声音轻 | 未晴：「等哪天你的'喜欢'多过了'讨厌'，或许就能成为出色的大人。」 |\n| S69 | D42 | 5 | 全景·固定 | 她笑着转身跑起来；他愣一瞬，迈步追上；两人背影沿山道远去 | 未晴：「走啦！」／脚步、风（蝉鸣淡入，收） |\n\n## 5. 生成段块（每段自带场景，可直接转提示词）\n\n每块格式：**环境**（引用卡＋本段变化，写提示词时展开全文）／**人物**（卡片号＋当前服装与位置）／**声音**／**台词**。\n\n### 场一·林间（E1）\n\n**D01（9s｜S01–S02｜E1）**\n环境：E1 林间树林、午后冷绿；斑光在地面与书页上缓慢移动，蝉鸣密集。\n人物：S01 无人物；S02 夏海（C1，短袖衬衫＋深色长裤，无外套）靠树看书。\n声音：蝉鸣、风、一次翻页。\n台词：无。\n\n**D02（10s｜S03–S04｜E1）**\n环境：E1；斑光斜落在书页与他侧脸，她站在树旁空地、画面左侧，微风动叶。\n人物：夏海（C1）；未晴（C2，连衣裙、干燥、双马尾）。\n声音：蝉鸣略退、风、叶响。\n台词：未晴「你就是夏海吗？」／「你妈妈给了我地址，让我来找你一起玩。」\n\n**D03（10s｜S05–S06｜E1）**\n环境：E1；风把树叶吹响一次，斑光落在她张开的手臂上。\n人物：夏海（C1，手压书页）；未晴（C2，站于画左）。\n声音：蝉鸣、风、她提高的音量。\n台词：夏海「我可没空陪小孩子玩。」／未晴「我！喜欢！海！」\n\n**D04（10s｜S07–S09｜E1→林外小路）**\n环境：E1；他起身后斑光落在树根，两人朝林外小路方向，远处漏出更亮的天光。\n人物：夏海（C1，书已合上收起）；未晴（C2）。\n声音：蝉鸣、脚步。\n台词：夏海「那，去转转？」\n\n### 场二·沿海石阶（E2）\n\n**D05（10s｜S10–S12｜E2）**\n环境：E2；午后白亮，海面反光打在石阶与人物，海风自下往上，远处浪声。\n人物：夏海（C1）；未晴（C2，裙摆扬起，摔落时裙沾土）。\n声音：风、远处浪、脚步、短促气声（非台词）。\n台词：无。\n\n**D06（8s｜S13–S14｜E2）**\n环境：E2；坡边是土坡与杂草，没有岩石；下方海光发亮。\n人物：夏海（C1，站在坡边）；未晴（C2，撑起身，裙上有土）。\n声音：脚步、风、远处浪。\n台词：无。\n\n### 场三·海岸（E3）\n\n**D07（10s｜S15–S17｜E3）**\n环境：E3；白亮天光、海面强反光、浪推湿沙，风比坡上大。\n人物：夏海（C1，站岸上）；未晴（C2，从干燥到湿透：裙摆先浸水，扑倒后全身湿）。\n声音：浪、风、欢呼（非台词）、水花。\n台词：无。\n\n**D08（8s｜S18–S19｜E3）**\n环境：E3；近景，海面反光在她湿脸上，水珠挂在下巴。\n人物：未晴（C2，湿透：发贴脸、裙贴身、颜色变深）。\n声音：水声、浪。\n台词：未晴「原来有这么咸啊！」\n\n**D09（10s｜S20–S21｜E3）**\n环境：E3；岸边湿沙有脚印，浪声在背景，风把她湿发吹起。\n人物：夏海（C1，站岸上）；未晴（C2，湿透，走回来拽裙）。\n声音：浪、风、布料。\n台词：未晴「外套借我穿。」／夏海「才不要。」\n\n### 场四·树荫（E4／F1–F3）\n\n**D10（10s｜S22–S23｜E4）**\n环境：E4；岸线南侧树荫，沙地有落叶，叶隙光斑落在沙与膝头，浪声低下去。\n人物：未晴（C2，穿夏海外套：袖口盖手背、下摆到膝上，里面是湿连衣裙，抱膝坐）；夏海（C1，无外套、短袖衬衫，坐在她侧后，手臂空着）。\n声音：蝉弱、风、远处浪。\n台词：未晴「我奶奶不久前去世了。」\n\n**D11（8s｜S24｜E4）**\n环境：E4；叶隙光移到他侧脸和书角。\n人物：未晴（C2，外套，抱膝）；夏海（C1，坐着听，手指抵书角）。\n声音：风、浪。\n台词：未晴「她从前就生活在地球。留下的旧照片里，全是地球的山川与海洋。」\n\n**D12（7s｜S25｜E4）**\n环境：E4；光斑移到她膝头，她声音慢下来。\n人物：未晴（C2，外套）；夏海（C1）。\n声音：风、浪。\n台词：未晴「我想亲眼看看奶奶喜爱过的这片大地。走过她见过的每一处风景。」\n\n**D13（9s｜S26–S28｜F1→F2→F3）**\n环境：F1 火星封闭水域（冷白灯、水面平、无风）→ F2 地球林间空地（树冠天光、有风）→ F3 神社鸟居（木料旧、侧面光、风穿鸟居）。\n人物：未晴（C2，连衣裙、干燥，闪回中不穿外套），单人在画面。\n声音：空洞水声 → 风声 → 风声。\n台词：无（闪回不说话）。\n\n**D14（5s｜S29｜E4）**\n环境：E4；回到树荫，叶隙光恢复，她说完停一拍。\n人物：未晴（C2，外套）；夏海（C1，愣住听）。\n声音：风、远处浪。\n台词：未晴「正因如此，一旦注意到了，就会立马说出口。」\n\n### 场五·树荫起雨（E5）\n\n**D15（10s｜S30–S32｜E5）**\n环境：E5；云从海面压上来，光斑消失、天光转灰，先起风；树杈在左侧，挂着半干连衣裙。\n人物：S30 未晴（C2，外套→取裙）背身；S31 夏海（C1，转身朝海，视线避开）；S32 未晴（C2，换回连衣裙，头发半干、裙半干）递外套，夏海（C1，接过后外套搭在手臂）。\n声音：布料、风、浪。\n台词：未晴「谢谢。」\n\n**D16（7s｜S33｜E5）**\n环境：E5；天光变平，风把她的裙摆和头发往山侧吹。\n人物：未晴（C2，连衣裙，半干）；夏海（C1，外套搭在手臂）。\n声音：风、浪。\n台词：未晴「我们一起去夕阳山吧！我在书上看到，在那里能看到很好看的落日。」\n\n**D17（8s｜S34｜E5）**\n环境：E5；她的视线从海移到山，云影压得更低。\n人物：同 D16。\n声音：风、远处浪。\n台词：未晴「在火星上，能看见的景色千篇一律。放眼望去，全是封闭的人工水域，我早就看腻了。」\n\n**D18（5s｜S35｜E5）**\n环境：E5；湿度上来，她说话时裙摆微动，他低头看自己手里。\n人物：同 D16。\n声音：风。\n台词：未晴「来到地球之后，树、风、花、海，全是没见过的模样。」\n\n**D19（9s｜S36｜E5）**\n环境：E5；光更灰，云底压到树梢。\n人物：夏海（C1，低声，眼睛没抬，外套在手臂）；未晴（C2，看着他）。\n声音：风。\n台词：夏海「但是我很讨厌。」／「我要努力学习，要成为出色的大人，不想把时间花在跑出去玩这种事上。」\n\n**D20（5s｜S37｜E5）**\n环境：E5；她偏头，风把她额前头发吹动。\n人物：同 D19。\n声音：风、远处闷闷的风声（不写雷）。\n台词：未晴「夏海，你见过夕阳山的落日吗？」／夏海「没见过。」\n\n**D21（6s｜S38｜E5）**\n环境：E5；雨来前的潮湿空气，树叶开始翻面。\n人物：同 D19。\n声音：风。\n台词：未晴「如果没有亲眼见过，是不是不该直接就说自己讨厌？」\n\n**D22（4s｜S39｜E5）**\n环境：E5；雨丝穿过叶隙，落在泥土与草叶上，由疏到密，地面开始变深。\n人物：无人物入画（空镜）。\n声音：雨声先入画。\n台词：无。\n\n**D23（7s｜S40｜E5）**\n环境：E5；雨已落下，树叶滴水，泥土气味，光更暗一档。\n人物：夏海（C1，抱胳膊、皱眉，外套搭在手臂、肩袖沾雨）；未晴（C2，站在雨里）。\n声音：雨、滴水。\n台词：夏海「下雨了，夕阳肯定看不到了，回去吧，去了也是浪费时间。」\n\n**D24（5s｜S41｜E5）**\n环境：E5；雨丝斜落，光在湿叶上反出灰白。\n人物：未晴（C2，近景，雨沾脸与发梢，眼睛亮）。\n声音：雨。\n台词：未晴「说不定登上山顶之后，上方是一片晴天！」\n\n**D25（10s｜S42–S43｜E5）**\n环境：E5；雨落在树荫边与坡道口，地面湿滑；她拽他往山的方向去，画面从树荫转向坡道口。\n人物：夏海（C1，赌气扭过头）；未晴（C2，抓他手腕）。\n声音：雨、布料、脚步。\n台词：夏海「想看的话你自己一个人去吧！」\n\n### 场六·雨中山道（E6）\n\n**D26（9s｜S44–S45｜E6）**\n环境：E6；山道向上，湿土与石块，两侧密林遮天，细雨斜扫，低饱和灰绿。\n人物：夏海（C1，被拽着跑，外套在手臂、衬衫开始湿）；未晴（C2，跑在前面，裙摆湿透贴腿）。\n声音：雨、脚步。\n台词：未晴「不要突然停下啊！」\n\n**D27（5s｜S46｜E6）**\n环境：E6；树林更密，雨在叶上成串滴下。\n人物：夏海（C1，手忙脚乱，一手按住快滑的眼镜）；未晴（C2，画面前方，仍牵着他）。\n声音：脚步、雨。\n台词：无。\n\n**D28（5s｜S47｜E6）**\n环境：E6；近景，雨顺她发尾滴，树叶在背景失焦。\n人物：未晴（C2，湿透，跑着跑着笑开）。\n声音：雨、呼吸。\n台词：无。\n\n**D29（5s｜S48｜E6）**\n环境：E6；大远景，层层树林与湿滑石块，山道向西北延伸。\n人物：两人（C1、C2）背影，上行。\n声音：雨、脚步远去。\n台词：无。\n\n### 场七·半山腰雨停（E7）\n\n**D30（10s｜S49–S51｜E7）**\n环境：E7；石阶平台，雨停，叶尖滴水两滴，天光开始变暖，云层边缘透光。\n人物：未晴（C2，湿透，站定）；夏海（C1，湿，撞上她后背，后退半步、捂脸）。\n声音：滴水、风。\n台词：夏海「啊！！」\n\n**D31（10s｜S52–S54｜E7）**\n环境：E7；云层破开一道缺口，霞光从缝隙漫出，铺在海面与连绵山头，暖橘逆光自西北低角度。\n人物：未晴（C2，背对镜头侧脸，抬眼望天）；夏海（C1，站她身侧，顺着她视线看）。\n声音：风、远处浪。\n台词：夏海「夕阳……」\n\n**D32（8s｜S55–S56｜E7）**\n环境：E7；大远景，水面倒映落日，云絮被染成橘，远山伏在天地间；晚风吹起她的长发。\n人物：未晴（C2，头发被风吹起）；夏海（C1，近景看得出神）。\n声音：风、远处浪。\n台词：夏海「好漂亮……」\n\n**D33（10s｜S57–S59｜E7）**\n环境：E7；霞光在他脸上形成暖边光，水珠仍挂在她脸颊。\n人物：未晴（C2）；夏海（C1，抬手捂脸，耳根红）。\n声音：风、滴水。\n台词：未晴「你怎么了？」／夏海「……没、没什么。」／未晴「脸红喔。」\n\n### 场八·落日（E8）\n\n**D34（6s｜S60｜E8）**\n环境：E8；落日更低，光更暖偏橙红，她逆光、头发边缘发亮。\n人物：未晴（C2）；夏海（C1）在旁。\n声音：风渐静、远处浪。\n台词：未晴「我果然，还是喜欢夕阳山的落日。」\n\n**D35（6s｜S61｜E8）**\n环境：E8；逆光更强，脸的暗部靠天光反补。\n人物：未晴（C2）。\n声音：风。\n台词：未晴「夏海，你知道吗？这些话，是奶奶告诉我的。」\n\n**D36（5s｜S62｜E8）**\n环境：E8；风安静下来，橘色往下压，海面变成一条亮线。\n人物：未晴（C2）；夏海（C1，中景中听）。\n声音：极轻的风。\n台词：未晴「奶奶说，'喜欢'，是悲伤的。」\n\n**D37（6s｜S63｜E8）**\n环境：E8；近景，落日的光在她眼底。\n人物：未晴（C2，手按住自己胸口）。\n声音：风。\n台词：未晴「当发觉自己'喜欢'的时候，或许一切都晚了。」\n\n### 场九·晚风（E8）\n\n**D38（7s｜S64｜E8）**\n环境：E8；平台边缘，余晖贴着水面，风把两人的衣角吹起。\n人物：未晴（C2，转身面对他，伸手握住他的手）；夏海（C1，被握住，愣）。\n声音：风。\n台词：未晴「夏海，你要是找到了自己喜欢的东西，要记得告诉我喔。」\n\n**D39（5s｜S65｜E8）**\n环境：E8；近景，逆光光斑在他耳侧。\n人物：夏海（C1，挣开一点，耳根通红）；未晴（C2，画面边缘）。\n声音：风、他提高的音量。\n台词：夏海「你、你管太宽啦！」\n\n**D40（8s｜S66｜E8）**\n环境：E8；她笑眯眯，余晖在她脸的一侧。\n人物：未晴（C2）；夏海（C1）。\n声音：风。\n台词：未晴「我会在这边待上一个月。明天有空没？我会帮你一起去找，你喜欢的东西。」\n\n**D41（5s｜S67｜E8）**\n环境：E8；他攥拳，画面安静，只留风。\n人物：夏海（C1）；未晴（C2，在旁）。\n声音：风。\n台词：无。\n\n**D41b（8s｜S68｜E8）**\n环境：E8；镜头极缓拉，平台与远山一起入画，光开始暗。\n人物：未晴（C2，补一句，声音轻）；夏海（C1）。\n声音：风。\n台词：未晴「等哪天你的'喜欢'多过了'讨厌'，或许就能成为出色的大人。」\n\n**D42（5s｜S69｜E8→山道）**\n环境：E8 转山道；余晖最后一层橘，山道向下的方向树影深，蝉鸣淡入收尾。\n人物：未晴（C2，转身跑起）；夏海（C1，愣一瞬后追上）；两人背影。\n声音：脚步、风、蝉鸣淡入。\n台词：未晴「走啦！」\n\n## 6. 生成段总表（核对用）\n\n| 段 | 镜 | 秒 | 卡 | 段 | 镜 | 秒 | 卡 |\n|---|---|---|---|---|---|---|---|\n| D01 | S01–S02 | 9 | E1 | D23 | S40 | 7 | E5 |\n| D02 | S03–S04 | 10 | E1 | D24 | S41 | 5 | E5 |\n| D03 | S05–S06 | 10 | E1 | D25 | S42–S43 | 10 | E5 |\n| D04 | S07–S09 | 10 | E1 | D26 | S44–S45 | 9 | E6 |\n| D05 | S10–S12 | 10 | E2 | D27 | S46 | 5 | E6 |\n| D06 | S13–S14 | 8 | E2 | D28 | S47 | 5 | E6 |\n| D07 | S15–S17 | 10 | E3 | D29 | S48 | 5 | E6 |\n| D08 | S18–S19 | 8 | E3 | D30 | S49–S51 | 10 | E7 |\n| D09 | S20–S21 | 10 | E3 | D31 | S52–S54 | 10 | E7 |\n| D10 | S22–S23 | 10 | E4 | D32 | S55–S56 | 8 | E7 |\n| D11 | S24 | 8 | E4 | D33 | S57–S59 | 10 | E7 |\n| D12 | S25 | 7 | E4 | D34 | S60 | 6 | E8 |\n| D13 | S26–S28 | 9 | F1–F3 | D35 | S61 | 6 | E8 |\n| D14 | S29 | 5 | E4 | D36 | S62 | 5 | E8 |\n| D15 | S30–S32 | 10 | E5 | D37 | S63 | 6 | E8 |\n| D16 | S33 | 7 | E5 | D38 | S64 | 7 | E8 |\n| D17 | S34 | 8 | E5 | D39 | S65 | 5 | E8 |\n| D18 | S35 | 5 | E5 | D40 | S66 | 8 | E8 |\n| D19 | S36 | 9 | E5 | D41 | S67 | 5 | E8 |\n| D20 | S37 | 5 | E5 | D41b | S68 | 8 | E8 |\n| D21 | S38 | 6 | E5 | D42 | S69 | 5 | E8 |\n| D22 | S39 | 4 | E5 | | | | |\n\n共 43 段，整数秒全部 ≤10，合计 323 秒（约 5 分 23 秒）。\n\n## 7. 需要你确认的（不擅自改）\n\n1. **外套来路**：S21 他答「才不要。」，但场四她已经穿着他的外套。本稿按场间换装处理、不给过程镜头。\n2. **“正因如此”的指代**：挪到树荫闲聊后指前文的寻找与感受；用原句还是改“所以”，由你定。\n3. **服装配色**：C1/C2 里写的是“浅色/深色”，具体色值待定；外套颜色待定。\n4. **身高已按 175 / 160 写进人物卡**，与“约一头”的构图描述配套。\n\n## 8. 素材状态（当前都没有现成参考）\n\n| 类别 | 需要 | 状态 |\n|---|---|---|\n| 角色参考 | 夏海（正/侧/背）、未晴（正/侧/背） | 未登记，待用户页面导入 |\n| 服装 | 夏海衬衫长裤＋外套、未晴连衣裙 | 未定稿 |\n| 场景参考 | 树林、沿海石阶、海岸、岸边树荫、雨中山道、半山腰平台、火星水域、林间空地、鸟居 | 未登记 |\n| 声音 | 蝉鸣、风、浪、脚步、雨、滴水、布料 | 无人声样本 |\n\n环境卡与人物卡都是**文字描述**，不等于参考图已上传；写提示词时不得写成“已有参考”。\n\n## 9. 可删镜头（若压到 4 分半）\n\nS10（4s）、S15（4s）、S48（5s）、S52（4s）、S55（5s）、S67（5s）、S22（6s）共 33 秒，删后约 4 分 50 秒。建议优先删 S10、S15、S48。\n\n## 10. 交付前自检（静态）\n\n- 16:9、无 BGM、每段整数秒且 ≤10 秒：43 段全部合规（原 D41 的 13 秒已拆为 D41 5 秒 + D41b 8 秒）。\n- 台词与剧本逐句一致，未改写、未删、未加旁白。\n- **每段自带场景**：43 个生成段逐个写了环境卡、本段变化、入画人物与当前服装、声音、台词；任取一段都能独立重建“在哪、什么光、什么天气、谁、穿什么、多高”。\n- 全片没有“见上段/同上/延续前文/保持一致/参照前段”这类跨段指代。\n- 服装连续性：D10–D14 她穿外套、他无外套且外套在她身上；D15 换回并把外套还给他；D16 起外套搭在他手臂，D26 起衬衫湿。\n- 身高 175/160 与“约一头”写进 C1/C2，并在需要时用于构图（不靠拉远镜头表现身高差）。\n- 未声称任何视听效果已通过：没有实际生成，以上只是拍摄与生成条件。\n",
+          "time": "2026-11-01T23:20:26+08:00",
+          "segment_snapshot": null
+        }
+      ],
+      "episode_id": "eb4bbb610d8441ffba88727fa5226851",
+      "project_id": "5e18b87ae297443d8389e21077586ab3",
+      "version_no": 1,
+      "segment_snapshot": [],
+      "last_changed_lines": [
+        43
+      ]
+    }
+  ],
+  "confirmed_new_rules": {
+    "max_seconds": 5,
+    "max_spoken_lines_per_segment": 1,
+    "reference_mode": "all_reference",
+    "authorized_new_dialogue": "夏海：你是谁？"
+  }
+}
+
