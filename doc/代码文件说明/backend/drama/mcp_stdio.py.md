@@ -60,7 +60,7 @@ python -m backend.drama.mcp_stdio [--config 配置路径]
 - 主线程持续读取标准输入并即时处理协议请求（初始化、列工具、ping、通知）；所有工具调用统一交给 8 路并发池执行，不在桥内按读/写或阶段串行。需要串行的事项由后端业务队列控制（同一阶段、同一文档、同一目标、同一审核线），MCP 层只负责及时受理并返回。响应整行加锁写出，入队与出队之间的等待时间仍以请求头传给后端单独计量。这样一次长时间审核只占一个池位，不会阻塞后续查询。
 - 工具 schema 声明查询和写入动作、资源、版本、提示词槽位与版本、软删除开关、技能凭证和逐条规则凭证。写入 schema 允许动作自带顶层字段通过，并显式声明 `no`、`duration`、`intro`、`storyboard`、`dialogue`、`prompt`、`draft`、`files`、`format` 等常用字段，避免单条 `create_segment`、`create_prompt`、`create_document` 被 schema 校验误挡；字段取值和业务约束仍由服务端校验。`query_drama` 的 `action=grep` 支持 `keywords`/`q`、`mode`、`regex`、`case_sensitive`、`context_lines`、`resources`、`limit`/`offset` 和标题/正文筛选；查询资源包含文档历史版本、提示词历史版本、知识条目历史版本、参考来源、参考总结、单任务和剪辑映射，不再声明没有数据模型的工作流与工作流版本；素材需求查询支持 `status`、`include_deleted`、`slot`、`type`、`owner` 和 `summary` 汇总。`write_drama` 声明生成、导出、参考抓取、参考总结、提示词槽位/版本/删除（含批量 `delete_prompts`）、`delete_prompt_videos`（删除提示词已生成视频并保留提示词，支持批量）、分镜段删除（含批量 `delete_segments`）、`create_segments` / `create_prompts` 批量新建、`submit_prompt_reviews` / `submit_generations` 批量审核与批量生成、知识条目保存/恢复/删除、工作流档案、运行模式、`upload_document`（配合 `file_path` 读取本机 `.md` 或 `.txt`）、`replace_asset_file`（本机图片/音频换文件）、`delete_asset_request`，以及角色 `ref_images`、提示词 `refs`/`slots` 等字段；批量二采仍不写进工具描述。工具描述说明读取普通规则详情会返回 `rule_token`，文档写操作只回成功摘要，整篇上传支持 `.md` 或 `.txt`、限制 1MB / 200000 字并自动识别 UTF-8/GB18030；文档保存或归档时，`id` 可直接代替 `document_id`。分镜排序声明 `reorder_segments`（`ordered_ids`）、`move_segment`（`to_index`）和 `create_segment` 的 `position`；`no` 与 `order` 同步派生，插入后统一重编；查询分镜段默认按 `order`，可用 `sort=order|no`。查询分镜列表支持按 `episode_id` 读一集或按 `project_id` 跨集读取，提示词列表支持按 `segment_id`、`episode_id` 或 `project_id` 过滤，摘要带项目、集和分镜段归属。
 - 工具说明包含 `create_segments` / `create_prompts` 的最小调用示例：分段数组每项可传 `duration`、`intro`、`storyboard`、`dialogue`、`refs`、`position`；提示词数组每项可传 `pid`、`intro`、`refs`、`slots`，`prompt` 留空，正文随后整篇上传。`rules_token` 和 `rule_tokens` 都放请求顶层；`create_segments` 不要求 `rules_token`，`create_prompts` 要求；`rule_tokens` 按项目对应任务的创作前必读规则决定是否必填，删除分镜段和提示词不需要规则凭证。删除支持批量：`delete_segments`（`segment_ids`）、`delete_prompts`（`prompt_ids`）、`delete_prompt_videos`（`prompt_ids`，也支持单条 `prompt_id`），最多 100 条，返回 `deleted`、`skipped`、`failed` 和 `count`；批量能力覆盖新建、删除、审核和生成，单条修改仍逐条调用。`delete_segment` 带 `force` 会软删除该段全部提示词并解除素材需求和时间线关联，生成的视频文件不删除；不带 `force` 且仍有提示词或视频时返回 `REFERENCED`。`select_prompt` 用 `segment_id` 加 `prompt_id` 或 `pid` 指定提示词，二者同时传时必须一致。生成接口声明 `wait` 和 `wait_seconds`，单条和批量都默认只入队返回，显式传 `wait=true` 才等待结论。
-- 生成工具提供单条 `submit_generation` / `generate_prompt` 和批量 `submit_generations`，单独审核提供 `submit_prompt_review` / `submit_prompt_reviews`。批量按 `prompt_ids`（优先）或 `segment_ids` 取各段选中提示词逐条提交到同一审核队列，由多个审核线程并行处理不同提示词，默认 `wait=false`，返回 `count`、`queued`、`reviewing`、`passed`、`failed`、`skipped`、`error` 和 `items`；单条失败、已有视频或编号不存在只记入对应项，不影响整批。提交先进入“最后检查”：先核对审核状态，未审核过的内容自动先提交一次审核，审核通过才入队；单条默认也只入队并立即返回 `reviewing` 和 `review_id`，显式 `wait=true` 才挂起等结论；等待秒数由 `wait_seconds` 控制，单条默认 900、最大 1800，批量是整批总预算。查询工具说明提示词摘要和详情带 `review`，并提供 `prompt_review` 资源按提示词读取审核历史。审核通过自动入队，不通过返回原因，累计两次后第三次不同内容跳过审核。
+- 生成工具提供单条 `submit_generation` / `generate_prompt` 和批量 `submit_generations`，单独审核提供 `submit_prompt_review` / `submit_prompt_reviews`。批量按 `prompt_ids`（优先）或 `segment_ids` 取各段选中提示词逐条提交到同一审核队列，由多个审核线程并行处理不同提示词，默认 `wait=false`，返回 `count`、`queued`、`reviewing`、`passed`、`failed`、`skipped`、`error` 和 `items`；单条失败、已有视频或编号不存在只记入对应项，不影响整批。提交先进入“最后检查”：先核对审核状态，未审核过的内容自动先提交一次审核，审核通过才入队；单条默认也只入队并立即返回 `reviewing` 和 `review_id`，显式 `wait=true` 才挂起等结论；等待秒数由 `wait_seconds` 控制，单条默认 900、最大 1800，批量是整批总预算。查询工具说明提示词摘要和详情带 `review`，并提供 `prompt_review` 资源按提示词读取审核历史。审核通过自动入队，不通过返回原因，累计两次后第三次不同内容跳过审核；接口报错记 `error`、不消耗次数，同一内容再提交可重试，或传 `allow_error=true` 直接生成。
 - 桥接 HTTP 超时固定覆盖 1800 秒审核等待上限；MCP 客户端自身的调用超时仍需允许同样的等待时间，否则会先于桥接断开。
 
 ## 约束、异常与日志
@@ -82,7 +82,7 @@ python -m backend.drama.mcp_stdio [--config 配置路径]
 
 规则按题材分类适用后，`skill` schema 增加 `project_id`，分类技能必须携带；`query_drama` 增加 `category` 筛选和 `category_catalog` 资源；`write_drama` 的知识条目写入增加 `scope_mode`、`categories`，旧 `scope` 仍可传但会返回升级提示。工具说明提示分类规则详情需要项目、不适用会拒绝，避免只改参数名而仍按旧项目范围匹配。
 
-流程状态与凭证自描述：`query_drama` 增加 `workflow_status` 和 `required_credentials` 资源。`workflow_status` 返回项目五层资料、素材、审核状态和下一步建议；`required_credentials` 按项目和阶段列出需要读取的规则、获取方式与 `rules_token`/`rule_tokens` 的顶层放置要求。写操作缺少凭证时，错误附带缺失规则清单和放置提示；schema 与工具说明同步声明这些资源。
+流程状态与开工：`query_drama` 增加 `workflow_status` 资源，返回项目五层资料、素材、审核状态和下一步建议；增加 `prepare` 开工动作，一次返回阶段凭证、必读规则全文与阅读口径、技能清单、本集与项目全局文档索引、可参考清单、可补写的集、其他集同阶段文档编号和结构摘要。`prepare` 参数增加 `purpose`（`create` 新增 / `edit` 修改，缺省按修改），工具说明写明新增用途只写剧本、覆盖还没有导演设计稿的集。`write_drama` 增加顶层 `credential` 字段，上传四阶段正文和提交阶段审核时校验；`used_documents` 支持可参考清单序号、资料编号和带 `note` 的借鉴说明。`required_credentials` 资源返回 `ACTION_DISABLED`，技能与规则详情的工具说明不再声明签发凭证。
 
 分镜稿同步：`write_drama` 增加 `sync_storyboard` 动作和可选 `segment_snapshot` 字段，用于结构化分镜段改动后整篇更新分镜稿正文并对齐段号/时长；传入快照与实际分镜段不一致时返回 `STORYBOARD_SYNC_CONFLICT`。`id` 可直接代替 `document_id`。（该项自 2026-11-14 起被“四阶段正文只收整篇上传”取代，见文末同名增量；`sync_storyboard` 已从动作枚举移除，旧调用返回 `ACTION_DISABLED`。）
 
@@ -120,7 +120,7 @@ python -m backend.drama.mcp_stdio [--config 配置路径]
 
 - `gen_mode` 字段说明由“存量需求可空”改为“创建图片类需求时必须选择，仅历史存量可空”，避免调用方把必填项留到提交生图前才补。
 - `main_image` 说明补充“图生图和参考生图必填，文生图可空”。
-- `write_drama` 工具说明的素材需求段补充：图片类创建时必须同时填生成提示词、生图形式、主参考；参考生图还要填负面提示词；提示词正文提到依赖哪张图不算字段已填。
+- `write_drama` 工具说明的素材需求段补充：图片类创建时必须同时填生成提示词、生图形式、主参考和负面提示词（2026-11-21 起三种生图形式都要填，此前只要求参考生图）；提示词正文提到依赖哪张图不算字段已填。
 - 只改工具说明和字段说明，不新增校验；业务错误仍由控制服务在创建或提交阶段返回。
 
 ## 2026-11-14 增量（写入不再默认提交审核）
@@ -157,3 +157,13 @@ python -m backend.drama.mcp_stdio [--config 配置路径]
 - `query_drama` 工具说明局部补充：停用的文档和规则不出现在列表，按编号详情仍可读并带 `enabled`/`enabled_label`。
 - `write_drama` 工具说明局部补充：`edit_document` / `edit_knowledge_item` 传 `enabled` 启停用。
 - 校验见 `tests/test_drama_enabled.py`。
+
+## v1.6 增量（生图风格与负面提示口径，2026-11-21）
+
+- `negative_prompt` 字段说明由“参考生图的负面提示词；其他形式忽略”改为“文生图、图生图、参考生图三种形式都要填写”，并写明先写项目画面风格的风格负面、再接本图排除项。
+- `write_drama` 工具说明的素材需求段同步改为三种生图形式都要填 `negative_prompt`；`requests` 数组字段说明补上 `gen_mode` 和 `negative_prompt`。
+
+## 2026-11-23 增量（中文编码兼容）
+
+- `main()` 入口最早处把输入输出固定成 UTF-8，不跟随窗口代码页；协议仍为 UTF-8 JSON，`ensure_ascii=False` 与原子写出行不变。
+- 只改字段与工具说明，不新增校验；三种形式实际都写入画布负面节点，由控制服务和生图注入实现。

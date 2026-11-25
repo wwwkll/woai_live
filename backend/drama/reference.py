@@ -23,6 +23,14 @@ from ..config import project_path
 from ..database import Entity
 from .service import DramaError, apply_line_edit, knowledge_version, now_iso
 
+
+def _decode_srt_bytes(raw):
+    """SRT 按 UTF-8 优先、GB18030 兜底解码；外部拷入的 GBK 字幕也能恢复时间轴。"""
+    try:
+        return raw.decode('utf-8-sig')
+    except UnicodeDecodeError:
+        return raw.decode('gb18030')
+
 COOKIE_FILE = Path('data') / 'drama' / 'reference_cookie.enc'
 COOKIE_KEY_FILE = Path('data') / 'drama' / 'reference_cookie.key'
 
@@ -530,7 +538,7 @@ class ReferenceWorker:
                 continue
             try:
                 with self.service.store.get(key) as handle:
-                    segments = parse_srt(handle.read().decode('utf-8-sig'))
+                    segments = parse_srt(_decode_srt_bytes(handle.read()))
             except Exception:
                 continue
             if not segments:
@@ -1029,7 +1037,7 @@ def create_router(worker, service):
                 raise DramaError('TIMELINE_UNAVAILABLE', '这条字幕没有保存 SRT 文件，请重新抓取', 409)
             try:
                 with service.store.get(key) as handle:
-                    segments = parse_srt(handle.read().decode('utf-8-sig'))
+                    segments = parse_srt(_decode_srt_bytes(handle.read()))
             except Exception as exc:
                 raise DramaError('TIMELINE_UNAVAILABLE', '时间轴文件读取失败，请重新抓取', 409) from exc
             if not segments:

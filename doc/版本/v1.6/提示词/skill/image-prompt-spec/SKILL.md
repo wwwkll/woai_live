@@ -21,7 +21,7 @@ description: 需要提交生图素材需求或编写图片生成提示词时读�
 
 写提示词时逐项回答，缺一项就可能生成成另一张图。
 
-1. **画面类型**：真实照片、电影剧照、产品图、插画、3D 渲染。
+1. **画面类型**：按项目画面风格取一档——写实档写真实照片，3D 建模档写高精度数字人和引擎渲染质感（人物要有细密的面部建模和高分辨率皮肤贴图，光影是电脑打光，不是实拍光）；两档不混写，也不写插画、电影剧照等第三类。
 2. **画幅与构图**：16:9 横构图；主体在左、中、右；前景、中景、背景；留白多少。
 3. **机位**：高度、距离、正对还是侧后方、平视还是俯拍仰拍；一点或两点透视；广角、标准还是长焦。
 4. **场景**：室内还是室外、房间功能、空间大小、墙面、地面、天花板。
@@ -38,6 +38,10 @@ description: 需要提交生图素材需求或编写图片生成提示词时读�
 
 - 输出一段连续英文散文，不要标题、列表、JSON、坐标。
 - 顺序固定：媒介与风格 → 场景与光线 → 机位与构图 → 主体与物体 → 材质与色彩 → 一致性与禁止项。
+- 项目画面风格从项目信息读取：`image_style` 为 `realistic` 按写实档，为 `render3d` 按 3D 建模档；字段缺失时按写实档。人物参考、场景空景、道具共用项目这一档，不在单张图里另写风格。
+- 整段开头先写项目画面风格的媒介声明：写实档用 `Full-color indoor photograph,` / `Full-color outdoor photograph,` / `Studio photograph,` 开头；3D 建模档的场景用 `High-end 3D scene render,`、道具用 `High-end 3D product render,` 开头，人物不写 3D render，用 `High-end digital human character reference sheet,` 开头，靠面部建模、皮肤贴图和引擎打光体现渲染质感。
+- 写实档不写 cinematic、8K、ultra detailed、3D render、CG、Octane、Unreal Engine；3D 建模档不写 photograph、film grain、documentary、snapshot。
+- 3D 建模档要保留真实表面细节：材质段写 `physically based materials, fine surface detail, visible fabric weave and stitching, subtle roughness variation, matte finish with soft diffuse reflections`，并分别写清织物、皮革、金属、皮肤的实际质感；人物不写 3D render、CGI、game asset、3D model 这类风格标签，改写高密度面部结构、高分辨率皮肤贴图（肤色不均、细纹、细微毛孔、胡茬、绒毛）、次表面散射、柔和分层高光和眼睛的角膜反光与虹膜层次，并用三点布光、轮廓光、眼窝和下颌的环境遮蔽写出引擎打光，让画面有建模精度和贴图细节，而不是光滑塑料模型；不写 clean seamless surfaces、crisp specular highlights、glossy、plastic sheen 这类把画面推向光滑油亮的描述。
 - 每个形容词都要落到可观察的物理事实，不写“漂亮、震撼、高级、8K、杰作”等空泛质量词。
 - 数量写清楚；位置用画面方位和物体关系描述。
 - 不描述参考图本身，不写“在这张图里可以看到”；直接描述新画面。
@@ -48,7 +52,7 @@ description: 需要提交生图素材需求或编写图片生成提示词时读�
 
 ### 3.1 文生图
 
-完整画面描述，120～300 词。按第二节十二项写全。
+完整画面描述，120～300 词。按第二节十二项写全。另填负面提示词：先写第 7.3 节对应项目风格的风格负面，再补本图要排除的内容。
 
 ### 3.2 图生图
 
@@ -58,13 +62,14 @@ description: 需要提交生图素材需求或编写图片生成提示词时读�
 - 说明对阴影、反射、遮挡、透视和光线的影响。
 - 最后一句写其余部分保持不变。
 - 不重写整张图，不解释成新机位。
+- 另填负面提示词：先写第 7.3 节对应项目风格的风格负面，再写本次编辑要排除的内容（如要去掉的物体、不许新增的人物）。
 
 ### 3.3 参考生图
 
 输出两段，60～120 词：
 
 - `CAPTION:` 新机位、新区域里要画什么、与参考图一致的材料、色彩、光线、镜头，最后写“Same ... as image 1”。
-- `NEGATIVE:` 要移除的东西、参考图里不许搬过来的家具、构图缺陷（倾斜地平线、荷兰角、鱼眼）。
+- `NEGATIVE:` 先写第 7.3 节对应项目风格的风格负面，再写要移除的东西、参考图里不许搬过来的家具、构图缺陷（倾斜地平线、荷兰角、鱼眼）。
 
 ## 四、官方基准原文
 
@@ -119,10 +124,10 @@ Output exactly two blocks, starting with "CAPTION: " and "NEGATIVE: ". Nothing e
 
 上游提示词没有写明生图形式、参考图和负面提示词时，一律以本规范为准补全，不按“上游没写就不填”处理。
 
-- 文生图、图生图：把最终英文正文写入素材需求的生成提示词。
+- 文生图、图生图：把最终英文正文写入素材需求的生成提示词，按第 7.3 节写好的负面写入负面提示词。
 - 参考生图：把 `CAPTION:` 后面的正文写入生成提示词，把 `NEGATIVE:` 后面的列表写入负面提示词。
 - 创建图片类素材需求时就填写生图形式 `gen_mode`：文生图 `text_to_image`，图生图 `image_to_image`，参考生图 `reference_to_image`；不要留到提交生图前才补。
-- 图生图和参考生图必须填 `main_image`（主参考编号，只认一张，不能是本图或声音素材编号，且必须有图片文件）；参考生图必须填 `negative_prompt`。
+- 图生图和参考生图必须填 `main_image`（主参考编号，只认一张，不能是本图或声音素材编号，且必须有图片文件）；三种生图形式都必须填 `negative_prompt`。
 - 提示词正文里写到“依赖某张图”只是文字描述，不等于字段已填；平台按生图形式、主参考和负面提示词三个字段执行。
 - 基准提示词填写写提示词阶段形成的原始画面提示词，供后续核对画面类型和风格。
 - 不调用任何提示词审核动作。
@@ -179,6 +184,14 @@ Output exactly two blocks, starting with "CAPTION: " and "NEGATIVE: ". Nothing e
 - 可用写法：逐人写 `the man on frame-left (face from image 1)`、`the woman on frame-right (face from image 2)`，负面写 `faces swapped or merged`；出图后分别核对两张脸。
 - 判断依据：身份绑定、位置绑定、负面排除三件齐，缺一件就容易串。
 
+### 6.7 露脸要求不能改人物朝向
+
+先按人物站位、机位和参考视图确认这一张实际能看到哪一面；看不到脸就写背影或侧脸，或者换视图出图，不写“转身面向镜头”让人物转过来。转身会连桌椅、队列和背景关系一起改，出图就与分镜不是同一场。
+
+- 错误写法：人物背对镜头，却在提示词里写 `front view, looking at camera`。
+- 可用写法：按实际视图写 `three-quarter back view, head turned over the right shoulder`，或改用该方向的参考图、机位出图。
+- 判断依据：可见面由机位和站位决定，改人比改机位代价大，并且会破坏整场空间。
+
 ## 七、人物参考：一张大头照加三视图
 
 人物参考用于锁定身份和服装相位。每张人物参考必须同时给出“大脸大头照 + 正面、侧面、背面三视图”，不能只写一段外貌描写就结束。
@@ -193,18 +206,40 @@ Output exactly two blocks, starting with "CAPTION: " and "NEGATIVE: ". Nothing e
 
 ### 7.2 标准写法（英文模板）
 
-把尖括号内容替换为角色实际设定，整段作为一条提示词：
+把尖括号内容替换为角色实际设定，整段作为一条提示词。首句按项目画面风格取一档：写实档 `Full-color studio photograph character reference sheet,`；3D 建模档 `High-end digital human character reference sheet,`，不写 3D render、CGI 这类风格标签。以下模板以写实档首句为例：
 
 ```text
-Character reference sheet, 16:9 horizontal layout, solid light grey background. On the left, a large head-and-shoulders close-up of <角色>, facing the camera, neutral expression, both eyes visible, <年龄>, <肤色>, <发型与发色>, <服装>. On the right, three full-body views of the same person in a row: front view, left side view at 90 degrees, back view, identical <服装>, identical hairstyle, arms relaxed at the sides, standing straight. Consistent face, skin tone, hairline and lighting across all four views. Straight-on eye-level camera, no perspective distortion, no props, no second person, no text, no watermark, no grid lines.
+Full-color studio photograph character reference sheet, 16:9 horizontal layout, solid light grey background. On the left, a large head-and-shoulders close-up of <角色>, facing the camera, neutral expression, both eyes visible, <年龄>, <肤色>, <发型与发色>, <服装>. On the right, three full-body views of the same person in a row: front view, left side view at 90 degrees, back view, identical <服装>, identical hairstyle, arms relaxed at the sides, standing straight. Consistent face, skin tone, hairline and lighting across all four views. Straight-on eye-level camera, no perspective distortion, no props, no second person, no text, no watermark, no grid lines.
+```
+
+3D 建模档把模板里的皮肤和材质句换成下面一段，其余结构不变：
+
+```text
+Physically based materials with high-resolution skin texture maps, subtle tone variation across the forehead and cheeks, fine pores, thin creases around the eyes and mouth, fine vellus hair along the jawline, subsurface scattering in the skin, detailed eye materials with corneal reflection and iris depth, visible knit stitch pattern on the sweater with slight fuzz, subtle roughness variation, soft diffuse reflections; rendered with a three-point studio light rig, soft key light, cool rim light along the jaw and hair, ambient occlusion in the eye sockets and under the chin; no photographic grain, no lens distortion.
 ```
 
 文生图用于该人物的第一张母版；后续服装相位、湿态或换装用图生图或参考生图，并在 `main_image` 填这张母版的编号。
 
-### 7.3 参考生图的负面提示词
+### 7.3 负面提示词（三种生图形式都要填）
+
+先写项目画面风格对应的风格负面，再接人物参考自身的排除项。
+
+写实档风格负面：
 
 ```text
-multiple people, different face, different hairstyle, different outfit, inconsistent identity, cropped head, extra limbs, busy background, gradient background, scenery, props, text, watermark, logo, grid lines, collage frame
+3D render, CGI, plastic skin, wax skin, game asset, clay render, vinyl toy, doll-like, oversmooth surfaces, HDR render, unreal engine, octane render
+```
+
+3D 建模档风格负面：
+
+```text
+photograph, film grain, snapshot, documentary look, dust, scratches, uneven exposure, glossy, plastic sheen, over-smooth, waxy highlights, uniform flawless surfaces
+```
+
+人物参考再追加：
+
+```text
+multiple people, different face, different hairstyle, different outfit, inconsistent identity, cropped head, extra limbs, busy background, gradient background, scenery, props, text, watermark, logo, grid lines, collage frame, 3D render, CGI, game asset, clay render, plastic model, low-poly, toy-like, flat lighting
 ```
 
 ### 7.4 常见错误
@@ -214,4 +249,3 @@ multiple people, different face, different hairstyle, different outfit, inconsis
 - 背景写成“简洁背景”：模型会加渐变或场景，必须写死纯色。
 - 大头照太小或被裁切：脸要占足画面，眼睛、鼻子、嘴完整可见。
 - 用一张图套多个服装相位：每个相位单独一条人物参考。
-

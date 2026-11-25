@@ -112,6 +112,28 @@ def default_params(duration):
             'megapixels': FIRST_PASS_MEGAPIXELS}
 
 
+def _first_pass_params(megapixels=None):
+    """一采参数：把调用方指定的像素量带进任务，未指定则返回 None 走默认值。
+
+    用途：默认一采像素由 FIRST_PASS_MEGAPIXELS 统一决定，所有任务一律 0.4。
+    需要按特定分辨率生成时（例如快速验证构图、走位、正反打方向而不需要成片画质），
+    在提交生成的请求体里带 megapixels，本次任务就用这个值，不影响其他任务，
+    也不改动全局默认。
+
+    参数 megapixels：一采像素量，浮点数，按“百万像素”计。传 None 表示不指定。
+        0.4 约 848x480，平台默认值；0.2 约 600x336，适合只看构图与调度；
+        0.6 及以上更清晰、耗时更长。
+    返回：带像素量的参数字典；未指定像素时返回 None，由后续取默认参数时补上。
+
+    注意：这里只管一采。二采的分块数与放大倍率由 default_params 统一给出，
+    不随本参数变化。像素量只在任务数据里保存，不写回分镜段或提示词。
+    """
+    if megapixels is None:
+        return None
+    return {'n_tiles': chunk_count(5), 'scale': 2.0,
+            'megapixels': float(megapixels)}
+
+
 def _public(row):
     data = row.data
     kind = job_kind(data)
@@ -565,7 +587,8 @@ class DramaQueue:
                 'prompt_text': prompt.data.get('prompt', ''),
                 'context_snapshot': _context_snapshot(self.service, db, project, episode),
                 'attempt': 0, 'oom': [], 'results': [], 'error': None,
-                'remote_prompt_id': None, 'params': None, 'template': None,
+                'remote_prompt_id': None, 'template': None,
+            'params': _first_pass_params(payload.get('megapixels')),
             }, 'queued', parent=segment.id)
             state = self.state(db)
             kinds = {row.id: job_kind(row.data) for row in jobs}
@@ -646,8 +669,8 @@ class DramaQueue:
             no = (dep or {}).get('image_no') or ''
             if no:
                 self._image_candidate(db, request, no)
-        negative = str(data.get('negative_prompt') or '').strip() \
-            if gen_mode == 'reference_to_image' else ''
+        # 三种生图形式都使用素材需求里填写的负面提示；画布内对应的负面节点会被写入。
+        negative = str(data.get('negative_prompt') or '').strip()
         return gen_mode, prompt, negative, reference
 
     def enqueue_image(self, request_id, payload=None):

@@ -78,7 +78,10 @@ def load_workflow(segment, store, source_root='', profile=None):
             raise WorkflowError('分镜段和工作流档案都没有登记可读的工作流 JSON')
         raw = path.read_bytes()
     try:
-        workflow = json.loads(raw.decode('utf-8-sig'))
+        try:
+            workflow = json.loads(raw.decode('utf-8-sig'))
+        except UnicodeDecodeError:
+            workflow = json.loads(raw.decode('gb18030'))
     except ValueError:
         raise WorkflowError('工作流不是合法 JSON') from None
     if profile is not None:

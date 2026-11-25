@@ -17,6 +17,18 @@ import httpx
 
 from .config import load
 
+
+def _ensure_utf8_stdio():
+    """把 stdio 固定成 UTF-8：MCP 协议按 UTF-8 传中文，不跟窗口代码页走。"""
+    for stream_name in ('stdin', 'stdout'):
+        stream = getattr(sys, stream_name, None)
+        reconfigure = getattr(stream, 'reconfigure', None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding='utf-8')
+            except Exception:
+                pass
+
 PROTOCOL_VERSION = '2024-11-05'
 
 QUERY_SCHEMA = {
@@ -194,6 +206,7 @@ def handle(bridge, message):
 
 
 def main(argv=None):
+    _ensure_utf8_stdio()
     parser = argparse.ArgumentParser()
     parser.add_argument('--config')
     args = parser.parse_args(argv)

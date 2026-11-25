@@ -137,9 +137,9 @@ def test_disable_rule_exits_credentials_and_review(client):
 
     service = client.app.state.service
     with service.db.transaction() as db:
-        creds = mcp(client).query(db, {'resource': 'required_credentials',
-                                       'project_id': project['id'], 'stage': '写剧本'})
-    assert [item['title'] for item in creds['rule_tokens']] == ['剧本必读规则']
+        creds = mcp(client).query(db, {'action': 'prepare', 'project_id': project['id'],
+                                       'episode_id': first['id'], 'stage': '写剧本'})
+    assert [item['title'] for item in creds['rules']] == ['剧本必读规则']
 
     disabled = ok(client, 'PUT', '/knowledge/%s' % rule['id'], {
         'version': rule['version'], 'revision': rule['revision'], 'enabled': False})
@@ -156,9 +156,9 @@ def test_disable_rule_exits_credentials_and_review(client):
     assert detail['enabled'] is False and detail['enabled_label'] == '已停用'
     assert 'rule_token' not in detail
     with service.db.transaction() as db:
-        creds = mcp(client).query(db, {'resource': 'required_credentials',
-                                       'project_id': project['id'], 'stage': '写剧本'})
-    assert creds['rule_tokens'] == []
+        creds = mcp(client).query(db, {'action': 'prepare', 'project_id': project['id'],
+                                       'episode_id': first['id'], 'stage': '写剧本'})
+    assert creds['rules'] == []
 
     # 审核组包不再装入
     stage = client.app.state.stage_reviews

@@ -11,7 +11,7 @@
 ## 入口与输入输出
 
 - `load_workflow(meta, store, source_root)`：按对象存储键或来源路径读取 JSON，返回工作流和 SHA256。
-- `inject(workflow, prompt_text, negative_prompt, reference_name, megapixels, aspect)`：在 UI 画布上写入 Prompt、Negative、LoadImage、16:9、2.0 百万像素，并强制关闭本地 Prompt Upsampler。
+- `inject(workflow, prompt_text, negative_prompt, reference_name, megapixels, aspect)`：在 UI 画布上写入 Prompt、Negative、LoadImage、16:9、2.0 百万像素，并强制关闭本地 Prompt Upsampler；负面节点在顶层时按其数值控件写入，在子图画布内（文生图、图生图的 Negative Prompt 编码节点）时按标题识别并写入子图定义，展开后随节点一起进入 API 图。
 - `expand_workflow(workflow)`：展开 `definitions.subgraphs`，返回扁平节点、输入连线、常量和子图输出映射。
 - `compile_image(workflow, info, overrides=None)`：从 SaveImage 反向遍历可达节点，生成 API 图；`overrides` 按节点类型替换模型文件名，并在提交前校验下拉值是否已安装，缺模型时直接报出可用值。
 - `randomize_seeds(graph)`：每次生成重新取 KSampler 和 RandomNoise 种子。
@@ -35,3 +35,7 @@
 ## 验证与限制
 
 `tests/test_drama_image_workflow.py` 覆盖最小子图展开、Upsampler 旁路、三份真实画布的注入与编译。真实 ComfyUI `/object_info`、显存和生成效果待目标机验收。
+
+## 2026-11-23 增量（中文编码兼容）
+
+- 画布 JSON 按 UTF-8 优先、GB18030 兜底解码；GBK 存的画布不再误报非法 JSON。

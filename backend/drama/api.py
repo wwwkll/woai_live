@@ -6,6 +6,7 @@ from fastapi import APIRouter, File, UploadFile
 from fastapi.responses import FileResponse, Response
 
 from .service import ASSET_UPLOAD_LIMIT, DramaError, DramaService
+from .feedback import FeedbackService
 from .source import SourceService
 from . import rules
 from .timeline import adopt as adopt_timeline, build as build_timeline, replace as replace_timeline
@@ -43,6 +44,7 @@ def _asset_upload(file):
 def create_router(service):
     drama = DramaService(service)
     sources = SourceService(service)
+    feedback = FeedbackService(service)
     api = APIRouter(prefix='/api/drama')
 
     def body(payload):
@@ -677,5 +679,29 @@ def create_router(service):
             result = drama.set_mode(db, payload)
         service.wake_all()
         return {'ok': True, 'data': result}
+
+    # ---------------------------------------------------------------- 用户反馈问题库
+    @api.get('/feedback-issues')
+    def list_feedback_issues(project_id: str | None = None, episode_id: str | None = None,
+                             status: str | None = None, category: str | None = None):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': feedback.list(
+                db, project_id=project_id, episode_id=episode_id,
+                status=status, category=category)}
+
+    @api.post('/feedback-issues')
+    def create_feedback_issue(payload: dict):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': feedback.create(db, payload)}
+
+    @api.get('/feedback-issues/{issue_id}')
+    def get_feedback_issue(issue_id: str):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': feedback.detail(db, issue_id)}
+
+    @api.put('/feedback-issues/{issue_id}')
+    def update_feedback_issue(issue_id: str, payload: dict):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': feedback.update(db, issue_id, payload)}
 
     return api

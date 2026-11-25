@@ -51,3 +51,7 @@ python -m backend.mcp_stdio [--config 配置路径]
 
 - 与真实 MCP 客户端（Claude Desktop 等）的完整握手和长会话。
 - 控制服务重启后令牌刷新和大响应分行的边界情况。
+
+## 2026-11-23 增量（中文编码兼容）
+
+- `main()` 入口最早处把输入输出固定成 UTF-8，不跟随窗口代码页；协议仍为 UTF-8 JSON。

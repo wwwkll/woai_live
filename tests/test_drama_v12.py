@@ -229,7 +229,7 @@ def test_stage_review_package_quota_and_reuse(client):
 
 
 def test_stage_review_api_failure_does_not_consume_attempt(client):
-    """接口故障放行不占矩阵轮次，故障后重提仍从第 1 轮开始。"""
+    """接口故障记 error、不占矩阵轮次，故障后重提仍从第 1 轮开始。"""
     project, episode = _review_model(client)
     _rule(client, {'kind': 'rule', 'title': '写剧本检查', 'type': '其他规则',
                    'timing': '交付前检查', 'tasks': ['最后检查'],
@@ -244,14 +244,15 @@ def test_stage_review_api_failure_does_not_consume_attempt(client):
         'stage': '写剧本', 'document_id': script['id']})
     original = stage._run_calls
     stage._run_calls = lambda *args, **kwargs: {
-        'bypass': 'review_api_error', 'counted': False,
+        'bypass': 'model_error', 'counted': False,
         'reasons': ['审核大模型 API 访问出现问题'], 'calls': []}
     try:
         stage.run(submitted['id'])
     finally:
         stage._run_calls = original
     detail = ok(client, 'GET', '/stage-reviews/%s' % submitted['id'])
-    assert detail['status'] == 'bypass' and detail['counted'] is False
+    assert detail['status'] == 'error' and detail['counted'] is False
+    assert detail['error_code'] == 'model_error'
     current = ok(client, 'GET', '/documents/%s' % script['id'])
     ok(client, 'PUT', '/documents/%s' % script['id'], {
         'revision': current['revision'],
@@ -557,12 +558,12 @@ def test_workflow_status_required_credentials_and_prerequisites(client):
     _rule(client, {'kind': 'rule', 'title': '写剧本规则', 'type': '其他规则',
                    'timing': '创作前必读', 'tasks': ['写剧本'], 'scope': ['通用'],
                    'body': '写剧本前先核对来源。'})
-    credentials = mcp(client, 'query', {
-        'action': 'list', 'resource': 'required_credentials',
-        'project_id': project['id'], 'stage': '写剧本'})['data']
-    assert credentials['skill_token']['field'] == 'rules_token'
-    assert any(item['title'] == '写剧本规则' for item in credentials['rule_tokens'])
-    assert '顶层' in credentials['placement']['rule_tokens']
+    prepared = mcp(client, 'query', {
+        'action': 'prepare', 'project_id': project['id'],
+        'episode_id': episode['id'], 'stage': '写剧本'})['data']
+    assert prepared['credential']
+    assert any(item['title'] == '写剧本规则' for item in prepared['rules'])
+    assert prepared['stage'] == '写剧本'
 
     blocked = mcp(client, 'write', {
         'action': 'begin_creation_task', 'project_id': project['id'],

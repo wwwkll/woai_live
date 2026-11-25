@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import type { Api, Row } from './api'
 import SoundDesign from './SoundDesign.vue'
 import DramaEdit from './DramaEdit.vue'
+import DramaFeedback from './DramaFeedback.vue'
 
 const props = withDefaults(defineProps<{ api: Api, view?: string }>(), { view: 'projects' })
 const emit = defineEmits<{ (e: 'view', value: string): void }>()
@@ -1149,6 +1150,7 @@ async function openProject(row: Row) {
   project.value = current
   projectDraft.value = {
     ...current,
+    image_style: current.image_style || 'realistic',
     default_roles: [...(field(current, 'default_roles') || [])],
   }
   episodes.value = detail?.episodes || []
@@ -2186,6 +2188,7 @@ async function saveProjectFields() {
     intro: projectDraft.value.intro ?? projectDraft.value.desc,
     format: projectDraft.value.format,
     target_duration: projectDraft.value.target_duration,
+    image_style: projectDraft.value.image_style || 'realistic',
     style: projectDraft.value.style,
     default_roles: [...(projectDraft.value.default_roles || [])],
   })
@@ -3575,6 +3578,10 @@ watch(ruleTypeFilter, () => {
         </aside>
       </template>
 
+      <section v-if="module==='feedback'" class="drama-panel">
+        <DramaFeedback :api="api" />
+      </section>
+
       <section v-if="module==='integration'" class="drama-panel">
         <div class="drama-heading">
           <div><h1>剧情剪辑</h1><p class="muted">平台内完成粗剪定稿：初始化带入分镜视频与规划音频，占位与增量同步保留时间结构，导出剪映精修。</p></div>
@@ -3897,8 +3904,10 @@ watch(ruleTypeFilter, () => {
           <label>画幅<select v-model="projectDraft.format"><option value="横屏">横屏 16:9</option><option value="竖屏">竖屏 9:16</option></select></label>
           <label>目标时长<input v-model="projectDraft.target_duration" placeholder="单集 2～3 分钟"></label>
           <label>风格与题材<input v-model="projectDraft.style" placeholder="轻喜剧 / 都市奇幻"></label>
+          <label>画面风格<select v-model="projectDraft.image_style"><option value="realistic">写实</option><option value="render3d">3D 建模（3D 动画渲染质感）</option></select></label>
         </div>
         <p class="muted">使用相同风格与题材的项目会共享对应题材分类的规则；留空时只匹配通用规则，不会自动变成通用。</p>
+        <p class="muted">画面风格按项目统一：写提示词、人物参考、场景空景和道具都按这一档生成，不在单张图里另写风格。</p>
         <div class="drama-inline">
           <strong>默认角色</strong>
           <label v-for="item in roles" :key="item.id" class="check muted"><input type="checkbox" :value="item.id" v-model="projectDraft.default_roles"> {{ item.name }}</label>
@@ -4157,7 +4166,7 @@ watch(ruleTypeFilter, () => {
               <option v-for="item in GEN_MODE_OPTIONS" :key="item.value" :value="item.value">{{ item.label }}</option>
             </select>
           </label>
-          <label v-if="respondGenMode === 'reference_to_image'" class="muted">负面提示词
+          <label v-if="field(respondingRequest, 'type') !== '声音'" class="muted">负面提示词（文生图、图生图、参考生图都填）
             <textarea v-model="respondNegativePrompt" rows="2"
                       :disabled="field(respondingRequest, 'status') !== 'pending'"></textarea>
           </label>
@@ -4165,9 +4174,6 @@ watch(ruleTypeFilter, () => {
             <textarea v-model="respondSourcePrompt" rows="2"
                       :disabled="field(respondingRequest, 'status') !== 'pending'"></textarea>
           </label>
-          <div v-if="respondGenMode === 'reference_to_image' && field(respondingRequest, 'negative_prompt')" class="muted">
-            已保存负面提示词：{{ field(respondingRequest, 'negative_prompt') }}
-          </div>
         </div>
         <div v-if="requestMainRefUrl(respondingRequest)" class="readbox" style="margin-top:12px">
           <div class="muted">主参考图：{{ field(respondingRequest, 'main_image') }}</div>

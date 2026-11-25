@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>FLUX 生图风格对照：写实 vs 3D 建模</title>
+<style>
+  :root { --ink:#1f2328; --muted:#6b7280; --line:#e5e7eb; --bg:#f6f7f9; --card:#fff; --accent:#2563eb; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.7 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif; }
+  header { padding:40px 32px 24px; max-width:1320px; margin:0 auto; }
+  h1 { margin:0 0 8px; font-size:26px; letter-spacing:.01em; }
+  .sub { color:var(--muted); max-width:980px; margin:0; }
+  .meta { display:flex; flex-wrap:wrap; gap:8px; margin-top:16px; }
+  .tag { background:#eef2ff; color:#3730a3; border-radius:999px; padding:3px 12px; font-size:13px; }
+  main { max-width:1320px; margin:0 auto; padding:0 32px 56px; }
+  .row { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px; margin-bottom:20px; }
+  .row h2 { margin:0 0 4px; font-size:18px; }
+  .row .hint { margin:0 0 14px; color:var(--muted); font-size:13px; }
+  .pair { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  figure { margin:0; }
+  figure img { width:100%; height:auto; border-radius:10px; display:block; background:#eee; }
+  figcaption { display:flex; align-items:baseline; gap:8px; margin-top:8px; font-size:14px; }
+  figcaption b { font-weight:600; }
+  .real b { color:#0f766e; }
+  .cg b { color:#7c3aed; }
+  .notes { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px 24px; }
+  .notes h2 { margin:0 0 10px; font-size:17px; }
+  .notes ul { margin:0; padding-left:20px; }
+  .notes li { margin:4px 0; }
+  code { background:#f3f4f6; border-radius:4px; padding:1px 5px; font-size:13px; }
+  @media (max-width: 760px) { .pair { grid-template-columns:1fr; } header, main { padding-left:16px; padding-right:16px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>FLUX 生图风格对照：写实 vs 3D 建模</h1>
+  <p class="sub">同一素材、同一随机种子、同一画布参数，只替换风格媒介、画面细节和风格负面。用于确认两档风格能否一眼分开，不作为正式批量验收。</p>
+  <div class="meta">
+    <span class="tag">FLUX.3 Klein 基座</span>
+    <span class="tag">文生图 · 16:9 · 2.0 百万像素</span>
+    <span class="tag">50 步 · CFG 4.0 · euler / simple</span>
+    <span class="tag">固定种子 424242</span>
+    <span class="tag">2026-11-21 同批重出两档</span>
+  </div>
+</header>
+<main>
+  <section class="row">
+    <h2>人物参考</h2>
+    <p class="hint">同一人物设定：32 岁女性、黑色齐肩发、深蓝针织衫；四视图参考表。</p>
+    <div class="pair">
+      <figure class="real"><img src="realistic_character.png" alt="写实人物参考"><figcaption><b>写实</b><span>实拍照片感，皮肤有毛孔和色差</span></figcaption></figure>
+      <figure class="cg"><img src="render3d_character.png" alt="3D 建模人物参考"><figcaption><b>3D 建模</b><span>面部结构细密，皮肤有细纹、色差和毛孔级贴图，三点布光和轮廓光，光感是引擎渲染不是实拍</span></figcaption></figure>
+    </div>
+  </section>
+
+  <section class="row">
+    <h2>场景空景</h2>
+    <p class="hint">同一房间布置：灰布沙发、浅木茶几、落地灯、右侧大窗、桌面书和马克杯。</p>
+    <div class="pair">
+      <figure class="real"><img src="realistic_scene.png" alt="写实场景空景"><figcaption><b>写实</b><span>旧房实拍，墙皮、磨损和杂物都在</span></figcaption></figure>
+      <figure class="cg"><img src="render3d_scene.png" alt="3D 建模场景空景"><figcaption><b>3D 建模</b><span>布面和地毯有织纹，木桌有木纹，整体哑光</span></figcaption></figure>
+    </div>
+  </section>
+
+  <section class="row">
+    <h2>道具</h2>
+    <p class="hint">同一件道具：做旧棕色皮包、黄铜扣，放在浅木桌上，三分之四角度。</p>
+    <div class="pair">
+      <figure class="real"><img src="realistic_prop.png" alt="写实道具"><figcaption><b>写实</b><span>划痕、裂纹、污渍和散线都保留</span></figcaption></figure>
+      <figure class="cg"><img src="render3d_prop.png" alt="3D 建模道具"><figcaption><b>3D 建模</b><span>皮革纹理和缝线可见，黄铜高光收敛，不油亮</span></figcaption></figure>
+    </div>
+  </section>
+
+  <section class="notes">
+    <h2>怎么读这组对照</h2>
+    <ul>
+      <li>三组都能一眼分出写实和 3D 建模，说明项目级风格短语加风格负面可以把两档拉开。</li>
+      <li>写实档的负面排除了 <code>3D render</code>、<code>CGI</code>、<code>plastic skin</code> 等；3D 档排除了 <code>photograph</code>、<code>film grain</code>、<code>snapshot</code>，并加入 <code>glossy</code>、<code>plastic sheen</code>、<code>over-smooth</code>、<code>waxy highlights</code>；人物再追加 <code>3D render</code>、<code>CGI</code>、<code>clay render</code>、<code>plastic model</code>、<code>low-poly</code>、<code>toy-like</code>、<code>flat lighting</code>。</li>
+      <li>两档在 2026-11-21 同批重出：3D 档去掉了 <code>clean seamless surfaces</code>、<code>crisp specular highlights</code> 这类光滑高光描述，改为要求织物纹理、缝线、皮革和金属的粗糙度变化与哑光漫反射；写实档保留毛孔、污渍、磨损和颗粒。人物、场景和道具的表面细节都比第一版多，3D 档的油亮感明显减少。</li>
+      <li>同一参数重跑，输出文件与上一批完全一致，说明固定种子可复现，两档差异来自提示词和负面，不是随机波动。</li>
+      <li>3D 人物另行调整：去掉 3D render 这类风格标签，改写高密度面部结构、高分辨率皮肤贴图（肤色不均、细纹、毛孔、绒毛）、次表面散射、眼睛角膜反光，并用三点布光和轮廓光写出引擎打光；人物负面加入 3D render、CGI、clay render、plastic model、low-poly 等排除项；场景和道具未改。</li>
+      <li>本轮只验证文生图方向性；图生图、参考生图沿用同一套风格词和负面注入，尚未单独出图对比。</li>
+      <li>尚未接入风格 LoRA。底模兼容的 LoRA 可用后，再评估是否需要用它进一步提高两档的稳定度。</li>
+    </ul>
+  </section>
+</main>
+</body>
+</html>

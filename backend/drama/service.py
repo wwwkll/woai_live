@@ -47,6 +47,9 @@ ASSET_CATEGORIES = {
 REQUEST_STATES = ('pending', 'uploaded', 'applied', 'resolved', 'merged', 'ignored', 'deleted')
 REQUEST_DONE = ('applied', 'resolved', 'merged', 'ignored', 'deleted')
 PROJECT_FORMATS = ('横屏', '竖屏')
+# 项目级画面风格：写实或 3D 建模（3D 动画渲染质感），人物、场景、道具共用同一档。
+PROJECT_IMAGE_STYLES = ('realistic', 'render3d')
+PROJECT_IMAGE_STYLE_LABELS = {'realistic': '写实', 'render3d': '3D 建模'}
 RUN_MODES = ('IDLE', 'LIVE', 'DRAMA', 'MAINTENANCE')
 GEN_MODES = ('text_to_image', 'image_to_image', 'reference_to_image')
 GEN_MODE_LABELS = {'text_to_image': '文生图', 'image_to_image': '图生图',
@@ -429,20 +432,61 @@ def document_scope_view(data):
     return {'scope': scope, 'scope_label': SCOPE_LABELS[scope]}
 
 
-def validate_used_documents(db, values, project_id, episode_id):
-    """校验参考文档清单（声明制）：文档必须存在、未删除、属于同一项目；集内文档必须同集。"""
+def split_reference_items(values):
+    """把参考资料声明拆成编号清单与借鉴说明。
+
+    声明项可以是编号字符串，也可以是带说明的对象：{"id": 编号, "note": 借鉴了什么}。
+    序号在 MCP 层已经还原成编号，这里只处理编号与说明。
+    """
+    ids, notes = [], {}
+    for raw in values or []:
+        if isinstance(raw, dict):
+            doc_id = str(raw.get('id') or raw.get('document_id') or '').strip()
+            note = str(raw.get('note') or raw.get('usage') or '').strip()
+        else:
+            doc_id, note = str(raw or '').strip(), ''
+        if not doc_id:
+            continue
+        ids.append(doc_id)
+        if note:
+            notes[doc_id] = note
+    return ids, notes
+
+
+def validate_used_documents(db, values, project_id, episode_id, notes=None):
+    """校验参考资料声明：普通文档必须存在、未删除、属于同一项目；技能条目也要存在且启用。
+
+    同一项目内可以引用其他集的文档；跨项目仍拒绝。集内同集的限制已按
+    长文一次写多集的需要放开。`notes` 可传入编号到借鉴说明的映射，校验后返回说明。
+    返回的清单里文档与技能混排，审核组包按编号类型分别装入。
+    """
     if values is None:
         return []
     if not isinstance(values, list):
-        raise DramaError('INVALID_ARGUMENT', '参考文档清单必须是文档编号数组',
+        raise DramaError('INVALID_ARGUMENT', '参考资料清单必须是编号数组',
                          field='used_documents')
+    ids, inline = split_reference_items(values)
+    notes = {**inline, **(notes or {})}
     result, seen = [], set()
-    for raw in values:
-        doc_id = str(raw or '').strip()
+    for doc_id in ids:
         if not doc_id or doc_id in seen:
             continue
         seen.add(doc_id)
         row = db.get(Entity, doc_id)
+        if row is not None and row.kind == 'drama_knowledge_item':
+            # 技能是跨项目可用的方法资料，没有项目归属，只校验存在且启用。
+            if (row.data or {}).get('type') != 'skill' or row.status == 'deleted':
+                raise DramaError('INVALID_REFERENCE_DOCUMENT',
+                                 '这不是可声明的参考资料：%s' % doc_id, 409,
+                                 field='used_documents', extra={'document_id': doc_id})
+            if not rule_enabled(row.data):
+                raise DramaError('INVALID_REFERENCE_DOCUMENT',
+                                 '参考技能已停用，请先启用后再引用：%s' % doc_id, 409,
+                                 field='used_documents',
+                                 extra={'document_id': doc_id,
+                                        'title': (row.data or {}).get('title')})
+            result.append(doc_id)
+            continue
         if row is None or row.kind != 'drama_document' or row.status == 'deleted':
             raise DramaError('INVALID_REFERENCE_DOCUMENT',
                              '参考文档不存在或已删除：%s' % doc_id, 404,
@@ -451,11 +495,8 @@ def validate_used_documents(db, values, project_id, episode_id):
             raise DramaError('INVALID_REFERENCE_DOCUMENT',
                              '参考文档不属于本项目：%s' % doc_id, 409,
                              field='used_documents', extra={'document_id': doc_id})
-        doc_episode = (row.data or {}).get('episode_id')
-        if episode_id and doc_episode and doc_episode != episode_id:
-            raise DramaError('INVALID_REFERENCE_DOCUMENT',
-                             '参考文档属于其他集，不能跨集引用：%s' % doc_id, 409,
-                             field='used_documents', extra={'document_id': doc_id})
+        # 同一项目内可以引用其他集的文档：长原文一次写多集时，后面几集需要声明借鉴前几集的稿。
+        # 跨项目引用仍不允许，由上面的项目校验拒绝。
         if not doc_enabled(row.data):
             raise DramaError('INVALID_REFERENCE_DOCUMENT',
                              '参考文档已停用，请先启用后再引用：%s' % doc_id, 409,
@@ -464,6 +505,16 @@ def validate_used_documents(db, values, project_id, episode_id):
                                     'title': (row.data or {}).get('title')})
         result.append(doc_id)
     return result
+
+
+def clean_reference_notes(values, document_ids):
+    """只保留本次声明里确实出现的编号的借鉴说明，避免旧说明挂到已去掉的文档上。"""
+    _, inline = split_reference_items(values)
+    kept = {str(key): str(note)[:500].strip()
+            for key, note in inline.items()
+            if str(note or '').strip()}
+    allowed = set(document_ids or [])
+    return {key: value for key, value in kept.items() if key in allowed}
 
 
 def _stage_scope(value):
@@ -607,15 +658,16 @@ def priority_value(value, default=2):
 
 
 def _duration(value, default=None):
-    """分镜段时长：1～10 的整数秒。"""
+    """分镜段时长：1～10 的整数秒；上限与开工下发的硬规则一致。"""
     if value is None:
         if default is not None:
             return default
         raise DramaError('INVALID_ARGUMENT', 'duration 不能为空', field='duration',
-                         reason='不能为空', allowed_values=list(range(1, 11)))
+                         reason='每一段最长 10 秒，按整数秒',
+                         allowed_values=list(range(1, 11)))
     if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 10:
-        raise DramaError('INVALID_ARGUMENT', 'duration 必须是 1～10 的整数秒',
-                         field='duration', reason='必须是 1～10 的整数秒',
+        raise DramaError('INVALID_ARGUMENT', 'duration 必须是 1～10 的整数秒：每一段最长 10 秒',
+                         field='duration', reason='每一段最长 10 秒，按整数秒，超过请拆段',
                          allowed_values=list(range(1, 11)))
     return value
 
@@ -812,11 +864,16 @@ class DramaService:
         fmt = _text(payload.get('format'), 'format') or '横屏'
         if fmt not in PROJECT_FORMATS:
             raise DramaError('INVALID_ARGUMENT', '画幅只能是横屏或竖屏')
+        image_style = _text(payload.get('image_style'), 'image_style') or 'realistic'
+        if image_style not in PROJECT_IMAGE_STYLES:
+            raise DramaError('INVALID_ARGUMENT', '画面风格只能是写实或 3D 建模',
+                             field='image_style', allowed_values=list(PROJECT_IMAGE_STYLES))
         row = self.db.add(db, 'drama_project', {
             'name': name,
             'desc': intro,
             'intro': intro,
             'format': fmt,
+            'image_style': image_style,
             'target_duration': _text(payload.get('target_duration'), 'target_duration'),
             'style': rules.category_key(payload.get('style')),
             'default_roles': payload.get('default_roles') or [],
@@ -850,6 +907,12 @@ class DramaService:
             if fmt not in PROJECT_FORMATS:
                 raise DramaError('INVALID_ARGUMENT', '画幅只能是横屏或竖屏')
             data['format'] = fmt
+        if 'image_style' in payload:
+            image_style = _text(payload.get('image_style'), 'image_style') or 'realistic'
+            if image_style not in PROJECT_IMAGE_STYLES:
+                raise DramaError('INVALID_ARGUMENT', '画面风格只能是写实或 3D 建模',
+                                 field='image_style', allowed_values=list(PROJECT_IMAGE_STYLES))
+            data['image_style'] = image_style
         for key in ('target_duration', 'default_roles', 'rule_set', 'settings'):
             if key in payload:
                 data[key] = payload[key]
@@ -865,7 +928,8 @@ class DramaService:
                      for x in self.db.list(db, 'drama_document')
                      if x.data.get('project_id') == project_id
                      and doc_scope(x.data) == 'project']
-        return {**dump(row), 'episodes': episodes, 'documents': documents}
+        return {**dump(row), 'image_style': row.data.get('image_style') or 'realistic',
+                'episodes': episodes, 'documents': documents}
 
     # ---------------------------------------------------------------- 集
     def list_episodes(self, db, project_id):
@@ -1029,6 +1093,8 @@ class DramaService:
             'episode_to': payload.get('episode_to'),
             'used_skills': skills_value,
             'used_documents': documents_value,
+            'used_document_notes': clean_reference_notes(
+                payload.get('used_documents'), documents_value),
         }, status='draft', parent=episode_id or project_id)
         return {**dump(row), **document_scope_view(row.data), **enabled_view(row.data)}
 
@@ -1173,6 +1239,8 @@ class DramaService:
                 data[key] = payload[key]
         if new_documents is not None:
             data['used_documents'] = new_documents
+            data['used_document_notes'] = clean_reference_notes(
+                payload.get('used_documents'), new_documents)
         if 'enabled' in payload:
             data['enabled'] = enabled
         if payload.get('operation'):
@@ -1257,6 +1325,12 @@ class DramaService:
         self._check_version(row, payload)
         self._check_revision(row, payload)
         data = {**row.data}
+        if 'used_documents' in payload:
+            data['used_documents'] = validate_used_documents(
+                db, payload.get('used_documents'), data.get('project_id') or '',
+                data.get('episode_id') or '')
+            data['used_document_notes'] = clean_reference_notes(
+                payload.get('used_documents'), data['used_documents'])
         snapshot = (self._segment_snapshot(db, data.get('episode_id'))
                     if data.get('type') == 'storyboard' else None)
         if data.get('type') == 'storyboard' and not payload.get('force'):

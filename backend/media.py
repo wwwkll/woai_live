@@ -15,6 +15,14 @@ def ffmpeg():
     return imageio_ffmpeg.get_ffmpeg_exe()
 
 
+def _decode_tool_output(raw):
+    """外部工具报错按 UTF-8 优先、GB18030 兜底解码；中文 Windows 下 ffmpeg 常输出 GBK。"""
+    try:
+        return raw.decode('utf-8')
+    except UnicodeDecodeError:
+        return raw.decode('gb18030', 'replace')
+
+
 VIDEO_SUFFIXES = {'.mp4', '.m4v', '.mov', '.mkv', '.webm', '.avi', '.wmv', '.flv',
                   '.mpeg', '.mpg', '.mts', '.m2ts', '.3gp', '.ogv'}
 
@@ -88,7 +96,7 @@ def normalize(source, target, timeout=900, resolution='1080p', color=None):
     except subprocess.TimeoutExpired as exc:
         raise ValueError('视频规范化超时，请缩短素材或提高导入超时配置') from exc
     if result.returncode:
-        lines = result.stderr.decode('utf-8', 'replace').strip().splitlines()
+        lines = _decode_tool_output(result.stderr).strip().splitlines()
         raise ValueError('视频规范化失败：' + (lines[-1][:200] if lines else '未知错误'))
     return probe(target)
 
@@ -136,7 +144,7 @@ def reverse_video(source, target, *, start=0, end=None, timeout=900, cancelled=l
         except subprocess.TimeoutExpired as exc:
             raise ValueError('倒放解码超时') from exc
         if result.returncode:
-            raise ValueError('倒放解码失败：'+result.stderr.decode('utf-8', 'replace')[-200:])
+            raise ValueError('倒放解码失败：'+_decode_tool_output(result.stderr)[-200:])
         count = raw.stat().st_size // frame_bytes
         if not count or raw.stat().st_size % frame_bytes:
             raise ValueError('倒放帧数据不完整')

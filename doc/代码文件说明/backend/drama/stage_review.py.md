@@ -16,7 +16,7 @@
 - **问题清单注入**：未关闭问题按首次发现来源键（规则标题＋段序，跨轮稳定）分组，每个分段调用只看到自己的【本段历史提过】（同一事实不要重复提出）和只读的【其他审核方提过】（同一位置的同一事实不要重复提出）；清单只带固定编号、类型、一句话事实和位置，放在用户消息末尾，不影响系统前缀缓存。问题库清单与既有“上一轮分段问题逐条已修/未修”（`_previous_calls`，结果记入 `regression_legacy`）并存，后者按问题文本精确匹配，不语义去重。
 - **矩阵新发现落库**：矩阵每条新发现写入问题库（来源类型 matrix，来源键按调用映射推断；替身或聚合结果没有调用映射时来源留空仍可入库）。只在审核有结论（通过或不通过）时记录；模型超时、调用失败等技术故障不落库，不污染问题库。问题类型不在 13 类名单内时拒绝入库并写 `issue.record_rejected` 日志，不阻断审核。
 - **P0 阻断**：矩阵结果或问题库仍有未关闭 P0 时不放行。矩阵达到两次上限后，第三次起只跑回归；回归通过且没有未关闭问题才放行，否则保持失败并保留问题，不再自动放行。旧数据的分段覆盖不足也会阻断放行。
-- **容错解析与原文留存**：矩阵输出统一走 `parse_review_output_tolerant`（[review.py](review.py.md) 提供，4 级降级：整体解析→截取首尾括号→按对象切分→按字段名提取，结果带所处级别与成功/跳过状态）；回归输出逐条校验问题固定编号与结论合法性，任何一条不合法不按“已修”处理。所有模型输出在解析前原样写入本地 `logs/stage_review_raw.jsonl`（截断至 20 万字），解析坏了也能回溯。完全拿不到可用输出时计入额度并标记 `invalid_output`，不再“解析失败即通过”。
+- **容错解析与原文留存**：矩阵输出统一走 `parse_review_output_tolerant`（[review.py](review.py.md) 提供，4 级降级：整体解析→截取首尾括号→按对象切分→按字段名提取，结果带所处级别与成功/跳过状态）；回归输出逐条校验问题固定编号与结论合法性，任何一条不合法不按“已修”处理。所有模型输出在解析前原样写入本地 `logs/stage_review_raw.jsonl`（截断至 20 万字），解析坏了也能回溯。合法空问题列表表示本轮无问题，按通过处理；完全拿不到可用结构时才标记 `error`（`invalid_output`），不消耗额度，也不按“解析失败即通过”处理。
 
 ## 2026-11-11 增量（多工作线程、目标串行与部分通过）
 
@@ -24,7 +24,7 @@
 - 所有真实模型调用经全局调度器发出；矩阵第一段预热，其余段整包并发，超过全局上限时排队。
 - 启动时“排队中”的审核重新入队，“审核中”的标记中断；提交摘要增加 `queued`、`queue_position`。
 - 接口失败每 10 秒重试一次，总窗口 2 分钟；重试耗尽后的放行不消耗审核轮次，只有真正完成审核并判不通过才消耗。
-- 单轮矩阵失败占比不超过 30% 记“部分通过”并消耗一次轮次；超过 30% 记 `partial_api_failure`，不消耗轮次。矩阵达两次上限后，任何从未成功审过的分段都会阻断放行；内容未变时下一轮只补未成功审过的调用。
+- 单轮矩阵失败占比不超过 30% 记“部分通过”并消耗一次轮次；超过 30% 记 `error`（`partial_api_failure`），不消耗轮次。矩阵达两次上限后，任何从未成功审过的分段都会阻断放行；内容未变时下一轮只补未成功审过的调用。
 - 审核摘要和调用记录增加 `partial`、`failed_calls`、`covered_calls`、`total_calls`、`queue_ms`、`call_ms`。
 - 验证：`tests/test_drama_v12.py` 覆盖接口故障不占轮次；`tests/test_review_scheduler.py` 覆盖调度器；既有审核轮次、问题库和 MCP 回归通过。
 
@@ -89,7 +89,7 @@
 
 2026-11-15 增量（建议条目随审核结果直接返回）：建议线在排队、回归判定、矩阵上限、模拟放行和同指纹复用等返回路径都带 `open_suggestions`（本项目本集本阶段未确认建议，含编号、等级、位置和正文）与 `suggestion_summary`（总数、按状态、按等级、待响应数）；矩阵产出的本轮建议改为整条记录写入审核记录，`suggestions` 不再只有编号和状态。`detail` 对旧记录没有存过清单时补一次实时查询，读详情即可看到建议，不需要再查建议库。`open_suggestions` 是提交或完成时的清单快照，不随之后状态变化自动刷新；单条与批量响应仍走建议库接口。只增加返回内容，建议生成、状态流转、放行规则和轮次机制不变。`tests/test_drama_dual_line.py::test_suggestion_result_exposes_items_without_extra_query` 覆盖排队返回与完成详情。
 
-2026-11-15 增量（写提示词只保留一轮矩阵）：写提示词阶段只有规则线，没有建议线。新增 `matrix_limit(stage)`，写提示词返回 1，其余阶段仍返回 2。提交时矩阵上限判断、回归次数归类、审核执行到顶判断都改用本阶段上限：写提示词第一次矩阵后只做一次回归，回归通过即按未关闭事项最终判定并放行，不再进入第二次矩阵；回归不通过直接判失败，不再补第二次矩阵。其余阶段仍是两次矩阵、每轮矩阵后一次回归，原放行口径不变。`tests/test_drama_dual_line.py` 新增 `test_prompt_stage_uses_one_matrix_then_releases`，并在 `test_two_round_limits_and_regression_gate` 中校验两个阶段的上限。
+2026-11-15 增量（写提示词只保留一轮矩阵）：写提示词阶段只有规则线，没有建议线。新增 `matrix_limit(stage)`，写提示词返回 1，其余阶段仍返回 2。提交时矩阵上限判断、回归次数归类、审核执行到顶判断都改用本阶段上限：写提示词第一次矩阵后只做一次回归，回归通过即按未关闭事项最终判定并放行，不再进入第二次矩阵；回归不通过直接判失败，不再补第二次矩阵。其余阶段仍是两次矩阵、每轮矩阵后一次回归，原放行口径不变。`tests/test_drama_dual_line.py` 新增 `test_prompt_stage_uses_one_matrix_then_releases`，并在 `test_two_round_limits_and_regression_gate` 中校验两个阶段的上限。2026-11-22 起写提示词只跑一次矩阵、不跑回归，导演设计改为两次矩阵后一次回归；本节保留历史口径。
 
 2026-11-15 增量（额度用尽即结束并明确告知）：新增 `release_at_limit`、`rounds_state`、`rounds_next_action`。额度用尽后的最终判定只阻断 P0，未关闭的 P1/P2 只写入 `released_with_issues` 并直接放行，不再要求继续收敛；放行时原因写明“审核额度已用尽、剩余问题只作记录、直接进入下一步、不要再提交审核”。审核摘要新增 `rounds`（矩阵与回归已用/上限）、`rounds_exhausted`、`can_submit_review`、`next_action`。额度用尽后再次提交不再新建审核、不再调用模型：同一正文命中历史结果时返回该结果并标 `already_finished`，正文有变化时直接返回最后一次结束结论。`tests/test_drama_dual_line.py` 与 `tests/test_drama_v12.py::test_stage_review_package_quota_and_reuse` 覆盖放行、P0 阻断提示、`already_finished` 与不新增审核。
 
@@ -104,7 +104,8 @@
 - **记录与预览**：审核记录新增 `flow_version`、`flow_policy_hash`、`flow_round`、`flow_step_index`、`node_manifest`、`flow_steps`、`node_manifests`；`review_summary` 新增 `round_passed`（旧记录为 None）和 `flow` 块；`prepare` 返回 `current_round`、`current_round_steps`（本次提交这一轮）和 `later_round_steps`（后续轮次），`remaining_steps` 仅作兼容。
 - **节点资料**：`build` 按节点配置装入候选、固定上游、规则模式、技能来源、项目必读、读取记录、任务附加素材、素材需求、问题/建议清单、上一轮本段问题、规则修订变化与合并申请。固定上游按本线矩阵/回归节点的 `upstream` 并集装入；2026-11-18 起转分镜默认只装导演设计，不再装剧本。技能标记 `sources`（`stage`/`used`/`read`/`segment`/`converted_to_rule`，子技能标 `child`）；审核展开父子技能，MCP 读取不展开。`project_docs` 可按 `scopes`、`types`、`required_reading`、`applies_to_stage` 过滤；节点允许集内文档或非必读项目文档时才收集对应文档。`skills.trim=none` 时容量超限直接阻断，不裁剪。
 - **缓存顺序**：`build` 的资料包固定按项目/集、上游、规则与必读、读取记录/附件/素材需求、候选、来源决定与来源过期说明排列；候选和本轮变化放后，避免候选变化冲掉前面的缓存。顺序不做配置。
-- **声明制参考文档**：`_read_items` 跳过 `resource_type=document`，项目里已保存的文档不再按自动读取自动带入；候选文档 `data.used_documents` 声明的文档编号才装入读取区（标记 `declared=True`），跨集、非本项目或不存在在保存和组包时都拒绝（`INVALID_REFERENCE_DOCUMENT`）。
+- **声明制参考文档**：`_read_items` 跳过 `resource_type=document`，项目里已保存的文档不再按自动读取自动带入；候选文档 `data.used_documents` 声明的文档编号才装入读取区（标记 `declared=True`），非本项目或不存在在保存和组包时都拒绝（`INVALID_REFERENCE_DOCUMENT`）。2026-11-22 起同一项目内允许声明其他集的文档；每项带 `note`，取自候选稿的 `used_document_notes`，审核员据此看到创作方借鉴了什么。
+- **阶段硬规则事实（2026-11-22）**：`_hard_rule_facts(stage, project)` 在转分镜与写提示词阶段把“分镜段时长（10 秒 / 1 秒）”与“画面分辨率（按画幅推导）”并入资料包 `project` 块的 `hard_rules`，供审核员核时长与画幅；其余阶段不带该键。取值与开工同口径写死，改可配置见后续需求。
 - **容量裁剪**：`_trim_flexible` 先删读取区里的文档（含声明的参考文档），再裁 `usage!=used` 的参考技能；规则、原文、剧本、导演设计、分镜稿、候选、采用技能、问题/建议清单不删。
 - **文档归属**：归属归一化复用 `service.doc_scope`（显式 `scope` 优先，缺失按项目全局）；项目必读按 `scope=project` 取文档，旧文档即使 `parent` 仍挂在集下也按项目全局处理；阶段候选、上游和前一集交接只接受 `scope=episode` 的文档；集内文档作为候选或上游，不重复装入。
 - **验证**：新增 `tests/test_review_flow.py`；`tests/test_drama_dual_line.py` 按流程配置调整轮次断言，`tests/test_drama_v12.py`、`tests/test_drama_issues.py`、`tests/test_drama_review.py` 在默认配置下全部通过；`tests/test_drama_scope.py` 覆盖项目必读只装项目全局、旧文档归属一致、非必读与集内文档按节点配置装入。
@@ -117,6 +118,14 @@
 - `_declared_reference_docs` 对声明引用的已停用文档按 `INVALID_REFERENCE_DOCUMENT` 拒绝（与保存时校验双处把关）。
 - `_rules` 跳过停用的规则条目（`data.enabled` 显式 False）；技能条目沿用 `skill_status` 既有过滤。
 - 归一化复用 `service.doc_enabled`/`rule_enabled`。`tests/test_drama_enabled.py` 覆盖必读排除、声明拒绝与规则排除，并验证重新启用后恢复。
+
+## 2026-11-22 增量（审核接口报错不消耗流程步骤）
+
+- 审核模型接口故障、超时、输出不可解析或分段失败超过阈值时，审核记录写 `status=error`、`counted=false`、`matrix_ran=false`、`error_code` 与 `reason`；错误码包括 `review_api_error`、`model_error`、`timeout`、`invalid_output`、`partial_api_failure`。不再按 `bypass` 放行，也不写入 `submitted_stage`。
+- 错误记录不计入矩阵/回归步骤：`_flow_counts` 只认 `counted` 且 `matrix_ran` 的记录；`_regression_count` 排除 `status=error/unparsed` 的回归结果。下一次提交仍从同一轮同一步开始。
+- 回归接口报错返回 `regression_error`，同样落为 error，不消耗回归步骤；矩阵/回归错误都不入库问题，不污染问题库。
+- `rounds_next_action` 对 error 给出“未消耗次数，可重新提交”的说明；`review_summary` 增加 `error_code`。
+- 写提示词审核仍只有一轮矩阵；审核流程配置中的错误状态不改变阈值、放行口径或问题库状态。
 
 ## 2026-11-18 重要坑位（最后检查不是知识条目的 type）
 

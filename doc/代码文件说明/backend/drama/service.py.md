@@ -23,7 +23,7 @@
 
 核心类 `DramaService`，由 `backend/drama/api.py` 实例化。主要方法：
 
-- 项目：`list_projects`、`create_project`、`update_project`、`project_detail`；校验名称 1～60 字、简介 2000 字、横屏/竖屏；`list_projects` 额外返回 `episode_count` 和 `segment_count`
+- 项目：`list_projects`、`create_project`、`update_project`、`project_detail`；校验名称 1～60 字、简介 2000 字、横屏/竖屏；2026-11-20 起项目增加 `image_style`（`realistic` 写实 / `render3d` 3D 建模），新建默认写实，修改只接受这两档，缺失字段按写实返回；`list_projects` 额外返回 `episode_count` 和 `segment_count`
 - 集与场：`list_episodes`、`create_episode`、`update_episode`、`list_scenes`、`create_scene`、`update_scene`
 - 文档：`list_documents`、`create_document`、`update_document`、`save_document`、`upload_document`、`document_revisions`、`restore_document`、`archive_document`；`create_document` 支持直接传 `body` 落正文，文档类型包含 `setting` 和 `character`；分镜稿保存时可传 `segment_snapshot`，与结构化分镜段不一致时返回 `STORYBOARD_SYNC_CONFLICT`；`upload_document` 整篇替换当前草稿并把替换前草稿追加为历史版本，分镜稿同样检查一致性
 - 分镜：`segment_rows`、`list_segments`、`create_segment`、`create_segments`、`reorder_segments`、`move_segment`、`update_segment`、`delete_segment`、`set_segment_refs`；分镜段用连续 `order` 表示顺序，`no` 由 `order` 派生并同步为 1..n。`create_segment` 支持 `position={after|before|index}` 插到指定位置，缺省末尾；插入后后方段的 `order` 和 `no` 一起顺延。`reorder_segments` 用 `ordered_ids` 全量重排并返回 `missing`/`duplicated`/`foreign` 差异，同时返回 `no_changed`；`move_segment` 按 `to_index` 单段移动并同样返回 `no_changed`；删除后自动压缩顺序并返回 `renumbered`。`update_segment` 不再接受单独修改 `no`。`create_segments` 一次提交数组批量新建，任一条失败整批回滚；支持场归属、台词、分镜描述和工作流档案；删除默认拒绝有提示词或视频的段，带 `force` 才级联软删除
@@ -112,7 +112,7 @@
 
 ## 2026-11-08 增量（生图字段与生图工作流）
 
-素材需求增加 `gen_mode`（`text_to_image` / `image_to_image` / `reference_to_image`，也接受中文标签）、`negative_prompt`（仅参考生图使用）和 `source_prompt`（基准提示词快照）。三者随创建、修改、查询和响应同步；声音类强制清空。存量需求允许为空，由写作 agent 通过 MCP 补齐；提交生成时才强制校验。`list_asset_requests` 支持按生图形式和“缺生图形式/缺主参考”过滤，并返回中文标签。
+素材需求增加 `gen_mode`（`text_to_image` / `image_to_image` / `reference_to_image`，也接受中文标签）、`negative_prompt`（三种生图形式共用，2026-11-21 起不再只给参考生图）和 `source_prompt`（基准提示词快照）。三者随创建、修改、查询和响应同步；声音类强制清空。存量需求允许为空，由写作 agent 通过 MCP 补齐；提交生成时才强制校验。`list_asset_requests` 支持按生图形式和“缺生图形式/缺主参考”过滤，并返回中文标签。
 
 新增 `drama_image_workflow` 实体：按生图形式登记启用的工作流文件（对象存储键或来源路径）、名称、模型覆盖、备注和修订号。模型覆盖按节点类型替换 `unet_name`、`clip_name`、`vae_name` 等，用于同一画布在不同机器上适配已安装模型。`list_image_workflows`、`create_image_workflow`、`update_image_workflow`、`delete_image_workflow` 提供 REST 和 MCP 管理入口；本版不做可视化配置页。
 
@@ -145,10 +145,22 @@
 - **字段与归一化**：文档与规则条目 `data.enabled`，只有显式 `False` 停用，旧数据缺字段一律视为启用，不批量写回；`doc_enabled`/`rule_enabled` 归一化，`enabled_view` 对外补 `enabled` 与 `enabled_label`（启用/已停用）。技能条目继续用 `skill_status`，不混用两种标记。
 - **阶段文档不可停用**：`STAGE_DOC_TYPES = (script, director_design, storyboard)`，创建与修改携带 `enabled=False` 都拒绝；提示词不在文档体系，原文不纳入。
 - **新建/修改**：`create_document` 默认 `enabled=True` 并接受显式布尔；`update_document` 接受 `enabled`（非布尔拒绝、阶段文档停用拒绝），`没有要修改的内容` 判定键加入 `enabled`，返回带启用标签。
-- **声明引用**：`validate_used_documents` 对已停用文档按 `INVALID_REFERENCE_DOCUMENT` 拒绝（提示先启用）。
+- **声明引用**：`validate_used_documents` 对已停用文档按 `INVALID_REFERENCE_DOCUMENT` 拒绝（提示先启用）；`upload_document` 携带 `used_documents` 时同样校验并保存，未携带时保留原声明。
 - **规则条目**：`create_knowledge`/`update_knowledge` 的非技能规则接受 `enabled`；技能条目带 `enabled` 参数拒绝并提示用 `skill_status`；更新返回带启用标签。
 - **查询**：`list_documents`、`project_detail.documents`、`list_knowledge` 都带 `enabled`/`enabled_label`，不过滤停用项（网页要能看到并恢复）。
 - **验证**：`tests/test_drama_enabled.py` 覆盖阶段文档停用拒绝、停用后仍可编辑、列表带标签、重新启用恢复必读装入、声明引用拒绝（保存与组包双处）、规则停用退出凭证与组包、技能 `enabled` 参数拒绝、旧数据默认启用。
+
+## 2026-11-22 增量（参考资料声明：跨集放开与借鉴说明）
+依据 [读取记录与参考资料声明需求](../../../版本/v1.6/读取记录与参考资料声明/业务需求.md)。
+
+- `validate_used_documents` 取消“集内文档必须同集”的限制：同一项目内可以引用其他集的文档，跨项目仍按 `INVALID_REFERENCE_DOCUMENT` 拒绝；已停用、已删除照旧拒绝。
+- 新增 `split_reference_items`：把声明拆成编号清单与借鉴说明，声明项支持编号字符串或 `{"id": 编号, "note": 说明}`；新增 `clean_reference_notes`，只保留本次声明里确实出现的说明，说明截断到 500 字。
+- `create_document`、`update_document`、`upload_document` 保存声明时同时写入 `used_document_notes`（编号到说明的映射）；未携带说明时不写该字段，历史稿子按无说明处理。
+- 验证：`tests/test_review_flow.py` 覆盖同项目跨集声明成功、跨项目拒绝；`tests/test_stage_credential.py` 覆盖借鉴说明随声明保存。
+
+## 2026-11-22 增量（分镜段时长报错文案）
+
+`_duration` 的拒绝提示改为“每一段最长 10 秒，按整数秒，超过请拆段”，与开工下发的硬规则同一口径；错误码仍是 `INVALID_ARGUMENT`，字段仍是 `duration`，允许值仍是 1—10。上限取值仍写死在 `_duration`，改可配置见[阶段硬规则可配置](../../../后续规划/阶段硬规则可配置/业务需求.md)。
 
 ## 2026-11-18 重要坑位（最后检查不是知识条目的 type）
 

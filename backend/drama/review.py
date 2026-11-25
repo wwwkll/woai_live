@@ -29,6 +29,9 @@ from .service import DramaError, alive, normalize_tasks, now_iso, priority_value
 REVIEW_TASK = '最后检查'
 REVIEW_STAGE = '写提示词'
 REVIEW_LIMIT = 2
+# 技术故障（没有可用审核结论）：记 error、不消耗审核次数；可由调用方显式放行。
+TECHNICAL_ERRORS = ('model_error', 'timeout', 'invalid_output', 'partial_api_failure',
+                    'review_api_error')
 IDLE_SECONDS = 60
 SEVERITIES = ('P0', 'P1', 'P2')
 REVIEW_LOG_LIMIT = 20000
@@ -315,6 +318,9 @@ def prompt_review(data):
         'reason': data.get('review_reason') or '',
         'issues': list(data.get('review_issues') or []),
         'bypassed': data.get('review_bypassed') or '',
+        'error_code': data.get('review_error_code') or '',
+        'error': data.get('review_error') or '',
+        'generation_allowed': bool(data.get('review_generation_allowed')),
         'updated_at': data.get('review_updated_at') or '',
         'review_id': data.get('review_job_id') or '',
         'generation_job_id': data.get('review_generation_job_id') or '',
@@ -335,6 +341,7 @@ def review_summary(row):
         'attempt': data.get('attempt'), 'reason': data.get('reason') or '',
         'issues': list(data.get('issues') or []), 'bypass': data.get('bypass') or '',
         'error': data.get('error') or '',
+        'error_code': data.get('error_code') or '',
         'generation_job_id': data.get('generation_job_id') or '',
         'rule_revisions': [{'id': item.get('id'), 'title': item.get('title'),
                             'revision': item.get('revision')}
@@ -590,8 +597,9 @@ def _normalize_issues(items):
 def parse_review_output_tolerant(text):
     """容错解析审核输出：分级尝试，能救多少救多少。
 
-    level 表示成功层级：1 整体解析；2 截取首尾括号；3 按对象逐个切分；4 按字段名提取；
-    0 表示没有任何可用条目。调用方据此决定是否视为"本轮未产出结论"，不得当作通过。
+    level 表示成功层级：1 整体解析（合法空问题列表也算 1）；2 截取首尾括号；
+    3 按对象逐个切分；4 按字段名提取；0 表示没有任何可用结构，调用方据此决定
+    是否视为"本轮未产出结论"，不得当作通过。
     """
     raw = text or ''
     value = _strip_fence(raw)
@@ -603,7 +611,7 @@ def parse_review_output_tolerant(text):
                 level, items = 1, parsed['issues']
         except ValueError:
             pass
-    if not items:
+    if not items and level == 0:
         start, end = value.find('{'), value.rfind('}')
         if 0 <= start < end:
             try:
@@ -612,7 +620,7 @@ def parse_review_output_tolerant(text):
                     level, items = 2, parsed['issues']
             except ValueError:
                 pass
-    if not items:
+    if not items and level == 0:
         index = value.find('"issues"')
         body = value[index:] if index >= 0 else value
         for chunk in _split_objects(body):
@@ -624,7 +632,7 @@ def parse_review_output_tolerant(text):
                 items.append(parsed)
         if items:
             level = 3
-    if not items:
+    if not items and level == 0:
         for match in re.finditer(r'\{[^{}]*\}', value):
             found = {}
             for key in ('segment', 'location', 'severity', 'problem', 'fix'):
@@ -639,9 +647,9 @@ def parse_review_output_tolerant(text):
         if items:
             level = 4
     issues, skipped = _normalize_issues(items)
-    return {'issues': issues, 'level': level if issues else 0, 'parsed': len(items),
+    return {'issues': issues, 'level': level, 'parsed': len(items),
             'skipped': skipped, 'raw_chars': len(raw),
-            'error': '' if issues else ('审核输出为空' if not value else '审核输出无法解析')}
+            'error': '' if level else ('审核输出为空' if not value else '审核输出无法解析')}
 
 
 class PlatformReviewer:
@@ -1118,6 +1126,19 @@ class PromptReviewService:
                 decision = {'kind': 'reviewing', 'review_id': data.get('review_job_id'),
                             'attempt': count + 1, 'review_count': count,
                             'remaining': max(0, REVIEW_LIMIT - count), 'enqueue': False}
+            elif (status == 'error' and data.get('review_snapshot_hash') == digest
+                  and value.get('allow_error') and not review_only):
+                # 调用方明确选择：上次接口报错，不再重试，直接生成。
+                self.service.db.change(prompt, {
+                    **prompt.data, 'review_bypassed': 'error',
+                    'review_generation_allowed': True,
+                    'review_reason': '上次审核接口报错，调用方 allow_error=true 继续生成',
+                    'review_error_code': data.get('review_error_code') or 'model_error',
+                    'review_error': data.get('review_error') or '',
+                    'review_updated_at': now_iso()})
+                decision = {'kind': 'queued', 'review_status': 'error',
+                            'review_count': count, 'bypassed': 'error',
+                            'reason': '上次审核接口报错，按调用方要求继续生成'}
             elif status == 'failed' and data.get('review_snapshot_hash') == digest:
                 decision = {'kind': 'failed', 'review_id': data.get('review_job_id'),
                             'review_count': count, 'reason': data.get('review_reason') or '',
@@ -1178,6 +1199,8 @@ class PromptReviewService:
                     **data, 'review_status': 'reviewing', 'review_job_id': review.id,
                     'review_snapshot_hash': digest, 'review_count': count,
                     'review_reason': '', 'review_issues': [], 'review_bypassed': '',
+                    'review_error_code': '', 'review_error': '',
+                    'review_generation_allowed': False,
                     'review_updated_at': now_iso()})
                 decision = {'kind': 'reviewing', 'review_id': review.id,
                             'attempt': count + 1, 'review_count': count,
@@ -1196,6 +1219,9 @@ class PromptReviewService:
         if decision['kind'] == 'failed':
             return {**decision, 'prompt_id': prompt.id, 'prompt_version': prompt.version,
                     'status': 'failed'}
+        if decision['kind'] == 'error':
+            return {**decision, 'prompt_id': prompt.id, 'prompt_version': prompt.version,
+                    'status': 'error'}
         if review_only:
             return {**decision, 'prompt_id': prompt.id, 'prompt_version': prompt.version,
                     'status': decision.get('review_status') or 'passed',
@@ -1528,13 +1554,17 @@ class PromptReviewService:
                         'review_updated_at': now_iso()})
                 return
             bypass = result.get('bypass') or ''
+            technical_error = bypass in TECHNICAL_ERRORS
             issues = stamp_issue_ids(review.data.get('prompt_id'),
                                      result.get('issues') or result.get('items') or [])
             reasons = list(result.get('reasons') or [])
             if not reasons:
                 reasons = [review_issue_text(item) for item in issues]
             # 审核模型只给问题项；PASS/FAIL 由程序按等级和数量判定。
-            passed = bool(result.get('passed')) if bypass else review_passed(issues)
+            if technical_error:
+                passed = False
+            else:
+                passed = bool(result.get('passed')) if bypass else review_passed(issues)
             count = int(prompt.data.get('review_count') or 0)
             partial = bool(result.get('partial'))
             failed_calls = list(result.get('failed_calls') or [])
@@ -1557,7 +1587,11 @@ class PromptReviewService:
                         and len(all_covered) < matrix_total:
                     passed = False
                     reasons.append('最后一轮仍有分段未成功审核，不能按部分通过放行')
-            if passed and not bypass:
+            if technical_error:
+                reason_text = ('本次审核接口报错，未产出结论，未消耗审核次数；'
+                               '可重新提交，或带 allow_error=true 继续生成：'
+                               + ('；'.join(reasons) or bypass))
+            elif passed and not bypass:
                 reason_text = '审核通过'
             elif reasons:
                 reason_text = '；'.join(reasons)
@@ -1567,8 +1601,11 @@ class PromptReviewService:
                 count = min(REVIEW_LIMIT, count + 1)
             usage = result.get('usage') or {}
             review_data = {
-                **review.data, 'status': 'passed' if passed else 'failed',
+                **review.data,
+                'status': 'error' if technical_error else ('passed' if passed else 'failed'),
                 'reason': reason_text, 'issues': issues, 'bypass': bypass,
+                'error': reason_text if technical_error else '',
+                'error_code': bypass if technical_error else '',
                 'usage': usage, 'finished_at': now_iso(),
                 'partial': partial, 'failed_calls': failed_calls,
                 'total_calls': total_calls, 'matrix_total': matrix_total,
@@ -1594,19 +1631,26 @@ class PromptReviewService:
                     **usage,
                 })
             prompt_data = {
-                **prompt.data, 'review_status': 'passed' if passed else 'failed',
+                **prompt.data,
+                'review_status': ('error' if technical_error
+                                  else ('passed' if passed else 'failed')),
                 'review_count': count, 'review_reason': reason_text,
                 'review_issues': issues, 'review_bypassed': bypass,
+                'review_error_code': bypass if technical_error else '',
+                'review_error': reason_text if technical_error else '',
+                'review_generation_allowed': False,
                 'review_partial': partial,
                 'review_failed_calls': failed_calls,
                 'review_covered_calls': covered,
                 'review_updated_at': now_iso(),
-                'review_approved_hash': review.data.get('snapshot_hash') if passed else '',
+                'review_approved_hash': (review.data.get('snapshot_hash')
+                                         if passed and not technical_error else ''),
                 'review_generation_error': '',
             }
             self.service.db.change(prompt, prompt_data)
             # 单独提交审核只审不生成；提交生成的审核通过后自动入队。
-            enqueue = passed and not review.data.get('review_only')
+            enqueue = (passed and not technical_error
+                       and not review.data.get('review_only'))
             # P0/P1 单独留档：问题项、模型输出和有问题的提示词快照，只写本地文件。
             blocking = [item for item in issues
                         if isinstance(item, dict) and item.get('severity') in ('P0', 'P1')]

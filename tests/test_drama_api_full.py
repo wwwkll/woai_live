@@ -784,18 +784,22 @@ def test_reference_tasks_summaries_search_and_retry(client, monkeypatch):
 def test_mcp_skill_query_write_and_isolation(client, tmp_path):
     skill_id = ensure_skill(client)
     assert mcp_ok(client, 'skill', {})['skills']
-    token = mcp_ok(client, 'skill', {'skill_id': skill_id})['rules_token']
+    detail = mcp_ok(client, 'skill', {'skill_id': skill_id})
+    assert 'rules_token' not in detail
     project = mcp_ok(client, 'write', {'action': 'create_project', 'name': 'MCP接口剧'})
     episode = mcp_ok(client, 'write', {'action': 'create_episode',
                                       'project_id': project['id'], 'no': 1})
     segment = mcp_ok(client, 'write', {'action': 'create_segment',
                                        'episode_id': episode['id'], 'no': 1})
-    shell = mcp_ok(client, 'write', {'action': 'create_prompt', 'rules_token': token,
+    shell = mcp_ok(client, 'write', {'action': 'create_prompt',
                                      'segment_id': segment['id'], 'pid': 'A'})
+    credential = mcp_ok(client, 'query', {
+        'action': 'prepare', 'project_id': project['id'],
+        'episode_id': episode['id'], 'stage': '写提示词'})['credential']
     prompt_file = tmp_path / '提示词.md'
     prompt_file.write_text('提示词', encoding='utf-8')
     prompt = mcp_ok(client, 'write', {
-        'action': 'upload_document', 'rules_token': token, 'prompt_id': shell['id'],
+        'action': 'upload_document', 'credential': credential, 'prompt_id': shell['id'],
         'file_path': str(prompt_file),
         'expected_version': shell['version'], 'expected_revision': shell['revision']})
     assert prompt['id'] == shell['id'] and shell['pid'] == 'A'
@@ -1246,6 +1250,20 @@ def test_suggestion_routes(client):
         'action': 'query', 'project_id': project['id'], 'stage': '导演设计'})
     match_route(client, '/api/drama-mcp/suggestion', 'POST')
     assert response.status_code == 200 and response.json()['ok']
+
+
+def test_feedback_issue_routes(client):
+    """问题反馈页的 REST 路由：登记、列表、详情、跟进。"""
+    project, _, _, _, _ = base(client)
+    created = ok(client, 'POST', '/feedback-issues', {
+        'title': '台词与口型不同步', 'user_report': '第三集念白对不上嘴。',
+        'project_id': project['id'], 'category': '对白与台词', 'severity': 'P1'})
+    rows = ok(client, 'GET', '/feedback-issues', params={'status': 'open'})
+    assert created['code'] in [item['code'] for item in rows]
+    assert ok(client, 'GET', '/feedback-issues/%s' % created['code'])['title'] == '台词与口型不同步'
+    updated = ok(client, 'PUT', '/feedback-issues/%s' % created['code'],
+                 {'status': 'verified', 'progress': '复测通过'})
+    assert updated['status'] == 'verified'
 
 
 def test_every_drama_route_is_exercised(client):

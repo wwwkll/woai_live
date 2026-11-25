@@ -345,7 +345,7 @@ def test_node_filter_project_docs_by_scope_and_type(client):
 
 
 def test_declared_reference_docs_flow_into_review(client):
-    """参考文档清单（声明制）：声明的文档全文进入资料包；跨集引用在保存时拒绝。"""
+    """参考文档清单（声明制）：声明的文档全文进入资料包；同项目跨集可以引用，跨项目拒绝。"""
     _review_model(client)
     project = ok(client, 'POST', '/projects', {'name': '声明参考剧'})
     episode = ok(client, 'POST', '/projects/%s/episodes' % project['id'], {'no': 1})
@@ -356,11 +356,21 @@ def test_declared_reference_docs_flow_into_review(client):
     other = ok(client, 'POST', '/documents', {
         'project_id': project['id'], 'episode_id': episode2['id'],
         'type': 'research', 'title': '第二集资料', 'draft': '第二集内容。'})
-    # 跨集引用：保存即拒绝。
-    resp = client.post('/api/drama/documents', json={
+    # 跨集引用：同项目允许，后面几集可以借鉴前几集已写好的稿。
+    cross = ok(client, 'POST', '/documents', {
         'project_id': project['id'], 'episode_id': episode['id'],
         'type': 'script', 'title': '第1集剧本', 'draft': '第一场。',
         'used_documents': [setting['id'], other['id']]})
+    assert cross['used_documents'] == [setting['id'], other['id']]
+    # 跨项目引用：拒绝。
+    other_project = ok(client, 'POST', '/projects', {'name': '别处项目'})
+    foreign = ok(client, 'POST', '/documents', {
+        'project_id': other_project['id'], 'type': 'setting', 'title': '别的设定',
+        'draft': '别处。'})
+    resp = client.post('/api/drama/documents', json={
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'type': 'script', 'title': '第1集剧本二', 'draft': '第一场。',
+        'used_documents': [foreign['id']]})
     assert resp.status_code == 409, resp.text
     # 合法声明：同项目、同集与项目全局都允许。
     doc = ok(client, 'POST', '/documents', {
@@ -510,6 +520,10 @@ def test_regression_fail_blocks_same_round_matrix(client):
 
 def test_load_review_flow_uses_file_when_present():
     flow = load_review_flow({})
-    assert flow.version == 3
+    assert flow.version == 4
     assert flow.matrix_limit('写剧本') == 1
+    assert flow.matrix_limit('导演设计') == 2
+    assert [step['type'] for step in flow.steps('导演设计', 'rule')] == [
+        'matrix', 'matrix', 'regression']
+    assert [step['type'] for step in flow.steps('写提示词', 'rule')] == ['matrix']
     assert not flow.line_enabled('写提示词', 'suggestion')

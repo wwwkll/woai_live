@@ -2,9 +2,9 @@
 
 代码路径：`backend/database.py`。适用版本：v0.5，状态：开发实现。
 
-定义SQLAlchemy的Base、Entity、Event、Receipt和VideoGroup；Database封装本项目连接池、事务与增改查询，不在启动时建表。Entity为版本化JSON业务实体，asset额外通过group_id可空外键关联video_groups；非asset实体关系留空。VideoGroup保存人物、组名、共享编排JSON、版本和双精度时间。Event为旧MySQL运行事件兼容表，只读用于迁移前历史；新运行日志不再写入该表。Receipt按scope/key唯一保存幂等结果。
+定义SQLAlchemy的Base、Entity、Event、Receipt、FeedbackIssue和VideoGroup；Database封装本项目连接池、事务与增改查询，不在启动时建表。Entity为版本化JSON业务实体，asset额外通过group_id可空外键关联video_groups；非asset实体关系留空。VideoGroup保存人物、组名、共享编排JSON、版本和双精度时间。Event为旧MySQL运行事件兼容表，只读用于迁移前历史；新运行日志不再写入该表。Receipt按scope/key唯一保存幂等结果。FeedbackIssue对应独立表drama_feedback_issue，保存用户反馈问题、核查结论、解决进度、未解决、已解决、解决方案和版本快照；数组字段用JSON列，正文用text列。
 
-`dump`仅为asset输出物理group_id，JSON与身份字段保持既有兼容；`change`递增版本/更新时间；`delete`用于明确要求物理删除的需求记录和未响应占位素材，其他业务对象仍用状态软删除。SQLite使用NullPool，MySQL地址由公共配置约束，时间字段双精度。0003通过显式迁移建组表并回填，不使用metadata.create_all升级真实库。测试fixture可用Base.metadata创建隔离库。
+`dump`仅为asset输出物理group_id，JSON与身份字段保持既有兼容；`change`递增版本/更新时间；`delete`用于明确要求物理删除的需求记录和未响应占位素材，其他业务对象仍用状态软删除。SQLite使用NullPool，MySQL地址由公共配置约束，时间字段双精度。0003通过显式迁移建组表并回填，不使用metadata.create_all升级真实库。测试fixture可用Base.metadata创建隔离库。反馈问题表与旧entities类型分离，旧记录迁移后删除。
 
 验证包括组关系、迁移及核心事务回归；MySQL部署和生产并发仍需运行环境验证。依据：同版业务需求、视频组与评分调度方案、公共配置说明。
 

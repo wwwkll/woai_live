@@ -2,7 +2,7 @@
 
 代码路径：`backend/drama/api.py`。
 适用业务版本：v1.1；v1.6 增加文档归属（集内/项目全局）字段与接口。
-状态：已实现（项目、集、场、文档、分镜与排序、提示词、素材需求、角色、角色提升、素材、场景大类、知识库、工作流档案、生图工作流、集时间线、运行模式、文档归属）。
+状态：已实现（项目、集、场、文档、分镜与排序、提示词、素材需求、角色、角色提升、素材、场景大类、知识库、工作流档案、生图工作流、集时间线、运行模式、文档归属、用户反馈问题库）。
 
 v1.3 新增 `GET/POST /image-workflows` 和 `PUT/DELETE /image-workflows/{id}`；生图提交和批量提交在队列路由中：`POST /asset-requests/{id}/generate`、`POST /asset-requests/generate-batch`。
 
@@ -30,6 +30,7 @@ v1.3 新增 `GET/POST /image-workflows` 和 `PUT/DELETE /image-workflows/{id}`�
 - 工作流档案：`GET/POST /api/drama/workflow-profiles`、`PUT/DELETE /api/drama/workflow-profiles/{id}`
 - 集时间线：`GET /api/drama/episodes/{id}/timeline`、`POST /api/drama/episodes/{id}/timeline/clips/{segment_id}/replace`、`POST .../adopt`、`POST .../unadopt`
 - 运行模式：`GET/PUT /api/drama/mode`
+- 用户反馈问题库：`GET/POST /api/drama/feedback-issues`、`GET/PUT /api/drama/feedback-issues/{id}`；列表支持 `project_id`、`episode_id`、`status`、`category`，详情支持内部编号或 `FB-*` 编号
 
 成功返回 `{ok:true,data:...}`；业务错误由 `main.py` 的 `DramaError` 处理器返回 `{ok:false,error:{code,message}}` 和对应 HTTP 状态码。
 
@@ -37,7 +38,7 @@ v1.3 新增 `GET/POST /image-workflows` 和 `PUT/DELETE /image-workflows/{id}`�
 
 - 每个写路由在 `service.db.transaction()` 中调用领域服务，由事务统一提交或回滚。
 - 切换运行模式提交后调用 `service.wake_all()`，唤醒共用队列和控制循环重建快照，避免页面继续显示旧模式。
-- 依赖 `backend.drama.service.DramaService`、现有 `Service.db` 和 `backend/main.py` 的安全中间件。
+- 依赖 `backend.drama.service.DramaService`、`backend.drama.feedback.FeedbackService`、现有 `Service.db` 和 `backend/main.py` 的安全中间件。
 - 请求体使用普通字典，字段校验和版本校验在领域服务内完成。
 
 ## 约束、异常与日志

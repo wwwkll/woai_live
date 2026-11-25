@@ -38,6 +38,15 @@ from urllib.parse import urlencode
 
 import requests
 
+# 中文 Windows 默认 GBK 窗口直接打印 UTF-8 中文会乱码；尽量固定成 UTF-8，失败也不影响落盘文件。
+try:
+    if hasattr(sys.stdout, 'reconfigure'):
+        sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+    if hasattr(sys.stderr, 'reconfigure'):
+        sys.stderr.reconfigure(encoding='utf-8', errors='replace')
+except Exception:
+    pass
+
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
 

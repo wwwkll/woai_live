@@ -35,7 +35,10 @@ def load_workflow(meta, store, source_root=''):
             raise ImageWorkflowError('生图工作流文件不存在：' + source)
         raw = path.read_bytes()
     try:
-        workflow = json.loads(raw.decode('utf-8-sig'))
+        try:
+            workflow = json.loads(raw.decode('utf-8-sig'))
+        except UnicodeDecodeError:
+            workflow = json.loads(raw.decode('gb18030'))
     except ValueError:
         raise ImageWorkflowError('生图工作流不是合法 JSON') from None
     return workflow, hashlib.sha256(raw).hexdigest()
@@ -357,6 +360,13 @@ def inject(workflow, prompt_text, negative_prompt='', reference_name='',
     subgraphs = {item.get('id'): item for item in
                  (workflow.get('definitions') or {}).get('subgraphs') or []}
     prompt_node = negative_node = image_node = size_node = None
+    # 文生图和图生图的负面节点在子图画布内，需按标题识别子图定义里的编码节点。
+    subgraph_negatives = []
+    for subgraph in subgraphs.values():
+        for node in subgraph.get('nodes') or []:
+            if node.get('type') == 'CLIPTextEncode' \
+                    and 'negative' in (node.get('title') or '').lower():
+                subgraph_negatives.append(node)
     for node in workflow.get('nodes') or []:
         title = (node.get('title') or '').strip()
         lower = title.lower()
@@ -374,6 +384,8 @@ def inject(workflow, prompt_text, negative_prompt='', reference_name='',
     _set_widget(prompt_node, 'value', prompt_text, 0)
     if negative_node is not None:
         _set_widget(negative_node, 'value', negative_prompt, 0)
+    for node in subgraph_negatives:
+        _set_widget(node, 'text', negative_prompt, 0)
     if reference_name:
         if image_node is None:
             raise ImageWorkflowError('生图工作流缺少参考图节点')

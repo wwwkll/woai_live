@@ -5,7 +5,7 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
-from sqlalchemy import JSON, Float, ForeignKey, Integer, String, UniqueConstraint, create_engine, select, func
+from sqlalchemy import JSON, Float, ForeignKey, Integer, String, Text, UniqueConstraint, create_engine, select, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 from sqlalchemy.pool import NullPool
 from .config import database_url, project_path
@@ -62,6 +62,34 @@ class Receipt(Base):
     scope: Mapped[str] = mapped_column(String(80))
     key: Mapped[str] = mapped_column(String(128))
     result: Mapped[dict] = mapped_column(JSON)
+
+
+class FeedbackIssue(Base):
+    __tablename__ = 'drama_feedback_issue'
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=uid)
+    code: Mapped[str] = mapped_column(String(16), unique=True, index=True)
+    project_id: Mapped[str | None] = mapped_column(String(64), index=True)
+    episode_id: Mapped[str | None] = mapped_column(String(64), index=True)
+    title: Mapped[str] = mapped_column(String(255))
+    stage: Mapped[str | None] = mapped_column(String(40))
+    category: Mapped[str] = mapped_column(String(32), default='其他', index=True)
+    severity: Mapped[str] = mapped_column(String(8), default='P2')
+    status: Mapped[str] = mapped_column(String(32), default='open', index=True)
+    user_report: Mapped[str] = mapped_column(Text)
+    agent_findings: Mapped[list] = mapped_column(JSON, default=list)
+    evidence: Mapped[list] = mapped_column(JSON, default=list)
+    affected_segments: Mapped[list] = mapped_column(JSON, default=list)
+    snapshots: Mapped[list] = mapped_column(JSON, default=list)
+    next_actions: Mapped[list] = mapped_column(JSON, default=list)
+    progress: Mapped[str] = mapped_column(String(200), default='未开始')
+    unresolved: Mapped[list] = mapped_column(JSON, default=list)
+    resolved: Mapped[list] = mapped_column(JSON, default=list)
+    solution: Mapped[str | None] = mapped_column(Text)
+    reporter: Mapped[str] = mapped_column(String(60), default='user')
+    resolution: Mapped[str | None] = mapped_column(Text)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    created: Mapped[float] = mapped_column(Float(precision=53), default=time.time)
+    updated: Mapped[float] = mapped_column(Float(precision=53), default=time.time)
 
 
 def dump(row):

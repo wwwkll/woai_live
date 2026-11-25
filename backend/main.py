@@ -35,6 +35,7 @@ from . import avatar_images
 from .comfy_queue import ComfyQueue, router as comfy_router
 from .generation_arbiter import GenerationArbiter
 from .drama.api import create_router as drama_router
+from .drama.feedback import FeedbackService
 from .drama.mcp_api import create_router as drama_mcp_router
 from .drama.queue import DramaQueue, create_router as drama_queue_router
 from .drama.reference import ReferenceWorker, create_router as drama_reference_router
@@ -250,6 +251,7 @@ def create_app(config=None, background=True):
     app.include_router(drama_mcp_router(service, drama_queue, drama_reference, prompt_review,
                                         stage_reviews, issues,
                                         suggestions=suggestions,
+                                        feedback=FeedbackService(service),
                                         diagnostics=lambda: getattr(app.state, 'diagnostics', None)))
     from .mcp_api import create_mcp_router
     app.include_router(create_mcp_router(service, planning, comfy_queue))

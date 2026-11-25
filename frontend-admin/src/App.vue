@@ -33,7 +33,7 @@ async function openWorkbench() {
 }
 const module = ref(localStorage.getItem('woai-module') || 'live')
 const dramaView = ref('projects')
-const dramaNav = [['projects', '▤', '项目'], ['knowledge', '◫', '知识库'], ['roles', '◉', '角色与演员'], ['assets', '▦', '短剧素材库'], ['integration', '⇥', '剧情剪辑']]
+const dramaNav = [['projects', '▤', '项目'], ['knowledge', '◫', '知识库'], ['roles', '◉', '角色与演员'], ['assets', '▦', '短剧素材库'], ['integration', '⇥', '剧情剪辑'], ['feedback', '⚑', '问题反馈']]
 function switchModule(value: string) {
   module.value = value
   localStorage.setItem('woai-module', value)

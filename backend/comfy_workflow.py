@@ -8,7 +8,10 @@ from pathlib import Path
 
 def load_workflow(path):
     raw = Path(path).read_bytes()
-    workflow = json.loads(raw.decode('utf-8-sig'))
+    try:
+        workflow = json.loads(raw.decode('utf-8-sig'))
+    except UnicodeDecodeError:
+        workflow = json.loads(raw.decode('gb18030'))
     return workflow, hashlib.sha256(raw).hexdigest()
 
 

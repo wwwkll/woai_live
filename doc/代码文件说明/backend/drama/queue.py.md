@@ -23,7 +23,7 @@
 
 - `enqueue_image` 校验生图形式、提示词、主参考图、依赖文件和重复任务，写入 `image` 任务。
 - `submit_images` 批量提交，逐条返回已提交和跳过原因。
-- `prepare_image` 读取生图工作流，上传主参考图，注入 16:9/2 百万像素并编译 API 图；本地 Prompt Upsampler 已旁路。
+- `prepare_image` 读取生图工作流，上传主参考图，注入 16:9/2 百万像素并编译 API 图；本地 Prompt Upsampler 已旁路。2026-11-20 起文生图、图生图、参考生图都取素材需求的负面提示，不再只给参考生图传。
 - `collect_image` 下载 SaveImage 结果，写入需求占位素材，需求状态转为 `uploaded`，等待确认入库。
 - 生图显存不足时停止当前任务，按 2.0 → 1.5 → 1.0 百万像素降级重试两次，并标记“已降级”；视频任务保持原分块和缩放降级。
 - 新增 `POST /asset-requests/{id}/generate` 和 `POST /asset-requests/generate-batch`。

@@ -254,62 +254,30 @@ def test_tc_cat_08_all_read_entries_share_scope(client):
     assert history.get('isError') is True and history['error']['code'] == 'RULE_NOT_APPLICABLE'
 
 
-def _skill_token(client, project_id):
-    catalog = mcp(client, 'skill', {'project_id': project_id})
-    skill_id = catalog['data']['skills'][0]['skill_id']
-    detail = mcp(client, 'skill', {'skill_id': skill_id, 'project_id': project_id})
-    assert detail['ok'], detail
-    return detail['data']['rules_token']
+def _prepare(client, project_id, episode_id, stage):
+    prepared = mcp(client, 'query', {
+        'action': 'prepare', 'project_id': project_id,
+        'episode_id': episode_id, 'stage': stage})
+    assert prepared['ok'], prepared
+    return prepared['data']
 
 
-def _rule_token(client, project_id, rule_id):
-    detail = mcp(client, 'query', {'action': 'detail', 'resource': 'knowledge_item',
-                                   'knowledge_id': rule_id, 'project_id': project_id})
-    assert detail['ok'], detail
-    return detail['data']['rule_token']
-
-
-def test_tc_cat_09_credentials_follow_current_category(client):
+def test_tc_cat_09_rules_follow_current_category(client):
     project_row = project(client, '凭证项目', '喜剧')
     episode = ok(client, 'POST', '/projects/%s/episodes' % project_row['id'],
                  {'title': '第01集', 'no': 1})
     skill(client, '通用技能', 'general-skill')
-    comedy_rule = rule(client, '喜剧必读', 'categories', ['喜剧'])
-    token = _skill_token(client, project_row['id'])
-    comedy_token = _rule_token(client, project_row['id'], comedy_rule['id'])
-    created = mcp(client, 'write', {
-        'action': 'create_document', 'rules_token': token,
-        'rule_tokens': [comedy_token],
-        'project_id': project_row['id'], 'episode_id': episode['id'],
-        'type': 'script', 'title': '第01集剧本'})
-    assert created['ok'], created
-    document_id = created['data']['id']
-    written = mcp_upload(client, '第一场。', rules_token=token,
-                         rule_tokens=[comedy_token], document_id=document_id,
-                         expected_version=created['data']['version'],
-                         expected_revision=created['data']['revision'])
-    assert written['ok'], written
-    version = written['data']['version']
+    rule(client, '喜剧必读', 'categories', ['喜剧'])
+    rule(client, '文艺必读', 'categories', ['文艺'])
+    comedy = _prepare(client, project_row['id'], episode['id'], '写剧本')
+    comedy_titles = [item['title'] for item in comedy['rules']]
+    assert '喜剧必读' in comedy_titles and '文艺必读' not in comedy_titles
 
     ok(client, 'PUT', '/projects/' + project_row['id'], {'style': '文艺'})
-    art_rule = rule(client, '文艺必读', 'categories', ['文艺'])
-    blocked = mcp(client, 'write', {
-        'action': 'save_document', 'rules_token': token,
-        'rule_tokens': [comedy_token], 'document_id': document_id,
-        'version': version, 'revision': written['data']['revision']})
-    assert blocked.get('isError') is True and blocked['error']['code'] == 'RULES_NOT_READ'
-    art_token = _rule_token(client, project_row['id'], art_rule['id'])
-    saved = mcp(client, 'write', {
-        'action': 'save_document', 'rules_token': token,
-        'rule_tokens': [art_token], 'document_id': document_id,
-        'version': version, 'revision': written['data']['revision']})
-    assert saved['ok'], saved
-    review_model(client)
-    package = ok(client, 'POST', '/stage-reviews/prepare', {
-        'project_id': project_row['id'], 'episode_id': episode['id'],
-        'stage': '写剧本', 'document_id': document_id})
-    titles = [item['title'] for item in package['required'] if item['kind'] == 'rule']
-    assert '文艺必读' in titles and '喜剧必读' not in titles
+    art = _prepare(client, project_row['id'], episode['id'], '写剧本')
+    art_titles = [item['title'] for item in art['rules']]
+    assert '文艺必读' in art_titles and '喜剧必读' not in art_titles
+    assert art['credential'] == comedy['credential']
 
 
 def test_tc_cat_10_frozen_review_and_attempts(client):
@@ -317,7 +285,8 @@ def test_tc_cat_10_frozen_review_and_attempts(client):
     episode = ok(client, 'POST', '/projects/%s/episodes' % project_row['id'],
                  {'title': '第01集', 'no': 1})
     skill(client, '通用技能', 'general-skill')
-    comedy = rule(client, '喜剧必读', 'categories', ['喜剧'])
+    comedy = rule(client, '喜剧必读', 'categories', ['喜剧'],
+                  tasks=['写剧本', '最后检查'])
     script = ok(client, 'POST', '/documents', {
         'project_id': project_row['id'], 'episode_id': episode['id'],
         'type': 'script', 'title': '剧本', 'draft': '第一场。'})
@@ -329,7 +298,8 @@ def test_tc_cat_10_frozen_review_and_attempts(client):
         'stage': '写剧本', 'document_id': script['id']})
     assert first['status'] == 'queued'
     ok(client, 'PUT', '/projects/' + project_row['id'], {'style': '文艺'})
-    art = rule(client, '文艺必读', 'categories', ['文艺'])
+    art = rule(client, '文艺必读', 'categories', ['文艺'],
+               tasks=['写剧本', '最后检查'])
     app.state.stage_reviews.run(first['id'])
     detail = ok(client, 'GET', '/stage-reviews/%s' % first['id'])
     assert detail['status'] == 'passed'

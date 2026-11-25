@@ -367,13 +367,11 @@ def test_h3_skill_converts_to_required_rule(client):
     assert used_rules and '模板正文' in used_rules[0]['content']
 
 
-def test_skill_list_issues_rules_token_without_skill(client):
-    """技能清单为空或不再包含写作技能时，仍能取得写前 rules_token。"""
-    from backend.drama.mcp_api import require_rules_token
+def test_skill_list_does_not_issue_token(client):
+    """读取技能清单只返回技能，不再签发凭证。"""
     catalog = skill_call(client, {'action': 'list'})
-    assert catalog['rules_token']
-    value = require_rules_token({'rules_token': catalog['rules_token']})
-    assert value['expires'] > 0
+    assert 'rules_token' not in catalog
+    assert 'skills' in catalog
 
 
 def test_capacity_trim_keeps_used_skill(client):
@@ -521,33 +519,27 @@ def test_single_round_limits_and_final_regression(client):
         stage._run_regression = original_regression
 
 
-def test_prompt_stage_uses_one_matrix_then_releases(client):
-    """写提示词只跑一次矩阵：矩阵后跑一次回归，回归通过即放行。"""
+def test_prompt_stage_uses_one_matrix_only(client):
+    """写提示词只跑一次矩阵，不进入回归；矩阵后按放行口径直接判定。"""
     stage = client.app.state.stage_reviews
     original_open = stage._open_issues
     original_regression = stage._run_regression
     opened = [{'code': 'ISS-000001', 'severity': 'P2',
                'problem': '一处可读性问题', 'location': '场一'}]
     runs = []
-    opens = []
     try:
-        def fake_open(package):
-            opens.append(1)
-            return list(opened) if len(opens) == 1 else []
-        stage._open_issues = fake_open
+        stage._open_issues = lambda package: list(opened)
         stage._run_regression = lambda *args, **kwargs: (
             runs.append(1) or {'status': 'done', 'rulings': []})
         result = stage._run_calls({'stage': '写提示词'}, [], [], {}, {},
                                   matrix_count=1, line='rule')
-        assert len(runs) == 1
-        assert result['regression_only'] is True
-        assert result['released'] is True and result['matrix_ran'] is False
-        assert len(stage._open_issues({'stage': '写提示词'})) == 0
-        # 下一轮仍按未关闭事项做最终判定，不再进入第二次矩阵。
-        stage._open_issues = lambda package: []
+        assert runs == []
+        assert result['released'] is True
+        assert result['matrix_ran'] is False
+        # 再次提交仍按同一放行口径，不再进入矩阵或回归。
         result = stage._run_calls({'stage': '写提示词'}, [], [], {}, {},
                                   matrix_count=1, line='rule')
-        assert result['regression_only'] is True and result['released'] is True
+        assert runs == [] and result['released'] is True
     finally:
         stage._open_issues = original_open
         stage._run_regression = original_regression

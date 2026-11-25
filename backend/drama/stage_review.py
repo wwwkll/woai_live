@@ -42,7 +42,36 @@ STAGE_LABELS = {'写剧本': '改编剧本', '导演设计': '导演设计', '�
                 '写提示词': '视频提示词'}
 LINES = ('rule', 'suggestion')
 PROMPT_STAGE = '写提示词'
+# 审核也要核阶段硬规则：分镜段时长上限与画面分辨率随资料包下发，暂与开工同口径写死。
+SEGMENT_MAX_SECONDS = 10
+SEGMENT_MIN_SECONDS = 1
+DEFAULT_ASPECT = {'横屏': '16:9', '竖屏': '9:16'}
+ASPECT_PIXELS = {'16:9': {'width': 1920, 'height': 1080},
+                 '9:16': {'width': 1080, 'height': 1920}}
+
+
+def _hard_rule_facts(stage, project):
+    """按阶段给出审核要核的硬规则事实；写剧本与导演设计不涉及参数硬规则。"""
+    if stage not in ('转分镜', PROMPT_STAGE):
+        return {}
+    fmt = project.data.get('format') or '横屏'
+    aspect = DEFAULT_ASPECT.get(fmt, '16:9')
+    pixels = ASPECT_PIXELS.get(aspect, {'width': 1920, 'height': 1080})
+    return {'hard_rules': [
+        {'key': 'segment_max_seconds', 'title': '分镜段最高时长',
+         'value': SEGMENT_MAX_SECONDS, 'unit': '秒',
+         'min_value': SEGMENT_MIN_SECONDS,
+         'text': '每一段最长 %d 秒，最短 %d 秒，按整数秒；超过 %d 秒必须拆段。'
+                 % (SEGMENT_MAX_SECONDS, SEGMENT_MIN_SECONDS, SEGMENT_MAX_SECONDS)},
+        {'key': 'resolution', 'title': '画面分辨率', 'value': aspect,
+         'width': pixels['width'], 'height': pixels['height'],
+         'text': '%s %d×%d（%s），不得改用其他比例或像素。'
+                 % (fmt, pixels['width'], pixels['height'], aspect)},
+    ]}
 COUNTED_BYPASS = ('model_error', 'timeout', 'invalid_output')
+# 技术故障（没有可用审核结论）：记为 error，不消耗流程步骤；下次提交重试同一步。
+TECHNICAL_ERRORS = ('model_error', 'timeout', 'invalid_output', 'partial_api_failure',
+                    'review_api_error')
 MAX_PREVIEW_CHARS = 1200
 ROUND_STRICT_LIMITS = {'P0': 0, 'P1': 0, 'P2': 3}
 ROUND_RELAXED_LIMITS = {'P0': 0, 'P1': 1, 'P2': 4}
@@ -199,9 +228,14 @@ def rounds_next_action(data):
     提示必须写清三件事：是否已放行、重新上传是否还会审核、未关闭问题是否会被处理。
     """
     state = rounds_state(data)
+    status = (data or {}).get('status')
+    if status == 'error':
+        return ('本次审核接口报错，没有产出审核结论，未消耗本轮次数；'
+                '可以重新提交审核，仍从同一轮同一步开始。'
+                '如确认不再重试，可带 allow_error=true 继续下一步；'
+                '最终提示词生成也可带 allow_error=true 直接提交。')
     if not state['exhausted']:
         return ''
-    status = (data or {}).get('status')
     if status == 'queued' or status == 'reviewing':
         return ('本阶段审核额度已用尽，本次提交仍会给出结论；之后不要再次提交审核。'
                 '继续整篇上传正文不会改变本次结论，也不会再触发审核；'
@@ -775,6 +809,8 @@ class StageReviewService:
                         row = db.get(Entity, job)
                         if row is not None and row.kind == REVIEW_KIND:
                             self.db.change(row, {**row.data, 'status': 'error',
+                                                 'counted': False, 'matrix_ran': False,
+                                                 'error_code': 'worker_error',
                                                  'error': '审核执行异常：%s' % _error_text(exc),
                                                  'finished_at': now_iso()}, 'error')
                 except Exception:
@@ -1045,6 +1081,7 @@ class StageReviewService:
             return []
         items = []
         seen = set()
+        notes = (candidate_row.data or {}).get('used_document_notes') or {}
         for doc_id in candidate_row.data.get('used_documents') or []:
             doc_id = str(doc_id or '').strip()
             if not doc_id or doc_id in seen:
@@ -1059,21 +1096,19 @@ class StageReviewService:
                 raise DramaError('INVALID_REFERENCE_DOCUMENT',
                                  '参考文档不属于本项目：%s' % doc_id, 409,
                                  field='used_documents', extra={'document_id': doc_id})
-            doc_episode = row.data.get('episode_id')
-            if doc_episode and doc_episode != episode.id:
-                raise DramaError('INVALID_REFERENCE_DOCUMENT',
-                                 '参考文档属于其他集，不能跨集引用：%s' % doc_id, 409,
-                                 field='used_documents', extra={'document_id': doc_id})
+            # 同一项目内允许声明其他集的文档：后面几集常借鉴前几集已写好的稿。
             if not _doc_enabled(row.data):
                 raise DramaError('INVALID_REFERENCE_DOCUMENT',
                                  '参考文档已停用，请先启用后再引用：%s' % doc_id, 409,
                                  field='used_documents',
                                  extra={'document_id': doc_id,
                                         'title': row.data.get('title')})
+            notes = (candidate_row.data or {}).get('used_document_notes') or {}
             items.append({'resource_type': 'document', 'resource_id': row.id,
                           'declared': True, 'title': row.data.get('title'),
                           'revision': row.data.get('revision') or 0,
                           'purpose': '创作稿声明的参考文档',
+                          'note': notes.get(row.id) or '',
                           'chars': len(str(row.data.get('draft') or '')),
                           'content': row.data.get('draft') or ''})
         return items
@@ -1396,7 +1431,8 @@ class StageReviewService:
             'project': {'id': project.id, 'name': project.data.get('name'),
                         'intro': project.data.get('intro') or project.data.get('desc'),
                         'format': project.data.get('format'),
-                        'category': rule_scope.project_category(project)},
+                        'category': rule_scope.project_category(project),
+                        **_hard_rule_facts(stage, project)},
             'episode': {'id': episode.id, 'no': episode.data.get('no'),
                         'title': episode.data.get('title')},
             # 固定资料在前、候选在后：候选每轮会变，放在前面会让后面的上游和
@@ -1802,7 +1838,9 @@ class StageReviewService:
             data = row.data
             value = data.get('regression')
             if isinstance(value, list):
-                total += len([item for item in value if isinstance(item, dict)])
+                # 技术故障/不可解析的回归没有形成结论，不消耗回归步骤。
+                total += len([item for item in value if isinstance(item, dict)
+                              and item.get('status') not in ('error', 'unparsed')])
             elif value:
                 total += 1
             elif data.get('regression_legacy'):
@@ -2185,6 +2223,39 @@ class StageReviewService:
                 self._publish_prompt(db, prompt, 'bypass', row.id, common['stage'], reason)
         return {**self.review_summary(row), 'bypass': code, 'reason': reason}
 
+    def _finish_error(self, db, common, code, reason, package, existing=None):
+        """技术故障：记录 error、不消耗流程步骤，下次提交仍从同一步开始。
+
+        与 bypass 的区别：bypass 是政策放行（模拟、额度到顶、未配置），
+        error 是本次没有拿到可用审核结论，不能当作已审过。
+        """
+        row = existing
+        data = {**common, 'status': 'error', 'counted': False,
+                'matrix_ran': False, 'regression_only': False,
+                'bypass': '', 'error_code': code, 'error': reason,
+                'reason': reason, 'issues': [], 'package': package,
+                'finished_at': now_iso()}
+        if (common.get('line') or 'rule') == 'suggestion':
+            data['suggestions'] = []
+            data['open_suggestions'] = self._pending_suggestions(
+                db, common.get('project_id'), common.get('episode_id'),
+                common.get('stage'))
+            data['suggestion_summary'] = self.suggestion_summary(package, db)
+        if row is not None:
+            self.db.change(row, {**row.data, **data}, 'error')
+        else:
+            row = self.db.add(db, REVIEW_KIND, data, 'error',
+                              parent=common.get('identity'))
+        if common.get('document_id'):
+            doc = db.get(Entity, common['document_id'])
+            if doc is not None:
+                self._publish_text(db, doc, 'error', row.id, common['stage'], reason)
+        elif common.get('prompt_id'):
+            prompt = db.get(Entity, common['prompt_id'])
+            if prompt is not None:
+                self._publish_prompt(db, prompt, 'error', row.id, common['stage'], reason)
+        return {**self.review_summary(row), 'error_code': code, 'reason': reason}
+
     def _publish_stage(self, db, candidate, stage, row):
         data = {**candidate['row'].data, 'stage_review': {
             'review_id': row.id, 'stage': stage, 'status': 'reviewing',
@@ -2259,6 +2330,7 @@ class StageReviewService:
                 'issues': list(data.get('issues') or []),
                 'bypass': data.get('bypass') or '', 'reason': data.get('reason') or '',
                 'error': data.get('error') or '',
+                'error_code': data.get('error_code') or '',
                 'measure': data.get('measure'), 'usage': data.get('usage'),
                 'usage_total': data.get('usage_total') or {},
                 'round': data.get('round') or data.get('attempt'),
@@ -2336,9 +2408,9 @@ class StageReviewService:
                 key = ''
             if not (frozen.get('provider') and frozen.get('endpoint')
                     and frozen.get('model') and key):
-                return self._finish_bypass(db, dict(row.data), 'model_error',
-                                           '审核模型配置在提交后不可用，按既有政策放行',
-                                           counted=True, package=package, existing=row)
+                return self._finish_error(db, dict(row.data), 'model_error',
+                                          '审核模型配置在提交后不可用，本次未产出结论',
+                                          package=package, existing=row)
             resolved = {
                 'provider': frozen.get('provider'),
                 'endpoint': frozen.get('endpoint'),
@@ -2359,8 +2431,8 @@ class StageReviewService:
                 except Exception as exc:
                     result = {'bypass': 'model_error',
                               'reasons': [str(exc) or '审核调用失败']}
-                result['matrix_ran'] = True
-                result['counted'] = True
+                result['matrix_ran'] = not bool(result.get('bypass'))
+                result['counted'] = not bool(result.get('bypass'))
         else:
             covered_history, matrix_total = set(), 0
             with self.db.transaction() as db:
@@ -2429,7 +2501,19 @@ class StageReviewService:
                 data['failed_calls'] = list(result.get('failed_calls') or [])
             if result.get('partial'):
                 data['partial'] = True
-            if result.get('bypass'):
+            technical_error = (result.get('bypass') in TECHNICAL_ERRORS
+                               or result.get('regression_error'))
+            if technical_error:
+                code = result.get('bypass') or 'model_error'
+                reason = ('；'.join(result.get('reasons') or [])
+                          or '审核接口报错，本次未产出结论')
+                data.update({'status': 'error', 'bypass': '', 'error_code': code,
+                             'error': reason, 'reason': reason,
+                             'counted': False, 'matrix_ran': False,
+                             'regression_only': False, 'issues': [],
+                             'finished_at': now_iso()})
+                status = 'error'
+            elif result.get('bypass'):
                 data.update({'status': 'bypass', 'bypass': result['bypass'],
                              'reason': '；'.join(result.get('reasons') or []) or '审核异常，按既有政策放行',
                              'issues': [], 'finished_at': now_iso()})
@@ -2939,6 +3023,18 @@ class StageReviewService:
                                     if rule_role(item) == 'global_reference'],
                         merge_requests=node_regression.get('merge_requests', True))
                 regression_results.append(output)
+                if output.get('status') in ('error', 'unparsed'):
+                    # 回归没有形成结论：记 error，不消耗回归步骤，下次重试同一步。
+                    return {'issues': [], 'suggestions': [], 'calls': [],
+                            'regression': regression_results,
+                            'counted': False, 'matrix_ran': False,
+                            'regression_only': False, 'regression_error': True,
+                            'reasons': [output.get('error') or '回归调用失败'],
+                            'flow_steps': flow_steps,
+                            'node_manifests': node_manifests,
+                            'open_suggestions': (list(opened)
+                                                 if line == 'suggestion' else []),
+                            'suggestion_summary': self.suggestion_summary(package)}
                 usages.append(output.get('usage') or {})
                 opened = (self._open_issues(package) if line == 'rule'
                           else self._open_suggestions(package))
@@ -3225,8 +3321,9 @@ class StageReviewService:
             usages.append(usage)
             parse_meta = {key: parsed.get(key) for key in
                           ('level', 'parsed', 'skipped', 'raw_chars')}
-            if not found:
-                # 完全没有可用条目：该调用视为未产出结论，不并入“没有发现问题/建议”。
+            if parsed.get('level') == 0:
+                # 没有任何可用结构：该调用视为未产出结论。合法的空问题列表是“本轮无问题”，
+                # 不能当成解析失败，否则正常通过的审核永远无法放行。
                 results.append({'call_id': call['call_id'],
                                 'segment_index': call.get('segment_index'),
                                 'status': 'unparsed',

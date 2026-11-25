@@ -43,6 +43,13 @@ def test_tolerant_parse_reports_empty_output():
     assert parsed['error'] == '审核输出为空'
 
 
+def test_tolerant_parse_accepts_empty_issue_list_as_pass():
+    parsed = parse_review_output_tolerant('{"issues": []}')
+    assert parsed['issues'] == []
+    assert parsed['level'] == 1
+    assert parsed['error'] == ''
+
+
 def test_tolerant_parse_falls_back_to_field_extraction():
     text = ('前置说明\n{"segment": "S1", "location": "a", "severity": "P1", '
             '"problem": "甲", "fix": "改甲"}\n中间说明\n'
@@ -383,7 +390,7 @@ def test_review_invalid_output_retries_once_then_passes(client):
     assert 'review.retry_passed' in text and '"thinking": false' in text
 
 
-def test_review_invalid_output_twice_bypasses_generation(client):
+def test_review_invalid_output_twice_records_error_then_allows_generation(client):
     _, _, _, prompt, review = setup(client)
     reviewer = RetryReviewer(succeed=False)
     review.reviewer = reviewer
@@ -392,15 +399,24 @@ def test_review_invalid_output_twice_bypasses_generation(client):
     review.process_one()
     detail = query(client, {'action': 'detail', 'resource': 'prompt',
                             'prompt_id': prompt['id']})['data']
-    assert detail['review']['status'] == 'passed'
-    assert detail['review']['bypassed'] == 'invalid_output'
+    assert detail['review']['status'] == 'error'
+    assert detail['review']['error_code'] == 'invalid_output'
     assert detail['review']['count'] == 0
     assert reviewer.calls == 2
     assert reviewer.modes == ['thinking', 'plain']
+    assert len(review.generation.jobs) == 0
+
+    mcp(client, {'action': 'submit_generation', 'wait': False,
+                 'segment_id': prompt['parent'], 'prompt_id': prompt['id'],
+                 'allow_error': True})
     assert len(review.generation.jobs) == 1
+    detail = query(client, {'action': 'detail', 'resource': 'prompt',
+                            'prompt_id': prompt['id']})['data']
+    assert detail['review']['status'] == 'error'
+    assert detail['review']['bypassed'] == 'error'
 
 
-def test_review_timeout_bypass_and_history(client):
+def test_review_timeout_records_error_and_history(client):
     _, _, _, prompt, review = setup(client)
 
     class TimeoutReviewer:
@@ -408,22 +424,45 @@ def test_review_timeout_bypass_and_history(client):
             raise ReviewBypass('timeout', '审核模型连续 60 秒没有新输出')
 
     review.reviewer = TimeoutReviewer()
-    result = mcp(client, {'action': 'submit_generation', 'wait': False, 'segment_id': prompt['parent'],
-                          'prompt_id': prompt['id']})
+    mcp(client, {'action': 'submit_generation', 'wait': False, 'segment_id': prompt['parent'],
+                 'prompt_id': prompt['id']})
     review.process_one()
     detail = query(client, {'action': 'detail', 'resource': 'prompt',
                             'prompt_id': prompt['id']})['data']
-    assert detail['review']['status'] == 'passed'
-    assert detail['review']['bypassed'] == 'timeout'
+    assert detail['review']['status'] == 'error'
+    assert detail['review']['error_code'] == 'timeout'
     assert detail['review']['count'] == 0
-    assert len(review.generation.jobs) == 1
+    assert len(review.generation.jobs) == 0
 
     history = query(client, {'action': 'list', 'resource': 'prompt_review',
                              'prompt_id': prompt['id']})['data']
     assert len(history) == 1
-    assert history[0]['status'] == 'passed'
+    assert history[0]['status'] == 'error'
     assert history[0]['bypass'] == 'timeout'
-    assert result['data']['review_id'] == history[0]['id']
+
+    mcp(client, {'action': 'submit_generation', 'wait': False,
+                 'segment_id': prompt['parent'], 'prompt_id': prompt['id'],
+                 'allow_error': True})
+    assert len(review.generation.jobs) == 1
+
+
+def test_review_api_error_records_error_without_counting(client):
+    _, _, _, prompt, review = setup(client)
+
+    class ApiErrorReviewer:
+        def review(self, snapshot):
+            raise ReviewBypass('review_api_error', '审核接口返回 500')
+
+    review.reviewer = ApiErrorReviewer()
+    mcp(client, {'action': 'submit_generation', 'wait': False,
+                 'segment_id': prompt['parent'], 'prompt_id': prompt['id']})
+    review.process_one()
+    detail = query(client, {'action': 'detail', 'resource': 'prompt',
+                            'prompt_id': prompt['id']})['data']
+    assert detail['review']['status'] == 'error'
+    assert detail['review']['error_code'] == 'review_api_error'
+    assert detail['review']['count'] == 0
+    assert len(review.generation.jobs) == 0
 
 
 def test_mcp_has_review_query_and_no_batch_generation():
@@ -647,11 +686,13 @@ def test_matrix_failure_over_30_percent_does_not_count(client, monkeypatch):
                           'wait': True, 'wait_seconds': 5})
     worker.join(timeout=5)
     assert sorted(reviewer.calls) == [1, 2]
-    assert result['data']['status'] == 'failed'
+    assert result['data']['status'] == 'error'
     assert result['data']['bypass'] == 'partial_api_failure'
     detail = query(client, {'action': 'detail', 'resource': 'prompt',
                             'prompt_id': prompt['id']})['data']
     assert detail['review']['count'] == 0
+    assert detail['review']['status'] == 'error'
+    assert detail['review']['error_code'] == 'partial_api_failure'
 
 
 def test_matrix_failure_within_30_percent_is_partial_pass(client, monkeypatch):

@@ -275,8 +275,11 @@ class SourceService:
         try:
             text = raw.decode('utf-8-sig')
         except UnicodeDecodeError:
-            raise DramaError('SOURCE_ENCODING',
-                             '原文必须是 UTF-8 编码；未写入任何内容') from None
+            try:
+                text = raw.decode('gb18030')
+            except UnicodeDecodeError:
+                raise DramaError('SOURCE_ENCODING',
+                                 '原文必须是 UTF-8 或 GB18030 编码；未写入任何内容') from None
         name = str(filename or '').rsplit('/', 1)[-1].rsplit('\\', 1)[-1]
         return self.create_document(db, project_id, {
             'title': title or name or '未命名原文', 'body': text,
@@ -797,6 +800,65 @@ class SourceService:
                 if row.status != 'deleted']
         rows.sort(key=lambda row: (row.data.get('resource_type') or '', row.created))
         return [dump(row) for row in rows]
+
+    def record_project_read(self, db, project_id, resource_type, resource_id, revision,
+                            ranges=None, purpose='read', text=None, title=None):
+        """没有创作任务时按项目记账，使开工前读过的资料也能进入参考清单。"""
+        data = {
+            'project_id': project_id, 'resource_type': resource_type,
+            'resource_id': resource_id, 'revision': revision or 0,
+            'ranges': self._merge([(int(x.get('start') or 0), int(x.get('end') or 0))
+                                   for x in (ranges or []) if isinstance(x, dict)]),
+            'purpose': purpose, 'title': title or resource_type,
+            'text': text or '', 'read_at': now_iso(), 'last_read_at': now_iso(),
+        }
+        # 实体编号上限 64 个字符：直接拼接项目、类型和资源编号会超长，改用摘要。
+        key = hashlib.sha1(('%s|%s|%s' % (project_id, resource_type, resource_id))
+                           .encode('utf-8')).hexdigest()[:40]
+        row_id = 'readproj-' + key
+        row = db.get(Entity, row_id)
+        if row is None or row.kind != READ_KIND:
+            self.db.add(db, READ_KIND, data, 'active', parent=project_id, id=row_id)
+            return data
+        merged = self._merge([(int(x.get('start') or 0), int(x.get('end') or 0))
+                              for x in (row.data.get('ranges') or []) + data['ranges']])
+        updated = {**row.data, 'ranges': merged, 'revision': revision or 0,
+                   'last_read_at': now_iso()}
+        if text and not updated.get('text'):
+            updated['text'] = text
+        if title:
+            updated['title'] = title
+        self.db.change(row, updated, row.status)
+        return updated
+
+    def project_read_records(self, db, project_id):
+        """按项目记下的读取记录，含每份资料读过的行和总行数。"""
+        rows = [row for row in self.db.list(db, READ_KIND, project_id)
+                if row.status != 'deleted' and (row.data or {}).get('project_id') == project_id]
+        rows.sort(key=lambda row: (row.created, row.id))
+        result = []
+        for row in rows:
+            data = row.data or {}
+            text = str(data.get('text') or '')
+            total = len(text.split('\n')) if text else 0
+            covered = set()
+            for item in data.get('ranges') or []:
+                start = int(item.get('start') or 0)
+                end = int(item.get('end') or 0)
+                if start and end >= start:
+                    covered.update(range(max(1, start), end + 1))
+            result.append({'resource_type': data.get('resource_type'),
+                           'resource_id': data.get('resource_id'),
+                           'title': data.get('title') or '',
+                           'revision': int(data.get('revision') or 0),
+                           'purpose': data.get('purpose') or 'read',
+                           'ranges': list(data.get('ranges') or []),
+                           'lines_read': len(covered),
+                           'lines_total': total,
+                           'full_read': bool(total) and len(covered) >= total,
+                           'read_at': data.get('read_at'),
+                           'last_read_at': data.get('last_read_at')})
+        return result
 
     @staticmethod
     def merge_reads(rows):
