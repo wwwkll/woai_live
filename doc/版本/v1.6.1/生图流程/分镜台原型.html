@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>分镜台 · 时间轴原型</title>
+<style>
+:root{font-family:Inter,"Microsoft YaHei",sans-serif;color:#253749;background:#f2f5f8;font-size:14px}
+*{box-sizing:border-box}body{margin:0}
+button,input,textarea{font:inherit}
+button{border:1px solid #d5e0df;background:#fff;border-radius:7px;padding:7px 11px;cursor:pointer;color:#30475e;white-space:nowrap}
+button:hover{background:#f1f8f6}
+button.primary{background:#197a70;border-color:#197a70;color:#fff}
+button.quiet{background:transparent;border-color:transparent}
+textarea{border:1px solid #d5e0df;border-radius:7px;padding:7px 9px;background:#fbfcfc;color:inherit;width:100%;resize:vertical;line-height:1.7;font-size:12px}
+
+/* 外壳 */
+.shell{display:flex;min-height:100vh}
+aside{width:226px;background:#142b3b;color:#c7d4de;padding:32px 20px;position:fixed;inset:0 auto 0 0}
+.brand{font-size:25px;letter-spacing:3px;color:#fff;font-weight:750}
+.brand span{color:#70d3bd}
+.sub{font-size:11px;color:#a9bdcc;margin:14px 0 30px}
+.module-switch{display:grid;gap:4px;background:#102733;border-radius:8px;padding:4px;margin:0 0 16px}
+.module-switch button{border:0;background:transparent;color:#9fb6bf;font-size:11px;padding:7px 4px;border-radius:6px}
+.module-switch button.active{background:#2d5b63;color:#c9efe1}
+nav{display:grid;gap:4px}
+nav button{text-align:left;background:transparent;border:0;color:#bacbd7;padding:13px 16px;border-radius:6px}
+nav button.selected{background:#254a58;color:#a3e6d8}
+.aside-foot{position:absolute;bottom:28px;line-height:2;font-size:12px;color:#9db2c0}
+main{margin-left:226px;padding:22px 26px 40px;width:calc(100% - 226px)}
+header.page{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;margin-bottom:12px}
+.eyebrow{font-size:11px;letter-spacing:1px;color:#6f8a8a;margin:0}
+h1{font-size:24px;letter-spacing:-.5px;margin:4px 0 5px}
+h2{font-size:15px;margin:0}
+.muted{color:#788995;font-size:12px;line-height:1.8}
+.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.panel{background:#fff;border:1px solid #e0e8e8;border-radius:12px;padding:14px;margin-bottom:14px}
+.tag{font-size:11px;color:#287e65;background:#eaf6f0;border-radius:999px;padding:3px 8px;white-space:nowrap}
+.tag.gray{color:#7d9196;background:#f1f4f4}
+.tag.warn{color:#96601a;background:#fff5e8}
+.tag.red{color:#a33a3a;background:#fdf0f0}
+
+/* 时间轴 */
+.tlwrap{border:1px solid #e0e8e8;border-radius:12px;background:#fff;overflow:hidden;margin-bottom:14px}
+.tlbody{display:flex;flex-direction:column}
+.row{display:flex;align-items:stretch;border-top:1px solid #edf1f1;overflow:hidden}
+.row.r-ruler{height:24px}
+.row.r-seg{height:38px}
+.row.r-shot{height:42px}
+.row.r-raw{height:80px}.row.r-kf{height:80px}
+.row.r-note{height:36px}
+.row:first-child{border-top:0}
+.label{width:100px;flex:0 0 100px;background:#fafcfc;border-right:1px solid #e6edec;display:flex;flex-direction:column;justify-content:center;gap:2px;padding:6px 9px;font-size:11px;color:#5d7378;z-index:3}
+.label b{font-size:11px;color:#334c55;font-weight:600}
+.label small{font-size:10px;color:#93a5a7}
+.lane{position:relative;display:flex;height:100%;overflow:hidden;will-change:margin-left}
+.cell{border-right:1px solid #f2f5f4;display:flex;align-items:flex-start;gap:4px;padding:4px 5px;flex-wrap:wrap;align-content:flex-start;position:relative;height:100%;overflow:hidden}
+.cell.sel-shot{background:#f3faf8;box-shadow:inset 0 0 0 1px #9fd3c4}
+.segblock{display:flex;align-items:center;gap:6px;padding:5px 9px;border-radius:6px;background:#eef4f3;font-size:11px;color:#425e63;cursor:pointer;overflow:hidden;width:100%}
+.segblock.sel{background:#dff0e9;box-shadow:inset 0 0 0 1px #8fc6b7}
+.segblock b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.segblock small{color:#7d9196;white-space:nowrap}
+.shotblock{display:flex;align-items:center;gap:6px;padding:5px 7px;background:#f7fbfa;border:1px solid #e2ecea;border-radius:6px;cursor:pointer;overflow:hidden;width:100%}
+.shotblock b{font-size:11px;color:#1f5f56;white-space:nowrap}
+.shotblock .d{font-size:10px;color:#7d9196;white-space:nowrap}
+.shotblock .st{width:6px;height:6px;border-radius:50%;background:#2ea043;margin-left:auto;flex:0 0 6px}
+.shotblock .st.todo{background:#d29922}
+.shotblock .st.bad{background:#d94a4a}
+.shotblock.sel{border-color:#197a70;box-shadow:0 0 0 2px #197a7014;background:#fbfefd}
+
+/* 节点 */
+.node{position:relative;border:1px solid #d9e4e2;border-radius:5px;background:linear-gradient(135deg,#e9f1ef,#ddebe7);overflow:hidden;cursor:pointer;flex:0 0 auto;display:grid;place-items:center;color:#6f8a86}
+.node.kf{background:linear-gradient(135deg,#e6eefb,#dbe7f9);border-color:#c9daf1;color:#4d6f9c}
+.node.bad{box-shadow:0 0 0 2px #e8a1a1;border-color:#d94a4a}
+.node.sel{box-shadow:0 0 0 2px #197a70;border-color:#197a70}
+.node .num{position:absolute;left:3px;top:2px;font-size:9px;background:#ffffffdd;border-radius:3px;padding:0 3px;color:#4a6570}
+.node .nm{position:absolute;left:0;right:0;bottom:0;background:#ffffffdd;font-size:9px;text-align:center;padding:1px 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.node:not(.has-name) .nm{display:none}
+.node .num{display:none}
+.node.shownum .num{display:block}
+.node.dot{background:#cfe3dd;border-color:#cfe3dd;border-radius:3px}
+.node.kf.dot{background:#cfdff5;border-color:#cfdff5}
+.node.dot .num,.node.dot .nm,.node.dot .flag{display:none}
+.node .flag{position:absolute;right:2px;top:1px;font-size:9px;color:#d94a4a}
+.node{width:14px;height:14px}
+.morecount{font-size:10px;color:#7d9196;padding:2px 4px;border:1px dashed #cfdcdb;border-radius:5px;background:#fbfcfc;align-self:center}
+
+/* 刻度 */
+.tick{position:absolute;top:0;bottom:0;border-left:1px solid #e0e8e8;font-size:10px;color:#93a5a7;padding-left:3px;white-space:nowrap}
+
+/* 底部缩放/拖动条 */
+.zoombar{display:flex;align-items:center;gap:10px;border-top:1px solid #e6edec;padding:7px 10px;background:#fbfcfc}
+.zoomtrack{position:relative;flex:1;height:30px;background:#eef3f2;border-radius:6px;overflow:hidden;cursor:grab;user-select:none}
+.zoomtrack .mini{position:absolute;inset:0;display:flex}
+.zoomtrack .mini .m{border-right:1px solid #ffffff80;display:flex;align-items:center;justify-content:center;font-size:9px;color:#7d9196;overflow:hidden}
+.zoomtrack .mini .m.kf{background:#e3edf9}
+.viewport{position:absolute;top:0;bottom:0;background:#ffffff66;border:1px solid #197a70;border-radius:5px;cursor:grab;min-width:16px}
+.viewport .h{position:absolute;top:0;bottom:0;width:8px;cursor:ew-resize;background:#197a700f}
+.viewport .h.l{left:-1px}.viewport .h.r{right:-1px}
+.zoombar .zlabel{font-size:11px;color:#7d9196;min-width:92px;text-align:right}
+
+/* 详情 */
+.detail{display:grid;grid-template-columns:260px 1fr;gap:14px}
+.big{aspect-ratio:16/9;border-radius:10px;border:1px solid #dfe9e7;background:linear-gradient(135deg,#eaf2f0,#dcebe7);display:grid;place-items:center;color:#8aa39d;font-size:12px;position:relative}
+.big.kf{background:linear-gradient(135deg,#e9eff9,#dbe7f8)}
+.big .cap{position:absolute;left:8px;bottom:8px;background:#102733cc;color:#eaf6f1;font-size:11px;padding:3px 8px;border-radius:5px}
+.kv{display:grid;grid-template-columns:62px 1fr;gap:6px 10px;font-size:12px;margin-bottom:10px}
+.kv .k{color:#839397}
+.pop{position:fixed;z-index:80;background:#fff;border:1px solid #dbe5e3;border-radius:10px;box-shadow:0 12px 32px #122e3b26;padding:10px;max-width:340px;display:none}
+.pop h5{margin:0 0 6px;font-size:12px;color:#1f5f56}
+.pop .g{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.pop .it{width:62px}
+.pop .it .b{width:62px;height:36px;border-radius:5px;background:linear-gradient(135deg,#e9f1ef,#dcebe7);border:1px solid #d9e4e2;display:grid;place-items:center;font-size:9px;color:#6f8a86}
+.pop .it .b.kf{background:linear-gradient(135deg,#e6eefb,#dbe7f9);border-color:#c9daf1;color:#4d6f9c}
+.pop .it .t{font-size:9px;color:#7d9196;margin-top:2px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.modal{position:fixed;inset:0;background:#0d283650;display:none;align-items:flex-start;justify-content:center;padding:40px 20px;z-index:70;overflow:auto}
+.modal.open{display:flex}
+.modal-card{background:#fff;border-radius:14px;width:min(860px,96vw);padding:18px;box-shadow:0 24px 80px #122e3b2e}
+.modal-card header{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:6px}
+.modal-card header h2{font-size:18px;margin:2px 0 0}
+.modal-card h4{margin:12px 0 8px;font-size:13px}
+.modal-card footer{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+.refassets{display:flex;flex-wrap:wrap;gap:8px;max-height:260px;overflow:auto;padding:2px}
+.refasset{width:104px;border:1px solid #e0e8e8;border-radius:8px;overflow:hidden;background:#fbfcfc}
+.refasset .b{height:58px;background:linear-gradient(135deg,#e9f1ef,#dcebe7);display:grid;place-items:center;font-size:10px;color:#6f8a86}
+.refasset .b.kf{background:linear-gradient(135deg,#e6eefb,#dbe7f9);color:#4d6f9c}
+.refasset .b.audio{background:#f6f0e2;color:#8a6a2a}
+.refasset .t{font-size:10px;color:#5d7378;padding:4px 5px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(10px);background:#1f3f42;color:#eef6f4;padding:9px 16px;border-radius:8px;font-size:12px;opacity:0;pointer-events:none;transition:.18s;z-index:90}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside>
+    <div class="brand">WOAI <span>LIVE</span></div>
+    <p class="sub">数字人互动平台 · v1.2</p>
+    <div class="module-switch">
+      <button>数字人直播</button><button class="active">短剧创作</button><button>系统设置</button>
+    </div>
+    <nav>
+      <button class="selected"><span>▤</span> 项目</button>
+      <button><span>◫</span> 知识库</button>
+      <button><span>◉</span> 角色与演员</button>
+      <button><span>▦</span> 短剧素材库</button>
+      <button><span>⇥</span> 剧情剪辑</button>
+      <button><span>⚑</span> 问题反馈</button>
+    </nav>
+    <div class="aside-foot">短剧创作 · 项目与分镜<br>数据与直播隔离</div>
+  </aside>
+
+  <main>
+    <header class="page">
+      <div>
+        <p class="eyebrow">管理后台 / 项目 / 分镜台</p>
+        <h1>第01集 · 夏日未晴</h1>
+        <p class="muted" id="epSub">3 段 6 镜 · 23 秒 · 顺着轴看关键帧，哪一帧不对就点它</p>
+      </div>
+      <div class="actions">
+        <button class="quiet">← 返回项目</button>
+        <button>批量生成缺失资产</button>
+        <button class="primary">写视频提示词</button>
+      </div>
+    </header>
+
+    <section class="panel" style="padding:10px 14px;margin-bottom:12px">
+      <div style="display:flex;gap:10px;align-items:center;margin-bottom:6px">
+        <b style="font-size:13px">场提示词</b><span class="tag gray">第 1 场 · 教室（日）</span>
+        <span class="muted">本场共用；段提示词点下面的段看</span>
+        <button class="quiet" style="margin-left:auto" onclick="toggleBox('scenePrompt')">展开/收起</button>
+      </div>
+      <div id="scenePrompt" style="display:none">
+        <textarea spellcheck="false">[场景] 八十年代中国乡镇中学教室。黑板在前墙，讲台在黑板前偏左；右墙整排白框窗，午后强光；后墙一扇绿门。四排旧木课桌，学生趴睡。
+[相机] 主机位在教室后方朝前墙，固定；反打在讲台一侧朝后。
+[连续性] 光向从右墙窗入，全段一致；学生群服装一致。</textarea>
+      </div>
+    </section>
+
+    <div class="tlwrap">
+      <div class="tlbody" id="tlbody">
+        <div class="row r-ruler">
+          <div class="label"><b>时间</b><small id="rulerHint">秒</small></div>
+          <div class="lane" id="rulerLane"></div>
+        </div>
+        <div class="row r-seg">
+          <div class="label"><b>段</b><small>点段看提示词</small></div>
+          <div class="lane" id="segLane"></div>
+        </div>
+        <div class="row r-shot">
+          <div class="label"><b>镜头</b><small>时长可改</small></div>
+          <div class="lane" id="shotLane"></div>
+        </div>
+        <div class="row r-raw">
+          <div class="label"><b>原始资产</b><small>白模 / 场景 / 定妆</small></div>
+          <div class="lane" id="rawLane"></div>
+        </div>
+        <div class="row r-kf">
+          <div class="label"><b>关键帧</b><small>图生视频的参考</small></div>
+          <div class="lane" id="kfLane"></div>
+        </div>
+        <div class="row r-note">
+          <div class="label"><b>备注</b><small>点节点后写</small></div>
+          <div class="lane" id="noteLane"></div>
+        </div>
+      </div>
+
+      <!-- 底部：像剪辑软件那样，一条同时负责缩放和左右拖动的条 -->
+      <div class="zoombar">
+        <span class="muted" style="font-size:11px">整集 23 秒</span>
+        <div class="zoomtrack" id="zoomtrack">
+          <div class="mini" id="mini"></div>
+          <div class="viewport" id="viewport">
+            <div class="h l" data-edge="l"></div>
+            <div class="h r" data-edge="r"></div>
+          </div>
+        </div>
+        <span class="zlabel" id="zlabel">每秒 36 像素</span>
+      </div>
+    </div>
+
+    <div class="modal" id="segModal">
+      <div class="modal-card">
+        <header>
+          <div>
+            <p class="eyebrow">段提示词</p>
+            <h2 id="segTitle">第 1 段 · 讲台训话 · 8 秒</h2>
+            <p class="muted">点段轨上的任一段打开；上面是这一段引用的原素材，下面是提示词</p>
+          </div>
+          <button class="quiet" id="segClose">关闭</button>
+        </header>
+        <h4>这一段引用的素材</h4>
+        <div class="refassets" id="segRefs"></div>
+        <h4 style="margin-top:12px">提示词</h4>
+        <textarea id="segPrompt" spellcheck="false" style="min-height:120px;font-family:Consolas,monospace"></textarea>
+        <footer>
+          <button class="quiet" id="segCancel">取消</button>
+          <button class="primary" id="segSave">保存</button>
+        </footer>
+      </div>
+    </div>
+
+    <section class="panel" id="detailPanel">
+      <div id="detailEmpty" class="muted">点时间轴上任意一张图，这里看它的详情、写备注、重新生成。</div>
+      <div class="detail" id="detailBody" style="display:none">
+        <div class="big" id="bigBox">选中节点后显示大图<span class="cap" id="bigCap"></span></div>
+        <div>
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+            <b id="nodeTitle" style="font-size:14px"></b>
+            <span class="tag" id="nodeStatus"></span>
+            <span class="tag red" id="nodeBad" style="display:none">有问题</span>
+          </div>
+          <div class="kv">
+            <div class="k">所属</div><div id="nodeOwner"></div>
+            <div class="k">来源</div><div id="nodeFrom"></div>
+            <div class="k">提示词</div><div id="nodePromptRef"></div>
+          </div>
+          <div class="muted" style="margin-bottom:6px">备注（挂在图上，汇总给主 Agent）</div>
+          <textarea id="nodeNote" placeholder="例：这一帧孟超的位置偏右，应该在第 4 排靠窗。" style="min-height:62px"></textarea>
+          <div class="actions" style="margin-top:10px">
+            <button id="btnSaveNote" class="primary">保存备注</button>
+            <button id="btnBad">标记有问题</button>
+            <button id="btnRegen">重新生成这一张</button>
+            <button class="quiet" id="btnOkNode">确认</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="pop" id="pop"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ---------- 数据 ---------- */
+const segments = [
+  { id:'G01', name:'第 1 段 · 讲台训话', dur:8,
+    prompt:'[段] G01 · 讲台训话\n[内容] 老师从讲台前转身面向全班训话，镜头固定；最后一句落定后停顿。\n[镜头] S01 3s → S02 5s' },
+  { id:'G02', name:'第 2 段 · 孟超惊醒', dur:9,
+    prompt:'[段] G02 · 孟超惊醒\n[内容] 老师沿走道走近，最后一排孟超惊醒抬头；画面保持教室光向。\n[镜头] S03 4s → S04 5s' },
+  { id:'G03', name:'第 3 段 · 反打老师', dur:6,
+    prompt:'[段] G03 · 反打老师\n[内容] 从讲台一侧朝后反打，老师在画面前景，学生群在纵深。\n[镜头] S05 3s → S06 3s' }
+];
+const shots = [
+  { id:'S01', seg:0, dur:3, raw:[{n:'白模 · 教室后机位',t:'白模'},{n:'场景底图 · 教室后',t:'场景'},{n:'定妆 · 严东兴',t:'定妆'}],
+    kf:[{n:'关键帧 K1',bad:false},{n:'关键帧 K2',bad:false}], note:'老师站位偏右，应该更靠讲台中间。' },
+  { id:'S02', seg:0, dur:5, raw:[{n:'白模 · 教室后机位',t:'白模'},{n:'场景底图 · 教室后',t:'场景'},{n:'定妆 · 严东兴',t:'定妆'},{n:'定妆 · 学生群',t:'定妆'}],
+    kf:[{n:'关键帧 K1',bad:false},{n:'关键帧 K2',bad:false},{n:'关键帧 K3',bad:false}], note:'' },
+  { id:'S03', seg:1, dur:4, raw:[{n:'白模 · 教室右侧机位',t:'白模'},{n:'定妆 · 孟超',t:'定妆'}],
+    kf:[{n:'关键帧 K1',bad:false},{n:'关键帧 K2',bad:true}], note:'孟超位置偏右，应第 4 排靠窗；桌上多了一摞书，去掉。' },
+  { id:'S04', seg:1, dur:5, raw:[{n:'白模 · 教室右侧机位',t:'白模'},{n:'定妆 · 孟超',t:'定妆'}],
+    kf:[{n:'关键帧 K1',bad:false}], note:'' },
+  { id:'S05', seg:2, dur:3, raw:[{n:'场景渲染图 · 讲台侧',t:'场景'},{n:'定妆 · 严东兴',t:'定妆'}],
+    kf:[{n:'关键帧 K1',bad:false}], note:'这一镜没给反打底图，先补一张从讲台朝后的空景。' },
+  { id:'S06', seg:2, dur:3, raw:[{n:'场景渲染图 · 讲台侧',t:'场景'},{n:'定妆 · 严东兴',t:'定妆'},{n:'道具 · 颅骨标本',t:'道具'}],
+    kf:[], note:'' }
+];
+
+/* ---------- 状态 ---------- */
+const ZOOMS=[6,9,12,16,22,30,40,54,72,96,132];
+let zi=(function(){ var m=location.hash.match(/zoom=(\d+)/); return m? Math.min(ZOOMS.length-1, Math.max(0,+m[1])) : 5; })();
+let viewStart=0;
+let current={kind:null,shot:null,index:0};
+let selSeg=0;
+const $=id=>document.getElementById(id);
+
+/* 缓存尺寸，拖动期间不再反复读布局 */
+const M={bodyW:0,trackW:0};
+function measure(){
+  if($('tlbody')) M.bodyW=$('tlbody').clientWidth;
+  if($('zoomtrack')) M.trackW=$('zoomtrack').clientWidth;
+}
+function totalDur(){ return shots.reduce((a,b)=>a+b.dur,0); }
+function pxPerSec(){ return ZOOMS[zi]; }
+function shotW(s){ return Math.max(30, Math.round(s.dur*pxPerSec())); }
+function totalW(){ return shots.reduce((a,s)=>a+shotW(s),0); }
+function viewSec(){ return Math.max(1,(M.bodyW-100)/pxPerSec()); }
+function clampView(){ const max=Math.max(0,totalDur()-viewSec()); viewStart=Math.max(0,Math.min(viewStart,max)); }
+function zoomClass(){ return zi<=2?'zoom-far':(zi<=5?'zoom-mid':'zoom-near'); }
+
+/* ---------- 构建：只做一次 ---------- */
+function nodeHTML(n,kind,i,shotId){
+  const bad=n.bad?' bad':'';
+  const sel=(current.kind===kind&&current.shot===shotId&&current.index===i)?' sel':'';
+  return `<div class="node ${kind==='kf'?'kf':''}${bad}${sel}" data-kind="${kind}" data-shot="${shotId}" data-i="${i}" title="${n.n}">
+    <span class="num">${kind==='kf'?'K'+(i+1):(i+1)}</span>${n.bad?'<span class="flag">⚑</span>':''}
+    <span class="nm">${n.n}</span></div>`;
+}
+function cell(dur,inner,extra){
+  return `<div class="cell" data-dur="${dur}" ${extra||''}>${inner}</div>`;
+}
+
+function build(){
+  // 刻度
+  $('rulerLane').innerHTML='';
+  // 段
+  $('segLane').innerHTML = segments.map((g,i)=>{
+    const inner=`<div class="segblock ${selSeg===i?'sel':''}" data-seg="${i}"><b>${g.name}</b><small>${g.dur}s</small></div>`;
+    return cell(g.dur, inner);
+  }).join('');
+  // 镜头
+  $('shotLane').innerHTML = shots.map(s=>{
+    const st=s.kf.some(k=>k.bad)?'bad':((s.raw.length&&s.kf.length)?'':'todo');
+    const inner=`<div class="shotblock ${current.shot===s.id?'sel':''}" data-shot="${s.id}"><b>${s.id}</b><span class="d">${s.dur}s</span><span class="st ${st}"></span></div>`;
+    return cell(s.dur, inner);
+  }).join('');
+  // 原始资产
+  $('rawLane').innerHTML = shots.map(s=>cell(s.dur, s.raw.length?s.raw.map((n,i)=>nodeHTML(n,'raw',i,s.id)).join(''):'<span class="morecount">无</span>')).join('');
+  // 关键帧
+  $('kfLane').innerHTML = shots.map(s=>cell(s.dur, s.kf.length?s.kf.map((n,i)=>nodeHTML(n,'kf',i,s.id)).join(''):'<span class="morecount">待生成</span>')).join('');
+  // 备注
+  $('noteLane').innerHTML = shots.map(s=>cell(s.dur, s.note?`<span class="tag warn" data-note="${s.id}" style="cursor:pointer">⚑ 备注</span>`:'')).join('');
+
+  bindEvents();
+  renderMini();
+  applyZoom();
+}
+
+/* ---------- 缩放：只改尺寸，不重建节点 ---------- */
+let lastStep=0;
+function applyZoom(){
+  const pps=pxPerSec();
+  const root=$('tlbody');
+  root.className='tlbody '+zoomClass();
+  $('zlabel').textContent='每秒 '+pps+' 像素';
+
+  const w=totalW();
+  ['rulerLane','segLane','shotLane','rawLane','kfLane','noteLane'].forEach(id=>{
+    const el=$(id); if(el) el.style.width=w+'px';
+  });
+  document.querySelectorAll('#tlbody .cell').forEach(c=>{
+    const cw=Math.max(30, Math.round((+c.dataset.dur)*pps));
+    c.style.width=cw+'px'; c.style.flexBasis=cw+'px'; c.style.flexGrow='0'; c.style.flexShrink='0';
+  });
+
+  const step = pps>=60?1:pps>=30?2:5;
+  drawTicks(step);
+  $('rulerHint').textContent='每格 '+step+' 秒';
+  sizeNodes(pps);
+  applyView();
+}
+
+/* 节点大小跟着格子宽度自适应：一行排开，装不下就整体缩小，最小成点 */
+function sizeNodes(pps){
+  ['rawLane','kfLane'].forEach(function(laneId){
+    const lane=$(laneId); if(!lane) return;
+    const H=80;                       // 轨道高度固定
+    const padY=8, padX=10, gap=4;     // 上下留白、左右留白、间距
+    lane.querySelectorAll('.cell').forEach(function(cell){
+      const nodes=cell.querySelectorAll('.node');
+      const n=nodes.length; if(!n) return;
+      const W=Math.max(24, (+cell.dataset.dur)*pps - padX - 2);
+      const HH=H-padY-2;
+      // 试每种行数，取图最大的一版：宽够、高度有余就多排一行，高度不够就靠加宽
+      let best={w:0,r:1};
+      for(let r=1;r<=n;r++){
+        const c=Math.ceil(n/r);
+        const wByCol=(W-(c-1)*gap)/c;
+        const hRow=(HH-(r-1)*gap)/r;
+        const wByRow=hRow*16/9;
+        const w=Math.min(wByCol,wByRow);
+        if(w>best.w+0.5) best={w:w,r:r};
+      }
+      const w=Math.max(12,Math.floor(best.w)-1);
+      const h=Math.max(7,Math.min(Math.round(w*9/16), Math.floor((HH-(best.r-1)*gap)/best.r)));
+      nodes.forEach(function(nd){
+        nd.style.width=w+'px';
+        nd.style.height=h+'px';
+        nd.classList.toggle('has-name', w>=64 && h>=30);
+        nd.classList.toggle('shownum', w>=44 && h>=22);
+        nd.classList.toggle('dot', w<26);
+      });
+    });
+  });
+}
+function drawTicks(step){
+  const total=totalDur(), pps=pxPerSec();
+  let html='';
+  for(let s=0;s<=total;s+=step) html+=`<span class="tick" style="left:${s*pps}px">${s}s</span>`;
+  $('rulerLane').innerHTML=html;
+}
+function applyView(){
+  clampView();
+  const off=viewStart*pxPerSec();
+  ['rulerLane','segLane','shotLane','rawLane','kfLane','noteLane'].forEach(id=>{
+    const el=$(id); if(el) el.style.marginLeft=(-off)+'px';
+  });
+  const total=totalDur();
+  const vw=Math.min(100,(viewSec()/total)*100);
+  const left=Math.min(100-vw,(viewStart/total)*100);
+  const vp=$('viewport');
+  vp.style.left=left+'%'; vp.style.width=vw+'%';
+}
+
+function renderMini(){
+  const total=totalDur(); let prev=0;
+  $('mini').innerHTML=segments.map((g,i)=>{
+    const pct=(g.dur/total)*100, left=(prev/total)*100; prev+=g.dur;
+    return `<div class="m ${i%2?'kf':''}" style="width:${pct}%;flex:0 0 ${pct}%">${g.id}</div>`;
+  }).join('');
+}
+
+/* ---------- 选中状态：改 class，不重建 ---------- */
+function paintSelection(){
+  document.querySelectorAll('#shotLane .shotblock').forEach(el=>el.classList.toggle('sel', el.dataset.shot===current.shot));
+  document.querySelectorAll('#rawLane .node, #kfLane .node').forEach(el=>{
+    el.classList.toggle('sel', current.kind===el.dataset.kind && current.shot===el.dataset.shot && +el.dataset.i===current.index);
+  });
+  document.querySelectorAll('#segLane .segblock').forEach(el=>el.classList.toggle('sel', +el.dataset.seg===selSeg));
+}
+
+/* ---------- 事件 ---------- */
+function bindEvents(){
+  document.querySelectorAll('#segLane [data-seg]').forEach(el=>el.onclick=()=>{
+    selSeg=+el.dataset.seg; paintSelection(); openSegModal();
+  });
+  document.querySelectorAll('#shotLane [data-shot]').forEach(el=>el.onclick=()=>{
+    current={kind:'shot',shot:el.dataset.shot,index:0}; paintSelection(); showDetail();
+  });
+  document.querySelectorAll('#rawLane .node, #kfLane .node').forEach(el=>{
+    el.onclick=()=>{ current={kind:el.dataset.kind,shot:el.dataset.shot,index:+el.dataset.i}; paintSelection(); showDetail(); };
+    el.onmouseenter=()=>shotPop(el.dataset.shot, el);
+    el.onmouseleave=hidePop;
+  });
+  document.querySelectorAll('#rawLane .cell, #kfLane .cell, #shotLane .cell').forEach(cell=>{
+    const shotId=cell.querySelector('[data-shot]')?.dataset.shot;
+    if(!shotId) return;
+    cell.onmouseenter=e=>shotPop(shotId,e);
+    cell.onmouseleave=hidePop;
+  });
+  document.querySelectorAll('#noteLane [data-note]').forEach(el=>el.onclick=()=>{
+    current={kind:'note',shot:el.dataset.note,index:0}; paintSelection(); showDetail();
+  });
+}
+
+/* ---------- 浮窗 ---------- */
+const pop=$('pop');
+function shotPop(shotId, el){
+  const s=shots.find(x=>x.id===shotId); if(!s) return;
+  pop.innerHTML=`<h5>${s.id} · ${s.dur} 秒 · 引用资产</h5>
+    <div class="g">
+      ${s.raw.map(r=>`<div class="it"><div class="b">${r.t}</div><div class="t">${r.n}</div></div>`).join('')}
+      ${s.kf.map(k=>`<div class="it"><div class="b kf">K</div><div class="t">${k.n}</div></div>`).join('')}
+    </div>
+    <div class="muted" style="margin-top:6px">原始 ${s.raw.length} 个 · 关键帧 ${s.kf.length} 张${s.note?' · 有备注':''}</div>`;
+  const r=el.getBoundingClientRect();
+  pop.style.display='block';
+  let x=r.left, y=r.bottom+6;
+  if(y+pop.offsetHeight>window.innerHeight-8) y=r.top-pop.offsetHeight-6;
+  if(x+pop.offsetWidth>window.innerWidth-8) x=window.innerWidth-pop.offsetWidth-8;
+  pop.style.left=x+'px'; pop.style.top=y+'px';
+}
+function hidePop(){ pop.style.display='none'; }
+
+/* ---------- 底部控制条：拖动=平移，拖边缘=缩放 ---------- */
+let drag=null;
+$('zoomtrack').addEventListener('mousedown', e=>{
+  const vp=$('viewport');
+  measure();
+  if(e.target===vp) drag={mode:'pan',x:e.clientX,start:viewStart};
+  else if(e.target.classList.contains('h')) drag={mode:e.target.dataset.edge==='l'?'zoomL':'zoomR',x:e.clientX,start:viewStart,sec:viewSec()};
+  else {
+    const r=$('zoomtrack').getBoundingClientRect();
+    const t=(e.clientX-r.left)/r.width*totalDur();
+    viewStart=t-viewSec()/2; applyView();
+  }
+});
+
+function ziForSec(sec){
+  const need=M.bodyW/Math.max(1,sec);
+  let best=0; ZOOMS.forEach((v,i)=>{ if(v<=need+0.001) best=i; });
+  return best;
+}
+
+let rafPending=false;
+function schedule(fn){
+  if(rafPending) { pendingFn=fn; return; }
+  rafPending=true; pendingFn=fn;
+  requestAnimationFrame(()=>{ rafPending=false; const f=pendingFn; pendingFn=null; f&&f(); });
+}
+let pendingFn=null;
+
+window.addEventListener('mousemove', e=>{
+  if(!drag) return;
+  const trackW=M.trackW||1;
+  const dSec=(e.clientX-drag.x)/trackW*totalDur();
+
+  if(drag.mode==='panTimeline'){
+    viewStart=drag.start-(e.clientX-drag.x)/pxPerSec();
+    schedule(applyView); return;
+  }
+  if(drag.mode==='pan'){
+    viewStart=drag.start+dSec;
+    schedule(applyView); return;
+  }
+  if(drag.mode==='zoomL'){
+    const ns=Math.max(0,Math.min(drag.start+drag.sec-1, drag.start+dSec));
+    viewStart=ns;
+    const nz=ziForSec(drag.start+drag.sec-ns);
+    if(nz!==zi){ zi=nz; schedule(applyZoom); } else schedule(applyView);
+    return;
+  }
+  const nz=ziForSec(Math.max(1,drag.sec+dSec));
+  if(nz!==zi){ zi=nz; schedule(applyZoom); }
+});
+window.addEventListener('mouseup', ()=>{ drag=null; });
+window.addEventListener('resize', ()=>{ measure(); applyZoom(); });
+
+/* 时间轴空白处拖动=平移 */
+$('tlbody').addEventListener('mousedown', e=>{
+  if(e.target.closest('.node')||e.target.closest('[data-shot]')||e.target.closest('[data-seg]')) return;
+  measure();
+  drag={mode:'panTimeline',x:e.clientX,start:viewStart};
+});
+
+/* 滚轮：缩放以鼠标为中心；Shift+滚轮平移 */
+$('tlbody').addEventListener('wheel', e=>{
+  e.preventDefault();
+  if(e.shiftKey){ viewStart+=(e.deltaY>0?1:-1)*viewSec()*0.15; schedule(applyView); return; }
+  const r=$('tlbody').getBoundingClientRect();
+  const x=Math.max(0,Math.min(r.width-100, e.clientX-r.left-100));
+  const atSec=viewStart + x/pxPerSec();
+  zi=Math.max(0,Math.min(ZOOMS.length-1, zi+(e.deltaY<0?1:-1)));
+  viewStart=atSec - x/pxPerSec();
+  schedule(applyZoom);
+},{passive:false});
+
+/* ---------- 详情 ---------- */
+function renderSegPrompt(){
+  const g=segments[selSeg];
+  $('segTitle').textContent=g.name+' · '+g.dur+' 秒';
+  const segShots=shots.filter(s=>s.seg===selSeg);
+  let html='';
+  segShots.forEach(function(s){
+    s.raw.forEach(function(r){ html+=`<div class="refasset"><div class="b">${r.t}</div><div class="t">${s.id} · ${r.n}</div></div>`; });
+    s.kf.forEach(function(k){ html+=`<div class="refasset"><div class="b kf">关键帧</div><div class="t">${s.id} · ${k.n}</div></div>`; });
+  });
+  html+=`<div class="refasset"><div class="b audio">♪</div><div class="t">${g.id} · 教室环境声（示例）</div></div>`;
+  $('segRefs').innerHTML=html;
+  $('segPrompt').value=g.prompt;
+}
+function openSegModal(){ renderSegPrompt(); $('segModal').classList.add('open'); }
+function showDetail(){
+  const s=shots.find(x=>x.id===current.shot);
+  if(!s){ $('detailEmpty').style.display='block'; $('detailBody').style.display='none'; return; }
+  $('detailEmpty').style.display='none'; $('detailBody').style.display='grid';
+  let n=null, kind='';
+  if(current.kind==='kf'){ n=s.kf[current.index]; kind='关键帧'; }
+  else if(current.kind==='raw'){ n=s.raw[current.index]; kind='原始资产'; }
+  else if(current.kind==='note'){ n={n:'备注'}; kind='备注'; }
+  else { n={n:'镜头 '+s.id}; kind='镜头'; }
+  $('bigBox').className='big '+(kind==='关键帧'?'kf':'');
+  $('bigBox').firstChild.textContent=n.n;
+  $('bigCap').textContent=`${s.id} · ${kind}${kind==='关键帧'?' · 第 '+(current.index+1)+' 张':''}`;
+  $('nodeTitle').textContent=n.n;
+  $('nodeStatus').textContent=(s.raw.length&&s.kf.length)?'已生成':'待生成';
+  $('nodeBad').style.display=n.bad?'inline-block':'none';
+  $('nodeOwner').textContent=`${s.id} · ${segments[s.seg].name}`;
+  $('nodeFrom').textContent=kind==='关键帧'?(s.raw.map(r=>r.n).join(' + ')||'无原始资产'):(kind==='原始资产'?'短剧素材库 · 项目级资产':'—');
+  $('nodePromptRef').textContent='段提示词 '+segments[s.seg].id+(kind==='关键帧'?' · 图生视频参考':'');
+  $('nodeNote').value=s.note||'';
+  renderSegPrompt();
+}
+
+/* ---------- 动作 ---------- */
+$('btnSaveNote').onclick=()=>{
+  const s=shots.find(x=>x.id===current.shot); if(!s) return;
+  s.note=$('nodeNote').value.trim();
+  build(); paintSelection(); showDetail();
+  toast(s.note?'已保存 '+s.id+' 的备注':'已清空 '+s.id+' 的备注');
+};
+$('btnBad').onclick=()=>{
+  const s=shots.find(x=>x.id===current.shot); if(!s) return;
+  if(current.kind==='kf'&&s.kf[current.index]){ s.kf[current.index].bad=true; build(); paintSelection(); showDetail(); }
+  toast('已标记有问题');
+};
+$('btnRegen').onclick=()=>toast('重新生成 '+(current.shot||'')+' 的这一张（原型演示）');
+$('btnOkNode').onclick=()=>{
+  const s=shots.find(x=>x.id===current.shot); if(!s) return;
+  if(current.kind==='kf'&&s.kf[current.index]){ s.kf[current.index].bad=false; build(); paintSelection(); showDetail(); }
+  toast('已确认 '+s.id+' 这一张');
+};
+
+document.getElementById('segClose').onclick=closeSeg;
+document.getElementById('segCancel').onclick=closeSeg;
+document.getElementById('segSave').onclick=function(){ segments[selSeg].prompt=document.getElementById('segPrompt').value; closeSeg(); toast('已保存'+segments[selSeg].id+'的提示词'); };
+function closeSeg(){ document.getElementById('segModal').classList.remove('open'); }
+function toggleBox(id){ const el=document.getElementById(id); el.style.display=el.style.display==='none'?'block':'none'; }
+function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove('show'),1800); }
+
+/* ---------- 启动 ---------- */
+measure(); build(); paintSelection(); renderSegPrompt(); showDetail();
+if(location.hash.indexOf('seg')>=0) openSegModal();
+
+</script>
+</body>
+</html>

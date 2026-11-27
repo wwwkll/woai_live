@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>H3-Image 全景图测试</title>
+<style>
+  :root{--ink:#1b1e22;--muted:#6b7280;--line:#e4e7eb;--bg:#fafaf9;--h:#7c3aed;}
+  *{box-sizing:border-box}
+  body{margin:0;padding:26px 20px 90px;background:var(--bg);color:var(--ink);
+       font:15px/1.65 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  h1{font-size:23px;margin:0 0 4px}
+  h2{font-size:19px;margin:50px 0 6px;padding-bottom:8px;border-bottom:2px solid var(--line)}
+  h3{font-size:15px;margin:26px 0 6px}
+  p.lead{color:var(--muted);margin:0 0 6px}
+  .stage{display:inline-block;font-size:12px;color:#fff;background:#334155;border-radius:12px;
+         padding:1px 10px;margin-right:8px;vertical-align:2px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:10px 0 8px;align-items:start}
+  .grid4{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0 8px}
+  @media(max-width:900px){.grid2,.grid4{grid-template-columns:1fr}}
+  figure{margin:0;background:#fff;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  figure img{display:block;width:100%;height:auto}
+  figcaption{padding:6px 9px;font-size:12px;color:var(--muted);border-top:1px solid var(--line)}
+  figcaption b{color:var(--ink)}
+  .tag{display:inline-block;font-size:11.5px;padding:0 7px;border-radius:9px;margin-right:5px}
+  .in{background:#e2e8f0;color:#334155} .h{background:#ede9fe;color:var(--h)}
+  .ok{background:#dcfce7;color:#166534} .no{background:#fee2e2;color:#991b1b} .mid{background:#fef3c7;color:#92400e}
+  .note{background:#fff;border-left:4px solid #0f766e;padding:11px 15px;margin:16px 0;border-radius:0 6px 6px 0}
+  .warn{background:#fffbeb;border-left:4px solid #b45309;padding:11px 15px;margin:16px 0}
+  .bad{background:#fef2f2;border-left:4px solid #b91c1c;padding:11px 15px;margin:16px 0}
+  table{border-collapse:collapse;width:100%;margin:14px 0;font-size:13.5px;background:#fff}
+  th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+  th{background:#f3f4f6;font-weight:600}
+  code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12.5px}
+  ul,ol{margin:8px 0 8px 20px;padding:0} li{margin:4px 0}
+  .small{font-size:12.5px;color:var(--muted)}
+  .big{font-size:17px;font-weight:600}
+</style>
+</head>
+<body>
+
+<h1>H3-Image 全景图测试</h1>
+<p class="lead">2026-11-25 · 测两件事：①能不能生成 360 全景；②能不能靠全景切出多个机位、解决多机位一致。全部 4096×2048 / 2560×1440。</p>
+
+<div class="note">
+<span class="big">结论</span><br>
+<strong>能出"看着像全景"的宽幅图，而且质量不错；但那不是真 360——空间是重复的，切出来的各个角度对不上。</strong><br>
+全景的真正用途是<strong>直接当宽幅镜头/场景总览用</strong>，不是当多机位的来源。
+</div>
+
+<h2><span class="stage">第一件</span>能不能生成 360 全景</h2>
+
+<h3>直接给白模全景做参考</h3>
+<div class="grid2">
+  <figure><img src="file:///C:/woai_live/blockout-studio/data/shots/classroom-pano-equirect-2048x1024.png" alt="白模全景">
+    <figcaption><span class="tag in">输入</span>白模 360 全景（等距柱状）</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/pano_out2/PQ2.png" alt="PQ2">
+    <figcaption><span class="tag h">H3-Image</span><span class="tag ok">最像全景</span>75 秒<br>严格按等距柱状要求重画，出来已经是完整的全景观感：黑板居中、两侧全是窗、学生绕一圈</figcaption></figure>
+</div>
+
+<h3>只给文字、不给参考</h3>
+<figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/pano_out2/PQ1.png" alt="PQ1">
+  <figcaption><span class="tag h">H3-Image</span><span class="tag ok">成立</span>45 秒　　纯文生也出了全景感，构图更像广角站后排拍的，天花板变形明显，也是可用素材</figcaption></figure>
+
+<div class="note">
+<strong>要点：</strong>画布给 2:1、提示词里明确写"360 度全景 / 等距柱状投影 / 上下有极点拉伸 / 左右首尾相接"，模型就能给出全景感的画面。给白模全景做参考效果更好。
+</div>
+
+<h2><span class="stage">第二件</span>能不能从全景切机位</h2>
+<p class="lead">技术上我做了球面重投影（等距柱状 → 透视镜头，水平视场 60°），从四个朝向各切一张。</p>
+
+<div class="grid4">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/pano_out/PQ2_pitch0_yaw0.png" alt="yaw0">
+    <figcaption><b>朝前 0°</b>　黑板 + 讲台 + 老师。像一张正常的正打镜头</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/pano_out/PQ2_pitch0_yaw90.png" alt="yaw90">
+    <figcaption><b>朝右 90°</b>　一排窗</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/pano_out/PQ2_pitch0_yaw180.png" alt="yaw180">
+    <figcaption><b>朝后 180°</b>　<strong>又是一块黑板，中间还有明显的拼接缝</strong></figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/pano_out/PQ2_pitch0_yaw270.png" alt="yaw270">
+    <figcaption><b>朝左 270°</b>　<strong>又是一排窗</strong></figcaption></figure>
+</div>
+
+<div class="bad">
+<strong>切出来对不上。</strong>同一个教室不可能四面都是黑板和窗：
+<ul>
+<li>朝前是黑板，朝后又出现一块黑板，而且正中间有一条明显的拼接竖缝——前半圈和后半圈是同一块内容重复了一次。</li>
+<li>朝左和朝右都是一排窗，说明模型把房间画成了左右对称，不是真实的四面墙。</li>
+</ul>
+<strong>所以模型画的是一张"看起来像全景"的宽幅图，不是首尾自洽的 360 空间。切出来的角度不能当作同一空间的不同机位用。</strong>
+</div>
+
+<h2><span class="stage">第三件</span>全景当参考图能不能锁住材质</h2>
+<p class="lead">思路是：先出一张全景定美术，再拿它当第二张参考去生成单机位镜头。</p>
+
+<div class="grid2">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/pano_out2/PA1.png" alt="PA1">
+    <figcaption><span class="tag h">白模 + 全景参考</span><span class="tag mid">失败</span>116 秒<br>机位保住了，但讲台右侧的<strong>红色人形没被替换，仍然是红色方块</strong>；老师被挤到了讲台正后方</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/pano_out2/PA2.png" alt="PA2">
+    <figcaption><span class="tag h">换个白模机位 + 全景参考</span><span class="tag no">机位丢了</span>110 秒<br>模型直接照抄全景的构图，<strong>输出又变成了一张全景</strong>，白模给的机位没生效</figcaption></figure>
+</div>
+
+<div class="warn">
+<strong>全景会抢相机。</strong>把全景和单机位白模一起喂，模型会优先照抄全景的构图，白模的机位就失效了。<br>
+所以<strong>全景不能和单机位白模同时当参考</strong>。
+</div>
+
+<h2>汇总</h2>
+<table>
+<tr><th>用例</th><th>做法</th><th>结果</th><th>要点</th></tr>
+<tr><td>PN2</td><td>白模全景 → 2:1 生图</td><td><span class="tag mid">宽幅</span></td><td>出加宽普通镜头，不是 360</td></tr>
+<tr><td>PQ1</td><td>严格写 360 · 纯文生</td><td><span class="tag ok">全景感</span></td><td>构图可用，天花板变形</td></tr>
+<tr><td>PQ2</td><td>严格写 360 + 白模全景参考</td><td><span class="tag ok">最像全景</span></td><td>完整的全景观感</td></tr>
+<tr><td>切片验证</td><td>球面重投影切 4 个朝向</td><td><span class="tag no">对不上</span></td><td>朝前后都有黑板，朝左右都有窗，中缝重复</td></tr>
+<tr><td>PA1</td><td>白模 + 全景参考 → 单机位</td><td><span class="tag mid">部分</span></td><td>机位在，但红块没转换成真人</td></tr>
+<tr><td>PA2</td><td>换机位 + 全景参考</td><td><span class="tag no">机位丢失</span></td><td>输出又变回全景</td></tr>
+</table>
+
+<h2>怎么用</h2>
+<ol>
+<li><strong>把全景当成品用，不当中间件。</strong>PQ1/PQ2 这种图本身就能当开场大全景或场景总览镜头，这是它最大的价值。</li>
+<li><strong>不要从全景切机位。</strong>技术上能切，但内容不自洽，会得到"看起来是同一房间、其实对不上"的镜头，剪在一起会穿帮。</li>
+<li><strong>不要拿全景和单机位白模混喂。</strong>模型会照抄全景构图，白模机位失效。</li>
+<li><strong>要多机位一致，还是每个机位单独出白模。</strong>白模是三维的，任意机位都能渲染，而且位置绝对一致——这比全景可靠。</li>
+</ol>
+
+<h3>如果一定要 360，下一步可以试</h3>
+<ul>
+<li><strong>六面立方体贴图</strong>：分别生成前/后/左/右/上/下六个面，再拼成全景。每个面单独生成，接缝可控，比一次出 360 靠谱。</li>
+<li><strong>先出宽幅全景定美术，再用文字描述美术、照旧喂单机位白模</strong>，不喂全景图。这样美术统一、机位不受干扰。这条最省事，建议优先试。</li>
+</ul>
+
+<p class="small" style="margin-top:32px">
+白模全景 <code>C:\woai_live\blockout-studio\data\shots\classroom-pano-*.png</code>、<code>outdoor-o-360-equirect-4096x2048.png</code>　
+输出 <code>C:\Users\j\AppData\Local\Temp\dsh-nAj4Ki\pano_out2\</code>、<code>…\pano_out\</code>　
+脚本 <code>temp\rebuild_2026-11-23\pano_test.py</code>、<code>pano_test2.py</code>
+</p>
+
+</body>
+</html>

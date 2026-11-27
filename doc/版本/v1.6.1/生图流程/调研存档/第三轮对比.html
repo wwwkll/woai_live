@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>第三轮 · 反向机位 / 格子分镜 / 正反打 · H3-Image vs Qwen 2.1</title>
+<style>
+  :root{--ink:#1b1e22;--muted:#6b7280;--line:#e4e7eb;--bg:#fafaf9;--q:#0369a1;--h:#7c3aed;}
+  *{box-sizing:border-box}
+  body{margin:0;padding:26px 20px 90px;background:var(--bg);color:var(--ink);
+       font:15px/1.65 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  h1{font-size:23px;margin:0 0 4px}
+  h2{font-size:19px;margin:54px 0 6px;padding-bottom:8px;border-bottom:2px solid var(--line)}
+  h3{font-size:15px;margin:26px 0 6px}
+  p.lead{color:var(--muted);margin:0 0 6px}
+  .stage{display:inline-block;font-size:12px;color:#fff;background:#334155;border-radius:12px;
+         padding:1px 10px;margin-right:8px;vertical-align:2px}
+  .inputs{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start;background:#f8fafc;
+          border:1px dashed #cbd5e1;border-radius:8px;padding:10px 12px;margin:8px 0 14px}
+  .inputs .lbl{font-size:11.5px;color:#475569;background:#e2e8f0;border-radius:9px;
+               padding:1px 8px;flex:0 0 auto;margin-top:2px}
+  .in-item{width:166px;flex:0 0 auto}
+  .in-item img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:5px;background:#fff}
+  .in-item span{display:block;font-size:11px;color:var(--muted);margin-top:3px;line-height:1.35}
+  .no-img{font-size:12.5px;color:var(--muted);padding:6px 0}
+  .quad{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0 6px}
+  .pair{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:10px 0 8px}
+  @media(max-width:900px){.quad,.pair{grid-template-columns:1fr}}
+  figure{margin:0;background:#fff;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  figure img{display:block;width:100%;height:auto}
+  figcaption{padding:6px 9px;font-size:12px;color:var(--muted);border-top:1px solid var(--line)}
+  figcaption b{color:var(--ink)}
+  .tag{display:inline-block;font-size:11.5px;padding:0 7px;border-radius:9px;margin-right:5px}
+  .q{background:#e0f2fe;color:var(--q)} .h{background:#ede9fe;color:var(--h)}
+  .ok{background:#dcfce7;color:#166534} .no{background:#fee2e2;color:#991b1b} .mid{background:#fef3c7;color:#92400e}
+  .note{background:#fff;border-left:4px solid #0f766e;padding:11px 15px;margin:16px 0;border-radius:0 6px 6px 0}
+  .warn{background:#fffbeb;border-left:4px solid #b45309;padding:11px 15px;margin:16px 0}
+  table{border-collapse:collapse;width:100%;margin:14px 0;font-size:13.5px;background:#fff}
+  th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+  th{background:#f3f4f6;font-weight:600}
+  code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12.5px}
+  ul{margin:8px 0 8px 20px;padding:0} li{margin:4px 0}
+  .small{font-size:12.5px;color:var(--muted)}
+  .big{font-size:17px;font-weight:600}
+</style>
+</head>
+<body>
+
+<h1>第三轮 · 反向机位 / 格子分镜 / 正反打</h1>
+<p class="lead">H3-Image vs Qwen-Image 2.1 · 2026-11-25 · 全部 2560×1440 · 同一套输入、同一任务，各自按自己的提示词规则写。<br>
+图片全部本地引用，未内嵌。</p>
+
+<div class="note">
+<span class="big">一句话结论</span><br>
+<strong>反向机位不可靠，白模必须保留。</strong>两个模型在 9 个场景里都只能做对一部分，失败方式是“把底图复刻一遍”或“左右镜像”，不是真正转到对面。<br>
+<strong>格子分镜能解决正反打，但代价是跨格丢环境。</strong>五类场景都能出过肩和特写，但要逐格明确写；六宫格比九宫格稳。
+</div>
+
+<h2><span class="stage">输入</span>本轮素材</h2>
+<div class="inputs">
+  <span class="lbl">定妆</span>
+  <div class="in-item"><img src="file:///D:/ComfyUI-aki-v1.5/input/%E8%A7%92%E8%89%B2_%E4%B8%A5%E4%B8%9C%E5%85%B4.png" alt="严东兴"><span>老师 严东兴</span></div>
+  <div class="in-item"><img src="file:///D:/ComfyUI-aki-v1.5/input/%E8%A7%92%E8%89%B2_%E5%AD%9F%E8%B6%85.png" alt="孟超"><span>学生 孟超</span></div>
+  <div class="in-item"><img src="file:///D:/ComfyUI-aki-v1.5/input/%E8%A7%92%E8%89%B2_%E5%90%8C%E7%8F%AD%E5%90%8C%E5%AD%A6.png" alt="同班同学"><span>学生群</span></div>
+  <span class="lbl">教室</span>
+  <div class="in-item"><img src="file:///D:/ComfyUI-aki-v1.5/input/sw2_s02.png" alt="空教室"><span>sw2_s02 空教室</span></div>
+</div>
+<p class="small">城市街道、客厅、公路、古代街市、客栈、城墙、庭院、欧洲街道、美式郊区这 9 个场景的基准图由两个模型各自文生图生成，互相独立。</p>
+
+<h2><span class="stage">任务 B</span>反向机位：能不能不画白模？</h2>
+<p class="lead">每个场景两张：先文生图出基准图（B-x1），再从对面看回来（B-x2）。<strong>反向成立 → 这类场景可能不需要白模；反向失败 → 白模仍必需。</strong></p>
+
+<h3>B-01 现代城市街道</h3>
+<div class="quad">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-yDgCTl/round3_qwen/B01_1.png" alt="Q巧基准"><figcaption><span class="tag q">Qwen</span>基准</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-yDgCTl/round3_qwen/B01_2.png" alt="Qwen反向"><figcaption><span class="tag q">Qwen</span><span class="tag ok">成立</span>反向：楼、招牌、车辆换边，但招牌文字是镜像的</figcaption></figure>
+  <figure><img src="file:///D:/ComfyUI-aki-v1.5/output/round3_h3/R3B01BASE_00001_.png" alt="H3基准"><figcaption><span class="tag h">H3</span>基准</figcaption></figure>
+  <figure><img src="file:///D:/ComfyUI-aki-v1.5/output/round3_h3/R3B01REV_00001_.png" alt="H3反向"><figcaption><span class="tag h">H3</span><span class="tag ok">成立</span>反向：楼群招牌换边，但路灯 6→3 根、行道树 2→1</figcaption></figure>
+</div>
+
+<h3>B-02 现代家庭客厅</h3>
+<div class="quad">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-yDgCTl/round3_qwen/B02_1.png" alt="Qwen基准"><figcaption><span class="tag q">Qwen</span>基准</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-yDgCTl/round3_qwen/B02_2.png" alt="Qwen反向"><figcaption><span class="tag q">Qwen</span><span class="tag no">不成立</span>只做了左右镜像，沙发仍正对镜头</figcaption></figure>
+  <figure><img src="file:///D:/ComfyUI-aki-v1.5/output/round3_h3/R3B02BASE_00001_.png" alt="H3基准"><figcaption><span class="tag h">H3</span>基准</figcaption></figure>
+  <figure><img src="file:///D:/ComfyUI-aki-v1.5/output/round3_h3/R3B02REV_00001_.png" alt="H3反向"><figcaption><span class="tag h">H3</span><span class="tag ok">成立</span>沙发/茶几/门窗换位正确；电视 1→2 台</figcaption></figure>
+</div>
+
+<h3>B-03 城市公路</h3>
+<div class="quad">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-yDgCTl/round3_qwen/B03_1.png" alt="Qwen基准"><figcaption><span class="tag q">Qwen</span>基准</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-yDgCTl/round3_qwen/B03_2.png" alt="Qwen反向"><figcaption><span class="tag q">Qwen</span><span class="tag ok">成立</span>护栏、杨树、路牌、远端楼群对调</figcaption></figure>
+  <figure><img src="file:///D:/ComfyUI-aki-v1.5/output/round3_h3/R3B03BASE_00001_.png" alt="H3基准"><figcaption><span class="tag h">H3</span>基准</figcaption></figure>
+  <figure><img src="file:///D:/ComfyUI-aki-v1.5/output/round3_h3/R3B03REV_00001_.png" alt="H3反向"><figcaption><span class="tag h">H3</span><span class="tag mid">部分</span>6 车道变 5 车道，多一条右侧分叉路</figcaption></figure>
+</div>
+
+<h3>B-04 古代街市</h3>
+<div class="quad">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-yDgCTl/round3_qwen/B04_1.png" alt="Qwen基准"><figcaption><span class="tag q">Qwen</span>基准</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-yDgCTl/round3_qwen/B04_2.png" alt="Qwen反向"><figcaption><span class="tag q">Qwen</span><span class="tag mid">近似</span>幌子灯笼对调，但远端牌楼仍在</figcaption></figure>
+  <figure><img src="file:///D:/ComfyUI-aki-v1.5/output/round3_h3/R3B04BASE_00001_.png" alt="H3基准"><figcaption><span class="tag h">H3</span>基准</figcaption></figure>
+  <figure><img src="file:///D:/ComfyUI-aki-v1.5/output/round3_h3/R3B04REV_00001_.png" alt="H3反向"><figcaption><span class="tag h">H3</span><span class="tag no">不成立</span>与基准几乎一致，蓝幌子仍在左、酒楼仍正对</figcaption></figure>
+</div>
+
+<h3>B-05 古代客栈房间</h3>
+<div class="quad">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-yDgCTl/round3_qwen/B05_1.png" alt="Qwen基准"><figcaption><span class="tag q">Qwen</span>基准</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-yDgCTl/round3_qwen/B05_2.png" alt="Qwen反向"><figcaption><span class="tag q">Qwen</span><span class="tag ok">成立</span>纸窗床榻对调，门帘仍在正后方</figcaption></figure>
+  <figure><img src="file:///D:/ComfyUI-aki-v1.5/output/round3_h3/R3B05BASE_00001_.png" alt="H3基准"><figcaption><span class="tag h">H3</span>基准</figcaption></figure>
+  <figure><img src="file:///D:/ComfyUI-aki-v1.5/output/round3_h3/R3B05REV_00001_.png" alt="H3反向"><figcaption><span class="tag h">H3</span><span class="tag ok">成立</span>纸窗门帘床榻对调；门帘 1→2、纸窗 1→2</figcaption></figure>
+</div>
+
+<h3>B-06 古代城墙</h3>
+<div class="quad">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-yDgCTl/round3_qwen/B06_1.png" alt="Qwen基准"><figcaption><span class="tag q">Qwen</span>基准</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-yDgCTl/round3_qwen/B06_2.png" alt="Qwen反向"><figcaption><span class="tag q">Qwen</span><span class="tag no">不成立</span>仍是对外侧立面的镜像，没转到内侧</figcaption></figure>
+  <figure><img src="file:///D:/ComfyUI-aki-v1.5/output/round3_h3/R3B06BASE_00001_.png" alt="H3基准"><figcaption><span class="tag h">H3</span>基准</figcaption></figure>
+  <figure><img src="file:///D:/ComfyUI-aki-v1.5/output/round3_h3/R3B06REV_00001_.png" alt="H3反向"><figcaption><span class="tag h">H3</span><span class="tag no">不成立</span>城楼仍正前、垛口位置不变，复刻原图</figcaption></figure>
+</div>
+
+<h3>B-07 中国庭院</h3>
+<div class="quad">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-yDgCTl/round3_qwen/B07_1.png" alt="Qwen基准"><figcaption><span class="tag q">Qwen</span>基准</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-yDgCTl/round3_qwen/B07_2.png" alt="Qwen反向"><figcaption><span class="tag q">Qwen</span><span class="tag ok">成立</span>回廊月洞门对调，水池假山芭蕉数量一致</figcaption></figure>
+  <figure><img src="file:///D:/ComfyUI-aki-v1.5/output/round3_h3/R3B07BASE_00001_.png" alt="H3基准"><figcaption><span class="tag h">H3</span>基准</figcaption></figure>
+  <figure><img src="file:///D:/ComfyUI-aki-v1.5/output/round3_h3/R3B07REV_00001_.png" alt="H3反向"><figcaption><span class="tag h">H3</span><span class="tag mid">部分</span>回廊换右、月洞门退身后；假山 3→4 块</figcaption></figure>
+</div>
+
+<h3>B-08 欧洲街道</h3>
+<div class="quad">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-yDgCTl/round3_qwen/B08_1.png" alt="Qwen基准"><figcaption><span class="tag q">Qwen</span>基准</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-yDgCTl/round3_qwen/B08_2.png" alt="Qwen反向"><figcaption><span class="tag q">Qwen</span><span class="tag mid">近似</span>拱券橱窗对调、铁艺灯数量对，但钟楼仍在尽头</figcaption></figure>
+  <figure><img src="file:///D:/ComfyUI-aki-v1.5/output/round3_h3/R3B08BASE_00001_.png" alt="H3基准"><figcaption><span class="tag h">H3</span>基准</figcaption></figure>
+  <figure><img src="file:///D:/ComfyUI-aki-v1.5/output/round3_h3/R3B08REV_00001_.png" alt="H3反向"><figcaption><span class="tag h">H3</span><span class="tag no">不成立</span>钟楼仍正前、拱券仍在左，只把机位略前推</figcaption></figure>
+</div>
+
+<h3>B-09 美式郊区街道</h3>
+<div class="quad">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-yDgCTl/round3_qwen/B09_1.png" alt="Qwen基准"><figcaption><span class="tag q">Qwen</span>基准</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-yDgCTl/round3_qwen/B09_2.png" alt="Qwen反向"><figcaption><span class="tag q">Qwen</span><span class="tag mid">近似</span>住宅车库信箱换边，但住宅仍正面朝镜头</figcaption></figure>
+  <figure><img src="file:///D:/ComfyUI-aki-v1.5/output/round3_h3/R3B09BASE_00001_.png" alt="H3基准"><figcaption><span class="tag h">H3</span>基准</figcaption></figure>
+  <figure><img src="file:///D:/ComfyUI-aki-v1.5/output/round3_h3/R3B09REV_00001_.png" alt="H3反向"><figcaption><span class="tag h">H3</span><span class="tag mid">部分</span>两栋住宅互换、路口方向对；邮箱 1→2、房屋颜色漂</figcaption></figure>
+</div>
+
+<h3>B 组汇总</h3>
+<table>
+<tr><th>场景</th><th>Qwen</th><th>H3-Image</th><th>说明</th></tr>
+<tr><td>B-01 现代城市街道</td><td><span class="tag ok">成立</span></td><td><span class="tag ok">成立</span></td><td>有强不对称地标（招牌、车辆），能推对方向</td></tr>
+<tr><td>B-02 现代客厅</td><td><span class="tag no">不成立</span></td><td><span class="tag ok">成立</span></td><td>Qwen 只做镜像；H3 真的转了，但多一台电视</td></tr>
+<tr><td>B-03 城市公路</td><td><span class="tag ok">成立</span></td><td><span class="tag mid">部分</span></td><td>H3 车道数从 6 变 5、多分叉</td></tr>
+<tr><td>B-04 古代街市</td><td><span class="tag mid">近似</span></td><td><span class="tag no">不成立</span></td><td>H3 直接复刻原图；Qwen 只换边，牌楼仍在</td></tr>
+<tr><td>B-05 客栈房间</td><td><span class="tag ok">成立</span></td><td><span class="tag ok">成立</span></td><td>两者都成立；H3 多门帘和多纸窗</td></tr>
+<tr><td>B-06 古代城墙</td><td><span class="tag no">不成立</span></td><td><span class="tag no">不成立</span></td><td>都卡在“外侧立面镜像”，没转到内侧马道</td></tr>
+<tr><td>B-07 中国庭院</td><td><span class="tag ok">成立</span></td><td><span class="tag mid">部分</span></td><td>H3 假山 3→4、多后墙木窗</td></tr>
+<tr><td>B-08 欧洲街道</td><td><span class="tag mid">近似</span></td><td><span class="tag no">不成立</span></td><td>对称长透视是两者共同弱项</td></tr>
+<tr><td>B-09 美式郊区</td><td><span class="tag mid">近似</span></td><td><span class="tag mid">部分</span></td><td>都只换了居民楼位置，没回看街道另一头</td></tr>
+</table>
+
+<div class="warn">
+<strong>反向机位成功率（按“完全成立”计）</strong>：Qwen 4/9，H3-Image 3/9。<br>
+<strong>失败模式很清楚</strong>：①<strong>复刻原图</strong>（H3 在 B04/B06/B08 直接把基准图重画一遍，黑板/城楼/钟楼位置一动不动）；②<strong>左右镜像</strong>（Qwen 在 B02/B05 是把基准图水平翻转，招牌文字都反了）。<br>
+<strong>共同弱项</strong>：左右对称的长透视场景（城墙、欧式街道、古镇长街）——这类场景没有不对称地标给模型做参照，模型不会转身。
+</div>
+
+<h2><span class="stage">量化</span>反向图是不是“水平翻转”伪造的</h2>
+<p class="lead">方法：把反向图水平翻转后与基准图比 PSNR（越高越像）。真反向镜头应与翻转图不相似。</p>
+<table>
+<tr><th>场景</th><th>Qwen 翻转后 PSNR</th><th>判读</th><th>H3 翻转后 PSNR</th><th>判读</th></tr>
+<tr><td>B01</td><td>14.47</td><td>结构不同</td><td>11.54</td><td>结构不同</td></tr>
+<tr><td>B02</td><td><strong>24.30</strong></td><td><strong>疑似水平翻转</strong></td><td>11.16</td><td>结构不同</td></tr>
+<tr><td>B03</td><td>17.78</td><td>结构不同</td><td>15.50</td><td>结构不同</td></tr>
+<tr><td>B04</td><td>12.65</td><td>结构不同</td><td>12.08（不翻转 19.65）</td><td><strong>接近原图</strong></td></tr>
+<tr><td>B05</td><td><strong>24.07</strong></td><td><strong>疑似水平翻转</strong></td><td>12.09</td><td>结构不同</td></tr>
+<tr><td>B06</td><td>16.11</td><td>结构不同</td><td>10.94（不翻转 24.98）</td><td><strong>复刻原图</strong></td></tr>
+<tr><td>B07</td><td>11.40</td><td>结构不同</td><td>12.86</td><td>结构不同</td></tr>
+<tr><td>B08</td><td>17.23</td><td>结构不同</td><td>11.21（不翻转 24.13）</td><td><strong>复刻原图</strong></td></tr>
+<tr><td>B09</td><td>20.14</td><td>部分像翻转</td><td>8.32</td><td>结构不同</td></tr>
+</table>
+<p class="small">H3 的 B04/B06/B08 “不翻转 PSNR”高达 19.7–25.0，说明反向图和基准图几乎是同一张——这就是代理报告的“复刻原图”，量化结果与人工判定一致。</p>
+
+<h2><span class="stage">任务 A</span>格子分镜：能不能自己出正反打</h2>
+<p class="lead">五类场景 × 六宫格 / 九宫格。核心问题：正反打和特写要明确写，还是模型会自己出现？</p>
+
+<h3>A-01 教室（老师走向学生）</h3>
+<div class="pair">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-yDgCTl/round3_qwen/A01_9.png" alt="Qwen A01_9"><figcaption><span class="tag q">Qwen</span>九宫格 · 有反打（格 7）和特写（格 8）；但反打格背景变成空白墙</figcaption></figure>
+  <figure><img src="file:///D:/ComfyUI-aki-v1.5/output/round3_h3/R3A01_9_00001_.png" alt="H3 A01_9"><figcaption><span class="tag h">H3</span>九宫格 · 格 4 过肩反打、格 7 反打特写；第 3 行两人距离略远</figcaption></figure>
+</div>
+<div class="pair">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/qwencells/A01_9/A01_9_r3c1.png" alt="Qwen 反打格"><figcaption><span class="tag q">Qwen 单格放大</span>第 3 行第 1 格：标准过肩反打，学生后脑虚化、老师正脸清晰</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/qwencells/A01_9/A01_9_r3c2.png" alt="Qwen 特写格"><figcaption><span class="tag q">Qwen 单格放大</span>第 3 行第 2 格：学生脸特写，红脸印清楚</figcaption></figure>
+</div>
+
+<h3>A-03 家庭客厅（两人对话，双向正反打）</h3>
+<div class="pair">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-yDgCTl/round3_qwen/A03_6.png" alt="Qwen A03_6"><figcaption><span class="tag q">Qwen</span>六宫格 · 格 3/4 双向正反打；沙发窗电视位置稳</figcaption></figure>
+  <figure><img src="file:///D:/ComfyUI-aki-v1.5/output/round3_h3/R3A03_6_00001_.png" alt="H3 A03_6"><figcaption><span class="tag h">H3</span>六宫格 · 格 3 正打男、格 4 反打女；跨格漂移轻</figcaption></figure>
+</div>
+<div class="pair">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/h3cells/A03_6/R3A03_6_00001__r1c2.png" alt="H3 正打格"><figcaption><span class="tag h">H3 单格</span>客厅双人对坐全景</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/h3cells/A03_6/R3A03_6_00001__r2c1.png" alt="H3 反打格"><figcaption><span class="tag h">H3 单格</span>标准过肩反打：男方肩膀虚化前景，女方脸部清晰</figcaption></figure>
+</div>
+
+<h3>其余场景（六宫格 / 九宫格）</h3>
+<div class="pair">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-yDgCTl/round3_qwen/A02_6.png" alt="Qwen 街头6"><figcaption><span class="tag q">Qwen</span>城市街头 六宫格 · 单人线无正反打；招牌位置跨格变化</figcaption></figure>
+  <figure><img src="file:///D:/ComfyUI-aki-v1.5/output/round3_h3/R3A02_6_00001_.png" alt="H3 街头6"><figcaption><span class="tag h">H3</span>城市街头 六宫格 · 面包车 2→1</figcaption></figure>
+</div>
+<div class="pair">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-yDgCTl/round3_qwen/A04_9.png" alt="Qwen 客栈9"><figcaption><span class="tag q">Qwen</span>古代客栈 九宫格 · 有反打；褐衣男脸跨格不一致，古代感不纯</figcaption></figure>
+  <figure><img src="file:///D:/ComfyUI-aki-v1.5/output/round3_h3/R3A04_9_00001_.png" alt="H3 客栈9"><figcaption><span class="tag h">H3</span>古代客栈 九宫格 · 漂移重：人物跨格变脸、末格多出椅子</figcaption></figure>
+</div>
+<div class="pair">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-yDgCTl/round3_qwen/A05_6.png" alt="Qwen 庭院6"><figcaption><span class="tag q">Qwen</span>中国庭院 六宫格 · 有反打和特写；九宫格第 6 格身份串了</figcaption></figure>
+  <figure><img src="file:///D:/ComfyUI-aki-v1.5/output/round3_h3/R3A05_6_00001_.png" alt="H3 庭院6"><figcaption><span class="tag h">H3</span>中国庭院 六宫格 · 末格假山水池位移</figcaption></figure>
+</div>
+
+<h3>A 组汇总</h3>
+<table>
+<tr><th>场景</th><th>Qwen 正反打 / 漂移</th><th>H3 正反打 / 漂移</th></tr>
+<tr><td>教室</td><td>有（格 6/7）· 轻</td><td>有（格 3/4）· 轻</td></tr>
+<tr><td>城市街头</td><td>不适用（单人）· 中</td><td>不适用 · 中</td></tr>
+<tr><td>家庭客厅</td><td><strong>双向</strong>（格 3/4）· 轻</td><td><strong>双向</strong>（格 3/4）· 轻</td></tr>
+<tr><td>古代客栈</td><td>有 · 中</td><td>有 · <strong>重</strong>（跨格变脸）</td></tr>
+<tr><td>中国庭院</td><td>有 · 轻（九格身份串）</td><td>有 · 中</td></tr>
+</table>
+
+<div class="note">
+<strong>任务 A 三个直接回答</strong>
+<ol>
+<li><strong>正反打和特写都不会自发出现，必须逐格明确写。</strong>两家一样：写了“第 X 格切到反打机位、从 B 身后越过肩看 A”的都出了，没写的格子不会自己切。特写同理，写“脸占画面三分之二”才出脸部近景。</li>
+<li><strong>跨格漂移</strong>：教室最轻、客厅次之、街道中等、客栈最重（人物会跨格变脸）。结构类漂移以“凭空增减”为主——庭院多假山、客栈多椅子、街道招牌位置变。</li>
+<li><strong>六宫格比九宫格稳</strong>。六宫格信息量合适、漂移更小；九宫格能讲完整场戏、正反打和特写更全，但第 3 行开始空间和人物身份明显变松。</li>
+</ol>
+</div>
+
+<h2><span class="stage">任务 C</span>正反打落地：哪种做法能用</h2>
+
+<h3>C1 两段式（正常机位 + 单独一张反打特写）</h3>
+<div class="pair">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-yDgCTl/round3_qwen/C1_OVER.png" alt="Qwen C1 正常"><figcaption><span class="tag q">Qwen</span>正常机位：老师俯身看伏案学生，可用</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-yDgCTl/round3_qwen/C1_REV.png" alt="Qwen C1 反打"><figcaption><span class="tag q">Qwen</span><span class="tag ok">可用</span>反打：标准过肩，学生后脑左下虚化、老师正脸右中清晰</figcaption></figure>
+</div>
+<div class="pair">
+  <figure><img src="file:///D:/ComfyUI-aki-v1.5/output/round3_h3/R3C1NORM_00001_.png" alt="H3 C1 正常"><figcaption><span class="tag h">H3</span>正常机位：构图和身份都对</figcaption></figure>
+  <figure><img src="file:///D:/ComfyUI-aki-v1.5/output/round3_h3/R3C1REV_00001_.png" alt="H3 C1 反打"><figcaption><span class="tag h">H3</span><span class="tag no">失败</span>产出成了拼图式多面板，不是单一过肩镜头</figcaption></figure>
+</div>
+
+<h3>C2 九宫格裁切（从格子里裁出反打格）</h3>
+<div class="pair">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-oI5PUg/r3c2_r2c1_overshoulder_2x.png" alt="H3 C2 过肩"><figcaption><span class="tag h">H3</span>九宫格第 2 行第 1 列裁出：过肩反打，学生脸清晰、身份对</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-oI5PUg/r3c2_r3c1_reverse_cu_2x.png" alt="H3 C2 特写"><figcaption><span class="tag h">H3</span>第 3 行第 1 列裁出：反打特写，红印和发型对；原生仅 853×480</figcaption></figure>
+</div>
+<div class="pair">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-yDgCTl/round3_qwen/C2_cell4_2k_up.png" alt="Qwen C2 cell4"><figcaption><span class="tag q">Qwen</span>第 4 格裁出并放大：过肩反打，构图可用但放大后发糊</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-yDgCTl/round3_qwen/C2_cell5_2k_up.png" alt="Qwen C2 cell5"><figcaption><span class="tag q">Qwen</span>第 5 格裁出并放大：另一方向反打，同样放大发糊</figcaption></figure>
+</div>
+
+<div class="note">
+<strong>任务 C 结论</strong>：唯一稳定能拿到可用反打特写的是<strong>九宫格裁切（C2）</strong>——构图、身份都对，代价是单格原生只有 853×480，当 720p 首帧够用，当 2K 首帧偏软。<br>
+两段式（C1）在 Qwen 上可用，在 H3 上失败（把“过肩特写”生成成了拼图）。所以这条路要看模型，不能当通用方案。
+</div>
+
+<h2>结论与建议</h2>
+
+<h3>白模是否可以被取代</h3>
+<table>
+<tr><th>场景类型</th><th>反向机位表现</th><th>白模</th></tr>
+<tr><td>有明显不对称地标的（城市街道、客厅、客栈、庭院）</td><td>部分成立，但会凭空增减结构</td><td><strong>仍需白模</strong>，反向图只能当机位参考</td></tr>
+<tr><td>左右对称的长透视（城墙、欧式街道、古镇长街）</td><td>两者全败，直接复刻或镜像</td><td><strong>必须白模</strong></td></tr>
+<tr><td>正交几何场景（教室）</td><td>上一轮已证明不稳</td><td><strong>必须白模</strong></td></tr>
+</table>
+<p>结论：<strong>白模不能被取代。</strong>能推对方向的场景，也会凭空多出或丢失结构（电视多一台、邮箱多一个、假山多一块），这种漂移进了视频就是穿帮。</p>
+
+<h3>正反打怎么解决</h3>
+<ul>
+<li><strong>要正反打就用格子生成</strong>，逐格明确写“第 X 格切反打机位”，六宫格优先。</li>
+<li><strong>格子只用来出分镜和反打特写</strong>，不要直接当连续视频素材——跨格漂移会让视频跳。</li>
+<li><strong>拿格子当参考、白模定几何</strong>：格子告诉我们要什么景别和机位，白模保证空间一致，两者组合才是稳的。</li>
+</ul>
+
+<h3>下一步建议</h3>
+<ol>
+<li>白模流程按原计划保留，不要试图用模型推导代替。</li>
+<li>关键帧生产：白模定几何 → 图生图/遮罩重绘生成人物 → 需要反打时用格子单独生成反打格。</li>
+<li>若要走格子路线，先用六宫格，九宫格只在需要完整叙事时用。</li>
+<li>反向机位可以当“构图参考”喂给白模摆放相机，但不能直接当底图。</li>
+</ol>
+
+<p class="small" style="margin-top:34px">
+图片路径：Qwen 产出在 <code>C:\Users\j\AppData\Local\Temp\dsh-yDgCTl\round3_qwen\</code>，
+H3 产出在 <code>D:\ComfyUI-aki-v1.5\output\round3_h3\</code>，
+单格裁切在 <code>C:\Users\j\AppData\Local\Temp\dsh-nAj4Ki\qwencells\</code> 与 <code>...\h3cells\</code>。
+临时目录清理后前两处会失效，H3 那处在 ComfyUI 输出目录里，长期存在。
+</p>
+
+</body>
+</html>
