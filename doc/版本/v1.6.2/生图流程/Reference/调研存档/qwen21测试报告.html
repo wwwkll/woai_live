@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Qwen-Image 2.1 关键帧与视频链路测试报告</title>
+<style>
+  :root { --ink:#1c1f23; --muted:#6b7280; --line:#e5e7eb; --accent:#0f766e; --warn:#b45309; --bad:#b91c1c; --bg:#fafaf9; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:32px 28px 80px; background:var(--bg); color:var(--ink);
+         font:15px/1.7 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif; }
+  h1 { font-size:26px; margin:0 0 6px; letter-spacing:.5px; }
+  h2 { font-size:20px; margin:44px 0 12px; padding-bottom:8px; border-bottom:2px solid var(--line); }
+  h3 { font-size:16px; margin:26px 0 8px; }
+  p.lead { color:var(--muted); margin:0 0 28px; }
+  table { border-collapse:collapse; width:100%; margin:14px 0 20px; font-size:14px; background:#fff; }
+  th,td { border:1px solid var(--line); padding:8px 10px; text-align:left; vertical-align:top; }
+  th { background:#f3f4f6; font-weight:600; }
+  code { background:#f1f5f9; padding:1px 5px; border-radius:4px; font-size:13px; }
+  .grid { display:grid; gap:16px; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); margin:16px 0; }
+  figure { margin:0; background:#fff; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  figure img, figure video { display:block; width:100%; height:auto; }
+  figcaption { padding:8px 10px; font-size:13px; color:var(--muted); border-top:1px solid var(--line); }
+  .tag { display:inline-block; font-size:12px; padding:1px 7px; border-radius:10px; margin-right:6px; }
+  .ok { background:#dcfce7; color:#166534; }
+  .mid { background:#fef3c7; color:#92400e; }
+  .no { background:#fee2e2; color:#991b1b; }
+  .note { background:#fff; border-left:4px solid var(--accent); padding:12px 16px; margin:18px 0; border-radius:0 6px 6px 0; }
+  .warnbox { background:#fffbeb; border-left:4px solid var(--warn); padding:12px 16px; margin:18px 0; }
+  ul { margin:8px 0 8px 22px; padding:0; }
+  li { margin:5px 0; }
+  .small { font-size:13px; color:var(--muted); }
+</style>
+</head>
+<body>
+
+<h1>Qwen-Image 2.1 关键帧与视频链路测试报告</h1>
+<p class="lead">测试日期 2026-11-24 · 本机 ComfyUI 0.41.2 · RTX 4070 Ti SUPER 17GB · 全部图片和视频均为本地文件，报告只做引用，不内嵌。</p>
+
+<div class="note">
+<strong>一句话结论：</strong>要让主角动作变化而背景不动，必须用<strong>遮罩局部重绘</strong>，不能整图重绘；关键帧<strong>不要链式传递</strong>，每张都从同一张底图出发。整图重绘会把主角前方的课桌和学生清掉，这是本次测试最先暴露的问题。
+</div>
+
+<h2>一、测试矩阵</h2>
+<table>
+<tr><th>组</th><th>做法</th><th>模型/参数</th><th>耗时</th><th>背景是否稳住</th><th>结论</th></tr>
+<tr>
+  <td>A1</td><td>整图重绘，指令"挪到走道正中"</td><td>Qwen 2.1 Turbo，9 步，cfg 1</td><td>15 秒</td>
+  <td><span class="tag no">否</span>主角前方三排课桌与学生被清空</td><td>不可用</td>
+</tr>
+<tr>
+  <td>A2</td><td>整图重绘，链式（上一张当下一张底图）</td><td>同上</td><td>15 秒/张</td>
+  <td><span class="tag no">否</span>右侧凭空多出一排空桌子，误差累积</td><td>不可用</td>
+</tr>
+<tr>
+  <td>A3</td><td>整图重绘，每张从同一底图出发</td><td>同上</td><td>12–15 秒</td>
+  <td><span class="tag mid">较好</span>无累积漂移，但仍会删改前景</td><td>过渡方案</td>
+</tr>
+<tr>
+  <td>B1</td><td><strong>遮罩局部重绘</strong>（只重绘人物区域）</td><td>Qwen 2.1 Turbo + 一致性 LoRA 0.48</td><td>12–21 秒</td>
+  <td><span class="tag ok">是</span>遮罩外为原始像素，一个点不动</td><td><strong>采用</strong></td>
+</tr>
+<tr>
+  <td>C1</td><td>H3 一帧带一段（首帧模式，5 秒）</td><td>MiniMax H3 8 步，0.4MP</td><td>170 秒</td>
+  <td><span class="tag ok">是</span>人物走动时桌椅稳定</td><td><strong>采用</strong></td>
+</tr>
+<tr>
+  <td>D1</td><td>Flux.3 Klein 文生图</td><td>flux3-image-klein（本地替代）+ qwen3vl_4b（本地替代）</td><td>120 秒</td>
+  <td>—（文生图无参考）</td><td>可跑，见替代说明</td>
+</tr>
+<tr>
+  <td>D2</td><td>Qwen 2.1 Turbo 文生图（同提示词）</td><td>9 步，cfg 1，1024×576</td><td>18 秒</td>
+  <td>—</td><td><strong>快约 6.7 倍</strong></td>
+</tr>
+<tr>
+  <td>D3</td><td>Flux 图生图 / 参考生图</td><td>同上</td><td>180 / 177 秒</td>
+  <td>—</td><td><span class="tag no">参考图未生效</span></td>
+</tr>
+</table>
+
+<h2>二、最关键的问题：整图重绘会删掉前景</h2>
+<p>同一张底图、只把老师挪到走道正中，左边是原图，右边是整图重绘的结果。老师前方原本有三排课桌、每排都趴着学生，重绘后那片区域被"整理"成空地。</p>
+<div class="grid">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/cmp2/base_small.png" alt="原底图"><figcaption>原底图：老师前方三排课桌与学生齐全</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/cmp2/star_small.png" alt="整图重绘"><figcaption>整图重绘：前半区课桌和学生被清空</figcaption></figure>
+</div>
+
+<h2>三、遮罩局部重绘（推荐做法）</h2>
+<p>把人物所在区域做成遮罩，只重绘遮罩内。遮罩外直接沿用原图像素，所以前景不可能丢。输出尺寸与原图一致（1008×560）。</p>
+<div class="grid">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/qwen21_edit/inpaint_01.png" alt="遮罩重绘"><figcaption>遮罩重绘：老师弯腰按桌，前方课桌与学生完整保留</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/qwen21_inpaint/teacher_mask.png" alt="遮罩"><figcaption>遮罩本身：白色区域才允许改动</figcaption></figure>
+</div>
+
+<h3>关键帧序列（每张都从同一底图出发 + 遮罩）</h3>
+<div class="grid">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/s10s11_out/grid_p2.png" alt="起始帧"><figcaption>起始帧（四宫格第 2 格）</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/qwen21_edit/kf2_center.png" alt="走到走道中间"><figcaption>关键帧 2：走到走道中间</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/qwen21_edit/kf3_close.png" alt="走近镜头"><figcaption>关键帧 3：走近镜头</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/qwen21_edit/kf4_bend.png" alt="弯腰按桌"><figcaption>关键帧 4：弯腰按桌</figcaption></figure>
+</div>
+
+<h2>四、H3 一帧带一段</h2>
+<p>用关键帧做首帧，H3 只负责"从这一帧开始怎么动"，不再自己创造空间。两段各 5 秒，均含同步音频。</p>
+<div class="grid">
+  <figure>
+    <video controls muted src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/h3_i2v/i2v_walk.mp4"></video>
+    <figcaption>走通道：老师正对镜头走来，桌椅与学生保持稳定（170 秒）</figcaption>
+  </figure>
+  <figure>
+    <video controls muted src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/h3_i2v/i2v_bend.mp4"></video>
+    <figcaption>弯腰逼近：从弯腰关键帧起演（165 秒）</figcaption>
+  </figure>
+</div>
+
+<h2>五、Flux 与 Qwen 2.1 的替换评估</h2>
+
+<h3>5.1 本地缺哪些模型，用什么替代</h3>
+<table>
+<tr><th>工作流要求的模型</th><th>本机是否有</th><th>实际使用</th><th>影响</th></tr>
+<tr><td><code>flux3-image-klein-base-bf16.safetensors</code></td><td>无（只有 <code>flux3-image-klein-bf16</code>）</td><td>同名去掉 base</td><td>大概率同一权重，需你确认来源</td></tr>
+<tr><td><code>qwen3vl_4b_bf16.safetensors</code></td><td>无</td><td><code>qwen3vl_4b_int8_convrot</code></td><td>量化版，画质可能略降</td></tr>
+<tr><td><code>qwen3.5_9b_..._pe_i2i / pe_t2i</code></td><td>无</td><td>不使用，改由我们自己写完整提示词</td><td>不影响出图，只少了自动扩写</td></tr>
+</table>
+
+<h3>5.2 速度对比（同一条提示词）</h3>
+<div class="grid">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/flux_vs_qwen/flux_t2i.png" alt="Flux 文生图"><figcaption>Flux.3 Klein 文生图：1936×1088，120 秒</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/flux_vs_qwen/qwen_t2i.png" alt="Qwen 文生图"><figcaption>Qwen 2.1 Turbo 文生图：1024×576，18 秒</figcaption></figure>
+</div>
+<p class="small">按每百万像素折算：Flux 约 57 秒/MP，Qwen 约 30 秒/MP，Qwen 约快一倍；再加上 Qwen 默认分辨率更低，单张实际耗时差距接近 7 倍。</p>
+
+<h3>5.3 一个必须知道的问题</h3>
+<div class="warnbox">
+Flux 的<strong>图生图</strong>和<strong>参考生图</strong>两条工作流，这次跑出来的两张图<strong>文件哈希完全相同</strong>，说明参考图没有真正进入生成——两条实际上都退化成文生图。在这台机器上直接拿它们做参考图链路不可靠，需要先查工作流里参考图节点的接线。
+</div>
+<div class="grid">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/flux_vs_qwen/flux_i2i.png" alt="Flux 图生图"><figcaption>Flux 图生图（180 秒）</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/flux_vs_qwen/flux_ref.png" alt="Flux 参考生图"><figcaption>Flux 参考生图（177 秒）——与上图完全相同</figcaption></figure>
+</div>
+
+<h2>六、提示词写法差异（这条很关键）</h2>
+<table>
+<tr><th>写法</th><th>结果</th></tr>
+<tr><td>"把老师平移到走道中间"</td><td>几乎不动。<span class="tag no">失效</span></td></tr>
+<tr><td>"移到画面水平正中的走道中线上，身体中心与画面中心对齐"</td><td>确实移动到位。<span class="tag ok">有效</span></td></tr>
+<tr><td>"走到画面下方近处、第一排课桌旁边，身体比现在更大"</td><td>人物变大变近。<span class="tag ok">有效</span></td></tr>
+<tr><td>大段罗列"保持窗户、黑板、墙面、桌椅……不变"</td><td>反而更容易被重画。整图模式下保持条款压不住重绘。</td></tr>
+</table>
+<p>结论：位置要用<strong>画面坐标</strong>描述，不要用"走道中间"这种现实空间说法；保持背景不要靠堆条款，靠遮罩。</p>
+
+<h2>七、调研：整图重绘能否只动人，以及 MiniMax H3-Image</h2>
+
+<h3>7.1 遮罩重绘的人物为什么看起来奇怪</h3>
+<p>不是单纯的分辨率问题，三个原因叠在一起：</p>
+<ul>
+  <li><strong>源图本身太小</strong>：底图只有 1008×560，遮罩裁片再放大到 1024 或 1536，仍然是把小图放大，脸部纹理本来就没有那么多信息。实测 1536 比 1024 好一些（脸和衣服纹理清晰度有提升），但治标不治本。</li>
+  <li><strong>姿态跨度太大</strong>：从站立改成弯腰，模型只能在遮罩内作业，缺少周边身体上下文，容易画出比例别扭的姿势。</li>
+  <li><strong>遮罩边缘硬</strong>：羽化不够时，贴回原图的接缝会让人物看着"贴上去的"。</li>
+</ul>
+
+<h3>7.2 整图重绘只动人：可以，但有前提</h3>
+<p>官方编辑指南给出的写法与我们实测一致：</p>
+<ul>
+  <li><strong>只描述"要改什么"，不要描述整个场景</strong>。指南原话是模型会保留你没有提到的内容。</li>
+  <li><strong>点名不变量，但不罗列背景</strong>：写"保持脸、发型和制服不变"是有效的；写一长串"窗户格数、黑板位置、桌面物品、地面光带都不变"反而会触发重画，因为你越具体描述要保留的东西，模型越容易把它当成生成指令。</li>
+  <li><strong>关掉提示词自动扩写</strong>：扩写会把简短的局部指令补成完整场景描述，直接毁掉"只改一处"的意图。</li>
+</ul>
+<p>另外，社区解决"不知道该遮哪里"的通行做法是 <strong>SAM2 自动分割</strong>：给一个框或一个点，分割模型自己出精确遮罩，不需要人工描边，也不需要大模型猜。这条能补上遮罩方案最大的短板。</p>
+<div class="warnbox">
+但要清楚：Qwen 家族在<strong>连续改图</strong>上是弱项。第三方实测中，Qwen-Image-3.0-Pro 连续三轮修改全部跑偏（换伞变成伞的近景、改衣服颜色变成走廊），同一测试里 MiniMax H3 三轮都稳住了。
+</div>
+
+<h3>7.3 MiniMax H3-Image 关键信息</h3>
+<table>
+<tr><th>项目</th><th>情况</th></tr>
+<tr><td>模型性质</td><td>开源权重，一个模型兼顾文生图和参考图编辑（最多 10–16 张参考）</td></tr>
+<tr><td>采样</td><td>固定 6 步、CFG 1.0，官方说明这些值由 checkpoint 决定，不需要调，也不用写负面词</td></tr>
+<tr><td>原生分辨率</td><td>最高 16MP：16:9 是 5472×3072，是直接生成，不是放大</td></tr>
+<tr><td>文本编码器</td><td>与 H3 视频共用 Qwen3-VL —— <strong>本机已有</strong> <code>qwen3vl_32b_minimax_h3_nvfp4_awq</code></td></tr>
+<tr><td>需要新下载</td><td>扩散模型 21GB + VAE 1.2GB ≈ 22GB（C 盘当前空闲 54.4GB，够用）</td></tr>
+<tr><td>ComfyUI 版本</td><td>需要较新版本（社区实测 0.45.3）；本机 0.41.2，正在升级</td></tr>
+<tr><td>速度参考</td><td>16MP 文生图约 66 秒（5070Ti 16GB 实测）；4 张参考图 8MP 约 2.5 分钟</td></tr>
+<tr><td>本机现状</td><td>节点未安装，只有 H3 视频节点</td></tr>
+</table>
+
+<h3>7.4 结论</h3>
+<ul>
+  <li><strong>人物画得奇怪</strong>：分辨率只是部分原因，根因是源图太小 + 姿态跨度大。换成 16MP 原生的模型能从根上解决。</li>
+  <li><strong>整图重绘只动人</strong>：提示词层面能改善（短指令 + 只点名不变量），但想稳定，要么靠遮罩（配 SAM2 自动分割），要么换连续编辑更稳的模型。</li>
+  <li><strong>H3-Image 正好命中我们的两个痛点</strong>：高分辨率出图、连续编辑不漂移。而且它和 H3 视频共用一个文本编码器，关键帧和视频的风格更容易对齐。</li>
+</ul>
+
+<h2>八、下一步建议</h2>
+<ul>
+  <li><strong>关键帧生产统一走遮罩重绘</strong>：每张从同一底图出发，遮罩框住人物和它要去的位置。</li>
+  <li><strong>遮罩要覆盖"起点 + 终点"</strong>，否则人物会走不出遮罩范围（本次 kf2→kf3 位移偏小就是这个原因）。</li>
+  <li><strong>视频段用首帧模式</strong>，一段一张关键帧，不要用多图参考模式去硬凑动作。</li>
+  <li><strong>优先安排 H3-Image 上机实测</strong>：升级完 ComfyUI 后先跑 4MP 草稿，验证"只动人不动背景"和连续编辑稳定性；通过后关键帧全部切到 H3-Image 生产。</li>
+  <li><strong>Flux 替换</strong>：文生图可以先切到 Qwen 2.1 提速；图生图和参考生图在修好参考图接线之前不要替换。</li>
+  <li><strong>提示词写法固化为规则</strong>：短指令、只写改动、点名不变量、不罗列背景。</li>
+</ul>
+
+<p class="small" style="margin-top:40px">本报告引用的图片与视频位于 <code>C:\Users\j\AppData\Local\Temp\dsh-nAj4Ki\</code> 下，属于临时目录。需要长期留存请告知，我把它们复制到仓库目录后再更新本报告路径。</p>
+
+</body>
+</html>

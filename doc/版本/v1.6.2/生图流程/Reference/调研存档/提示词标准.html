@@ -1,0 +1,135 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>生图提示词标准</title><style>
+body{font-family:"Microsoft YaHei","PingFang SC",sans-serif;background:#f4f4f2;color:#222;
+     margin:0;padding:32px 40px 80px;line-height:1.85}
+.wrap{max-width:1080px;margin:0 auto}
+h1{font-size:26px;margin:0 0 18px;padding-bottom:12px;border-bottom:3px solid #333}
+h2{font-size:20px;margin:38px 0 12px;padding-left:12px;border-left:5px solid #2b6cb0}
+h3{font-size:16px;margin:24px 0 8px;color:#1a4d7a}
+p{margin:8px 0}
+code{background:#eceff1;padding:1px 5px;border-radius:4px;font-size:13px;
+     font-family:Consolas,monospace}
+blockquote{background:#fff;border-left:4px solid #2b6cb0;margin:10px 0;padding:10px 16px;
+           border-radius:0 6px 6px 0;color:#333;font-size:14px}
+table{border-collapse:collapse;width:100%;margin:14px 0;background:#fff;font-size:14px}
+th,td{border:1px solid #dcdfe3;padding:8px 10px;text-align:left;vertical-align:top}
+th{background:#eef2f6;font-weight:600}
+tr:nth-child(even) td{background:#fafbfc}
+ul,ol{margin:8px 0;padding-left:26px}
+li{margin:4px 0}
+.hl{background:#fff8e1;border-left:4px solid #f2b705;padding:12px 16px;border-radius:0 6px 6px 0;
+    margin:14px 0}
+</style></head><body><div class="wrap"><h1>生图提示词标准（FLUX.3 Klein · 本机）</h1>
+<p>适用：这台机器上的 FLUX.3 Klein 一条链—— <code>flux3-image-klein-bf16</code>（画面）+ <code>qwen3vl_4b_int8_convrot</code>（读文字）+ <code>flux2-vae</code>（解码）。 凡是走这条链出的图，都按本标准写提示词，不临时发挥。</p>
+<p>本标准只管&quot;提示词怎么写&quot;。机位、站位、持物这些事实全部来自分镜稿，提示词不发明事实。</p>
+<hr>
+<h2>1 先分清是哪种活</h2>
+<p>同一个模型干不同的活，约束来源不一样，写法就不一样。写之前先对号，对不上号不要动手。</p>
+<table><thead><tr><th>活</th><th>有没有白模</th><th>白模怎么用</th><th>提示词主要管什么</th><th>几何硬不硬</th></tr></thead><tbody>
+<tr><td>A 空景底板</td><td>有</td><td>当参考图，整张重画</td><td>每面墙是什么、这镜看不见什么</td><td>中，靠提示词锁</td></tr>
+<tr><td>B 空景底板（锁死）</td><td>有</td><td>当画布，低强度改</td><td>只写材质和光，不写空间</td><td>高</td></tr>
+<tr><td>C 加人</td><td>有（白模里带彩色人形块）</td><td>当参考图 + 定妆图</td><td>位置、朝向、持物、长相来源</td><td>中，靠提示词锁</td></tr>
+<tr><td>D 加人（无白模）</td><td>无</td><td>只有文字 + 定妆图</td><td>空间关系必须全部写清</td><td>低</td></tr>
+<tr><td>E 反打</td><td>换另一侧底板</td><td>当参考图</td><td>换机位后重新推算左右</td><td>中</td></tr>
+<tr><td>F 特写（黑板、道具）</td><td>有或没有</td><td>当参考图</td><td>取景范围 + 这镜看不见什么</td><td>中</td></tr>
+<tr><td>G 360 全景</td><td>有</td><td>当参考图</td><td>四周各是什么、光从哪来</td><td>中</td></tr>
+</tbody></table>
+<p><strong>A 和 B 的差别最要紧</strong>：A 是&quot;照着这张图重画一张&quot;，参考只是感觉，模型常识会压过它；B 是&quot;在这张图上改&quot;，几何是硬的。要几何稳，优先 B；B 改不出质感才退回 A。</p>
+<hr>
+<h2>2 每条提示词必须有的六段，顺序不许变</h2>
+<p>不管哪种活，正文都按这个顺序写。少一段就是漏料。</p>
+<h3>第 1 段 · 机位（从哪看、朝哪、多高、动不动）</h3>
+<p>写：站在哪里、朝哪个方向、高度、固定还是移动、景别、焦点在哪。 不许写：情绪、气氛、形容词堆叠。</p>
+<blockquote>例：从教室前端讲台东侧的台阶上、略高于台面，向南下方看整间教室，固定机位不移动，焦点在纵深处的中后段。</blockquote>
+<h3>第 2 段 · 空间实况（每面墙是什么）</h3>
+<p><strong>这是今天出错最多的一段，必须逐面写到。</strong></p>
+<p>写：画面里能看见的每一面墙/地/顶分别是什么；出现哪几扇窗、哪几扇门，各在画面哪一侧；出现哪些家具，大概几个。 不许：只写&quot;一间教室&quot;，或者把墙交给模型自己补。</p>
+<blockquote>例：画面左缘是整排白框窗与窗台，窗外是午后强白光；正前方是南墙，南墙最东端有一扇关着的木门；右侧是米黄色实墙。</blockquote>
+<h3>第 3 段 · 这一镜看不见什么（禁令前置）</h3>
+<p><strong>每一条都要写，不写就等着它自己补。</strong></p>
+<p>写：本镜不该出现的具体东西。至少写&quot;本镜黑板不进画面&quot;&quot;画面里没有讲桌&quot;&quot;不出现第二扇门&quot;这类。</p>
+<blockquote>例：本镜向南看，黑板不进画面，画面里没有黑板；除南墙那扇门之外不出现第二扇门。</blockquote>
+<h3>第 4 段 · 人（谁、在哪、朝哪、手里什么、长相照哪张）</h3>
+<p>只在 C、D、E 类活里写；A、B、G 类活要明确写&quot;画面里没有人，空教室&quot;。</p>
+<p>写：几个人、各自在世界里的位置、身体朝向、头朝哪、眼睛看哪、手里拿什么在哪只手、身体状态（趴着/坐着/站着）、长相与服装照第几张参考图。 不许：写&quot;几个人在上课&quot;这种概括，概括等于没写。</p>
+<blockquote>例：画面左侧是讲台上的老师，背对镜头，只拍到肩背与挥刀的手臂，脸在画面左缘以外；他面朝南，右手握合金战刀，左手提怪兽颅骨标本；长相与服装严格照参考图 2。</blockquote>
+<h3>第 5 段 · 光（从哪一侧来、亮哪侧暗哪侧）</h3>
+<p>写：光从哪个方向来、落在哪些物体上、哪一侧亮、哪一侧暗、有没有光斑和浮尘。</p>
+<blockquote>例：午后强光从画面左侧整排窗户斜射进来，在中部与西部的桌面上落成长条光斑，桌面与地面有浮尘，光进来的左侧亮、右侧与讲台一带偏暗。</blockquote>
+<h3>第 6 段 · 材质与质感（固定句，照抄）</h3>
+<p>这段是固定的，不用每次改：</p>
+<blockquote>一间中国老式高中教室的写实照片，35 毫米胶片质感。材质：旧木桌板、灰色铁架桌腿、米黄色石灰墙面、灰色水泥地面、墨绿色黑板、白框木窗、木门。写实电影质感实拍照片，真人肤质、毛孔与汗，不是 3D 渲染、不是游戏画面、不是插画。</blockquote>
+<h3>第 7 段 · 锁（固定句，照抄，一个字都不能省）</h3>
+<p>这段是今天最大的教训——省了它就长出黑板。</p>
+<blockquote>严格按参考图：所有物件的位置、数量、比例、视角、窗与门的位置都与参考图一致，不增加、不减少、不放大、不缩小、不移动任何物件。参考图里有的东西必须有，参考图里没有的东西不许出现。</blockquote>
+<hr>
+<h2>3 三条铁律</h2>
+<h3>3.1 不许把参考图叫&quot;示意图&quot;</h3>
+<p>写&quot;示意图&quot;等于告诉模型这张图不准、可以自由发挥。今天的黑板就是这么长出来的。 统一叫法：<strong>&quot;参考图 1 是这一镜的位置与光的依据&quot;</strong>。</p>
+<h3>3.2 人物描述不许挤占墙面描述</h3>
+<p>加人的时候最容易犯：把&quot;左侧是一扇木门&quot;改写成&quot;左侧是老师&quot;，结果那面墙失去定义，模型就自己补一块黑板。 规则：<strong>墙面段落只增不减</strong>，人物另起一段写。</p>
+<h3>3.3 方位必须重算，不许照抄</h3>
+<p>世界方位（谁在东谁在西）、人物自身左右、画面左右是三套东西。换机位就重新推一遍。 特别容易错的两条，每次写之前先默念：</p>
+<ul>
+<li>面对南看时，<strong>东在画面左、西在画面右</strong>；</li>
+<li>面对北看时，<strong>东在画面右、西在画面左</strong>。</li>
+</ul>
+<hr>
+<h2>4 白模里带人形色块时的固定说法（C 类活专用）</h2>
+<p>白模里用颜色标位置时，必须同时交代三件事，否则颜色会留在成品里：</p>
+<blockquote>参考图 1 是这一镜的位置与光的依据：里面站着、坐着的人用纯色块表示位置。红色块是讲台上的老师，蓝色块是最后排东端趴着的男生，白色块是其余同学。这些颜色只是位置标记，最终画面里必须是真实的中国人、正常肤色；画面中不能出现任何红色、蓝色、白色的纯色人体，也不能出现方块状的人。</blockquote>
+<p>注意：说完&quot;不能出现纯色人体&quot;之后，<strong>第 7 段的锁句必须紧跟着重申一遍</strong>，不然它会把色块当成&quot;参考图里没有的东西&quot;给删掉或者过度改写。</p>
+<hr>
+<h2>5 负面提示词（固定一条，全片通用）</h2>
+<blockquote>person, people, student, teacher, human, face, text, letters, watermark, logo, extra windows, extra doors, extra desks, extra furniture, lectern, teacher desk, blackboard, 3d render, cgi, clay render, untextured, wireframe, low poly, cartoon, anime, illustration, painting, blurry, low quality</blockquote>
+<p>按镜头临时增删的只有两项：</p>
+<ul>
+<li>有人的镜头：把 <code>person, people, student, teacher, human, face</code> 删掉，换成 <code>extra person, floating head, deformed hands, extra fingers, merged bodies</code>；</li>
+<li>本镜该有黑板的镜头：把 <code>blackboard</code> 删掉。</li>
+</ul>
+<hr>
+<h2>6 参数（两条路各一套）</h2>
+<table><thead><tr><th></th><th>B 类（白模当画布，锁几何）</th><th>A/C/D/E/F/G 类（白模当参考，重画）</th></tr></thead><tbody>
+<tr><td>接法</td><td>白模经 VAE 编码进画布</td><td><code>ReferenceMultiLatent</code>，参考图放 <code>images.image0</code> 起</td></tr>
+<tr><td>重绘强度</td><td>0.55–0.70（先跑 0.55，几何不够再往上加，不许超过 0.75）</td><td>1.0</td></tr>
+<tr><td>步数</td><td>28</td><td>28</td></tr>
+<tr><td>CFG</td><td>4.0</td><td>4.0</td></tr>
+<tr><td>采样</td><td>euler / simple</td><td>euler / simple</td></tr>
+<tr><td>种子</td><td>同一场戏固定一个种子，便于对比</td><td>同左</td></tr>
+<tr><td>尺寸</td><td>1280×720；全景 2048×1024</td><td>同左</td></tr>
+</tbody></table>
+<hr>
+<h2>7 出图后怎么验收（不打勾不算完成）</h2>
+<p>每张图出来，按下面逐项打勾，任何一项不过就重出，不许修图糊过去。</p>
+<p><strong>对白模（有白模时）</strong></p>
+<ol>
+<li>画面里物件的数量和位置与白模一致；</li>
+<li>白模里没有的东西没被画出来；</li>
+<li>机位与白模一致，没有偷偷平移、拉近或升高；</li>
+<li>窗、门在哪一侧与白模一致。</li>
+</ol>
+<p><strong>对分镜稿</strong></p>
+<ol>
+<li>出现的人与分镜稿一致，没有多出的人；</li>
+<li>每个人的位置、朝向、头朝哪、眼睛看哪与分镜稿一致；</li>
+<li>持物在哪只手与分镜稿一致；</li>
+<li>该看不见的东西确实没出现（黑板上不上画、门几扇）。</li>
+</ol>
+<p><strong>对质感</strong></p>
+<ol>
+<li>是真人实拍质感，不是 3D、不是插画；</li>
+<li>画面里没有文字、水印、乱码；</li>
+<li>光的方向与分镜稿一致，亮暗关系对。</li>
+</ol>
+<hr>
+<h2>8 今天踩过的坑，写进来防再犯</h2>
+<table><thead><tr><th>现象</th><th>真实原因</th><th>标准里的对应条款</th></tr></thead><tbody>
+<tr><td>s01 长出黑板、多一扇门、少两排桌</td><td>提示词丢了&quot;不增不减&quot;锁句，墙没写全</td><td>2 第 2、7 段；3.1</td></tr>
+<tr><td>加人那张比空景那张更漂</td><td>人物描述挤掉了墙面描述</td><td>3.2</td></tr>
+<tr><td>方要说&quot;东墙窗在画面左&quot;却写成门在左</td><td>方位没重算</td><td>3.3</td></tr>
+<tr><td>白模里人坐着却像背对讲台</td><td>白模人形摆错：人应坐在桌南侧、上身向北伏桌</td><td>本项目白模脚本里的 <code>sitting()</code></td></tr>
+<tr><td>黑板上一出字就是乱码</td><td>让模型写字</td><td>一律不让模型写，后期贴</td></tr>
+<tr><td>参考图换了一张，成图几乎没变</td><td>参考根本没进模型（接错线）</td><td>出图前先做一次&quot;换参考图对比&quot;</td></tr>
+</tbody></table>
+<hr>
+<h2>9 一句话记住</h2>
+<p><strong>机位先说、墙逐面写、看不见什么必须写、人另起一段、光写方向、材质照抄、锁句不许省。</strong></p></div></body></html>

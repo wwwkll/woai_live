@@ -1,0 +1,67 @@
+{
+  "1": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "minimax_h3_image_pruned_w4a8.safetensors",
+      "weight_dtype": "default"
+    }
+  },
+  "2": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+      "type": "minimax"
+    }
+  },
+  "3": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "minimax_h3_image_vae_fp16.safetensors"
+    }
+  },
+  "4": {
+    "class_type": "MiniMaxH3ImageConditioning",
+    "inputs": {
+      "clip": ["2", 0],
+      "prompt": "写实真人棚拍定妆照，16:9横版参考图，浅灰纯色背景，均匀柔和的棚拍布光。画面左侧是人物头肩特写：一名约17至18岁的中国高中男生，清瘦身形，短黑发，发际线自然，眉眼清楚，肤色自然，表情平静，双眼正对镜头，完整显示发际线和下颌。画面右侧并排展示同一人物的正面、90度左侧面和背面全身视图，人物自然直立，双臂放松垂下，头到鞋完整入画。四个视图的脸型、发际线、肤色、发型、体型和服装一致。服装采用本轮制作选择：浅灰蓝色短袖翻领校服上衣，深藏青色直筒长裤，朴素白色运动鞋；上衣左胸保持纯色无标志，服装剪裁简洁，布料纹理自然。所有视图保持一致的浅灰背景、平视角度和柔和中性光，呈现清楚可信的真人皮肤与衣料细节，版面整洁，无文字标注的标准人物定妆参考图。",
+      "width": 2560,
+      "height": 1440,
+      "vae": ["3", 0]
+    }
+  },
+  "5": {
+    "class_type": "ConditioningZeroOut",
+    "inputs": {
+      "conditioning": ["4", 0]
+    }
+  },
+  "6": {
+    "class_type": "KSampler",
+    "inputs": {
+      "model": ["1", 0],
+      "seed": 1261202,
+      "steps": 6,
+      "cfg": 1,
+      "sampler_name": "euler_ancestral",
+      "scheduler": "sgm_uniform",
+      "positive": ["4", 0],
+      "negative": ["5", 0],
+      "latent_image": ["4", 1],
+      "denoise": 1
+    }
+  },
+  "7": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": ["6", 0],
+      "vae": ["3", 0]
+    }
+  },
+  "8": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": ["7", 0],
+      "filename_prefix": "B01_Mengchao"
+    }
+  }
+}

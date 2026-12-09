@@ -6,19 +6,21 @@
 
 ## 职责与需求依据
 
-实现 [v1.2 短剧创作流程需求](../../../版本/v1.2/业务需求/v1.2短剧创作流程需求.md)第 2、4 节：项目原文多文档、不可变版本、按真实换行编号的 1 基行范围读取、每集主要改编/上下文回查来源、覆盖与缺口进度，以及创作任务内成功读取资料的自动记账。
+实现 [v1.2 短剧创作流程需求]()第 2、4 节：项目原文多文档、不可变版本、按真实换行编号的 1 基行范围读取、每集主要改编/上下文回查来源、覆盖与缺口进度，以及创作任务内成功读取资料的自动记账。
 
 ## 入口与输入输出
 
 - 原文文档：`list_documents`、`create_document`、`create_from_upload`（分块读取 UTF-8 文件）、`document_detail`、`read_range`、`apply_text`（append/insert/replace）、`revisions`、`update_document`、`delete_document`、`search_text`（2026-11-14 新增）。
 - 每集来源：`save_ref`、`list_refs`、`delete_ref`、`progress`。
-- 创作任务：`begin_task`、`resume_task`、`close_task`、`task_detail`、`attach_material`、`record_read`、`read_records`、`merge_reads`。`begin_task` 创建新任务时检查前置阶段：导演设计需要本集剧本，转分镜只要求本集导演设计（2026-11-18 起不再要求剧本和原文，旧项目可用 `allow_legacy_upstream` 例外），写提示词需要分镜稿；缺失返回 `PREREQUISITE_MISSING` 和下一步建议。写剧本没有原文来源时只返回警告，不硬阻断，兼容原创输入；恢复已有任务不重新阻断。
+- 创作任务：`begin_task`、`resume_task`、`close_task`、`task_detail`、`attach_material`、`record_read`、`read_records`、`merge_reads`。`begin_task` 创建新任务时检查前置阶段：导演设计需要本集剧本，转分镜在新建及恢复任务时核查物理世界整理放行和采用稿修订，写提示词需要分镜稿；缺失返回 `PREREQUISITE_MISSING` 和下一步建议。写剧本没有原文来源时只返回警告，不硬阻断，兼容原创输入；恢复转分镜也核对放行，其他阶段沿用原有恢复处理。
 - 项目读取记录（2026-11-22）：`record_project_read` 在没有创作任务时按项目记账，固定编号 `readproj-<项目>-<类型>-<编号>`，同一资料重复读只合并区间；`project_read_records` 汇总每条资料读过的行数、总行数与是否读完，供开工可参考清单和必读阅读门槛使用。
 - 审核组包辅助：`source_text` 按保存的文档版本重建引用区间文本。
 
 实体仍使用现有 `entities` 表：`drama_source_document`、`drama_source_ref`、`drama_creation_task`、`drama_read_record`。正文按 UTF-8/LF 规范化并保存完整版本列表；导入上限读取 `config.drama.source_max_chars`，超限原子失败。
 
 ## 处理流程与依赖
+
+按项目读取资产档案详情时，读取记录按集保存实际返回的资产状态编号，列表查询不登记阅读。
 
 范围读取只返回请求区间和行数，不扫描或返回整篇；超界返回 `SOURCE_RANGE_INVALID`。来源引用锁定文档版本与区间，主要改编与上下文回查分开，进度按主要区间并集计算缺口，不用最大结束行冒充完成。正文变更后逐条比较引用区间前后文本：内容不变不失效；变化只标记待核对并保留旧行号与旧版本，不静默迁移。
 

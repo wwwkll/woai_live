@@ -1,6 +1,6 @@
 # endpoint_policy.py - 校验素材首尾姿态与参考来源并生成可信端点标记
 
-代码路径：`backend/endpoint_policy.py`。适用v0.5，依据[首尾帧来源信任与识别优化](../../版本/v0.5/技术方案/首尾帧来源信任与识别优化.md)。已开发，不声称视觉验收。
+代码路径：`backend/endpoint_policy.py`。适用v0.5，依据[首尾帧来源信任与识别优化]()。已开发，不声称视觉验收。
 
 identity提取素材对象key、人物、场景、首尾姿态及裁剪范围；stamp深复制两侧参考和来源，构造endpoint_confirmation；trusted_updates输入素材JSON及可选批次JSON，返回可合并的来源通过字段或空字典。模块不读数据库、不访问文件、不调用视觉/生成模型，调用者负责持有正确的数据库记录。
 

@@ -1,6 +1,6 @@
 # mimo_tts.py - 适配MiMo云端语音合成并输出48kHz WAV音频
 
-代码路径：`backend/mimo_tts.py`。适用业务版本：v0.5，已实现云端TTS适配。依据[MiMo语音接口](../../公共/技术规范/MiMo语音接口.md)。
+代码路径：`backend/mimo_tts.py`。适用业务版本：v0.5，已实现云端TTS适配。依据[MiMo语音接口]()。
 
 `MIMO_MODELS`、`MIMO_VOICES`提供已实现模型与音色目录；`validate_endpoint`拒绝非HTTPS、内嵌凭据、查询串及完整请求路径；`validate_voice`约束模型对应模式、音色、描述与参数，拒绝沿用本地抽卡参数。基础地址允许根地址或/v1并规范化。
 

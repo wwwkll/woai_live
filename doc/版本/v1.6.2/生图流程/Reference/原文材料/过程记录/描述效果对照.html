@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>白模出图与自动描述对照</title>
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif; background: #f3f4f6; color: #1f2328; }
+  .wrap { max-width: 1560px; margin: 0 auto; padding: 28px 32px 64px; }
+  h1 { font-size: 26px; margin: 0 0 8px; }
+  .lead { color: #57606a; font-size: 14px; line-height: 1.8; margin: 0 0 6px; }
+  .lead code { background: #e7e9ec; border-radius: 4px; padding: 1px 5px; font-size: 13px; }
+  nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 8px; }
+  nav a { background: #fff; border: 1px solid #d0d7de; border-radius: 999px; padding: 5px 14px; font-size: 13px; color: #1f2328; text-decoration: none; }
+  nav a:hover { border-color: #7a8aa0; }
+  .scene { margin-top: 40px; }
+  .scene h2 { font-size: 20px; margin: 0 0 4px; padding-bottom: 8px; border-bottom: 2px solid #d0d7de; }
+  .note { color: #57606a; font-size: 13.5px; margin: 8px 0 18px; }
+  .shot { background: #fff; border: 1px solid #d8dee4; border-radius: 10px; padding: 16px 18px 18px; margin-bottom: 20px; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
+  .shot header { display: flex; align-items: baseline; gap: 12px; margin-bottom: 12px; }
+  .shot h3 { font-size: 16px; margin: 0; }
+  .meta { color: #6b7785; font-size: 12.5px; }
+  .pair { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+  @media (max-width: 1180px) { .pair { grid-template-columns: 1fr; } }
+  figure { margin: 0; }
+  figure img { width: 100%; display: block; border-radius: 6px; border: 1px solid #e2e5e9; background: #111; }
+  figcaption { color: #6b7785; font-size: 12px; margin-top: 6px; }
+  .labels { margin-top: 16px; }
+  .labels img { max-width: 640px; }
+  .desc { background: #fbfcfd; border: 1px solid #e2e5e9; border-radius: 8px; padding: 12px 14px; }
+  .desc-title { font-size: 12.5px; color: #6b7785; margin-bottom: 8px; letter-spacing: .04em; }
+  pre { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif; font-size: 14px; line-height: 1.95; color: #1f2328; }
+  .check { background: #fff; border: 1px solid #d8dee4; border-radius: 10px; padding: 18px 22px; margin-top: 28px; }
+  .check h2 { font-size: 17px; margin: 0 0 10px; }
+  .check ul { margin: 0; padding-left: 20px; line-height: 2; font-size: 14px; color: #30363d; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>白模出图与自动描述对照</h1>
+  <p class="lead">左边是白模出图，右边是系统自动写的画面描述。每个场景两台机位，同一批元素换个角度看，描述应当跟着变。</p>
+  <p class="lead">下面每组还附一张按类型染色的标注图，颜色和描述里的“什么颜色”对得上，用它可以核对描述有没有把位置、数量、排列方式说错。</p>
+  <nav><a href="#demo-plaza">示范场景一 · 小广场</a><a href="#demo-classroom">示范场景二 · 教室</a><a href="#demo-street">示范场景三 · 街道</a><a href="#demo-living">示范场景四 · 客厅</a></nav>
+
+  <div class="check">
+    <h2>这次重点看这几处</h2>
+    <ul>
+      <li>人群和成排的东西有没有说清<b>几个</b>、是<b>阵列排列还是散乱排列</b>、<b>朝哪边</b>。</li>
+      <li>主角、配角有没有单独点出来，说清在哪个格子、什么颜色、朝哪边。</li>
+      <li>染了色的场景有没有把每个类型的颜色讲清楚。</li>
+      <li>换了机位之后，描述里的方位、远近、朝向有没有跟着变。</li>
+    </ul>
+  </div>
+
+  <div id="demo-plaza">
+  <section class="scene">
+    <h2>示范场景一 · 小广场</h2>
+    <p class="note">一片广场：树、六角亭、一栋楼、主角和配角站在前面，后面还有一群群演排成两排。</p>
+    
+    <article class="shot">
+      <header>
+        <h3>广场全景 35mm</h3>
+        <span class="meta">1280×720 · 35 毫米 · 机位 p1</span>
+      </header>
+      <div class="pair">
+        <figure>
+          <a href="../blockout-studio/data/shots/demo/demo-plaza-p1-1280x720.png" target="_blank"><img src="../blockout-studio/data/shots/demo/demo-plaza-p1-1280x720.png" alt="广场全景 35mm"></a>
+          <figcaption>白模出图（点开看原图）</figcaption>
+        </figure>
+        <div class="desc">
+          <div class="desc-title">系统自动生成的描述</div>
+          <pre>画面 1280×720（16:9），35 毫米焦距，属于广角。
+能辨认出 9 类元素：地面、楼、亭子、树、群演、屋顶、主角。
+画面按类型染色：地面是灰，树是绿，亭子是橙，楼是橙，屋顶是橙，窗是蓝，主角是紫红，配角是蓝，群演是橙。
+主角：主角，在左中，近景，颜色紫红，正对镜头，约占 1%。
+配角：配角，在右中，近景，颜色蓝，朝向画面右侧，约占 1%。
+画面里有 5 件 树，散乱排列，散布在整片画面，朝向一致，全部正对镜头（合计约占 10%）。
+画面里有 4 个 人物（群演），成横排排成一排，朝向一致，全部背对镜头（合计约占 1%）。
+画面有遮挡：左中的 5 件 树相互挡着，大部分被挡住，只露出一点，其余挡得少一些；楼在正中，有一部分被挡住（被前面的亭子挡）。
+被挡住的部分仍在画面里，出图时要按原尺寸和理解补出来。
+画面按九宫格（从上到下、从左到右）看：
+上中：屋顶（约占 1%，远景，正对镜头，颜色橙，有些相互挡着）；窗（约占 不到 1%，远景，颜色蓝）。
+左中：树 5 件，散乱分布，全部正对镜头（合计约占 10%）；主角（约占 1%，近景，正对镜头，颜色紫红）。
+正中：群演 4 个，横排成一排，全部背对镜头（合计约占 1%）；亭子（约占 3%，中景，正对镜头，颜色橙）；窗（约占 不到 1%，远景，颜色蓝，有些相互挡着）；楼（约占 5%，远景，正对镜头，颜色橙，有一部分被挡住）。
+右中：配角（约占 1%，近景，朝向画面右侧，颜色蓝）。
+地面铺在画面下部，合计约占 39%。</pre>
+        </div>
+      </div>
+      <figure class="labels">
+        <a href="../blockout-studio/data/shots/demo/demo-plaza-p1-labels-1280x720.png" target="_blank"><img src="../blockout-studio/data/shots/demo/demo-plaza-p1-labels-1280x720.png" alt="彩色标注图"></a>
+        <figcaption>按类型染色的标注图：同一个颜色就是一种元素，用来看描述有没有指错位置</figcaption>
+      </figure>
+    </article>
+    <article class="shot">
+      <header>
+        <h3>人群侧视 50mm</h3>
+        <span class="meta">1280×720 · 50 毫米 · 机位 p2</span>
+      </header>
+      <div class="pair">
+        <figure>
+          <a href="../blockout-studio/data/shots/demo/demo-plaza-p2-1280x720.png" target="_blank"><img src="../blockout-studio/data/shots/demo/demo-plaza-p2-1280x720.png" alt="人群侧视 50mm"></a>
+          <figcaption>白模出图（点开看原图）</figcaption>
+        </figure>
+        <div class="desc">
+          <div class="desc-title">系统自动生成的描述</div>
+          <pre>画面 1280×720（16:9），50 毫米焦距，属于标准。
+能辨认出 6 类元素：地面、亭子、楼、树、群演、窗。
+画面按类型染色：地面是灰，树是绿，亭子是橙，楼是橙，窗是蓝，群演是橙。
+画面里有 8 个 人物（群演），散乱排列，散落在横向一带，朝向一致，全部背对镜头（合计约占 19%）。
+画面有遮挡：左中到右中的 8 个 群演相互挡着，大部分被挡住，其余挡得少一些；楼在左中，大部分被挡住（被前面的树和亭子挡）；六角亭在正中，约有一半被挡住（被前面的树挡）。
+被挡住的部分仍在画面里，出图时要按原尺寸和理解补出来。
+画面按九宫格（从上到下、从左到右）看：
+左上：树（约占 16%，近景，颜色绿）。
+右上：树（约占 8%，中景，颜色绿）。
+左中：窗（约占 不到 1%，远景，颜色蓝，有些相互挡着）；楼（约占 9%，远景，正对镜头，颜色橙，大部分被挡住）。
+正中：群演 8 个，散乱分布，全部背对镜头（合计约占 19%）；亭子（约占 9%，近景，正对镜头，颜色橙，约有一半被挡住）。
+地面铺在画面下部，合计约占 27%。
+画面占比最大的是树，在左上，约占 16%。</pre>
+        </div>
+      </div>
+      <figure class="labels">
+        <a href="../blockout-studio/data/shots/demo/demo-plaza-p2-labels-1280x720.png" target="_blank"><img src="../blockout-studio/data/shots/demo/demo-plaza-p2-labels-1280x720.png" alt="彩色标注图"></a>
+        <figcaption>按类型染色的标注图：同一个颜色就是一种元素，用来看描述有没有指错位置</figcaption>
+      </figure>
+    </article>
+  </section></div><div id="demo-classroom">
+  <section class="scene">
+    <h2>示范场景二 · 教室</h2>
+    <p class="note">一间教室：12 张课桌排成 3 行 4 列，老师站在讲台前，一个学生是主角，另外三个学生的朝向各不相同。</p>
+    
+    <article class="shot">
+      <header>
+        <h3>教室正面 28mm</h3>
+        <span class="meta">1280×720 · 28 毫米 · 机位 c1</span>
+      </header>
+      <div class="pair">
+        <figure>
+          <a href="../blockout-studio/data/shots/demo/demo-classroom-c1-1280x720.png" target="_blank"><img src="../blockout-studio/data/shots/demo/demo-classroom-c1-1280x720.png" alt="教室正面 28mm"></a>
+          <figcaption>白模出图（点开看原图）</figcaption>
+        </figure>
+        <div class="desc">
+          <div class="desc-title">系统自动生成的描述</div>
+          <pre>画面 1280×720（16:9），28 毫米焦距，属于广角。
+能辨认出 8 类元素：天花板、地板、墙、黑板、学生、课桌、讲桌。
+画面按类型染色：墙是浅黄，地板是橙，天花板是浅黄，黑板是深青，课桌是橙，讲桌是橙，老师是橙，学生是蓝。
+主角：韩小雨（主角），在左下，近景，颜色蓝，背对镜头，约占 1%。
+画面里有 12 件 课桌，阵列排列，3 行 × 4 列，朝向一致，全部正对镜头（合计约占 26%）。
+画面里有 4 个 人物（学生），成横排排成一排，朝向分成两拨，3 个背对镜头、1 个正对镜头（合计约占 4%）。
+画面有遮挡：正中到右中的 12 件 课桌相互挡着，约有一半被挡住，其余挡得少一些；老师在正中，约有一半被挡住（被前面的讲桌挡）；讲桌在正中，有一部分被挡住（被前面的课桌挡）。
+被挡住的部分仍在画面里，出图时要按原尺寸和理解补出来。
+画面按九宫格（从上到下、从左到右）看：
+上中：天花板（约占 29%，近景，颜色浅黄）。
+左中：墙（约占 5%，远景，颜色浅黄）。
+正中：讲桌（约占 1%，远景，正对镜头，颜色橙，有一部分被挡住）；老师（约占 不到 1%，远景，背对镜头，颜色橙，约有一半被挡住）；黑板（约占 5%，远景，正对镜头，颜色深青）；墙（约占 15%，远景，颜色浅黄，有一部分被挡住）。
+右中：墙（约占 5%，远景，颜色浅黄）。
+中下：课桌 12 件，3 行 4 列的行列排布，全部正对镜头（合计约占 26%）；学生 4 个，横排成一排（合计约占 4%）。
+地面铺在画面下部，合计约占 9%。
+天空或顶面在画面上部，约占 29%。</pre>
+        </div>
+      </div>
+      <figure class="labels">
+        <a href="../blockout-studio/data/shots/demo/demo-classroom-c1-labels-1280x720.png" target="_blank"><img src="../blockout-studio/data/shots/demo/demo-classroom-c1-labels-1280x720.png" alt="彩色标注图"></a>
+        <figcaption>按类型染色的标注图：同一个颜色就是一种元素，用来看描述有没有指错位置</figcaption>
+      </figure>
+    </article>
+    <article class="shot">
+      <header>
+        <h3>教室后侧 45mm</h3>
+        <span class="meta">1280×720 · 45 毫米 · 机位 c2</span>
+      </header>
+      <div class="pair">
+        <figure>
+          <a href="../blockout-studio/data/shots/demo/demo-classroom-c2-1280x720.png" target="_blank"><img src="../blockout-studio/data/shots/demo/demo-classroom-c2-1280x720.png" alt="教室后侧 45mm"></a>
+          <figcaption>白模出图（点开看原图）</figcaption>
+        </figure>
+        <div class="desc">
+          <div class="desc-title">系统自动生成的描述</div>
+          <pre>画面 1280×720（16:9），45 毫米焦距，属于标准。
+能辨认出 9 类元素：天花板、墙、黑板、地板、讲桌、课桌、老师。
+画面按类型染色：墙是浅黄，地板是橙，天花板是浅黄，黑板是深青，课桌是橙，椅是橙，讲桌是橙，老师是橙，学生是蓝。
+画面里有 11 件 课桌，阵列排列，3 行 × 4 列，朝向一致，全部正对镜头（合计约占 31%）。
+画面有遮挡：左下的 3 件 椅相互挡着，大部分被挡住，只露出一点，其余挡得少一些；老师在正中，约有一半被挡住（被前面的讲桌和课桌挡）；讲桌在正中，有一部分被挡住（被前面的课桌挡）；课桌1-4在右下，有一部分被挡住（被前面的课桌挡）。
+被挡住的部分仍在画面里，出图时要按原尺寸和理解补出来。
+画面按九宫格（从上到下、从左到右）看：
+上中：天花板（约占 17%，近景，颜色浅黄）。
+右上：黑板（约占 11%，远景，正对镜头，颜色深青）。
+左中：墙（约占 12%，远景，颜色浅黄）。
+正中：讲桌（约占 2%，远景，正对镜头，颜色橙，有一部分被挡住）；老师（约占 1%，远景，背对镜头，颜色橙，约有一半被挡住）；墙（约占 20%，远景，颜色浅黄，约有一半被挡住）。
+左下：学生（约占 不到 1%，近景，正对镜头，颜色蓝，约有一半被挡住）；椅（约占 不到 1%，近景，正对镜头，颜色橙，有些相互挡着）。
+中下：课桌 11 件，3 行 4 列的行列排布，全部正对镜头（合计约占 31%）。
+右下：学生（约占 1%，近景，正对镜头，颜色蓝，被挡住一小部分）。
+地面铺在画面下部，合计约占 6%。
+天空或顶面在画面上部，约占 17%。
+画面占比最大的是墙，在正中，约占 20%。</pre>
+        </div>
+      </div>
+      <figure class="labels">
+        <a href="../blockout-studio/data/shots/demo/demo-classroom-c2-labels-1280x720.png" target="_blank"><img src="../blockout-studio/data/shots/demo/demo-classroom-c2-labels-1280x720.png" alt="彩色标注图"></a>
+        <figcaption>按类型染色的标注图：同一个颜色就是一种元素，用来看描述有没有指错位置</figcaption>
+      </figure>
+    </article>
+  </section></div><div id="demo-street">
+  <section class="scene">
+    <h2>示范场景三 · 街道</h2>
+    <p class="note">一条街道：路边 5 根路灯列成一排，行道树 6 棵成一条线，两辆车一正一反停在路上，主角站在人行道边。</p>
+    
+    <article class="shot">
+      <header>
+        <h3>街口视角 40mm</h3>
+        <span class="meta">1280×720 · 40 毫米 · 机位 s1</span>
+      </header>
+      <div class="pair">
+        <figure>
+          <a href="../blockout-studio/data/shots/demo/demo-street-s1-1280x720.png" target="_blank"><img src="../blockout-studio/data/shots/demo/demo-street-s1-1280x720.png" alt="街口视角 40mm"></a>
+          <figcaption>白模出图（点开看原图）</figcaption>
+        </figure>
+        <div class="desc">
+          <div class="desc-title">系统自动生成的描述</div>
+          <pre>画面 1280×720（16:9），40 毫米焦距，属于标准。
+能辨认出 6 类元素：主角、路面、树、车窗、路灯、汽车。
+画面按类型染色：路面是深灰，树是绿，路灯是深灰，汽车是红，主角是紫红。
+主角：林可（主角），在左中，近景，颜色紫红，正对镜头，约占 2%。
+画面里有 4 件 树，散乱排列，散落在横向一带，朝向一致，全部正对镜头（合计约占 4%）。
+画面里有 4 件 汽车，散乱排列，散布在整片画面，朝向分成两拨，2 个正对镜头、2 个背对镜头（合计约占 2%）。
+画面里有 6 件 路灯，成竖排排成一排，朝向一致，全部正对镜头（合计约占 2%）。
+画面有遮挡：行道树2在正中，约有一半被挡住（被前面的路灯和主角挡）。
+被挡住的部分仍在画面里，出图时要按原尺寸和理解补出来。
+画面按九宫格（从上到下、从左到右）看：
+上中：路灯 6 件，竖排成一排，全部正对镜头（合计约占 2%）。
+左中：树 4 件，散乱分布，全部正对镜头（合计约占 4%）；主角（约占 2%，近景，正对镜头，颜色紫红）。
+正中：汽车 4 件，散乱分布（合计约占 2%）；车窗（约占 1%，近景）。
+地面铺在画面下部、中部，合计约占 39%。</pre>
+        </div>
+      </div>
+      <figure class="labels">
+        <a href="../blockout-studio/data/shots/demo/demo-street-s1-labels-1280x720.png" target="_blank"><img src="../blockout-studio/data/shots/demo/demo-street-s1-labels-1280x720.png" alt="彩色标注图"></a>
+        <figcaption>按类型染色的标注图：同一个颜色就是一种元素，用来看描述有没有指错位置</figcaption>
+      </figure>
+    </article>
+    <article class="shot">
+      <header>
+        <h3>高处俯拍 24mm</h3>
+        <span class="meta">1280×720 · 24 毫米 · 机位 s2</span>
+      </header>
+      <div class="pair">
+        <figure>
+          <a href="../blockout-studio/data/shots/demo/demo-street-s2-1280x720.png" target="_blank"><img src="../blockout-studio/data/shots/demo/demo-street-s2-1280x720.png" alt="高处俯拍 24mm"></a>
+          <figcaption>白模出图（点开看原图）</figcaption>
+        </figure>
+        <div class="desc">
+          <div class="desc-title">系统自动生成的描述</div>
+          <pre>画面 1280×720（16:9），24 毫米焦距，属于广角。
+能辨认出 5 类元素：路面、汽车、树、路灯、主角。
+画面按类型染色：路面是深灰，树是绿，路灯是深灰，汽车是红，主角是紫红。
+主角：林可（主角），在左下，近景，颜色紫红，正对镜头，约占 不到 1%。
+画面里有 4 件 树，散乱排列，散落在横向一带，朝向一致，全部正对镜头（合计约占 2%）。
+画面里有 6 件 路灯，散乱排列，散落在横向一带，朝向一致，全部正对镜头（合计约占 1%）。
+画面里有 4 件 汽车，散乱排列，散布在整片画面，朝向分成两拨，2 个正对镜头、2 个背对镜头（合计约占 1%）。
+画面有遮挡：行道树3在左中，有一部分被挡住（被前面的路灯挡）；汽车二在正中，被挡住一小部分（被前面的汽车挡）。
+被挡住的部分仍在画面里，出图时要按原尺寸和理解补出来。
+画面按九宫格（从上到下、从左到右）看：
+左中：树 4 件，散乱分布，全部正对镜头（合计约占 2%）；路灯 6 件，散乱分布，全部正对镜头（合计约占 1%）。
+正中：汽车 4 件，散乱分布（合计约占 1%）。
+左下：主角（约占 不到 1%，近景，正对镜头，颜色紫红）。
+地面铺在画面下部，合计约占 30%。</pre>
+        </div>
+      </div>
+      <figure class="labels">
+        <a href="../blockout-studio/data/shots/demo/demo-street-s2-labels-1280x720.png" target="_blank"><img src="../blockout-studio/data/shots/demo/demo-street-s2-labels-1280x720.png" alt="彩色标注图"></a>
+        <figcaption>按类型染色的标注图：同一个颜色就是一种元素，用来看描述有没有指错位置</figcaption>
+      </figure>
+    </article>
+  </section></div><div id="demo-living">
+  <section class="scene">
+    <h2>示范场景四 · 客厅</h2>
+    <p class="note">一间客厅：沙发对着一扇窗，两人面对面说话，四把椅子散在周围。</p>
+    
+    <article class="shot">
+      <header>
+        <h3>客厅正面 30mm</h3>
+        <span class="meta">1280×720 · 30 毫米 · 机位 l1</span>
+      </header>
+      <div class="pair">
+        <figure>
+          <a href="../blockout-studio/data/shots/demo/demo-living-l1-1280x720.png" target="_blank"><img src="../blockout-studio/data/shots/demo/demo-living-l1-1280x720.png" alt="客厅正面 30mm"></a>
+          <figcaption>白模出图（点开看原图）</figcaption>
+        </figure>
+        <div class="desc">
+          <div class="desc-title">系统自动生成的描述</div>
+          <pre>画面 1280×720（16:9），30 毫米焦距，属于广角。
+能辨认出 9 类元素：地板、天花板、窗、墙、沙发、茶几、配角。
+画面按类型染色：墙是浅黄，地板是橙，天花板是白，窗是蓝，沙发是绿，茶几是橙，椅是橙，主角是紫红，配角是蓝。
+主角：陈默（主角），在左中，中景，颜色紫红，朝向画面右侧，约占 2%。
+配角：李晚（配角），在右中，中景，颜色蓝，朝向画面左侧，约占 2%。
+画面有遮挡：沙发在正中，有一部分被挡住（被前面的茶几和主角挡）。
+被挡住的部分仍在画面里，出图时要按原尺寸和理解补出来。
+画面按九宫格（从上到下、从左到右）看：
+上中：天花板（约占 18%，近景，颜色白）；窗（约占 6%，远景，颜色蓝）。
+左中：主角（约占 2%，中景，朝向画面右侧，颜色紫红）；墙（约占 5%，远景，颜色浅黄）。
+正中：沙发（约占 4%，远景，正对镜头，颜色绿，有一部分被挡住）；墙（约占 26%，远景，颜色浅黄，有一部分被挡住）。
+右中：配角（约占 2%，中景，朝向画面左侧，颜色蓝）；墙（约占 5%，远景，颜色浅黄）。
+左下：椅（约占 不到 1%，近景，朝向画面右侧，颜色橙）。
+中下：茶几（约占 4%，中景，正对镜头，颜色橙）。
+右下：椅（约占 2%，近景，朝向画面右侧，颜色橙）。
+地面铺在画面下部，合计约占 23%。
+天空或顶面在画面上部，约占 18%。
+画面占比最大的是墙，在正中，约占 26%。</pre>
+        </div>
+      </div>
+      <figure class="labels">
+        <a href="../blockout-studio/data/shots/demo/demo-living-l1-labels-1280x720.png" target="_blank"><img src="../blockout-studio/data/shots/demo/demo-living-l1-labels-1280x720.png" alt="彩色标注图"></a>
+        <figcaption>按类型染色的标注图：同一个颜色就是一种元素，用来看描述有没有指错位置</figcaption>
+      </figure>
+    </article>
+    <article class="shot">
+      <header>
+        <h3>侧向过肩 55mm</h3>
+        <span class="meta">1280×720 · 55 毫米 · 机位 l2</span>
+      </header>
+      <div class="pair">
+        <figure>
+          <a href="../blockout-studio/data/shots/demo/demo-living-l2-1280x720.png" target="_blank"><img src="../blockout-studio/data/shots/demo/demo-living-l2-1280x720.png" alt="侧向过肩 55mm"></a>
+          <figcaption>白模出图（点开看原图）</figcaption>
+        </figure>
+        <div class="desc">
+          <div class="desc-title">系统自动生成的描述</div>
+          <pre>画面 1280×720（16:9），55 毫米焦距，属于标准。
+能辨认出 7 类元素：墙、沙发、地板、茶几、窗、配角、椅。
+画面按类型染色：墙是浅黄，地板是橙，窗是蓝，沙发是绿，茶几是橙，椅是橙，配角是蓝。
+配角：李晚（配角），在正中，近景，颜色蓝，朝向画面左侧，约占 6%，被挡住一小部分，被前面的茶几挡。
+画面有遮挡：沙发在左下，被挡住一小部分（被前面的茶几挡）。
+被挡住的部分仍在画面里，出图时要按原尺寸和理解补出来。
+画面按九宫格（从上到下、从左到右）看：
+左上：窗（约占 8%，中景，颜色蓝）；墙（约占 21%，远景，颜色浅黄，约有一半被挡住）。
+正中：配角（约占 6%，近景，朝向画面左侧，颜色蓝，被挡住一小部分）。
+右中：墙（约占 34%，远景，颜色浅黄）。
+左下：沙发（约占 13%，中景，朝向画面右侧，颜色绿，被挡住一小部分）。
+中下：茶几（约占 8%，近景，朝向画面右侧，颜色橙）。
+右下：椅（约占 1%，近景，背对镜头，颜色橙）。
+地面铺在画面下部，合计约占 11%。
+画面占比最大的是墙，在右中，约占 34%。</pre>
+        </div>
+      </div>
+      <figure class="labels">
+        <a href="../blockout-studio/data/shots/demo/demo-living-l2-labels-1280x720.png" target="_blank"><img src="../blockout-studio/data/shots/demo/demo-living-l2-labels-1280x720.png" alt="彩色标注图"></a>
+        <figcaption>按类型染色的标注图：同一个颜色就是一种元素，用来看描述有没有指错位置</figcaption>
+      </figure>
+    </article>
+  </section></div>
+</div>
+</body>
+</html>

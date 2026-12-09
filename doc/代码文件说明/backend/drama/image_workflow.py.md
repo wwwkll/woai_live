@@ -4,17 +4,23 @@
 
 ## 职责与需求依据
 
-读取文生图、图生图、参考生图三种 FLUX.3 Klein UI 画布，展开子图，注入提示词、参考图和 16:9/2 百万像素参数，生成可提交给 ComfyUI 的 API 执行图。依据：[ComfyUI生图接入方案](../../../版本/v1.3/技术方案/ComfyUI生图接入方案.md)。
+H3-Image API 图走原生条件节点，按实际文件顺序挂接 `LoadImage`，保留子目录。旧画布仍走原编译入口。
+
+多图输入按工作流配置的 LoadImage 节点注入，并检查节点存在且接线。旧单图模式继续沿用原有入口。
+
+读取文生图、图生图、参考生图三种 FLUX.3 Klein UI 画布，展开子图，注入提示词、参考图和 16:9/2 百万像素参数，生成可提交给 ComfyUI 的 API 执行图。依据：[ComfyUI生图接入方案]()。
 
 不修改用户源工作流文件；不负责提交、回收或素材入库。
 
 ## 入口与输入输出
 
+H3-Image 的潜空间尺寸按 16 像素对齐。要求指定成品尺寸时，先将模型输入宽高向上对齐，再在保存前居中裁到指定宽高。整除 16 时直接保存。
+
 - `load_workflow(meta, store, source_root)`：按对象存储键或来源路径读取 JSON，返回工作流和 SHA256。
 - `inject(workflow, prompt_text, negative_prompt, reference_name, megapixels, aspect)`：在 UI 画布上写入 Prompt、Negative、LoadImage、16:9、2.0 百万像素，并强制关闭本地 Prompt Upsampler；负面节点在顶层时按其数值控件写入，在子图画布内（文生图、图生图的 Negative Prompt 编码节点）时按标题识别并写入子图定义，展开后随节点一起进入 API 图。
 - `expand_workflow(workflow)`：展开 `definitions.subgraphs`，返回扁平节点、输入连线、常量和子图输出映射。
 - `compile_image(workflow, info, overrides=None)`：从 SaveImage 反向遍历可达节点，生成 API 图；`overrides` 按节点类型替换模型文件名，并在提交前校验下拉值是否已安装，缺模型时直接报出可用值。
-- `randomize_seeds(graph)`：每次生成重新取 KSampler 和 RandomNoise 种子。
+- `randomize_seeds(graph, seed=None)`：向 KSampler 和 RandomNoise 写入传入的固定种子。没有传入时保留原有随机种子行为，供声音生成沿用。
 
 ## 处理流程与依赖
 

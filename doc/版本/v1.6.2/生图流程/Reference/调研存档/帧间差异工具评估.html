@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>帧间差异检测工具 · 验证结论</title>
+<style>
+  :root{--ink:#1b1e22;--muted:#6b7280;--line:#e4e7eb;--bg:#fafaf9;}
+  *{box-sizing:border-box}
+  body{margin:0;padding:26px 20px 80px;background:var(--bg);color:var(--ink);
+       font:15px/1.65 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  h1{font-size:22px;margin:0 0 4px}
+  h2{font-size:18px;margin:46px 0 6px;padding-bottom:8px;border-bottom:2px solid var(--line)}
+  h3{font-size:15px;margin:24px 0 6px}
+  p.lead{color:var(--muted);margin:0 0 6px}
+  figure{margin:14px 0;background:#fff;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  figure img{display:block;width:100%;height:auto}
+  figcaption{padding:7px 10px;font-size:12.5px;color:var(--muted);border-top:1px solid var(--line)}
+  table{border-collapse:collapse;width:100%;margin:14px 0;font-size:13.5px;background:#fff}
+  th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+  th{background:#f3f4f6;font-weight:600}
+  .note{background:#fff;border-left:4px solid #0f766e;padding:11px 15px;margin:16px 0;border-radius:0 6px 6px 0}
+  .warn{background:#fffbeb;border-left:4px solid #b45309;padding:11px 15px;margin:16px 0}
+  .bad{background:#fef2f2;border-left:4px solid #b91c1c;padding:11px 15px;margin:16px 0}
+  code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12.5px}
+  ul,ol{margin:8px 0 8px 20px;padding:0} li{margin:5px 0}
+  .small{font-size:12.5px;color:var(--muted)}
+  .big{font-size:17px;font-weight:600}
+</style>
+</head>
+<body>
+
+<h1>帧间差异检测工具 · 验证结论</h1>
+<p class="lead">用一个算法比较两帧，判断"除了该动的人在动，其余是否保持不动"，并把差异用自然语言描述给大模型。2026-11-25 验证。</p>
+
+<div class="note">
+<span class="big">结论</span><br>
+<strong>能查出问题，但主要靠人先告诉它"人在哪"。</strong>固定机位下有实用价值，尤其查"人物没脚"；运动镜头彻底失效。<br>
+它负责把"该看的区域"从整张画面缩到 1%~2%，<strong>不负责下结论</strong>。
+</div>
+
+<h2>它做对了什么</h2>
+
+<h3>1. 能查"人物没有脚"</h3>
+<figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-h0Z38q/frame_diff_evidence/overlay_nofeet.png" alt="缺脚检测">
+  <figcaption><b>左</b>正常基准帧 · <b>中</b>人为把老师腰部以下换成地面的待检帧 · <b>右</b>差异掩膜（蓝色是被判为"允许区内"的改动，橙色框是给定的人物区）<br>
+  判定依据：两腿之间的缝隙从 139 像素变成 366 像素、脚部深色像素 81% 变成地面色。正常走动的五帧零误报。</figcaption></figure>
+
+<h3>2. 能查出"东西凭空消失"</h3>
+<div class="note">
+人为抹掉右侧一排课桌，工具在 <strong>1.15%</strong> 的面积上报了出来，并指出方位。这正是"课桌变了、学生位置变了"的检出方式。
+</div>
+
+<h3>3. 能识别"整体重新打光"</h3>
+<div class="note">
+整图提亮 6% 时，工具能判断"这是重新打光"而不是"东西被挪走"，但差异面积仍有 29.6%，不能说"干净"。
+</div>
+
+<h2>它做不到什么</h2>
+
+<h3>1. 不知道"人在哪"就基本没法用</h3>
+<p>必须人工给一个框住人物最大活动范围的矩形（<code>--person-box</code>），工具才知道哪些差异该扣掉。</p>
+<table>
+<tr><th>框给多大</th><th>框外差异</th><th>结果</th></tr>
+<tr><td>不给框</td><td>20.5%</td><td>整个画面都在变，无法判断</td></tr>
+<tr><td>框只盖住人物一半</td><td>8.4%</td><td>大量误报</td></tr>
+<tr><td>把人物和影子全框住</td><td>1.4%</td><td>可用</td></tr>
+</table>
+<p class="small">同一组画面，只是因为框的大小不同，结论从"完全失控"变成"基本稳定"。<strong>框越大越瞎</strong>，但框小了又会误报。</p>
+
+<h3>2. 运动镜头彻底失效</h3>
+<div class="bad">
+整帧错位 <strong>20 像素</strong>（只相当于轻微手持晃动），框外差异就跳到 <strong>30%</strong>，工具会把整张背景判成"被换掉"。<br>
+纯平移还能靠全局对齐救回 0.2%，真实的推拉摇移不行。<strong>运动镜头这一段只能人工逐帧看。</strong>
+</div>
+
+<h3>3. 只会说"哪里什么颜色变了"，不会说"什么东西没了"</h3>
+<div class="warn">
+最有说服力的例子：教室线第 4~6 帧里，工具只能输出"画面右下深黑色块被改动"，说不了"有几个学生挪位了、桌子露出来了"。<br>
+场景里课桌、校服、黑板都是深色时，量化后归成同一类，分不清"桌子少了"还是"人走过了"。<br>
+<strong>影子和光带随人物变化，也会被算成色块被改动</strong>——这正是它把第 3 帧之后判成"明显不合格"的原因。
+</div>
+
+<h2>用教室线六帧实跑的数据</h2>
+<p>人物框盖住老师整条行走路径（含脚下阴影）。</p>
+<table>
+<tr><th>帧对</th><th>框外差异</th><th>工具的描述</th></tr>
+<tr><td>B1 → B2</td><td>0.87%</td><td>允许区外没有显著改动；人物结构完整，未见缺脚</td></tr>
+<tr><td>B2 → B3</td><td>0.83%</td><td>画面中下：黑为主色块约 11% 被改掉</td></tr>
+<tr><td>B3 → B4</td><td>1.21%</td><td>画面中下：黑为主色块约 17% 被改掉</td></tr>
+<tr><td>B4 → B5</td><td>1.25%</td><td>画面中下约 83% 被改掉 + 画面左下深黑约 16%</td></tr>
+<tr><td>B5 → B6</td><td>2.33%</td><td>画面右下 59%、画面右上 21%、画面右下 45%</td></tr>
+</table>
+<p><strong>数字上确认了背景确实没动</strong>——框外只剩 0.8%~2.3%。但它没法把这 1%~2% 说成"那是人影"，读成的是"画面中下有几块黑色被改了"，还因此把第 3 帧之后判成"明显、不合格"。</p>
+
+<h2>我的复核：它对教室线素材的指控偏重了</h2>
+<p>工具代理提出"第 4~6 帧有学生跟着位移、课桌露出来，与需求不符"。我把 B1、B4、B6 左侧同一区域裁出来对比：</p>
+<figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/bcheck/left-compare.png" alt="B1/B4/B6 左侧对比">
+  <figcaption>上= B1，中= B4，下= B6。左侧学生位置、数量、姿态基本一致；能看出的差异是整幅有轻微垂直位移（遮罩回贴造成的亚像素偏移）和亮度变化。</figcaption></figure>
+<div class="note">
+<strong>我的判断</strong>：工具报出的 1%~2% 差异主要来自<strong>遮罩回贴造成的微小位移、影子和光带变化</strong>，不足以证明"学生挪位"。<br>
+这恰好印证了工具自己的局限——<strong>它能定位到"哪里变了"，但解释不了"变的是什么"</strong>。所以它的输出不能直接当验收结论，必须配合人看图。
+</div>
+
+<h2>值不值得用</h2>
+<table>
+<tr><th>场景</th><th>能不能用</th></tr>
+<tr><td>固定机位 + 有干净底图（白模渲染 / 空场关键帧）</td><td><strong>值得用</strong>，能查出凭空增减和缺脚</td></tr>
+<tr><td>固定机位 + 人物走动</td><td>值得用，但必须人工给框，且输出要人工复核</td></tr>
+<tr><td>运动镜头</td><td><strong>不能用</strong></td></tr>
+<tr><td>想说清"具体是什么东西变了"</td><td><strong>做不到</strong>，只能给方位和颜色</td></tr>
+</table>
+
+<h3>建议的用法</h3>
+<ol>
+<li>A 用同镜头白模底图或关键帧，B 用生成片段的任意帧。</li>
+<li>手动框出人物最大活动范围——<strong>宁大勿小，把影子包进去</strong>，但别把桌椅墙面框进去。</li>
+<li>先看"框外差异%"和色块级结论，再用对比图人工确认。</li>
+<li>不做运动镜头的判定。</li>
+</ol>
+
+<p class="small" style="margin-top:32px">
+工具：<code>temp\rebuild_2026-11-23\frame_diff.py</code>　验证脚本：<code>frame_diff_validate.py</code>　
+结论文档：<code>temp\rebuild_2026-11-23\帧间差异工具验证结论.md</code>　
+证据图：<code>C:\Users\j\AppData\Local\Temp\dsh-h0Z38q\frame_diff_evidence\</code>
+</p>
+
+</body>
+</html>

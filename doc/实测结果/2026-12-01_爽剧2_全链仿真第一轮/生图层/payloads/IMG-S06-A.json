@@ -1,0 +1,101 @@
+{
+ "prompt": {
+  "1": {
+   "class_type": "UNETLoader",
+   "inputs": {
+    "unet_name": "minimax_h3_image_pruned_w4a8.safetensors",
+    "weight_dtype": "default"
+   }
+  },
+  "2": {
+   "class_type": "CLIPLoader",
+   "inputs": {
+    "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+    "type": "minimax",
+    "device": "default"
+   }
+  },
+  "3": {
+   "class_type": "VAELoader",
+   "inputs": {
+    "vae_name": "minimax_h3_image_vae_fp16.safetensors"
+   }
+  },
+  "4": {
+   "class_type": "MiniMaxH3ImageConditioning",
+   "inputs": {
+    "clip": [
+     "2",
+     0
+    ],
+    "vae": [
+     "3",
+     0
+    ],
+    "prompt": "一段被战火撕下来的记忆画面，画面里没有一张正脸。\n机位贴在地面附近，朝画面深处看：前景是拖在地上的破布包袱、一把断掉的刀刃和一截断杆，都沾着灰土；中景是一群朝画面深处的城墙逃跑的人，全部背对镜头，只给背影和跑到一半的腿，衣服是旧布料的短打，看不清任何一个人的脸；远处是城墙的轮廓与火光，烟在城墙上方翻起来。\n地面是踩烂的灰土与散落的兵器影子，一块黑、一块过曝的白；画面右手边被光冲成过曝的白，左手边缺边成黑，画面边缘不完整。\n低角度手持拍出来的晃动感，画面轻微拖影，写实电影质感的实拍废墟，颗粒粗，35 毫米胶片，不是 3D 渲染、不是游戏画面、不是插画；画面里没有任何文字。\n",
+    "width": 2560,
+    "height": 1440
+   }
+  },
+  "6": {
+   "class_type": "ConditioningZeroOut",
+   "inputs": {
+    "conditioning": [
+     "4",
+     0
+    ]
+   }
+  },
+  "7": {
+   "class_type": "KSampler",
+   "inputs": {
+    "model": [
+     "1",
+     0
+    ],
+    "positive": [
+     "4",
+     0
+    ],
+    "negative": [
+     "6",
+     0
+    ],
+    "latent_image": [
+     "4",
+     1
+    ],
+    "seed": 20261124,
+    "steps": 6,
+    "cfg": 1,
+    "sampler_name": "euler_ancestral",
+    "scheduler": "sgm_uniform",
+    "denoise": 1
+   }
+  },
+  "8": {
+   "class_type": "VAEDecode",
+   "inputs": {
+    "samples": [
+     "7",
+     0
+    ],
+    "vae": [
+     "3",
+     0
+    ]
+   }
+  },
+  "9": {
+   "class_type": "SaveImage",
+   "inputs": {
+    "images": [
+     "8",
+     0
+    ],
+    "filename_prefix": "shuangju2/sc01"
+   }
+  }
+ },
+ "refs": []
+}

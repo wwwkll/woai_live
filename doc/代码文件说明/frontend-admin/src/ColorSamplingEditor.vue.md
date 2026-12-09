@@ -1,6 +1,6 @@
 # ColorSamplingEditor.vue - 在素材页底部编辑场景统一四处采样点坐标并提交保存
 
-代码路径：`frontend-admin/src/ColorSamplingEditor.vue`。适用版本：v0.5，依据[场景与素材白平衡需求](../../../版本/v0.5/业务需求/场景与素材白平衡需求.md)。
+代码路径：`frontend-admin/src/ColorSamplingEditor.vue`。适用版本：v0.5，依据[场景与素材白平衡需求]()。
 
 ## 职责与结构
 

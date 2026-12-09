@@ -1,0 +1,113 @@
+{
+ "prompt": {
+  "1": {
+   "class_type": "UNETLoader",
+   "inputs": {
+    "unet_name": "minimax_h3_image_pruned_w4a8.safetensors",
+    "weight_dtype": "default"
+   }
+  },
+  "2": {
+   "class_type": "CLIPLoader",
+   "inputs": {
+    "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+    "type": "minimax",
+    "device": "default"
+   }
+  },
+  "3": {
+   "class_type": "VAELoader",
+   "inputs": {
+    "vae_name": "minimax_h3_image_vae_fp16.safetensors"
+   }
+  },
+  "4": {
+   "class_type": "MiniMaxH3ImageConditioning",
+   "inputs": {
+    "clip": [
+     "2",
+     0
+    ],
+    "vae": [
+     "3",
+     0
+    ],
+    "prompt": "图1 是一间教室的空间结构参考图，机位在这名学生的右手侧过道上、正对着他的脸，画面里所有东西都是占位用的方块，请完全按图1 的相机位置、透视和物体位置，重画成一张真实的电影剧照：\n室内是一间二十世纪末中国县城高中的教室，白灰墙面，浅灰色水泥地面，旧木课桌椅。午后低角度的日光从他身后那整排窗斜射进来，窗与窗框过曝发白。\n图1 里画面中部偏左那个人形的位置，坐着一名十七八岁的男学生：瘦长身形，头发乱，穿浅色短袖上衣，坐直在椅上、双手撑在自己的桌沿上，脸偏朝黑板的方向；脸颊上是已经浅下去的睡痕，呼吸已经平了一半。\n图1 里画面右缘压进来的人形上半段，是站在他右手侧过道上的中年男老师：只露肩与前倾的胸膛，把画面右侧压住；他的脸上有从耳根和脖子起的一片红，深色短袖衬衫的前襟汗湿；他的左手在画面右缘外托着一只骨白色的怪兽头骨、右手的战刀在画框外垂着。他的脸在画框之外。\n图1 里画面底部那块橙色的桌面，是这名学生自己的课桌，桌上摊着教材；画面左下方那些橙色方块的位置，是其他几列的课桌与趴着或坐着的学生，越远越白。\n图1 里所有方块都要变成真实的物体，画面里不能保留任何方块。\n",
+    "width": 2560,
+    "height": 1440,
+    "images.image_0": [
+     "20",
+     0
+    ]
+   }
+  },
+  "6": {
+   "class_type": "ConditioningZeroOut",
+   "inputs": {
+    "conditioning": [
+     "4",
+     0
+    ]
+   }
+  },
+  "7": {
+   "class_type": "KSampler",
+   "inputs": {
+    "model": [
+     "1",
+     0
+    ],
+    "positive": [
+     "4",
+     0
+    ],
+    "negative": [
+     "6",
+     0
+    ],
+    "latent_image": [
+     "4",
+     1
+    ],
+    "seed": 20261124,
+    "steps": 6,
+    "cfg": 1,
+    "sampler_name": "euler_ancestral",
+    "scheduler": "sgm_uniform",
+    "denoise": 1
+   }
+  },
+  "8": {
+   "class_type": "VAEDecode",
+   "inputs": {
+    "samples": [
+     "7",
+     0
+    ],
+    "vae": [
+     "3",
+     0
+    ]
+   }
+  },
+  "9": {
+   "class_type": "SaveImage",
+   "inputs": {
+    "images": [
+     "8",
+     0
+    ],
+    "filename_prefix": "shuangju2/sc01"
+   }
+  },
+  "20": {
+   "class_type": "LoadImage",
+   "inputs": {
+    "image": "44e9bfee20f6a3a2.png"
+   }
+  }
+ },
+ "refs": [
+  "S10_1_起幅.png"
+ ]
+}

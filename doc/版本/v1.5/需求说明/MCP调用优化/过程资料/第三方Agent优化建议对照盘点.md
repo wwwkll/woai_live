@@ -13,7 +13,7 @@
 | 工具数量克制，避免把几十个细粒度工具全暴露给模型 | 两套 MCP 都只有 3～4 个高阶聚合工具（策划：skill/query_materials/write_materials；短剧：skill/query_drama/write_drama/suggestion），写动作靠 action 细分 | 两套 `mcp_stdio.py` 的工具清单 |
 | 分层发现：先能力入口、再详情 | skill 工具不传编号只回清单，传编号才回主体+子文件并签发时限凭证；写入前必须先读技能再拿凭证 | `skill` 工具描述与规则凭证校验 |
 | 高阶业务工具替代 CRUD 连环调用 | 已有批量新建分镜/提示词、整篇上传替换、批量提交生成与审核、素材需求带槽位直写、行级编辑一次返回 | `write_drama`、`write_materials` 的 action 集 |
-| 减少纠错往返：一次报全参数错误 | v1.5 已实现上传参数错误一次聚合返回（字段+原因+填写要求），无副作用预检 | [纠错与诊断方案](../技术方案/短剧MCP调用纠错与交付诊断方案.md) |
+| 减少纠错往返：一次报全参数错误 | v1.5 已实现上传参数错误一次聚合返回（字段+原因+填写要求），无副作用预检 | [纠错与诊断方案]() |
 | 业务级结果复用，避免重复执行 | 同一提示词同内容重复提交审核/生成直接复用上次结果；不改变两次额度 | `submit_generation`/`submit_prompt_review` 的复用规则 |
 | 副作用操作幂等与版本保护 | 写入有 expected_version/expected_revision 版本冲突保护、dry_run 试运行；平台层面有通用幂等收据机制（素材更新、生成入队、策划对话都在用）；策划 MCP 生成提交强制要求 idempotency_key | 各写路径 schema 与收据机制 |
 | 工具列表缓存 / 减少发现开销 | 工具清单是进程内静态定义，`tools/list` 无需查库或扫描，且声明 listChanged=false（稳定集合）；不存在每次运行重新发现工具的成本 | 两套 stdio 桥的 handle 逻辑 |

@@ -1,6 +1,6 @@
 # test_asset_processing.py
 
-代码路径：`tests/test_asset_processing.py`。适用v0.5，依据[统一处理方案](../../版本/v0.5/技术方案/视频素材交互与统一处理方案.md)。
+代码路径：`tests/test_asset_processing.py`。适用v0.5，依据[统一处理方案]()。
 
 复用test_core.client/seed及test_planning.create/turn，在隔离SQLite、对象目录和FastAPI TestClient中验证：健康步骤不重复、批量asset_ids交集、重复启用跳过、异常筛选和group_counts一致、阻塞原因与启用错误一致、策划成品无需采用即可启用、移除后卡片/批次/有无成品/素材列表同步消失，以及媒体线程发布后执行process_check_pending检查。
 

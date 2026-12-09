@@ -1,0 +1,117 @@
+{
+ "id": "IMG-S18-B",
+ "workflow": "h3_reference",
+ "submitNow": true,
+ "missing": null,
+ "refs": [
+  "<上传后：S18_2_落地后.png>"
+ ],
+ "prompt": {
+  "1": {
+   "class_type": "UNETLoader",
+   "inputs": {
+    "unet_name": "minimax_h3_image_pruned_w4a8.safetensors",
+    "weight_dtype": "default"
+   }
+  },
+  "2": {
+   "class_type": "CLIPLoader",
+   "inputs": {
+    "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+    "type": "minimax",
+    "device": "default"
+   }
+  },
+  "3": {
+   "class_type": "VAELoader",
+   "inputs": {
+    "vae_name": "minimax_h3_image_vae_fp16.safetensors"
+   }
+  },
+  "4": {
+   "class_type": "MiniMaxH3ImageConditioning",
+   "inputs": {
+    "clip": [
+     "2",
+     0
+    ],
+    "vae": [
+     "3",
+     0
+    ],
+    "prompt": "图1 是一间教室的空间结构参考图，机位在教室门一侧的过道上、比桌面略低，画面里所有东西都是占位用的方块，请完全按图1 的相机位置、透视和物体位置，重画成一张真实的电影剧照：\n室内是一间二十世纪末中国县城高中的教室，浅灰色水泥地面，旧木课桌椅。午后低角度的日光从画面深处那整排窗斜射进来，过曝发白。\n图1 里画面右上方那段人形，是站在过道上的中年男老师：只看得到他胸口的下半截与下颌，下颌上挂着汗痕，右手仍握着一把单刃战刀、刀身贴在手背外侧。\n图1 里画面中部那块橙色桌面的位置，是这名学生的课桌与桌沿，骨白色的碎骨摊在桌面和桌沿上，有几片已经落到地上。\n图1 里画面左下那个人形的位置，是一名十七八岁的男学生已经滑定在椅子旁的地上：一只手慢慢从脖颈前放下，另一只手刚收拢、停在半空，头发乱、穿浅色短袖上衣，人还半跪半撑在自己桌边；他身下的椅子歪着。\n他右手侧同桌桌下、过道边上的地面上，躺着那只被扫落的笔袋。\n图1 里所有方块都要变成真实的物体，画面里不能保留任何方块。\n",
+    "width": 2560,
+    "height": 1440,
+    "images.image_0": [
+     "20",
+     0
+    ]
+   }
+  },
+  "6": {
+   "class_type": "ConditioningZeroOut",
+   "inputs": {
+    "conditioning": [
+     "4",
+     0
+    ]
+   }
+  },
+  "7": {
+   "class_type": "KSampler",
+   "inputs": {
+    "model": [
+     "1",
+     0
+    ],
+    "positive": [
+     "4",
+     0
+    ],
+    "negative": [
+     "6",
+     0
+    ],
+    "latent_image": [
+     "4",
+     1
+    ],
+    "seed": 20261124,
+    "steps": 6,
+    "cfg": 1,
+    "sampler_name": "euler_ancestral",
+    "scheduler": "sgm_uniform",
+    "denoise": 1
+   }
+  },
+  "8": {
+   "class_type": "VAEDecode",
+   "inputs": {
+    "samples": [
+     "7",
+     0
+    ],
+    "vae": [
+     "3",
+     0
+    ]
+   }
+  },
+  "9": {
+   "class_type": "SaveImage",
+   "inputs": {
+    "images": [
+     "8",
+     0
+    ],
+    "filename_prefix": "shuangju2/sc01"
+   }
+  },
+  "20": {
+   "class_type": "LoadImage",
+   "inputs": {
+    "image": "<上传后：S18_2_落地后.png>"
+   }
+  }
+ }
+}

@@ -4,7 +4,7 @@
 
 ## 职责与依据
 
-验证[强制重建与安全清理需求](../../公共/技术规范/MuseTalk强制重建素材缓存需求.md)对应的LocalLipSync、LipCache及颜色媒体候选重试。使用test_core.client隔离数据库/对象目录和httpx.MockTransport，不调用真实模型或删除真实缓存。
+验证[强制重建与安全清理需求]()对应的LocalLipSync、LipCache及颜色媒体候选重试。使用test_core.client隔离数据库/对象目录和httpx.MockTransport，不调用真实模型或删除真实缓存。
 
 ## 输入输出与关键约束
 

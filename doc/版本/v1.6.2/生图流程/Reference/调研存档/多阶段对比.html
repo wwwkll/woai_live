@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>H3-Image 与 Qwen 2.1 多阶段对比</title>
+<style>
+  :root{--ink:#1b1e22;--muted:#6b7280;--line:#e4e7eb;--bg:#fafaf9;--q:#0369a1;--h:#7c3aed;}
+  *{box-sizing:border-box}
+  body{margin:0;padding:28px 22px 90px;background:var(--bg);color:var(--ink);
+       font:15px/1.65 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  h1{font-size:24px;margin:0 0 4px}
+  h2{font-size:19px;margin:54px 0 6px;padding-bottom:8px;border-bottom:2px solid var(--line)}
+  h3{font-size:15px;margin:26px 0 6px}
+  p.lead{color:var(--muted);margin:0 0 6px}
+  .stage{display:inline-block;font-size:12px;letter-spacing:.5px;color:#fff;background:#334155;
+         border-radius:12px;padding:1px 10px;margin-right:8px;vertical-align:2px}
+  table{border-collapse:collapse;width:100%;margin:14px 0;font-size:14px;background:#fff}
+  th,td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}
+  th{background:#f3f4f6;font-weight:600}
+
+  /* 输入条：固定小尺寸，和输出区分开 */
+  .inputs{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start;
+          background:#f8fafc;border:1px dashed #cbd5e1;border-radius:8px;padding:10px 12px;margin:8px 0 14px}
+  .inputs .lbl{font-size:11.5px;color:#475569;background:#e2e8f0;border-radius:9px;
+               padding:1px 8px;align-self:flex-start;flex:0 0 auto;margin-top:2px}
+  .in-item{width:178px;flex:0 0 auto}
+  .in-item img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:5px;background:#fff}
+  .in-item span{display:block;font-size:11px;color:var(--muted);margin-top:3px;line-height:1.35}
+  .no-img{font-size:12.5px;color:var(--muted);padding:6px 0}
+
+  .pair{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:10px 0 8px}
+  @media(max-width:900px){.pair{grid-template-columns:1fr}}
+  figure{margin:0;background:#fff;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  figure img{display:block;width:100%;height:auto}
+  figure.ref{max-width:640px}
+  figcaption{padding:7px 10px;font-size:12.5px;color:var(--muted);border-top:1px solid var(--line)}
+  figcaption b{color:var(--ink)}
+  .tag{display:inline-block;font-size:11.5px;padding:0 7px;border-radius:9px;margin-right:5px}
+  .q{background:#e0f2fe;color:var(--q)} .h{background:#ede9fe;color:var(--h)}
+  .ok{background:#dcfce7;color:#166534} .no{background:#fee2e2;color:#991b1b} .mid{background:#fef3c7;color:#92400e}
+  .note{background:#fff;border-left:4px solid #0f766e;padding:11px 15px;margin:16px 0;border-radius:0 6px 6px 0}
+  .warn{background:#fffbeb;border-left:4px solid #b45309;padding:11px 15px;margin:16px 0}
+  code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12.5px}
+  ul{margin:8px 0 8px 20px;padding:0} li{margin:4px 0}
+  .small{font-size:12.5px;color:var(--muted)}
+</style>
+</head>
+<body>
+
+<h1>H3-Image 与 Qwen 2.1 多阶段对比</h1>
+<p class="lead">2026-11-25 · 两个模型使用<strong>完全相同的输入图与任务</strong>，各自按自己的提示词规则撰写。<br>
+每节顶部是<strong>这一节的输入</strong>（小图，虚线框），下面是两个模型的<strong>输出</strong>。所有图片为本地引用。</p>
+
+<div class="note">
+<strong>判定标准（四条硬要求）</strong>：所有学生背对镜头朝讲台趴桌、画面里无人抬头、课桌横平竖直、老师正对镜头。
+</div>
+
+<h2><span class="stage">阶段 0</span>全局素材（后面各节从这里取）</h2>
+<div class="inputs">
+  <span class="lbl">素材</span>
+  <div class="in-item"><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/s10s11_out/grid_p1.png" alt="G1"><span><b>G1</b> 四宫格第一格（讲台全景）</span></div>
+  <div class="in-item"><img src="file:///D:/ComfyUI-aki-v1.5/input/sw2_kf_s01.png" alt="G3"><span><b>G3</b> 现成场景（同教室有人）</span></div>
+  <div class="in-item"><img src="file:///D:/ComfyUI-aki-v1.5/input/sw2_s02.png" alt="S底图"><span><b>S 底图</b> 正打机位 sw2_s02</span></div>
+  <div class="in-item"><img src="file:///D:/ComfyUI-aki-v1.5/input/eks_scene_hill.png" alt="G4场景"><span><b>G4 场景</b> 蒲公英山坡</span></div>
+  <div class="in-item"><img src="file:///D:/ComfyUI-aki-v1.5/input/eks_char_mark.png" alt="G4人物"><span><b>G4 人物</b> 马克定妆</span></div>
+  <div class="in-item"><img src="file:///D:/ComfyUI-aki-v1.5/input/%E8%A7%92%E8%89%B2_%E4%B8%A5%E4%B8%9C%E5%85%B4.png" alt="严东兴"><span><b>人物定妆</b> 严东兴三视</span></div>
+</div>
+
+<h2><span class="stage">阶段 1</span>文生图</h2>
+
+<h3>T1 空教室</h3>
+<div class="inputs"><span class="lbl">输入</span><div class="no-img">只有文字提示词，无参考图</div></div>
+<div class="pair">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-00vcX9/qwen21_matrix/T1.png" alt="Qwen T1">
+    <figcaption><span class="tag q">Qwen 2.1</span><span class="tag ok">通过</span> 1024×576 · 24 秒<br>四排课桌横平竖直、空无一人</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-VQnIhY/h3img_out_runner/T1.png" alt="H3 T1">
+    <figcaption><span class="tag h">H3-Image</span><span class="tag ok">通过</span> 1312×736 · 176 秒（含首次加载）<br>同结构，木纹墙面质感更实</figcaption></figure>
+</div>
+
+<h3>T2 有人的教室</h3>
+<div class="inputs"><span class="lbl">输入</span><div class="no-img">只有文字提示词，无参考图</div></div>
+<div class="pair">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-00vcX9/qwen21_matrix/T2.png" alt="Qwen T2">
+    <figcaption><span class="tag q">Qwen 2.1</span><span class="tag ok">通过</span> 1024×576 · 30 秒<br>老师台上张臂正对镜头；学生全部背对低头趴桌</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-VQnIhY/h3img_out_runner/T2.png" alt="H3 T2">
+    <figcaption><span class="tag h">H3-Image</span><span class="tag ok">通过</span> 1312×736 · 60 秒<br>同上；校服白领口、旧木桌细节更多</figcaption></figure>
+</div>
+
+<h2><span class="stage">阶段 2</span>图生图</h2>
+
+<h3>I1 空教室填人</h3>
+<div class="inputs">
+  <span class="lbl">输入</span>
+  <div class="in-item"><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-00vcX9/qwen21_matrix/T1.png" alt="Qwen T1输入"><span>Qwen 用自己 T1 的产物</span></div>
+  <div class="in-item"><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-VQnIhY/h3img_out_runner/T1.png" alt="H3 T1输入"><span>H3-Image 用自己 T1 的产物</span></div>
+</div>
+<div class="pair">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-00vcX9/qwen21_matrix/I1.png" alt="Qwen I1">
+    <figcaption><span class="tag q">Qwen 2.1</span><span class="tag ok">通过</span> 1376×768 · 18 秒<br>填入讲台老师与四排趴桌学生</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-VQnIhY/h3img_out_runner/I1.png" alt="H3 I1">
+    <figcaption><span class="tag h">H3-Image</span><span class="tag ok">通过</span> 1312×736 · 55 秒<br>背景保持 T1，学生全部背对趴桌</figcaption></figure>
+</div>
+
+<h3>I2 项目场景加人</h3>
+<div class="inputs">
+  <span class="lbl">输入</span>
+  <div class="in-item"><img src="file:///D:/ComfyUI-aki-v1.5/input/eks_scene_hill.png" alt="场景输入"><span>场景：eks_scene_hill</span></div>
+  <div class="in-item"><img src="file:///D:/ComfyUI-aki-v1.5/input/eks_char_mark.png" alt="人物输入"><span>人物：马克定妆</span></div>
+</div>
+<div class="pair">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-00vcX9/qwen21_matrix/I2.png" alt="Qwen I2">
+    <figcaption><span class="tag q">Qwen 2.1</span><span class="tag ok">通过</span> 1376×768 · 51 秒<br>马克入画；远处天际线被重绘成尖塔状</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-VQnIhY/h3img_out_runner/I2.png" alt="H3 I2">
+    <figcaption><span class="tag h">H3-Image</span><span class="tag ok">通过</span> 1312×736 · 45 秒<br>朱莉入画；天际线、湖、村庄、秋林都保留</figcaption></figure>
+</div>
+
+<h2><span class="stage">阶段 3</span>参考生图</h2>
+<h3>R1 把讲台老师换成指定人物</h3>
+<div class="inputs">
+  <span class="lbl">输入</span>
+  <div class="in-item"><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/s10s11_out/grid_p1.png" alt="底图"><span>底图：G1</span></div>
+  <div class="in-item"><img src="file:///D:/ComfyUI-aki-v1.5/input/%E8%A7%92%E8%89%B2_%E4%B8%A5%E4%B8%9C%E5%85%B4.png" alt="定妆"><span>参考：严东兴定妆</span></div>
+</div>
+<div class="pair">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-00vcX9/qwen21_matrix/R1.png" alt="Qwen R1">
+    <figcaption><span class="tag q">Qwen 2.1</span><span class="tag ok">通过</span> 1376×768 · 72 秒<br>换人成功；讲台前小桌与讲稿消失</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-VQnIhY/h3img_out_runner/R1.png" alt="H3 R1">
+    <figcaption><span class="tag h">H3-Image</span><span class="tag ok">通过</span> 1312×736 · 50 秒<br>换人成功；右手白纸被重画成大刀</figcaption></figure>
+</div>
+
+<h2><span class="stage">阶段 4</span>一帧带一段（关键帧，未生成视频）</h2>
+
+<h3>K1 用 G1</h3>
+<div class="inputs"><span class="lbl">输入</span>
+  <div class="in-item"><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/s10s11_out/grid_p1.png" alt="K1输入"><span>G1 四宫格第一格</span></div></div>
+<div class="pair">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-00vcX9/qwen21_matrix/K1.png" alt="Qwen K1">
+    <figcaption><span class="tag q">Qwen 2.1</span><span class="tag ok">通过</span> 1376×768 · 84 秒<br>老师走在中段；面孔被重绘成更年长男性</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-VQnIhY/h3img_out_runner/K1.png" alt="H3 K1">
+    <figcaption><span class="tag h">H3-Image</span><span class="tag ok">通过</span> 1312×736 · 35 秒<br>停在过道中段，桌椅与学生位置不变</figcaption></figure>
+</div>
+
+<h3>K2 用 T1 空教室（填人后）</h3>
+<div class="inputs">
+  <span class="lbl">输入</span>
+  <div class="in-item"><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-00vcX9/qwen21_matrix/T1.png" alt="Qwen T1"><span>Qwen 用自己 T1</span></div>
+  <div class="in-item"><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-VQnIhY/h3img_out_runner/T1.png" alt="H3 T1"><span>H3-Image 用自己 T1</span></div>
+</div>
+<div class="pair">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-00vcX9/qwen21_matrix/K2.png" alt="Qwen K2">
+    <figcaption><span class="tag q">Qwen 2.1</span><span class="tag ok">通过</span> 1376×768 · 33 秒<br>学生全部背对趴桌，课桌数量不变</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-VQnIhY/h3img_out_runner/K2.png" alt="H3 K2">
+    <figcaption><span class="tag h">H3-Image</span><span class="tag ok">通过</span> 1312×736 · 30 秒<br>可直接当视频首帧</figcaption></figure>
+</div>
+
+<h3>K3 用 G3（现成场景）</h3>
+<div class="inputs"><span class="lbl">输入</span>
+  <div class="in-item"><img src="file:///D:/ComfyUI-aki-v1.5/input/sw2_kf_s01.png" alt="K3输入"><span>G3 同教室有人场景</span></div></div>
+<div class="pair">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-00vcX9/qwen21_matrix/K3.png" alt="Qwen K3">
+    <figcaption><span class="tag q">Qwen 2.1</span><span class="tag ok">通过</span> 1376×768 · 99 秒<br>老师正面走中段，两手仍提战刀与颅骨</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-VQnIhY/h3img_out_runner/K3.png" alt="H3 K3">
+    <figcaption><span class="tag h">H3-Image</span><span class="tag ok">通过</span> 1312×736 · 35 秒<br>黑板/绿门/窗/前景学生保持</figcaption></figure>
+</div>
+
+<h3>K4 用 G4（蒲公英项目场景）</h3>
+<div class="inputs">
+  <span class="lbl">输入</span>
+  <div class="in-item"><img src="file:///D:/ComfyUI-aki-v1.5/input/eks_scene_hill.png" alt="K4场景"><span>场景：eks_scene_hill</span></div>
+  <div class="in-item"><img src="file:///D:/ComfyUI-aki-v1.5/input/eks_char_mark.png" alt="K4人物"><span>人物：马克定妆</span></div>
+</div>
+<div class="pair">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-00vcX9/qwen21_matrix/K4.png" alt="Qwen K4">
+    <figcaption><span class="tag q">Qwen 2.1</span><span class="tag mid">按场景适配</span> 1376×768 · 117 秒<br>G4 无讲台过道，改为马克停在画面纵向中段</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-VQnIhY/h3img_out_runner/K4.png" alt="H3 K4">
+    <figcaption><span class="tag h">H3-Image</span><span class="tag mid">按场景适配</span> 1312×736 · 50 秒<br>朱莉从山坡深处走向镜头、中景停步</figcaption></figure>
+</div>
+
+<h2><span class="stage">阶段 5</span>空间机位（判断能否省掉白模）</h2>
+<p class="lead">三节共用同一张输入底图，要求模型推导同空间的其他机位，再与真实机位并排比。</p>
+<div class="inputs"><span class="lbl">共用输入</span>
+  <div class="in-item"><img src="file:///D:/ComfyUI-aki-v1.5/input/sw2_s02.png" alt="S输入"><span>sw2_s02 正打机位</span></div></div>
+
+<h3>S1 后侧门口机位 · 对照真实 sw2_s01</h3>
+<div class="pair">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-00vcX9/qwen21_matrix/S1.png" alt="Qwen S1">
+    <figcaption><span class="tag q">Qwen 2.1</span><span class="tag ok">通过</span> 1376×768 · 132 秒<br>黑板左、绿门中上、课桌右侧纵深；多一处左下矮讲台块</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-VQnIhY/h3img_out_runner/S1.png" alt="H3 S1">
+    <figcaption><span class="tag h">H3-Image</span><span class="tag mid">通过（轻偏差）</span> 1312×736 · 35 秒<br>门在南墙靠窗侧、窗在东墙；门样式多了上亮子</figcaption></figure>
+</div>
+<figure class="ref"><img src="file:///D:/ComfyUI-aki-v1.5/input/sw2_s01.png" alt="真实 s01">
+  <figcaption><b>参照（非生成）</b> 真实 sw2_s01</figcaption></figure>
+
+<h3>S2 低机位 · 对照真实 sw2_s03</h3>
+<div class="pair">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-00vcX9/qwen21_matrix/S2.png" alt="Qwen S2">
+    <figcaption><span class="tag q">Qwen 2.1</span><span class="tag mid">第 3 版通过</span> 1376×768 · 30 秒<br>前两版仍是平视，第 3 版落到桌面高度</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-VQnIhY/h3img_out_runner/S2.png" alt="H3 S2">
+    <figcaption><span class="tag h">H3-Image</span><span class="tag no">不通过</span> 1312×736 · 30 秒<br>镜头比真实图高约一个桌高；课桌造型不符</figcaption></figure>
+</div>
+<figure class="ref"><img src="file:///D:/ComfyUI-aki-v1.5/input/sw2_s03.png" alt="真实 s03">
+  <figcaption><b>参照（非生成）</b> 真实 sw2_s03</figcaption></figure>
+
+<h3>S3 窗侧宽景 · 对照真实 sw2_s06</h3>
+<div class="pair">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-00vcX9/qwen21_matrix/S3.png" alt="Qwen S3">
+    <figcaption><span class="tag q">Qwen 2.1</span><span class="tag mid">第 3 版通过</span> 1376×768 · 39 秒<br>黑板左、窗墙右、墙角中上；屋内比真实图更空</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-VQnIhY/h3img_out_runner/S3.png" alt="H3 S3">
+    <figcaption><span class="tag h">H3-Image</span><span class="tag no">不通过</span> 1312×736 · 30 秒<br>讲台漂到右侧墙角并与最后一排课桌重叠</figcaption></figure>
+</div>
+<figure class="ref"><img src="file:///D:/ComfyUI-aki-v1.5/input/sw2_s06.png" alt="真实 s06">
+  <figcaption><b>参照（非生成）</b> 真实 sw2_s06</figcaption></figure>
+
+<h2><span class="stage">阶段 6</span>2K 人脸验证（2560×1440）</h2>
+
+<h3>CLK 老师正面近景</h3>
+<div class="inputs"><span class="lbl">输入</span><div class="no-img">只有文字提示词，无参考图</div></div>
+<div class="pair">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/verify_2k/qwen_CLK.png" alt="Qwen CLK">
+    <figcaption><span class="tag q">Qwen 2.1</span><span class="tag ok">通过</span> 2560×1440 · 25 秒<br>五官锐利、毛孔可见，风格偏干净</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/verify_2k/h3_CLK.png" alt="H3 CLK">
+    <figcaption><span class="tag h">H3-Image</span><span class="tag ok">通过</span> 2560×1440 · 20 秒<br>皮肤纹理、发丝、眼神光全在，电影感更强</figcaption></figure>
+</div>
+
+<h3>T2K 有人的教室（2K）</h3>
+<div class="inputs"><span class="lbl">输入</span><div class="no-img">只有文字提示词，无参考图</div></div>
+<div class="pair">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/verify_2k/qwen_T2K.png" alt="Qwen T2K">
+    <figcaption><span class="tag q">Qwen 2.1</span><span class="tag ok">通过</span> 2560×1440 · 35 秒<br>老师面部清晰，学生成排背对低头</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/verify_2k/h3_T2K.png" alt="H3 T2K">
+    <figcaption><span class="tag h">H3-Image</span><span class="tag ok">通过</span> 2560×1440 · 20 秒<br>学生数量更多更密，桌椅整齐</figcaption></figure>
+</div>
+
+<h3>K1K 图生图走到过道（2K）</h3>
+<div class="inputs"><span class="lbl">输入</span>
+  <div class="in-item"><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/s10s11_out/grid_p1.png" alt="K1K输入"><span>G1 四宫格第一格</span></div></div>
+<div class="pair">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/verify_2k/qwen_K1K.png" alt="Qwen K1K">
+    <figcaption><span class="tag q">Qwen 2.1</span><span class="tag ok">通过</span> 2560×1440 · 55 秒<br>老师正面走来，脸可读，背景不变</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/verify_2k/h3_K1K.png" alt="H3 K1K">
+    <figcaption><span class="tag h">H3-Image</span><span class="tag ok">通过</span> 2560×1440 · 40 秒<br>服装纽扣与衣料质感更细</figcaption></figure>
+</div>
+
+<h2>结论汇总</h2>
+<table>
+<tr><th>维度</th><th>Qwen-Image 2.1</th><th>H3-Image</th></tr>
+<tr><td>文生图</td><td>通过，画面干净</td><td>通过，材质细节更强</td></tr>
+<tr><td>图生图</td><td>通过；可能重绘背景细节</td><td>通过；背景保持更好</td></tr>
+<tr><td>参考生图</td><td>通过；道具消失</td><td>通过；道具被替换</td></tr>
+<tr><td>关键帧</td><td>四组全过；人物面孔可能被改成别人</td><td>四组全过；身份保持更好</td></tr>
+<tr><td>空间机位</td><td>3/3 结构成立（S2/S3 需重跑）</td><td>1 通过 2 不通过</td></tr>
+<tr><td>2K 人脸</td><td>通过，偏精致</td><td>通过，偏写实电影感</td></tr>
+<tr><td>2K 单张耗时</td><td>25–55 秒</td><td>20–40 秒</td></tr>
+</table>
+
+<div class="warn">
+<strong>两个待确认差异</strong>
+<ul>
+<li><strong>人物身份</strong>：Qwen 在 K1 把老师重绘成另一位更年长的人；H3-Image 保持住了。连续镜头这是硬伤。</li>
+<li><strong>空间一致性</strong>：Qwen 机位推导更稳；H3-Image 会把讲台家具挪位。多机位选 Qwen，保人脸材质选 H3-Image。</li>
+</ul>
+</div>
+
+<p class="small" style="margin-top:34px">图片为本机绝对路径（<code>file:///</code>）。Qwen 与 H3-Image 的矩阵图在各自会话临时目录，临时目录清理后链接失效，需长期留存请告知复制到仓库。</p>
+
+</body>
+</html>

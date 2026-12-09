@@ -1,6 +1,6 @@
 # test_overlay.py
 
-代码路径：tests/test_overlay.py。适用版本：v0.5。依据[回应弹幕样式与朗读需求](../../版本/v0.5/业务需求/回应弹幕样式与朗读需求.md)。
+代码路径：tests/test_overlay.py。适用版本：v0.5。依据[回应弹幕样式与朗读需求]()。
 
 使用离屏QGuiApplication、QImage/QPainter和test_resilience的隔离Bridge网络替身，覆盖JSON保存读回、缺文件/损坏回退、数值/颜色校验，横竖屏与缩放下的换行/画布约束和背景透明度，示例与最终输出隔离。加载真实Main.qml，使用QTest鼠标事件拖动并验证保存，打开样式弹窗检查QML警告并输出临时截图。
 

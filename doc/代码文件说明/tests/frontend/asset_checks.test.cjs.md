@@ -6,7 +6,7 @@
 
 依据：视频素材交互与统一处理需求及方案（doc/版本/v0.5）。既有段落中的策划采用门槛、折叠明细和分散检查按钮由本节覆盖。
 
-代码路径：`tests/frontend/asset_checks.test.cjs`。适用v0.5。依据[AssetChecks组件说明](../../frontend-admin/src/AssetChecks.vue.md)及当前业务需求第5.1节。
+代码路径：`tests/frontend/asset_checks.test.cjs`。适用v0.5。依据[AssetChecks组件说明]()及当前业务需求第5.1节。
 
 使用Node内置test/assert、项目TypeScript和Vue SFC编译器编译真实AssetChecks.vue，在独立vm上下文加载，再用Vue server-renderer渲染。断言八项成功勾选、可用与首尾人工确认独立、等待和失败不勾选、错误详情及旧颜色版本保留、模拟跳过/静音无需不冒充真实缓存、旧字段缺失与白平衡新待办不推断成功。无服务、网络、文件修改或真实模型调用，输入是内存构造的API形状数据；失败由断言定位具体行。
 

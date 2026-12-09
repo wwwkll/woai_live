@@ -1,0 +1,119 @@
+{
+  "1": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "minimax_h3_image_pruned_w4a8.safetensors",
+      "weight_dtype": "default"
+    }
+  },
+  "2": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+      "type": "minimax"
+    }
+  },
+  "3": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "minimax_h3_image_vae_fp16.safetensors"
+    }
+  },
+  "4": {
+    "class_type": "MiniMaxH3ImageConditioning",
+    "inputs": {
+      "clip": [
+        "2",
+        0
+      ],
+      "prompt": "图1是龙城九中高三6班教室第六排第一列的机位B白模截图，只负责锁定孟超座位处的镜头方向、左脸朝向与近距构图，不照搬灰色几何占位块；图2是孟超定妆照，只锁他的脸型、短黑发、年龄感和浅灰蓝色短袖翻领校服，不照搬图2的构图和背景。生成写实真人电影微距起点帧：只拍孟超靠窗侧左脸的极近特写，画面范围清楚包含左颊、眼睑与额角，左颊上的睡痕是一条清楚可辨的深红色压痕，贴合皮肤，边缘自然，位置与走向稳定；保留额角细汗和真实皮肤纹理。孟超刚趴桌睡醒，眼睛自然闭合或微微松弛下垂，眉心放松、牙关放松、嘴唇自然闭合，呈现短暂未完全醒来的睡姿状态，不眯眼、不咬牙、不微笑、不做痛苦表情。仍处于教室午后自然光中，脸侧有柔和窗光，色温、光向和校服质感与图2及K01场景一致。此帧是睡痕转场的起点，尚未变成城墙裂缝，不出现记忆城墙、火光、文字或其他人物。背景仅在脸缘柔和虚化，不展示学生群体，不新增座椅。",
+      "width": 2560,
+      "height": 1440,
+      "vae": [
+        "3",
+        0
+      ],
+      "images": [
+        [
+          "9",
+          0
+        ],
+        [
+          "10",
+          0
+        ]
+      ]
+    }
+  },
+  "5": {
+    "class_type": "ConditioningZeroOut",
+    "inputs": {
+      "conditioning": [
+        "4",
+        0
+      ]
+    }
+  },
+  "6": {
+    "class_type": "KSampler",
+    "inputs": {
+      "model": [
+        "1",
+        0
+      ],
+      "seed": 1261202,
+      "steps": 6,
+      "cfg": 1,
+      "sampler_name": "euler_ancestral",
+      "scheduler": "sgm_uniform",
+      "positive": [
+        "4",
+        0
+      ],
+      "negative": [
+        "5",
+        0
+      ],
+      "latent_image": [
+        "4",
+        1
+      ],
+      "denoise": 1
+    }
+  },
+  "7": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": [
+        "6",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ]
+    }
+  },
+  "8": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "7",
+        0
+      ],
+      "filename_prefix": "K02_S05_B_start_v2"
+    }
+  },
+  "9": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "jiu6-classroom-s01-v2-20261202-S05-B-1280x720.png"
+    }
+  },
+  "10": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "B01_Mengchao_v1.png"
+    }
+  }
+}

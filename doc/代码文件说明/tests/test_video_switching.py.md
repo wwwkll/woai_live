@@ -1,6 +1,6 @@
 # test_video_switching.py
 
-代码路径：`tests/test_video_switching.py`。适用业务版本：v0.5。对应[切换需求](../../版本/v0.5/业务需求/视频切换优化需求.md)。
+代码路径：`tests/test_video_switching.py`。适用业务版本：v0.5。对应[切换需求]()。
 
 pytest轻量专项，以Qt离屏Bridge、解码器替身及真实PyAV生成文件验证切换。fixture屏蔽网络和设备输出，停止定时器，结束时关闭Bridge及处理Qt事件。覆盖单预解码、首帧1槽预算、直接转交且不重复打开、只在实际播放时计数、下载/解码失败回退、迟到回调、会话/目标/素材/结束失效。真实8帧文件核对帧数、1920tick连续PTS、停止线程与队列释放、单帧预算拒绝。
 

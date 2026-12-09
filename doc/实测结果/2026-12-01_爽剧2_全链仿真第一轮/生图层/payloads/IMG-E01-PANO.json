@@ -1,0 +1,105 @@
+{
+ "id": "IMG-E01-PANO",
+ "workflow": "h3_reference",
+ "submitNow": false,
+ "missing": "等前图 IMG-S02-A（当前：未跑）",
+ "refs": [],
+ "prompt": {
+  "1": {
+   "class_type": "UNETLoader",
+   "inputs": {
+    "unet_name": "minimax_h3_image_pruned_w4a8.safetensors",
+    "weight_dtype": "default"
+   }
+  },
+  "2": {
+   "class_type": "CLIPLoader",
+   "inputs": {
+    "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+    "type": "minimax",
+    "device": "default"
+   }
+  },
+  "3": {
+   "class_type": "VAELoader",
+   "inputs": {
+    "vae_name": "minimax_h3_image_vae_fp16.safetensors"
+   }
+  },
+  "4": {
+   "class_type": "MiniMaxH3ImageConditioning",
+   "inputs": {
+    "clip": [
+     "2",
+     0
+    ],
+    "vae": [
+     "3",
+     0
+    ],
+    "prompt": "请生成一张真正的 360 度全景图，采用等距柱状投影：画面最上端和最下端都要有极点拉伸，画面最左端和最右端要能首尾相接；画面中部一条水平线以上是天花板，以下是地面。\n图1 是一间教室的 360 度全景白模图（等距柱状投影，左右两端首尾相连），画面里所有东西都是占位用的方块，请完全按图1 的空间结构和物体位置，重画成一张真实的电影剧照级 360 度全景图。图2 是同一个教室某个机位的透视成品图，只取它的墙面材质、墙面色调、窗框样式、课桌材质、黑板颜色与整体光感，不取图2 的构图与透视。\n二十世纪末中国县城高中的一间教室：白灰墙面，浅灰色水泥地面，旧木课桌与木椅，桌面有刻痕与磨花，深绿色黑板。\n图1 里画面上部那条深色的长方形位置是一整块深绿色黑板，板面擦过、留着淡淡的粉笔灰痕，板下一条木质粉笔槽、槽里散着几支白粉笔；一段白墙上开出的一整排洞口的位置是整排白框推拉窗，共五樘，每樘分上下两格，窗台是白色石材台面。\n图1 里每一块橙色方块的位置是一张旧木单人课桌或一把木椅，四列六排，每张桌后都坐着一个穿浅色短袖上衣的学生，大多数把上半身趴在桌面上、脸埋在自己的手臂里，只有后背与后脑朝向画面，少数几个坐直了。\n图1 里靠黑板墙那张高箱体的位置是一张木质讲台，台面上放着一叠教案与一本摊开的书；讲台前一级矮踏步。\n图1 里成排出现的扇叶与灯管形状的方块，是六台吊扇与四盏吊挂日光灯管，灯管不点亮。\n图1 里画面上部那片平面的位置是刷白的平顶天花板。\n午后的低角度日光从整排窗那一侧照进来，窗洞那一带被冲得发白，窗框把光切成条状落在近窗的过道地面与后几排桌面上，讲台与靠黑板那几排落在窗框与讲台的投影里。\n这是一张完整的 360 度全景：左右两端必须是同一个方向的画面、能首尾相接，不出现重复的人或重复的课桌，不出现接缝。图1 里所有方块都要变成真实的物体，画面里不能保留任何方块。画面里没有任何文字。\n",
+    "width": 4096,
+    "height": 2048
+   }
+  },
+  "6": {
+   "class_type": "ConditioningZeroOut",
+   "inputs": {
+    "conditioning": [
+     "4",
+     0
+    ]
+   }
+  },
+  "7": {
+   "class_type": "KSampler",
+   "inputs": {
+    "model": [
+     "1",
+     0
+    ],
+    "positive": [
+     "4",
+     0
+    ],
+    "negative": [
+     "6",
+     0
+    ],
+    "latent_image": [
+     "4",
+     1
+    ],
+    "seed": 20261124,
+    "steps": 6,
+    "cfg": 1,
+    "sampler_name": "euler_ancestral",
+    "scheduler": "sgm_uniform",
+    "denoise": 1
+   }
+  },
+  "8": {
+   "class_type": "VAEDecode",
+   "inputs": {
+    "samples": [
+     "7",
+     0
+    ],
+    "vae": [
+     "3",
+     0
+    ]
+   }
+  },
+  "9": {
+   "class_type": "SaveImage",
+   "inputs": {
+    "images": [
+     "8",
+     0
+    ],
+    "filename_prefix": "shuangju2/sc01"
+   }
+  }
+ }
+}

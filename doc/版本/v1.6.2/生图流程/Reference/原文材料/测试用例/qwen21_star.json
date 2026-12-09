@@ -1,0 +1,18 @@
+[
+  {
+    "tag": "star_03_bend",
+    "source": "C:\\Users\\j\\AppData\\Local\\Temp\\dsh-nAj4Ki\\s10s11_out\\grid_p2.png",
+    "prefix": "qwen21-star/s3",
+    "scale": false,
+    "resolution": 1024,
+    "prompt": "把老师改为弯腰姿势，右手掌心向下按在前方空课桌的桌面上，头和上身向桌面俯下，目光看向趴着的学生；其余一切保持不变。"
+  },
+  {
+    "tag": "star_02_forward",
+    "source": "C:\\Users\\j\\AppData\\Local\\Temp\\dsh-nAj4Ki\\s10s11_out\\grid_p2.png",
+    "prefix": "qwen21-star/s2",
+    "scale": false,
+    "resolution": 1024,
+    "prompt": "把老师沿走道向前移动，让他走到画面下方近处、第一排课桌旁边站定，身体比现在更大更近；其余一切保持不变。"
+  }
+]

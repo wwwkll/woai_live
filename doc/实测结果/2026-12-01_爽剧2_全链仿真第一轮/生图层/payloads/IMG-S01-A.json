@@ -1,0 +1,113 @@
+{
+ "prompt": {
+  "1": {
+   "class_type": "UNETLoader",
+   "inputs": {
+    "unet_name": "minimax_h3_image_pruned_w4a8.safetensors",
+    "weight_dtype": "default"
+   }
+  },
+  "2": {
+   "class_type": "CLIPLoader",
+   "inputs": {
+    "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+    "type": "minimax",
+    "device": "default"
+   }
+  },
+  "3": {
+   "class_type": "VAELoader",
+   "inputs": {
+    "vae_name": "minimax_h3_image_vae_fp16.safetensors"
+   }
+  },
+  "4": {
+   "class_type": "MiniMaxH3ImageConditioning",
+   "inputs": {
+    "clip": [
+     "2",
+     0
+    ],
+    "vae": [
+     "3",
+     0
+    ],
+    "prompt": "图1 是一间教室的空间结构参考图，机位在教室门一侧靠前的过道上、比讲台台面略高，朝讲台与黑板方向看，画面里所有东西都是占位用的方块，请完全按图1 的相机位置、透视和物体位置，重画成一张真实的电影剧照：\n室内是一间二十世纪末中国县城高中的教室，白灰墙面，地面是浅灰色水泥，桌椅是旧木料、漆面磨花。午后低角度的日光从画面左侧那整排窗斜射进来，又把窗框的影子切成一条条横条落在左侧过道的地面上；画面左侧与中景因此过曝发白，画面右侧靠讲台与前三排落在窗框和讲台的投影里，暗而闷。\n图1 里靠黑板墙那张高箱体的位置是一张木质讲台，台面靠窗一侧放着一叠教案，靠门一侧放着一本摊开的书；讲台前那一级矮台阶的位置保持原有的一块水泥踏步。\n图1 里讲台右前方、门侧过道上那一个红色人形的位置，站着一个中年男性老师：身量壮实，面孔偏黑，额角与鬓角有汗，深色短袖作训衬衫的前襟被汗洇深一片；他身体朝后墙方向、背对黑板，前倾着上身，右手在身侧斜举着一把单刃战刀、刀尖朝斜下，左手把一只骨白色的怪兽头骨举到与自己脸齐高的位置，头骨的两个空眼窝朝外。\n图1 中画面左侧那一片橙色方块的位置是一列列旧木单人课桌，四列六排，每张桌后都坐着一名学生，大多数把上半身趴在桌面上、脸埋在自己的手臂里，只有后背与后脑朝向画面深处；第一排靠门一侧那张桌面上摊着一本笔记本。\n图1 里画面上方那几块带扇叶和灯管形状的方块的位置，是六台吊扇和四盏吊挂日光灯管，灯管不发光，画面里只有窗光一种光源。\n图1 里所有方块都要变成真实的物体，画面里不能保留任何方块。\n",
+    "width": 2560,
+    "height": 1440,
+    "images.image_0": [
+     "20",
+     0
+    ]
+   }
+  },
+  "6": {
+   "class_type": "ConditioningZeroOut",
+   "inputs": {
+    "conditioning": [
+     "4",
+     0
+    ]
+   }
+  },
+  "7": {
+   "class_type": "KSampler",
+   "inputs": {
+    "model": [
+     "1",
+     0
+    ],
+    "positive": [
+     "4",
+     0
+    ],
+    "negative": [
+     "6",
+     0
+    ],
+    "latent_image": [
+     "4",
+     1
+    ],
+    "seed": 20261124,
+    "steps": 6,
+    "cfg": 1,
+    "sampler_name": "euler_ancestral",
+    "scheduler": "sgm_uniform",
+    "denoise": 1
+   }
+  },
+  "8": {
+   "class_type": "VAEDecode",
+   "inputs": {
+    "samples": [
+     "7",
+     0
+    ],
+    "vae": [
+     "3",
+     0
+    ]
+   }
+  },
+  "9": {
+   "class_type": "SaveImage",
+   "inputs": {
+    "images": [
+     "8",
+     0
+    ],
+    "filename_prefix": "shuangju2/sc01"
+   }
+  },
+  "20": {
+   "class_type": "LoadImage",
+   "inputs": {
+    "image": "1740e04c01024850.png"
+   }
+  }
+ },
+ "refs": [
+  "S01_1_起幅.png"
+ ]
+}

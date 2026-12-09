@@ -1,6 +1,6 @@
 # AvatarImages.vue - 按人物加载人设图列表，支持多选逐张上传并即时保存
 
-代码路径：frontend-admin/src/AvatarImages.vue。适用版本v0.5，开发实现。依据：[人物人设图上传需求](../../../版本/v0.5/业务需求/人物人设图上传需求.md)。
+代码路径：frontend-admin/src/AvatarImages.vue。适用版本v0.5，开发实现。依据：[人物人设图上传需求]()。
 
 props接收avatarId和App.api，挂载时加载所属人物图片；App用人物编号作key，切换时重建组件。upload读取文件多选列表，逐张用FormData提交，前端预检20MB，已成功图片立即加入列表，失败按文件汇总，不自动重试。独立uploading/error/notice不改变人物表单的保存及dirty状态。
 

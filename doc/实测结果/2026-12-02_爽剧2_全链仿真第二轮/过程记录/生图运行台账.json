@@ -1,0 +1,309 @@
+{
+  "batch": "2026-12-02_爽剧2_全链仿真第二轮",
+  "status": "临时定妆照和道具参考已补；K1/K2带同一组人物/道具参考重出，等待用户看图；K3依赖K2确认",
+  "comfyui_submitted": true,
+  "requests": [
+    {
+      "id": "Q2-K1",
+      "shot": "S14",
+      "frame": "机位A",
+      "route": "H3-Image 白模出成片",
+      "skill": "白模出成片（H3-Image）",
+      "status": "awaiting_user_review",
+      "blocked_by": [
+        "角色服装与颅骨实物参考缺失；当前画面属于临时视觉解释"
+      ],
+      "prompt": "图1 是S14机位A已经生成的构图底图。请严格保留图1的近距离取景、相机视角、人物与颅骨相对位置、孟超一只眼被颅骨空眼窝框出的关系、老师举骨的手位、教室背景和光向。\n图2 只提供孟超同一张脸、凌乱短发、深红睡痕和灰色短袖；将图1里的孟超外观统一为图2，不改变他的坐姿、微仰头姿势和视线。图3 只提供怪兽颅骨标本的非人类兽类形制、眼窝与下颌；将图1中的颅骨外形替换为图3，不改变它的相对位置、空眼窝朝向和框住孟超一只眼的取景关系。\n最终仍是S14机位A：空眼窝在近景中框住孟超的一只眼，老师前倾举着完整标本，孟超坐着看向眼窝。画面为真实真人电影剧照，窗侧午后自然光。只修正人物身份/衣着与颅骨外观；不要改变图1构图和动作。",
+      "model": "minimax_h3_image_pruned_w4a8.safetensors",
+      "workflow": "H3-Image：UNETLoader + CLIPLoader + VAELoader + MiniMaxH3ImageConditioning + KSampler + SaveImage",
+      "width": 2560,
+      "height": 1440,
+      "seed": 12022026,
+      "reference_images": [
+        {
+          "path": "C:\\woai_live\\temp\\实测结果素材\\2026-12-02_爽剧2_全链仿真第二轮\\生图\\Q2-K1.png",
+          "order": 1,
+          "purpose": "K1初始样张，提供S14框眼构图与相对位置"
+        },
+        {
+          "path": "C:\\woai_live\\temp\\实测结果素材\\2026-12-02_爽剧2_全链仿真第二轮\\生图\\Q2-定妆照-孟超.png",
+          "order": 2,
+          "purpose": "孟超临时身份与衣着"
+        },
+        {
+          "path": "C:\\woai_live\\temp\\实测结果素材\\2026-12-02_爽剧2_全链仿真第二轮\\生图\\Q2-道具图-怪兽颅骨-r2.png",
+          "order": 3,
+          "purpose": "颅骨临时形制"
+        }
+      ],
+      "result": "C:\\woai_live\\temp\\实测结果素材\\2026-12-02_爽剧2_全链仿真第二轮\\生图\\Q2-K1-ref4.png"
+    },
+    {
+      "id": "Q2-K2",
+      "shot": "S15",
+      "frame": "机位B起幅",
+      "route": "H3-Image 白模出成片",
+      "skill": "白模出成片（H3-Image）",
+      "status": "awaiting_user_review",
+      "blocked_by": [
+        "角色服装与颅骨实物参考缺失；当前画面属于临时视觉解释"
+      ],
+      "prompt": "图1 是本轮高三6班教室的窗侧基础机位图，提供教室空间和机位方向。图2 是孟超本轮临时定妆参考，只锁他的脸、凌乱短发、深红睡痕和灰色短袖衣着，不照搬背景和站姿。图3 是本轮临时怪兽颅骨道具参考，只锁非人类兽类头骨的外形、眼窝和下颌，不照搬背景。\n午后校园教室，真实真人电影剧照。孟超正面近景，坐在课桌旁，双眼、嘴和下颌清楚，正在开口说话；使用图2中的同一张脸、同一头发和同一件灰色短袖。他的视线从画面中心略偏向右侧，越过虚化的颅骨看向持骨老师的脸。画面右侧边缘只出现老师手中的完整颅骨局部，空眼窝虚化，不遮挡孟超。窗侧背景过曝发白，人物脸仍清楚。其他学生不出现清晰面孔。图1的家具几何转为真实教室，图中不能残留白模块体。",
+      "model": "minimax_h3_image_pruned_w4a8.safetensors",
+      "workflow": "H3-Image：UNETLoader + CLIPLoader + VAELoader + MiniMaxH3ImageConditioning + KSampler + SaveImage",
+      "width": 2560,
+      "height": 1440,
+      "seed": 12022026,
+      "reference_images": [
+        {
+          "path": "C:\\woai_live\\temp\\实测结果素材\\2026-12-02_爽剧2_全链仿真第二轮\\白模\\检查截图\\s2r2-classroom-20261202-001-cam-mx5w5mys-1280x720.png",
+          "order": 1,
+          "purpose": "教室窗侧基础机位图"
+        },
+        {
+          "path": "C:\\woai_live\\temp\\实测结果素材\\2026-12-02_爽剧2_全链仿真第二轮\\生图\\Q2-定妆照-孟超.png",
+          "order": 2,
+          "purpose": "孟超临时身份与衣着"
+        },
+        {
+          "path": "C:\\woai_live\\temp\\实测结果素材\\2026-12-02_爽剧2_全链仿真第二轮\\生图\\Q2-道具图-怪兽颅骨-r2.png",
+          "order": 3,
+          "purpose": "颅骨临时形制"
+        }
+      ],
+      "result": "C:\\woai_live\\temp\\实测结果素材\\2026-12-02_爽剧2_全链仿真第二轮\\生图\\Q2-K2-ref3.png"
+    },
+    {
+      "id": "Q2-K3",
+      "shot": "S15",
+      "frame": "机位B后续帧",
+      "route": "D",
+      "skill": "往后推关键帧",
+      "status": "waiting_dependency",
+      "blocked_by": [
+        "Q2-K2成品生成并由用户确认",
+        "孟超本场服装参考",
+        "颅骨形制/参考图"
+      ],
+      "prompt": null,
+      "model": "H3-Image（计划路线，待K2起点核验）",
+      "workflow": null,
+      "width": null,
+      "height": null,
+      "seed": null,
+      "reference_images": [
+        {
+          "order": 1,
+          "purpose": "同机位上一张已确认成品",
+          "source_request": "Q2-K2",
+          "path": null
+        }
+      ],
+      "result": null
+    }
+  ],
+  "actual_submissions": [
+    {
+      "request": "Q2-K1",
+      "submitted_local": "127.0.0.1:8190",
+      "result": "C:\\woai_live\\temp\\实测结果素材\\2026-12-02_爽剧2_全链仿真第二轮\\生图\\Q2-K1.png",
+      "seed": 12022026,
+      "comfyui_output": "s2r2_20261202/K1/K1_00001_.png",
+      "steps": 6,
+      "model": "minimax_h3_image_pruned_w4a8.safetensors",
+      "scheduler": "sgm_uniform",
+      "prompt_id": "965c230c-ac8d-47bd-a562-510d4f17eb3c",
+      "status": "success",
+      "sampler": "euler_ancestral",
+      "reference_images": [
+        {
+          "order": 1,
+          "purpose": "高三6班教室本轮白模机位几何",
+          "path": "C:\\woai_live\\temp\\实测结果素材\\2026-12-02_爽剧2_全链仿真第二轮\\白模\\检查截图\\s2r2-classroom-20261202-001-cam-mx5w5n12-1280x720.png",
+          "comfyui_name": "s2r2-classroom-20261202-001-cam-mx5w5n12-1280x720.png"
+        }
+      ],
+      "width": 2560,
+      "height": 1440,
+      "cfg": 1.0
+    },
+    {
+      "request": "Q2-K2",
+      "submitted_local": "127.0.0.1:8190",
+      "result": "C:\\woai_live\\temp\\实测结果素材\\2026-12-02_爽剧2_全链仿真第二轮\\生图\\Q2-K2.png",
+      "seed": 12022026,
+      "comfyui_output": "s2r2_20261202/K2/K2_00001_.png",
+      "steps": 6,
+      "model": "minimax_h3_image_pruned_w4a8.safetensors",
+      "scheduler": "sgm_uniform",
+      "prompt_id": "73025ee8-3571-4b8f-84ed-a7ecfa371314",
+      "status": "success_candidate",
+      "sampler": "euler_ancestral",
+      "visual_note": "与K1不同机位；人物服装与K1不一致，视线偏向颅骨，待用户看图决定是否采用或重出",
+      "reference_images": [
+        {
+          "order": 1,
+          "purpose": "高三6班教室本轮白模另一机位几何",
+          "path": "C:\\woai_live\\temp\\实测结果素材\\2026-12-02_爽剧2_全链仿真第二轮\\白模\\检查截图\\s2r2-classroom-20261202-001-cam-mx5w5mys-1280x720.png",
+          "comfyui_name": "s2r2-classroom-20261202-001-cam-mx5w5mys-1280x720.png"
+        }
+      ],
+      "width": 2560,
+      "height": 1440,
+      "cfg": 1.0
+    },
+    {
+      "model": "minimax_h3_image_pruned_w4a8.safetensors",
+      "request": "Q2-K2",
+      "result": "C:\\woai_live\\temp\\实测结果素材\\2026-12-02_爽剧2_全链仿真第二轮\\生图\\Q2-K2-r2.png",
+      "cfg": 1.0,
+      "comfyui_output": "s2r2_20261202/K2-r2/K2-r2_00001_.png",
+      "prompt_id": "e1fae7a4-93c5-47b3-8742-2e3188f4173b",
+      "submitted_local": "127.0.0.1:8190",
+      "steps": 6,
+      "attempt": "r2",
+      "reference_images": [
+        {
+          "order": 1,
+          "purpose": "白模机位",
+          "path": "C:\\woai_live\\temp\\实测结果素材\\2026-12-02_爽剧2_全链仿真第二轮\\白模\\检查截图\\s2r2-classroom-20261202-001-cam-mx5w5mys-1280x720.png"
+        },
+        {
+          "order": 2,
+          "purpose": "临时锁定人物脸与衣着",
+          "path": "C:\\woai_live\\temp\\实测结果素材\\2026-12-02_爽剧2_全链仿真第二轮\\生图\\Q2-K1.png"
+        }
+      ],
+      "width": 2560,
+      "scheduler": "sgm_uniform",
+      "status": "not_adopted",
+      "visual_note": "未采用：构图基本复制K1，不能作为不同机位样张",
+      "sampler": "euler_ancestral",
+      "height": 1440,
+      "seed": 12022026
+    },
+    {
+      "status": "success_temporary",
+      "steps": 6,
+      "scheduler": "sgm_uniform",
+      "reference": "C:\\woai_live\\temp\\实测结果素材\\2026-12-02_爽剧2_全链仿真第二轮\\生图\\参考_孟超脸部.png",
+      "sampler": "euler_ancestral",
+      "request": "Q2-ASSET-MC",
+      "height": 1440,
+      "model": "minimax_h3_image_pruned_w4a8.safetensors",
+      "prompt_id": "d88e8754-fc9d-4fc8-af75-f7887741c9f4",
+      "seed": 12022028,
+      "width": 2560,
+      "result": "C:\\woai_live\\temp\\实测结果素材\\2026-12-02_爽剧2_全链仿真第二轮\\生图\\Q2-定妆照-孟超.png",
+      "cfg": 1.0
+    },
+    {
+      "height": 1440,
+      "status": "not_adopted",
+      "result": "C:\\woai_live\\temp\\实测结果素材\\2026-12-02_爽剧2_全链仿真第二轮\\生图\\Q2-道具图-怪兽颅骨.png",
+      "model": "minimax_h3_image_pruned_w4a8.safetensors",
+      "seed": 12022029,
+      "visual_note": "人类头骨感过强，未用于关键帧",
+      "width": 2560,
+      "attempt": "r1",
+      "prompt_id": "ac839fb3-6d26-4a22-9e41-a432e44d61e4",
+      "request": "Q2-ASSET-SKULL"
+    },
+    {
+      "status": "success_temporary",
+      "steps": 6,
+      "scheduler": "sgm_uniform",
+      "reference": "C:\\woai_live\\temp\\实测结果素材\\2026-12-02_爽剧2_全链仿真第二轮\\生图\\参考_怪兽颅骨.png",
+      "sampler": "euler_ancestral",
+      "request": "Q2-ASSET-SKULL",
+      "attempt": "r2",
+      "height": 1440,
+      "model": "minimax_h3_image_pruned_w4a8.safetensors",
+      "prompt_id": "b47ff4d4-a971-4868-9112-6b8e4d66b555",
+      "seed": 12022030,
+      "width": 2560,
+      "result": "C:\\woai_live\\temp\\实测结果素材\\2026-12-02_爽剧2_全链仿真第二轮\\生图\\Q2-道具图-怪兽颅骨-r2.png",
+      "cfg": 1.0
+    },
+    {
+      "result": "C:\\woai_live\\temp\\实测结果素材\\2026-12-02_爽剧2_全链仿真第二轮\\生图\\Q2-K1-ref3.png",
+      "prompt_id": "3251f6b6-fae3-4121-8a9f-a81bfc1de6be",
+      "status": "not_adopted",
+      "attempt": "ref3",
+      "visual_note": "未保留眼窝框眼构图",
+      "request": "Q2-K1"
+    },
+    {
+      "status": "success_candidate",
+      "steps": 6,
+      "scheduler": "sgm_uniform",
+      "visual_note": "脸、凌乱短发、睡痕和灰色短袖趋于统一",
+      "sampler": "euler_ancestral",
+      "request": "Q2-K2",
+      "attempt": "ref3",
+      "height": 1440,
+      "model": "minimax_h3_image_pruned_w4a8.safetensors",
+      "prompt_id": "975a42c1-4956-426f-ad1f-2e02e7060cc0",
+      "references": [
+        "C:\\woai_live\\temp\\实测结果素材\\2026-12-02_爽剧2_全链仿真第二轮\\生图\\..\\白模\\检查截图\\s2r2-classroom-20261202-001-cam-mx5w5mys-1280x720.png",
+        "C:\\woai_live\\temp\\实测结果素材\\2026-12-02_爽剧2_全链仿真第二轮\\生图\\Q2-定妆照-孟超.png",
+        "C:\\woai_live\\temp\\实测结果素材\\2026-12-02_爽剧2_全链仿真第二轮\\生图\\Q2-道具图-怪兽颅骨-r2.png"
+      ],
+      "seed": 12022026,
+      "width": 2560,
+      "result": "C:\\woai_live\\temp\\实测结果素材\\2026-12-02_爽剧2_全链仿真第二轮\\生图\\Q2-K2-ref3.png",
+      "cfg": 1.0
+    },
+    {
+      "status": "success_candidate",
+      "steps": 6,
+      "scheduler": "sgm_uniform",
+      "visual_note": "保留眼窝框眼构图，人物脸和灰色短袖向临时定妆照统一",
+      "sampler": "euler_ancestral",
+      "request": "Q2-K1",
+      "attempt": "ref4",
+      "height": 1440,
+      "model": "minimax_h3_image_pruned_w4a8.safetensors",
+      "prompt_id": "9166e6f2-3f66-4d74-9f87-1431dede308a",
+      "references": [
+        "C:\\woai_live\\temp\\实测结果素材\\2026-12-02_爽剧2_全链仿真第二轮\\生图\\Q2-K1.png",
+        "C:\\woai_live\\temp\\实测结果素材\\2026-12-02_爽剧2_全链仿真第二轮\\生图\\Q2-定妆照-孟超.png",
+        "C:\\woai_live\\temp\\实测结果素材\\2026-12-02_爽剧2_全链仿真第二轮\\生图\\Q2-道具图-怪兽颅骨-r2.png"
+      ],
+      "seed": 12022026,
+      "width": 2560,
+      "result": "C:\\woai_live\\temp\\实测结果素材\\2026-12-02_爽剧2_全链仿真第二轮\\生图\\Q2-K1-ref4.png",
+      "cfg": 1.0
+    }
+  ],
+  "notes": [
+    "K1与K2跨机位一致性依赖场地档案和各自机位截图。",
+    "本轮图片还未生成；用户未确认图片；没有实际参考图传入记录。",
+    "仅使用本轮刚生成的白模截图和K1样张；未读取或上传其他批次素材。",
+    "K1与K2使用同场种子12022026；K1实际图1为门侧机位白模截图，K2实际图1为窗侧机位白模截图。",
+    "K2-r2以白模机位图+K1图作为参考，但输出沿用K1框眼构图，未采用。",
+    "H3-Image是本轮临时出图路线；人物服装与颅骨外形/材质仍没有上游实物依据，不能把模型补出的细节当作定稿事实。",
+    "K3未提交，等待用户确认K2起幅。",
+    "首版K1/K2前跳过了任务书要求的定妆照、道具图先备步骤，造成参考缺失。",
+    "临时定妆照、道具图均由本轮首版样张裁切后生成，不是上游实物资料。",
+    "K1-ref4保留原K1眼窝框眼构图并加入定妆照/颅骨图；K2-ref3使用窗侧白模图、同一张定妆照和同一张颅骨图。"
+  ],
+  "preparatory_assets": [
+    {
+      "prompt_id": "d88e8754-fc9d-4fc8-af75-f7887741c9f4",
+      "status": "临时样张待用户看图",
+      "type": "人物定妆照",
+      "id": "Q2-ASSET-MC",
+      "source": "本轮K1脸部裁切；灰色短袖沿用首版，裤装临时补全",
+      "result": "C:\\woai_live\\temp\\实测结果素材\\2026-12-02_爽剧2_全链仿真第二轮\\生图\\Q2-定妆照-孟超.png"
+    },
+    {
+      "prompt_id": "b47ff4d4-a971-4868-9112-6b8e4d66b555",
+      "status": "临时样张待用户看图",
+      "type": "道具图",
+      "id": "Q2-ASSET-SKULL",
+      "source": "本轮K1颅骨裁切；非人类兽类轮廓为临时设计",
+      "result": "C:\\woai_live\\temp\\实测结果素材\\2026-12-02_爽剧2_全链仿真第二轮\\生图\\Q2-道具图-怪兽颅骨-r2.png"
+    }
+  ]
+}

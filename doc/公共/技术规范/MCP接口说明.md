@@ -46,6 +46,8 @@ MCP 桥只暴露四个工具，工具内部用 `action` 区分具体操作。
 
 ## 3 skill 工具
 
+物理世界整理和生图也支持按适用阶段筛选技能。知识库可为两个环节配置「创作前必读」规则以及 Skill 的「适用阶段」。
+
 ### 3.1 动作
 
 | action | 作用 |
@@ -71,12 +73,20 @@ MCP 桥只暴露四个工具，工具内部用 `action` 区分具体操作。
 | `scopes` | 列出全部项目摘要 |
 | `context` | 按 `project_id` 返回项目摘要、集摘要、文档摘要、角色、绑定的知识条目编号 |
 | `prepare` | 开工：按项目、用途、阶段返回阶段凭证、必读规则全文、硬规则、技能清单、文档索引（带序号、类型、标题、当前版本号与修订号，并标注本阶段目标文档）、可参考清单、可补写的集、其他集同阶段文档编号、结构摘要和标准工作流步骤 |
+| `get_workflow` | 读取 v1.6.2 完整编排定义，包括开工方式、依赖、各步资料和交付要求、审核配置及版本。适用于 DeepSeek Harness 和其他 MCP 主 Agent。 |
+| `prepare_workflow` | 按项目与所选资料校验 v1.6.2 开工条件，返回实际起点、采用资料和修订号，或需要补的资料。 |
 | `tree` | 返回项目下的集、分镜段层级 |
 | `list` | 按 `resource` 列出一类对象摘要，支持项目、集、分镜段过滤和分页 |
 | `detail` | 按编号读单个对象详情，可带 `include_body` 读正文 |
 | `revision` | 读文档、提示词或知识条目的历史版本 |
 | `search` | 按关键词搜索 |
 | `grep` | 按关键词和条件按行搜索正文，返回命中行号和原文 |
+
+`get_workflow` 只需 `{"action":"get_workflow"}`。响应中的 `schema_version` 表示接口格式，`version` 表示工作流版本，`fingerprint` 识别实际生效的同一份配置。`entries` 给出开工条件及起始工序，`steps` 给出按依赖排列的工序，`chain` 给出连续制作顺序，`review` 给出审核方式。规则正文、项目资料和素材仍按现有工具权限读取，主 Agent 可按规则名称与输入定位所需资料。
+
+`prepare_workflow` 传 `project_id`。从采用剧本开工时，传 `episode_id` 和 `script_document_id`。从采用导演稿进入物理世界整理时，传 `episode_id` 和 `director_document_id`。已有采用剧本出处时使用关联的剧本修订，存量导演稿缺出处时传 `script_document_id` 指定本集采用剧本。从原文开工时传原文 `document_id` 和起始行 `start`，可传结束行 `end`，缺省至原文末行。`revision` 用于核对所选起点采用的文档修订，缺省使用当前修订。
+
+响应含 `start_at`、实际起点名称、所用资料和工作流摘要。物理世界整理同时返回采用导演稿、对应剧本和两份适用规则的引用。所需规则按配置名称核对项目适用范围，`rules` 返回匹配的知识条目和修订号。资料、规则缺失或规则有多条匹配时在 `missing` 返回缺项，资料版本变化时另返回当前修订号。这个动作只检查开工条件。
 
 ### 4.2 资源
 
@@ -103,7 +113,7 @@ MCP 桥只暴露四个工具，工具内部用 `action` 区分具体操作。
 | --- | --- |
 | 项目与集 | `create_project`、`update_project`、`create_episode`、`update_episode` |
 | 文档 | `create_document`、`save_document`、`upload_document`、`archive_document`、`set_document_scope` |
-| 分镜段 | `create_segment`、`create_segments`、`reorder_segments`、`move_segment`、`update_segment`、`delete_segment`、`delete_segments`、`set_segment_refs`、`set_segment_review_state` |
+| 场与分镜段 | `create_scene`、`update_scene`、`create_segment`、`create_segments`、`reorder_segments`、`move_segment`、`update_segment`、`delete_segment`、`delete_segments`、`set_segment_refs`、`set_segment_review_state` |
 | 提示词 | `create_prompt`、`create_prompts`、`set_prompt_slots`、`save_prompt_version`、`delete_prompt`、`delete_prompts`、`delete_prompt_videos`、`select_prompt` |
 | 角色与素材 | `create_role`、`edit_role`、`create_asset`、`edit_asset`、`replace_asset_file` |
 | 素材需求 | `create_asset_request`、`link_asset_request`、`update_asset_request`、`cancel_asset_request`、`delete_asset_request`、`bind_asset_to_request`、`apply_asset_request`、`replace_asset_request` |
@@ -173,6 +183,12 @@ MCP 桥只暴露四个工具，工具内部用 `action` 区分具体操作。
 建议线只覆盖写剧本、导演设计、转分镜三个阶段，写提示词不建建议。P0 建议未确认前不得放行。
 
 ## 7 典型阶段流程
+
+物理世界整理与生图使用已有的按集开工入口，分别传阶段「物理世界整理」和「生图」。前者读取本集采用的导演设计稿，后者读取本集采用的分镜稿。本集有多份可用稿件时，开工传采用稿的 `document_id`。生图可按集列出场次，再按采用稿新增或更新场次和分镜段。
+
+场次的 `image_route` 保存本场路线，生成段的 `shot_routes` 保存本段逐镜路线。正式生图需求可通过 `document_id` 指定同一份采用分镜。提交时对照制作交接中有实际编号且影响本镜的图片或生图需求，跨多次生成时按实际引用的中间图追溯输入。批量提交返回未尝试的 `deferred`，跳过项返回原因与可修正的编号。
+
+用 `save_asset_profile`、`save_asset_state`、`save_asset_relation` 写资产档案、状态及关联。读 `asset_profile` 详情会登记本次返回的资产和状态，随后可在 `used_documents` 用档案编号或清单序号声明；多个采用状态填同一对象的 `state_ids`。审核带上资产介绍、关联和声明的状态。用关键帧资源读取待处理图片意见时，返回帧本身及其实际引用图片的意见；处理参考图意见给 `process_keyframe_feedback` 一并传参考素材编号。
 
 写一个阶段时依次完成：
 

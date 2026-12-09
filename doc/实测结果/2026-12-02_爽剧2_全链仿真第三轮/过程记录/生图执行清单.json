@@ -1,0 +1,237 @@
+{
+  "project": "爽剧2",
+  "episode": "第01集",
+  "scene": "场01",
+  "comfy": {
+    "base_url": "http://127.0.0.1:8190",
+    "status": "online",
+    "checked_at": "2026-12-02"
+  },
+  "shared_seed": 1261202,
+  "requests": [
+    {
+      "id": "B01",
+      "kind": "备图",
+      "subject": "孟超人物定妆照",
+      "status": "completed",
+      "review_status": "pending_user_review",
+      "model": "H3-Image",
+      "workflow": "人物定妆照／文生图",
+      "workflow_template": "B01_H3Image_API工作流.json",
+      "output_prefix": "B01_Mengchao",
+      "prompt_id": "ee885b6a-9334-49ea-a0ab-beee3198caa5",
+      "references": [],
+      "width": 2560,
+      "height": 1440,
+      "seed": 1261202,
+      "sampler": {
+        "steps": 6,
+        "cfg": 1,
+        "sampler_name": "euler_ancestral",
+        "scheduler": "sgm_uniform",
+        "denoise": 1
+      },
+      "comfy_output": {
+        "filename": "B01_Mengchao_00001_.png",
+        "subfolder": "",
+        "type": "output",
+        "width": 2560,
+        "height": 1440
+      },
+      "result_path": "temp/实测结果素材/2026-12-02_爽剧2_全链仿真第三轮/过程记录/B01_Mengchao_v1.png",
+      "attempts": [
+        {
+          "prompt_id": "ee885b6a-9334-49ea-a0ab-beee3198caa5",
+          "result": "completed",
+          "note": "无参考图；定妆版式为左侧头肩特写、右侧正面/90度侧面/背面三视图。待用户查看。"
+        }
+      ]
+    },
+    {
+      "id": "K01",
+      "kind": "关键帧",
+      "shot": "S04",
+      "frame": 1,
+      "camera": "A",
+      "status": "completed",
+      "review_status": "pending_user_review",
+      "model": "H3-Image",
+      "workflow": "白模出成片",
+      "workflow_template": "K01_H3Image_API工作流_v3.json",
+      "output_prefix": "K01_S04_A_v3",
+      "prompt_id": "877f1db5-aafc-4934-b89f-6065c6c9e48a",
+      "references": [
+        {
+          "order": 1,
+          "asset": "S04机位A白模截图",
+          "comfy_name": "jiu6-classroom-s01-v2-20261202-S04-A-1280x720.png",
+          "local_path": "temp/实测结果素材/2026-12-02_爽剧2_全链仿真第三轮/过程记录/jiu6-classroom-s01-v2-20261202-S04-A-1280x720.png",
+          "purpose": "锁定机位透视、桌沿、窗侧过曝光、座位与单人范围",
+          "workflow_image_index": 0
+        },
+        {
+          "order": 2,
+          "asset": "B01",
+          "comfy_name": "B01_Mengchao_v1.png",
+          "local_path": "temp/实测结果素材/2026-12-02_爽剧2_全链仿真第三轮/过程记录/B01_Mengchao_v1.png",
+          "purpose": "锁定孟超脸型、发型、年龄感与服装",
+          "workflow_image_index": 1
+        }
+      ],
+      "width": 2560,
+      "height": 1440,
+      "seed": 1261202,
+      "sampler": {
+        "steps": 6,
+        "cfg": 1,
+        "sampler_name": "euler_ancestral",
+        "scheduler": "sgm_uniform",
+        "denoise": 1
+      },
+      "comfy_output": {
+        "filename": "K01_S04_A_v3_00001_.png",
+        "subfolder": "",
+        "type": "output",
+        "width": 2560,
+        "height": 1440
+      },
+      "result_path": "temp/实测结果素材/2026-12-02_爽剧2_全链仿真第三轮/过程记录/K01_S04_A_v3.png",
+      "attempts": [
+        {
+          "prompt_id": "91388219-8a56-4542-bfd8-6b9ec15e2c10",
+          "result": "failed",
+          "note": "H3条件节点不接受扁平image_0字段；未产出图。"
+        },
+        {
+          "prompt_id": "a586b960-1c00-41ad-962a-2db989dcc185",
+          "result": "completed",
+          "note": "按实际节点复数images输入重接，结果完成，后续由v2/v3提示词修订。"
+        },
+        {
+          "prompt_id": "fbc8c533-6708-4b08-b658-aaa9f4cd7538",
+          "result": "completed_superseded",
+          "note": "红痕偏伤口表现，保留为旧稿。"
+        },
+        {
+          "prompt_id": "877f1db5-aafc-4934-b89f-6065c6c9e48a",
+          "result": "completed",
+          "note": "睡痕为边缘柔和的粉红压印，已打开复核。"
+        }
+      ]
+    },
+    {
+      "id": "K02",
+      "kind": "关键帧",
+      "shot": "S05",
+      "frame": 1,
+      "frame_role": "起点帧",
+      "camera": "B",
+      "status": "waiting_user_confirmation",
+      "review_status": "pending_user_confirmation",
+      "review_required_before_next": true,
+      "model": "H3-Image",
+      "workflow": "白模出成片",
+      "workflow_template": "K02_H3Image_API工作流_v5.json",
+      "output_prefix": "K02_S05_B_start_v5",
+      "prompt_id": "34cb50a5-a88d-4b17-9826-2149febc87ce",
+      "references": [
+        {
+          "order": 1,
+          "asset": "S05机位B白模截图",
+          "comfy_name": "jiu6-classroom-s01-v2-20261202-S05-B-1280x720.png",
+          "local_path": "temp/实测结果素材/2026-12-02_爽剧2_全链仿真第三轮/过程记录/jiu6-classroom-s01-v2-20261202-S05-B-1280x720.png",
+          "purpose": "锁定机位方向、座位与左脸近距构图",
+          "workflow_image_index": 0
+        },
+        {
+          "order": 2,
+          "asset": "B01",
+          "comfy_name": "B01_Mengchao_v1.png",
+          "local_path": "temp/实测结果素材/2026-12-02_爽剧2_全链仿真第三轮/过程记录/B01_Mengchao_v1.png",
+          "purpose": "锁定孟超脸型、发型、年龄感与服装",
+          "workflow_image_index": 1
+        }
+      ],
+      "width": 2560,
+      "height": 1440,
+      "seed": 1261202,
+      "sampler": {
+        "steps": 6,
+        "cfg": 1,
+        "sampler_name": "euler_ancestral",
+        "scheduler": "sgm_uniform",
+        "denoise": 1
+      },
+      "comfy_output": {
+        "filename": "K02_S05_B_start_v5_00001_.png",
+        "subfolder": "",
+        "type": "output",
+        "width": 2560,
+        "height": 1440
+      },
+      "result_path": "temp/实测结果素材/2026-12-02_爽剧2_全链仿真第三轮/过程记录/K02_S05_B_start_v5.png",
+      "attempts": [
+        {
+          "prompt_id": "cb730e10-6834-43ff-866a-7a12dff86ff3",
+          "result": "completed_superseded",
+          "note": "闭眼且睡痕不清，未送用户确认。"
+        },
+        {
+          "prompt_id": "2c5caaed-6fe6-472a-ae00-3d7cf26216ca",
+          "result": "completed_superseded",
+          "note": "按闭眼睡姿要求生成，姿态与分镜S05不符，未送用户确认。"
+        },
+        {
+          "prompt_id": "2bdac597-6226-409c-8186-4b2facdfed38",
+          "result": "completed_superseded",
+          "note": "手抬至额角、睡痕清楚，但脸部趴桌感明显，未送用户确认。"
+        },
+        {
+          "prompt_id": "116b078b-a965-487c-96c1-9d1579338360",
+          "result": "completed_superseded",
+          "note": "面颊仍贴近桌面，姿态修订后重出。"
+        },
+        {
+          "prompt_id": "34cb50a5-a88d-4b17-9826-2149febc87ce",
+          "result": "completed",
+          "note": "人物端正坐姿、头部竖直、面颊离桌；眉间聚起、牙关轻咬、手抬额角，睡痕清晰；待用户确认。"
+        }
+      ]
+    },
+    {
+      "id": "K03",
+      "kind": "关键帧",
+      "shot": "S05",
+      "frame": 2,
+      "frame_role": "后续帧",
+      "camera": "B",
+      "status": "paused",
+      "pause_reason": "等待用户确认K02起点帧；确认前不得提交。",
+      "review_required_before_next": true,
+      "model": "H3-Image",
+      "workflow": "往后推关键帧",
+      "workflow_template": "",
+      "references": [
+        {
+          "order": 1,
+          "asset": "K02",
+          "comfy_name": "",
+          "local_path": "",
+          "purpose": "同机位前一帧",
+          "workflow_image_index": 0
+        },
+        {
+          "order": 2,
+          "asset": "B01",
+          "comfy_name": "B01_Mengchao_v1.png",
+          "local_path": "temp/实测结果素材/2026-12-02_爽剧2_全链仿真第三轮/过程记录/B01_Mengchao_v1.png",
+          "purpose": "身份、发型与服装",
+          "workflow_image_index": 1
+        }
+      ],
+      "width": 2560,
+      "height": 1440,
+      "seed": 1261202
+    }
+  ]
+}

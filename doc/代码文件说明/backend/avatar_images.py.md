@@ -1,6 +1,6 @@
 # avatar_images.py - 保存人物人设原图的上传记录并按人物读取文件
 
-代码路径：backend/avatar_images.py。适用版本v0.5，开发实现。依据：[人物人设图上传方案](../../版本/v0.5/技术方案/人物人设图上传方案.md)。
+代码路径：backend/avatar_images.py。适用版本v0.5，开发实现。依据：[人物人设图上传方案]()。
 
 upload(service, avatar_id, file)检查人物和20MiB边界，Pillow验证PNG/JPEG/WebP/GIF可读性，重置流后原样写BlobStore；在服务锁/事务内再次检查人物，以avatar_image实体保存name/object/mime和parent归属，记录上传元数据事件。不改变Avatar，不调用media.image、模型或处理队列。
 

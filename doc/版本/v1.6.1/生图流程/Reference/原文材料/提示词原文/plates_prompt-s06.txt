@@ -1,0 +1,6 @@
+从教室前端讲台东侧的台阶上，正对北墙黑板，中近景。画面里是整块墨绿色黑板的下半幅与靠东端的一段，黑板下沿、水泥讲台台面在画面下方，黑板被窗光映得有些发灰，板面上有旧擦痕；画面左缘能看到讲台与西墙的一小段。一间中国老式高中教室的写实照片，35 毫米胶片质感，午后自然光。材质：旧木桌板、灰色铁架桌腿、米黄色石灰墙面、灰色水泥地面、墨绿色黑板、白框木窗、木门。光线：午后天光从一侧整排窗户斜射进来，在桌面和地面上落成长条光斑，空气里有浮尘，光进来的那一侧亮、另一侧与讲台偏暗。严格按参考图：所有物件的位置、数量、比例、视角、窗与门的位置都与参考图一致，不增加、不减少、不放大、不缩小、不移动任何物件。画面里没有人，空教室。写实电影质感，不是 3D 渲染，不是游戏画面，不是插画。
+
+--- negative ---
+person, people, student, teacher, human, face, text, letters, watermark, logo, extra windows, extra doors, extra desks, extra furniture, lectern, teacher desk, 3d render, cgi, clay render, untextured, wireframe, low poly, cartoon, anime, illustration, painting, blurry, low quality
+
+route=reference (ReferenceMultiLatent) steps=28 cfg=4.0 seed=20261123 size=1280x720

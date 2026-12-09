@@ -1,0 +1,105 @@
+{
+ "id": "IMG-S17-D",
+ "workflow": "h3_reference",
+ "submitNow": false,
+ "missing": "等前图 IMG-S17-A（当前：未跑）",
+ "refs": [],
+ "prompt": {
+  "1": {
+   "class_type": "UNETLoader",
+   "inputs": {
+    "unet_name": "minimax_h3_image_pruned_w4a8.safetensors",
+    "weight_dtype": "default"
+   }
+  },
+  "2": {
+   "class_type": "CLIPLoader",
+   "inputs": {
+    "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+    "type": "minimax",
+    "device": "default"
+   }
+  },
+  "3": {
+   "class_type": "VAELoader",
+   "inputs": {
+    "vae_name": "minimax_h3_image_vae_fp16.safetensors"
+   }
+  },
+  "4": {
+   "class_type": "MiniMaxH3ImageConditioning",
+   "inputs": {
+    "clip": [
+     "2",
+     0
+    ],
+    "vae": [
+     "3",
+     0
+    ],
+    "prompt": "这是同一间教室、同一个机位的下一个瞬间。画面里的门窗位置、课桌排数、光向都不变。\n参考图 1 是上一帧。\n老师的手已经松开：他包住颅骨的那五根手指张开、骨节还绷着，手里空着，剩下的碎骨正在往下落；他身后靠窗那几排学生里，有两三个人的肩膀往后靠了靠、贴在椅背上。\n其余的人、桌椅与光都不变。\n写实电影质感实拍照片，35 毫米胶片，真人肤质、毛孔与汗，不是 3D 渲染、不是游戏画面、不是插画。\n",
+    "width": 2560,
+    "height": 1440
+   }
+  },
+  "6": {
+   "class_type": "ConditioningZeroOut",
+   "inputs": {
+    "conditioning": [
+     "4",
+     0
+    ]
+   }
+  },
+  "7": {
+   "class_type": "KSampler",
+   "inputs": {
+    "model": [
+     "1",
+     0
+    ],
+    "positive": [
+     "4",
+     0
+    ],
+    "negative": [
+     "6",
+     0
+    ],
+    "latent_image": [
+     "4",
+     1
+    ],
+    "seed": 20261124,
+    "steps": 6,
+    "cfg": 1,
+    "sampler_name": "euler_ancestral",
+    "scheduler": "sgm_uniform",
+    "denoise": 1
+   }
+  },
+  "8": {
+   "class_type": "VAEDecode",
+   "inputs": {
+    "samples": [
+     "7",
+     0
+    ],
+    "vae": [
+     "3",
+     0
+    ]
+   }
+  },
+  "9": {
+   "class_type": "SaveImage",
+   "inputs": {
+    "images": [
+     "8",
+     0
+    ],
+    "filename_prefix": "shuangju2/sc01"
+   }
+  }
+ }
+}

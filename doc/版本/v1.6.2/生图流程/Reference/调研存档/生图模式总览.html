@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>生图模式总览 · H3-Image 与 Qwen 2.1 对照</title>
+<style>
+  :root{--ink:#1b1e22;--muted:#6b7280;--line:#e4e7eb;--bg:#fafaf9;--h:#7c3aed;--q:#0e7490;}
+  *{box-sizing:border-box}
+  body{margin:0;padding:26px 20px 90px;background:var(--bg);color:var(--ink);
+       font:15px/1.65 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  h1{font-size:24px;margin:0 0 4px}
+  h2{font-size:19px;margin:52px 0 8px;padding-bottom:8px;border-bottom:2px solid var(--line)}
+  h3{font-size:15.5px;margin:28px 0 6px}
+  p.lead{color:var(--muted);margin:0 0 8px}
+  .stage{display:inline-block;font-size:12px;color:#fff;background:#334155;border-radius:12px;
+         padding:1px 10px;margin-right:8px;vertical-align:2px}
+  .g2{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:10px 0}
+  @media(max-width:900px){.g2{grid-template-columns:1fr}}
+  figure{margin:0;background:#fff;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  figure img{display:block;width:100%;height:auto}
+  figcaption{padding:6px 9px;font-size:12px;color:var(--muted);border-top:1px solid var(--line)}
+  figcaption b{color:var(--ink)}
+  .tag{display:inline-block;font-size:11.5px;padding:0 7px;border-radius:9px;margin-right:5px}
+  .t-h{background:#ede9fe;color:var(--h)} .t-q{background:#cffafe;color:var(--q)}
+  .ok{background:#dcfce7;color:#166534} .no{background:#fee2e2;color:#991b1b} .mid{background:#fef3c7;color:#92400e}
+  .note{background:#fff;border-left:4px solid #0f766e;padding:11px 15px;margin:16px 0;border-radius:0 6px 6px 0}
+  .bad{background:#fef2f2;border-left:4px solid #b91c1c;padding:11px 15px;margin:16px 0}
+  .fix{background:#eff6ff;border-left:4px solid #1d4ed8;padding:11px 15px;margin:16px 0}
+  table{border-collapse:collapse;width:100%;margin:14px 0;font-size:13.5px;background:#fff}
+  th,td{border:1px solid var(--line);padding:7px 9px;text-align:left;vertical-align:top}
+  th{background:#f3f4f6;font-weight:600}
+  td.c{text-align:center;white-space:nowrap}
+  code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12.5px}
+  ul,ol{margin:8px 0 8px 20px;padding:0} li{margin:5px 0}
+  .small{font-size:12.5px;color:var(--muted)}
+  .big{font-size:17px;font-weight:600}
+  .yes{color:#166534;font-weight:600} .nope{color:#b91c1c;font-weight:600} .half{color:#b45309;font-weight:600}
+</style>
+</head>
+<body>
+
+<h1>生图模式总览 · H3-Image 与 Qwen 2.1</h1>
+<p class="lead">把之前试验过的所有模式重新列一遍，每条标明两家模型各自的结果、谁更好、依据哪一组实测。表里的结论都是实测得出的，不是推测。</p>
+
+<div class="fix">
+<span class="big">先更正一处</span><br>
+上一条回复里我把「只改一个人物」判给了 Qwen，<strong>这个是错的</strong>。原始记录写得很清楚：<strong>单张加人、改单个人物，H3-Image 更稳</strong>——「只加一人时背景几乎与底图一致，证明单人填充背景最稳」。<br>
+你记得的「Qwen 遮罩经常画歪、人物缺角或特别小」也全部有记录，就是我下面「遮罩重绘」那一条列的四个毛病。<br>
+正确的分工是：<strong>加人/改单人 → H3；要背景一个像素都不动 → Qwen 遮罩；但也得接受人物会糊。</strong>
+</div>
+
+<h2><span class="stage">总览</span>一张表看全</h2>
+
+<table>
+<tr><th style="width:26%">模式</th><th class="c" style="width:12%">H3-Image</th><th class="c" style="width:12%">Qwen 2.1</th><th>结论</th></tr>
+
+<tr><td>① 文生图（无参考图）</td><td class="c yes">✅</td><td class="c yes">✅</td><td>两家都成，H3 慢一些</td></tr>
+<tr><td>② 参考生图（给参考图重画）</td><td class="c yes">✅</td><td class="c yes">✅</td><td>两家都成；H3 会顺手改道具（白纸被画成刀）</td></tr>
+<tr><td>③ 白模 → 真实成片</td><td class="c yes">✅</td><td class="c">未测</td><td><b>只有 H3 有实测</b>，而且这是唯一走通白模的模型</td></tr>
+<tr><td>④ 白模 + 定妆照 → 成片</td><td class="c yes">✅</td><td class="c">未测</td><td>只有 H3，人脸按定妆照换</td></tr>
+<tr><td>⑤ <b>单张加人 / 改单个人物</b></td><td class="c yes">✅ 更稳</td><td class="c half">⚠️</td><td><b>H3 更好</b>：背景几乎与底图一致，不用描遮罩</td></tr>
+<tr><td>⑥ 遮罩局部重绘（背景绝对不动）</td><td class="c">无此功能</td><td class="c yes">✅</td><td>只有 Qwen 有；背景像素级不动，但人物糊、易缺角</td></tr>
+<tr><td>⑦ 换机位 · 推近/拉远/升降</td><td class="c nope">❌</td><td class="c yes">✅</td><td><b>Qwen 好</b>：H3 把底图当目标构图照抄，机位不动</td></tr>
+<tr><td>⑧ 换机位 · 同空间换另一个角度</td><td class="c half">⚠️ 1/3</td><td class="c yes">✅ 3/3</td><td><b>Qwen 更好</b>；H3 只有改变元素关系时才动</td></tr>
+<tr><td>⑨ 正反打（180 度反向）</td><td class="c nope">❌ 3/9</td><td class="c half">⚠️ 4/9</td><td>两家都勉强；两侧分别出图才可靠</td></tr>
+<tr><td>⑩ 六宫格 / 九宫格分镜</td><td class="c yes">✅</td><td class="c yes">✅</td><td>两家都成；六格比九格稳</td></tr>
+<tr><td>⑪ 一帧带一段（往后推关键帧）</td><td class="c yes">✅</td><td class="c yes">✅</td><td>两家都成，H3 更快（30—35 秒 vs 33—137 秒）</td></tr>
+<tr><td>⑫ 一帧带一段（首帧生视频）</td><td class="c yes">✅</td><td class="c">未测</td><td>H3 视频模型，单张关键帧出 5 秒视频，170 秒</td></tr>
+<tr><td>⑬ 全景（360 等距柱状）</td><td class="c half">⚠️ 能出</td><td class="c">未测</td><td>能出漂亮的宽幅全景感，但<b>切机位对不上</b></td></tr>
+<tr><td>⑭ 2K 出图</td><td class="c yes">✅</td><td class="c yes">✅</td><td>两家都能 2560×1440</td></tr>
+<tr><td>⑮ 同种子完全复现</td><td class="c yes">✅</td><td class="c">未测</td><td>H3 同种子输出字节完全一致</td></tr>
+</table>
+
+<h2><span class="stage">重点一</span>单张加人 / 改单个人物：H3 赢</h2>
+
+<p class="lead">这是你记得对的那一条。做法是：给一张已有场景图，加一个人进去，或者改画面里某一个人的动作。</p>
+
+<div class="g2">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-5dXtrb/r2/out/A2.png" alt="Qwen 加人">
+    <figcaption><span class="tag t-q">Qwen 2.1</span><span class="tag ok">合格</span> 71 秒 · 遮罩重绘<br>只加一人，空座、窗光、黑板全部保留；地面接触阴影略淡</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-xDn5Of/round2_h3/R2A2.png" alt="H3 加人">
+    <figcaption><span class="tag t-h">H3-Image</span><span class="tag ok">通过</span> 291 秒（含排队）<br><b>只加一人时背景几乎与底图一致</b>，不用描遮罩，人脸按定妆照</figcaption></figure>
+</div>
+
+<div class="note">
+<strong>为什么 H3 更适合这条：</strong>H3 是整图重绘，但只加一个人时它几乎不动背景——记录原话是「证明单人填充背景最稳」。而 Qwen 这条必须靠人先把遮罩画出来，遮罩本身就成了新的失败来源。<br>
+多人时 H3 才不稳：教室线里 H3 首版丢掉左前景 2—3 名学生，重跑才过。
+</div>
+
+<h2><span class="stage">重点二</span>遮罩重绘：背景最稳，但人物会废</h2>
+
+<p class="lead">你记得的「遮罩画歪、人物缺角、特别小」——原始报告里四条原因全对上了。</p>
+
+<div class="g2">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/qwen21_inpaint/teacher_mask.png" alt="遮罩">
+    <figcaption>遮罩长这样：<b>白色区域才允许改动</b>。这片白是人工涂的，涂歪了人物就缺角</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/qwen21_edit/inpaint_01.png" alt="遮罩重绘结果">
+    <figcaption>遮罩外的课桌和学生一个点不动，<b>但遮罩里的人是糊的</b>，原图只有 1008×560</figcaption></figure>
+</div>
+
+<table>
+<tr><th style="width:24%">记录原文里的毛病</th><th>具体表现</th></tr>
+<tr><td>遮罩上沿切掉头顶</td><td>B3 首跑就是这样，<b>扩框重跑</b>才全身入画——这就是你说的"缺角"</td></tr>
+<tr><td>遮罩没盖住起点和终点</td><td>人走不出遮罩范围，或位移偏小——这就是你说的"特别小"</td></tr>
+<tr><td>源图本身太小</td><td>底图只有 1008×560，遮罩裁片再放大到 1536 仍是放大，<b>脸和衣服一定是糊的</b></td></tr>
+<tr><td>遮罩边缘硬</td><td>羽化不够时贴回原图，人物看着像"贴上去的"</td></tr>
+<tr><td>姿态跨度大时更差</td><td>从站着改成弯腰，模型只能在遮罩内作业，缺周边身体上下文，画出比例别扭的姿势</td></tr>
+</table>
+
+<div class="note">
+<strong>一句话：</strong>Qwen 遮罩换来的"背景一个像素都不动"，代价是人物质量。所以它适合<strong>人物小、不露脸</strong>的镜头；要人物好看还得 H3。<br>
+社区解法是让它自动找遮罩（分割模型给个框自己出精确遮罩），报告里列为待接入，目前没做。
+</div>
+
+<h2><span class="stage">重点三</span>换机位：Qwen 赢</h2>
+
+<p class="lead">这是我把上面那条判错之外、判对的一条。H3 不会"移动镜头"，它把底图当成了要复刻的目标。</p>
+
+<div class="g2">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-5dXtrb/r2/out/D1.png" alt="Qwen 前移">
+    <figcaption><span class="tag t-q">Qwen 2.1</span><span class="tag ok">做到</span> 45 秒<br>黑板讲台变大变近，远处课桌出画，右窗随透视变宽</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-xDn5Of/round2_h3/R2D1v2.png" alt="H3 前移">
+    <figcaption><span class="tag t-h">H3-Image</span><span class="tag no">不成立</span> 35 秒 · 重跑仍一样<br><b>黑板横向跨度与底图只差 0.2%</b>，模型把底图当目标构图复刻了</figcaption></figure>
+</div>
+
+<div class="warn" style="background:#fffbeb;border-left:4px solid #b45309;padding:11px 15px;margin:16px 0">
+<strong>关键区分：</strong>H3 不是完全不能换角度。<b>平移、推拉、升降——做不到</b>（D1 前移、D2 后移两次重跑都失败）。但如果机位变化会改变元素之间的相对关系，它能做：D3 右移偏转「成立」，因为黑板被推到画面左边、窗组变大。D4 降机位「部分成立」。<br>
+同空间另外三个机位（S 组）也是这个规律：H3 只过 1 个，Qwen 过 3 个。
+</div>
+
+<h2><span class="stage">说清楚</span>「一帧带一段」到底是哪个</h2>
+
+<div class="note">
+<strong>都不是你想到的那两个。</strong>它跟六宫格没关系，跟遮罩重绘也没关系。<br>
+它指的是：<strong>拿上一帧当参考图，写「这是同一间教室、同一个机位的下一个瞬间」，把下一帧推出来，一张接一张往后连。</strong>
+</div>
+
+<p class="lead">它有三种形态，注意区分：</p>
+
+<table>
+<tr><th style="width:22%">形态</th><th>怎么做</th><th>结果</th></tr>
+<tr><td><b>① 往后推关键帧</b><br>（只出图）</td><td>拿上一帧当参考图，加上三张定妆照，写"同一机位下一个瞬间"+这一瞬的动作，背景逐句声明不变</td><td><b>两家都通过</b>。H3 30—35 秒，Qwen 33—137 秒。H3 首版丢过学生、Qwen 首版人脸被重绘成更年长的男人，都要重抽</td></tr>
+<tr><td><b>② 场景适配器链</b><br>（专门做"下一帧"的插件）</td><td>在 Qwen 编辑模型上挂一个专门学"下一个瞬间"的适配器，一张接一张推</td><td>已验证跑通两步链。<b>链越长漂得越多</b>，超过五镜要重新取起点帧</td></tr>
+<tr><td><b>③ 首帧生视频</b><br>（出的是视频）</td><td>用单张关键帧当首帧，直接生成 5 秒视频</td><td>H3 视频模型，170 秒一条。这是视频，不是图，跟上面两条不是一件事</td></tr>
+</table>
+
+<p class="lead">所以判断标准是：<b>要图、要下一张关键帧 → 第①或②条；要一段视频 → 第③条。</b>六宫格是"一次出多格画面看节奏"，遮罩重绘是"改画面里已有的人"，三件事互不相干。</p>
+
+<h2><span class="stage">其他</span>白模、全景、多格</h2>
+
+<h3>白模 → 成片：只有 H3 走通</h3>
+<div class="g2">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/probe_out/K0.png" alt="白模出图">
+    <figcaption><span class="tag t-h">H3-Image</span><span class="tag ok">成功</span>白模里的色块全部换成了真人，位置全对</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/blockout2/DO2.png" alt="白模加定妆照">
+    <figcaption><span class="tag t-h">H3-Image</span><span class="tag ok">成功</span>再挂两张定妆照，人脸换成演员，学生换成对应校服</figcaption></figure>
+</div>
+<p class="lead">Qwen 在这条上<b>完全没有测过</b>，不能写"千问也行"。白模本身仍然是必需件——H3 只能按已有的一张白模出图，换机位它推不出来。</p>
+
+<h3>全景：能出，不能切</h3>
+<p class="lead">H3 能出很漂亮的全景感宽幅图，但按球面重投影切四个朝向对不上：朝前是黑板，朝后又出现一块黑板、中间还有拼接缝；朝左朝右都是一排窗。<b>只能当宽幅镜头和美术底座，不能当多机位来源。</b>另外全景不能和单机位白模同时当参考，会抢相机。</p>
+
+<h3>多格分镜：两家都成，六格更稳</h3>
+<p class="lead">六宫格、九宫格都能出正反打和特写，但<b>正反打和特写不会自发出现，必须逐格明确写</b>。九宫格第 3 行开始空间和人物身份明显变松（跨格变脸、末格多出椅子）。2560×1440 下九宫格单格约 853×480，直接当视频首帧会偏软。</p>
+
+<h2>分工建议</h2>
+
+<table>
+<tr><th style="width:34%">要做的事</th><th>用哪个</th></tr>
+<tr><td>从白模出成片</td><td><b>H3-Image</b>（唯一走通）</td></tr>
+<tr><td>加一个人、改画面里一个人的动作</td><td><b>H3-Image</b>（更快更稳，不用描遮罩）</td></tr>
+<tr><td>人物小、不露脸，且背景必须一个像素都不动</td><td>Qwen 遮罩重绘</td></tr>
+<tr><td>推近、拉远、升降</td><td><b>Qwen</b>，或后期裁切</td></tr>
+<tr><td>同一空间换另一个角度</td><td><b>Qwen</b> 试；要求严格就回白模重渲，一机位一张</td></tr>
+<tr><td>关键帧往后推（一帧带一段）</td><td>两家都行，<b>优先 H3</b>（快）</td></tr>
+<tr><td>首帧生视频</td><td>H3 视频模型</td></tr>
+<tr><td>开局看节奏、多格分镜</td><td>两家都行，先用六格</td></tr>
+<tr><td>全景宽幅镜头</td><td>H3-Image，只当成品用</td></tr>
+</table>
+
+<h2>证据在哪</h2>
+<p class="small">
+第一轮模型基础对照：<code>temp\rebuild_2026-11-23\多阶段对比.html</code>（文生图、图生图、参考生图、一帧带一段、机位、2K）<br>
+第二轮加人与机位：<code>temp\rebuild_2026-11-23\第二轮对比.html</code>（填人、教室六帧、蒲公英四帧、机位四组，含上面所有对照图）<br>
+Qwen 遮罩重绘专项：<code>temp\rebuild_2026-11-23\qwen21测试报告.html</code>（遮罩做法、四个毛病、H3 关键信息）<br>
+第三轮正反打与多格：<code>temp\rebuild_2026-11-23\第三轮对比.html</code>、<code>第三轮_Qwen结果.md</code><br>
+白模出片与提示词规则：<code>temp\rebuild_2026-11-23\白模生图测试.html</code>、<code>白模生图配方.md</code>、<code>方块为何不替换.html</code><br>
+全景：<code>temp\rebuild_2026-11-23\全景测试.html</code><br>
+提示词分模型写法：<code>temp\rebuild_2026-11-23\三模型提示词规则对照.md</code>
+</p>
+
+<p class="small" style="margin-top:20px">
+备注：本文对照图的路径在各自会话的临时目录里，机器重启或被清理后会失效；需要长期留存请告知，我把关键几张复制进仓库。
+</p>
+
+</body>
+</html>

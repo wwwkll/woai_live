@@ -8,6 +8,8 @@ v1.3 新增 `GET/POST /image-workflows` 和 `PUT/DELETE /image-workflows/{id}`�
 
 ## 职责与需求依据
 
+分镜台可按集读取关键帧和历史图片版本、读取指定版本图片文件，并对当前图片版本确认或提出意见。
+
 定义 `/api/drama` 下的短剧 REST 路由，把 HTTP 请求转给 `DramaService`。不修改现有直播路由，不新开端口，不绕过 `backend/main.py` 的本机 Host/Origin 和控制令牌校验。
 
 依据：[v1.1 业务需求](../../../版本/v1.1/业务需求/业务需求.md)、[v1.1 技术方案](../../../版本/v1.1/技术方案/技术方案.md)。
@@ -35,6 +37,8 @@ v1.3 新增 `GET/POST /image-workflows` 和 `PUT/DELETE /image-workflows/{id}`�
 成功返回 `{ok:true,data:...}`；业务错误由 `main.py` 的 `DramaError` 处理器返回 `{ok:false,error:{code,message}}` 和对应 HTTP 状态码。
 
 ## 处理流程与依赖
+
+关键帧文件入口可按该帧实际引用的素材编号读取原图片版本。关键帧审核入口可对该帧的参考图片登记意见，并保留帧本身的确认状态。
 
 - 每个写路由在 `service.db.transaction()` 中调用领域服务，由事务统一提交或回滚。
 - 切换运行模式提交后调用 `service.wake_all()`，唤醒共用队列和控制循环重建快照，避免页面继续显示旧模式。

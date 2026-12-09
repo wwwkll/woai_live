@@ -1,0 +1,105 @@
+{
+ "id": "IMG-S21-STYLE",
+ "workflow": "h3_reference",
+ "submitNow": false,
+ "missing": "等前图 IMG-E01-PANO（当前：未跑）",
+ "refs": [],
+ "prompt": {
+  "1": {
+   "class_type": "UNETLoader",
+   "inputs": {
+    "unet_name": "minimax_h3_image_pruned_w4a8.safetensors",
+    "weight_dtype": "default"
+   }
+  },
+  "2": {
+   "class_type": "CLIPLoader",
+   "inputs": {
+    "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+    "type": "minimax",
+    "device": "default"
+   }
+  },
+  "3": {
+   "class_type": "VAELoader",
+   "inputs": {
+    "vae_name": "minimax_h3_image_vae_fp16.safetensors"
+   }
+  },
+  "4": {
+   "class_type": "MiniMaxH3ImageConditioning",
+   "inputs": {
+    "clip": [
+     "2",
+     0
+    ],
+    "vae": [
+     "3",
+     0
+    ],
+    "prompt": "图1 是这个教室的全景图，只参考同一间教室的墙面材质、墙面色调、窗框样式、课桌材质与整体光感，不参考图1 的构图与透视。\n当前画面是教室门一侧靠前的过道面朝讲台与黑板方向的中景：画面右侧是讲台右端与它台面上的教案，讲台后是深绿色黑板的一段；画面左侧是一列列旧木课桌向深处排开；门侧过道在画面下部。\n画面中部站着一个中年男老师，背对黑板、身体前倾，右手在身侧斜举着一把单刃战刀，左手把一只骨白色的怪兽头骨举到与自己脸齐高。\n",
+    "width": 2560,
+    "height": 1440
+   }
+  },
+  "6": {
+   "class_type": "ConditioningZeroOut",
+   "inputs": {
+    "conditioning": [
+     "4",
+     0
+    ]
+   }
+  },
+  "7": {
+   "class_type": "KSampler",
+   "inputs": {
+    "model": [
+     "1",
+     0
+    ],
+    "positive": [
+     "4",
+     0
+    ],
+    "negative": [
+     "6",
+     0
+    ],
+    "latent_image": [
+     "4",
+     1
+    ],
+    "seed": 20261124,
+    "steps": 6,
+    "cfg": 1,
+    "sampler_name": "euler_ancestral",
+    "scheduler": "sgm_uniform",
+    "denoise": 1
+   }
+  },
+  "8": {
+   "class_type": "VAEDecode",
+   "inputs": {
+    "samples": [
+     "7",
+     0
+    ],
+    "vae": [
+     "3",
+     0
+    ]
+   }
+  },
+  "9": {
+   "class_type": "SaveImage",
+   "inputs": {
+    "images": [
+     "8",
+     0
+    ],
+    "filename_prefix": "shuangju2/sc01"
+   }
+  }
+ }
+}

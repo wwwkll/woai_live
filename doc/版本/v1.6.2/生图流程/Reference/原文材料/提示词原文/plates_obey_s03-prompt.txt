@@ -1,0 +1,6 @@
+从教室最后一排东端那张课桌的南侧、略高于桌面，朝北偏东看，中近景，固定机位。画面右缘是东墙的窗台与斜光，以及一张椅背；近处是课桌面与桌沿；画面中北部是更前面的课桌与椅背，远处虚化；地面是灰色水泥地。画面最上方、最远处的讲台位置能看到一个在场的成年人，也就是老师：他在很远的讲台附近，只露出他的身形一部分，处在窗光里，读不清五官，但人必须在画面里。参考图 1 是这一镜的构图依据：画面里的站立与坐着的人用纯色块表示位置。红色块是讲台上站着的老师，蓝色块是最近的这个男生，白色块是其余学生。这些颜色只是位置标记，最终画面里必须是真实的中国人、正常肤色；画面中不能出现任何红色、蓝色、白色的纯色人体，也不能出现方块状的人。蓝色块对应的男生：坐在离镜头最近的那张课桌后的椅子上，正对着黑板坐，所以是背对镜头的：画面里只能看到他的后脑、乱糟糟的黑发、后颈与肩背，看不到他的正脸、看不到眼睛和嘴；他上身向前伏在桌面上，脸压在自己交叠的手臂上，双臂交叠在桌沿以内，一动不动。他右肩一侧是东墙的窗台。他左手边那张课桌空着，没有人坐。其余远处课桌后坐着学生，全部趴着，脸朝桌面。午后的斜光从画面右侧的窗户照进来，落在他的肩背与桌角上；他右侧亮，另一侧偏暗。一间中国老式高中教室的写实照片，35 毫米胶片质感。材质：旧木桌板、灰色铁架桌腿、米黄色石灰墙面、灰色水泥地面、墨绿色黑板、白框木窗、木门。严格按参考图：人物与物件的位置、数量、比例、视角都与参考图一致，不增加、不减少、不放大、不缩小、不移动任何人物或物件。参考图里有的东西必须有，参考图里没有的东西不许出现。写实电影质感实拍照片，35 毫米胶片，真人肤质、毛孔与汗，不是 3D 渲染、不是游戏画面、不是插画。
+
+--- negative ---
+red figure, blue figure, colored figure, mannequin, blocky person, blocky object, cube person, text, letters, watermark, logo, extra person, floating head, deformed hands, extra fingers, merged bodies, extra windows, extra doors, extra desks, extra furniture, 3d render, cgi, clay render, untextured, wireframe, low poly, cartoon, anime, illustration, painting, facing camera, looking at camera, portrait of a boy, blurry, low quality
+
+refs=['wmp-s03.png']

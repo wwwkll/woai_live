@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>场景一致性检测 · 验证报告</title><style>
+ body { margin:0; background:#16181d; color:#e6e8ec; font:14px/1.7 "Microsoft YaHei","Segoe UI",sans-serif; }
+ .wrap { max-width:1400px; margin:0 auto; padding:28px 36px 70px; }
+ h1 { font-size:24px; margin:0 0 6px; }
+ h2 { font-size:19px; margin:36px 0 12px; border-left:4px solid #ffa53b; padding-left:10px; }
+ h3 { margin:0 10px 0 0; font-size:15px; }
+ code { background:#2a2e37; padding:1px 6px; border-radius:4px; color:#c9d4ff; font-size:12.5px; }
+ .sub { color:#9aa1ad; }
+ .chip { display:inline-block; padding:1px 9px; border-radius:20px; font-size:12.5px; margin-right:6px; border:1px solid transparent; }
+ .bad { background:#3a1d1f; color:#ff5c5c; border-color:#6d2c30; }
+ .warn { background:#3a2c17; color:#ffa53b; border-color:#6d5124; }
+ .weak { background:#38341a; color:#f2d94e; border-color:#6b6325; }
+ .ok { background:#173226; color:#4fd18b; border-color:#235c40; }
+ .na { background:#252a34; color:#8f9bb3; border-color:#3a4250; }
+ .expect-bad { background:#2a1a1c; } .expect-ok { background:#181f1c; }
+ .note { background:#232830; border:1px solid #2f343d; border-left:4px solid #ffa53b; padding:12px 16px; border-radius:6px; }
+ .note b { color:#ffa53b; }
+ table { width:100%; border-collapse:collapse; margin:10px 0; font-size:13.5px; }
+ th, td { border-bottom:1px solid #2f343d; padding:7px 10px; text-align:center; vertical-align:top; }
+ th { color:#9aa1ad; font-weight:normal; background:#1b1e24; }
+ td.l { text-align:left; color:#c3c9d3; }
+ .pair { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin:12px 0; }
+ .pair figure { margin:0; } .pair img { width:100%; border-radius:6px; display:block; }
+ figcaption { color:#9aa1ad; font-size:12.5px; padding-top:4px; }
+ .case { border:1px solid #2f343d; border-radius:10px; padding:16px; margin:18px 0; background:#1b1e24; }
+ .case header { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+ .how { color:#9aa1ad; margin:6px 0 12px; }
+ .imgs { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+ .imgs figure { margin:0; } .imgs img { width:100%; border-radius:6px; display:block; }
+ .evid { color:#cfd5df; margin:12px 0 10px; }
+ .ov { width:100%; border-radius:6px; display:block; }
+ .cap { color:#7f8794; font-size:12.5px; margin:6px 0 0; }
+ ul { margin:8px 0; } li { margin:4px 0; }
+</style></head><body><div class="wrap"><h1>场景一致性检测 · 验证报告</h1><div class="sub">多关键帧场景一致性检测器（scene_consistency.py）· 2026-11-25 · 全部结论来自本机实跑</div>
+<div class="note" style="margin-top:18px">
+<b>先说清楚两件事。</b><br>
+① 第四节「应判」是我人为设定的：在真实素材上造出「应该能发现的错」和「本来就没问题的情况」，再看工具判成什么。
+它只能说明<b>判断逻辑是否按设计工作</b>，<b>不等于</b>固定机位的真实准确率。<br>
+② 真实素材里<b>真正固定机位的只有教室线 B1–B6 一组</b>；空教室 D1–D4 的机位本身在逐帧变化（旋转 0.15°~5.3°、缩放 1.03~1.31 倍），
+所以它只用于活动机位验证，不作为固定机位证据。
+</div>
+
+<h2>一、我用的是哪些图</h2>
+<div class="pair">
+  <figure><img src="_evidence/img/real_B1.jpg" alt=""><figcaption>B1 · 教室线基准帧（2560×1440）· 固定机位</figcaption></figure>
+  <figure><img src="_evidence/img/real_B6.jpg" alt=""><figcaption>B6 · 教室线末帧：老师走到右下，部分学生姿势变了</figcaption></figure>
+</div>
+<div class="pair">
+  <figure><img src="_evidence/img/real_D1.jpg" alt=""><figcaption>D1 · 空教室基准帧（2560×1440）· 机位 A</figcaption></figure>
+  <figure><img src="_evidence/img/real_D4.jpg" alt=""><figcaption>D4 · 同一空教室，机位变了（旋转 2.7°~5.3°、缩放约 1.3 倍）</figcaption></figure>
+</div>
+
+<h2>二、固定机位：真实素材（教室线 B1–B6）</h2>
+<p>基准图是 <code>B1</code>，衍生图是 <code>B2 / B3 / B4 / B5 / B6</code>。老师自己的走动、弯腰用人物框
+<code>0.40,0.15,0.75,1.0</code> 排除掉，只看框外（课桌、学生、黑板、墙面）有没有变。</p>
+<table><tr><th>帧对</th><th>结论</th><th>框外差异面积</th><th>强 / 中 差异区域</th><th>工具给的理由</th></tr><tr><td>B1 → B2</td><td><span class="chip ok">一致</span></td><td>0.10%</td><td>0 / 0</td><td class='l'>静态区域没有达到门槛的差异</td></tr><tr><td>B1 → B3</td><td><span class="chip ok">一致</span></td><td>0.05%</td><td>0 / 0</td><td class='l'>静态区域没有达到门槛的差异</td></tr><tr><td>B1 → B4</td><td><span class="chip ok">一致</span></td><td>0.13%</td><td>0 / 0</td><td class='l'>静态区域没有达到门槛的差异</td></tr><tr><td>B1 → B5</td><td><span class="chip ok">一致</span></td><td>0.06%</td><td>0 / 0</td><td class='l'>静态区域没有达到门槛的差异</td></tr><tr><td>B1 → B6</td><td><span class="chip bad">强差异</span></td><td>5.51%</td><td>2 / 4</td><td class='l'>画面右下有一块占画面 1.19% 的区域整块颜色被换（换材质/换物件）：参考帧是深灰为主，现在是深灰为主</td></tr></table>
+<p class="sub">B1 → B6 判「强差异」且判对了：画面右下一位学生被重画成另一种衣服色、右侧多出深色物件。这是真机位下的真实差异，不是构造的。</p>
+<div class="pair">
+  <figure><img src="_evidence/img/real_B4_overlay.jpg" alt=""><figcaption>B1 → B4：一致（老师走动，框外不变）</figcaption></figure>
+  <figure><img src="_evidence/img/real_B6_overlay.jpg" alt=""><figcaption>B1 → B6：强差异（右侧学生 / 桌椅被改）</figcaption></figure>
+</div>
+
+<h2>三、活动机位：真实素材（空教室 D1–D4）</h2>
+<p>基准图是 <code>D1</code>，衍生图是 <code>D2 / D3 / D4</code>。<b>这三帧里没有任何物件被改</b>，唯一变化是机位；
+所以正确结果应当是「没有变化」，只要报出变化就是误报。</p>
+<table><tr><th>帧对</th><th>结论</th><th>配准方式</th><th>单应内点</th><th>ECC 相关系数</th><th>工具给的理由</th></tr><tr><td>D1 → D2</td><td><span class="chip na">无法判断</span></td><td>sift</td><td>390</td><td>0.4403</td><td class='l'>两帧找不到足够的共同特征（单应内点只有 390 个，至少需要 7372 个），无法确认是同一场景同一机位；机位变化较大或场景不同，此时逐像素比较会整体误报</td></tr><tr><td>D1 → D3</td><td><span class="chip na">无法判断</span></td><td>sift</td><td>44</td><td>0.6008</td><td class='l'>两帧找不到足够的共同特征（单应内点只有 44 个，至少需要 7372 个），无法确认是同一场景同一机位；机位变化较大或场景不同，此时逐像素比较会整体误报</td></tr><tr><td>D1 → D4</td><td><span class="chip na">无法判断</span></td><td>sift</td><td>89</td><td>0.5375</td><td class='l'>两帧找不到足够的共同特征（单应内点只有 89 个，至少需要 7372 个），无法确认是同一场景同一机位；机位变化较大或场景不同，此时逐像素比较会整体误报</td></tr></table>
+<p class="sub">三帧全部「无法判断」——工具没有硬报，而是承认自己在这里不可靠。这恰恰说明活动机位不可用：
+只差几度旋转、1.0~1.3 倍缩放，它就已经给不出结论。原因见第五节。</p>
+<div class="pair">
+  <figure><img src="_evidence/img/real_D2_overlay.jpg" alt=""><figcaption>D1 → D2：无法判断</figcaption></figure>
+  <figure><img src="_evidence/img/real_D3_overlay.jpg" alt=""><figcaption>D1 → D3：无法判断</figcaption></figure>
+</div>
+
+<h2>四、受控构造集：10 个用例逐个看</h2>
+<p>每个用例都在真实素材上构造。<b>每个用例都给出「基准图 / 衍生图」两栏，下面再给工具标框的叠加图</b>（红=强、橙=中、黄=弱）。</p>
+<p><span class="chip bad">应判异常 5 个 · 判对 3 个</span><span class="chip ok">应判一致 5 个 · 判对 5 个（零误报）</span></p>
+    <section class="case">
+      <header>
+        <h3>顶部吊装小盒子消失 <code>P1_ceiling_device_gone</code></h3>
+        <span class="chip expect-bad">应判：异常</span> <span class="chip weak">实判：弱差异</span> <span class="chip bad">未通过</span>
+      </header>
+      <p class="how">怎么造的：D1 画面上方白墙上的小盒子，被同一面墙的另一块纹理覆盖掉</p>
+      <div class="imgs">
+        <figure><img src="_evidence/img/refD1b.jpg" alt=""><figcaption>基准图</figcaption></figure>
+        <figure><img src="_evidence/img/P1_tgt.jpg" alt=""><figcaption>衍生图（待检）</figcaption></figure>
+      </div>
+      <p class="evid"><b>工具给出的证据：</b>画面中上，占画面 0.08%，棕为主 → 土黄（置信度 弱）</p>
+      <img class="ov" src="_evidence/img/case_P1_ceiling_device_gone_overlay.jpg" alt="">
+      <p class="cap">叠加图：左为基准、右为衍生；框为工具标出的差异区域（红=强、橙=中、黄=弱）</p>
+    </section>
+    <section class="case">
+      <header>
+        <h3>走廊凭空多一块桌面 <code>P2_object_added_on_aisle</code></h3>
+        <span class="chip expect-bad">应判：异常</span> <span class="chip bad">实判：强差异</span> <span class="chip ok">通过</span>
+      </header>
+      <p class="how">怎么造的：从 D2 里切下一块真实桌面，贴到走廊空地上</p>
+      <div class="imgs">
+        <figure><img src="_evidence/img/refD2b.jpg" alt=""><figcaption>基准图</figcaption></figure>
+        <figure><img src="_evidence/img/P2_tgt.jpg" alt=""><figcaption>衍生图（待检）</figcaption></figure>
+      </div>
+      <p class="evid"><b>工具给出的证据：</b>画面中央，占画面 1.17%，深棕为主 → 棕为主（置信度 强）</p>
+      <img class="ov" src="_evidence/img/case_P2_object_added_on_aisle_overlay.jpg" alt="">
+      <p class="cap">叠加图：左为基准、右为衍生；框为工具标出的差异区域（红=强、橙=中、黄=弱）</p>
+    </section>
+    <section class="case">
+      <header>
+        <h3>左边中排桌椅整排不见 <code>P3_row_gone</code></h3>
+        <span class="chip expect-bad">应判：异常</span> <span class="chip bad">实判：强差异</span> <span class="chip ok">通过</span>
+      </header>
+      <p class="how">怎么造的：用走廊空地图样覆盖左边中排一整排桌椅</p>
+      <div class="imgs">
+        <figure><img src="_evidence/img/refD2b.jpg" alt=""><figcaption>基准图</figcaption></figure>
+        <figure><img src="_evidence/img/P3_tgt.jpg" alt=""><figcaption>衍生图（待检）</figcaption></figure>
+      </div>
+      <p class="evid"><b>工具给出的证据：</b>画面左中，占画面 1.42%，棕为主 → 浅棕为主，夹杂土黄（置信度 强）</p>
+      <img class="ov" src="_evidence/img/case_P3_row_gone_overlay.jpg" alt="">
+      <p class="cap">叠加图：左为基准、右为衍生；框为工具标出的差异区域（红=强、橙=中、黄=弱）</p>
+    </section>
+    <section class="case">
+      <header>
+        <h3>一张课桌换成另一张桌面 <code>P4_table_swapped</code></h3>
+        <span class="chip expect-bad">应判：异常</span> <span class="chip bad">实判：强差异</span> <span class="chip ok">通过</span>
+      </header>
+      <p class="how">怎么造的：把画面右侧另一张桌子的整块桌面，换到左边这张上</p>
+      <div class="imgs">
+        <figure><img src="_evidence/img/refD2b.jpg" alt=""><figcaption>基准图</figcaption></figure>
+        <figure><img src="_evidence/img/P4_tgt.jpg" alt=""><figcaption>衍生图（待检）</figcaption></figure>
+      </div>
+      <p class="evid"><b>工具给出的证据：</b>画面左中，占画面 1.27%，黑为主 → 棕为主（置信度 强）</p>
+      <img class="ov" src="_evidence/img/case_P4_table_swapped_overlay.jpg" alt="">
+      <p class="cap">叠加图：左为基准、右为衍生；框为工具标出的差异区域（红=强、橙=中、黄=弱）</p>
+    </section>
+    <section class="case">
+      <header>
+        <h3>人物被背景抹掉 <code>P5_person_gone</code></h3>
+        <span class="chip expect-bad">应判：异常</span> <span class="chip ok">实判：一致</span> <span class="chip bad">未通过</span>
+      </header>
+      <p class="how">怎么造的：B1 里老师所在区域，换成「对齐后的 B2 该位置真实背景」；人物框照常给出</p>
+      <div class="imgs">
+        <figure><img src="_evidence/img/refB1b.jpg" alt=""><figcaption>基准图</figcaption></figure>
+        <figure><img src="_evidence/img/P5_tgt.jpg" alt=""><figcaption>衍生图（待检）</figcaption></figure>
+      </div>
+      <p class="evid"><b>工具给出的证据：</b>没有达到门槛的差异区域</p>
+      <img class="ov" src="_evidence/img/case_P5_person_gone_overlay.jpg" alt="">
+      <p class="cap">叠加图：左为基准、右为衍生；框为工具标出的差异区域（红=强、橙=中、黄=弱）</p>
+    </section>
+    <section class="case">
+      <header>
+        <h3>JPEG 重编码 q80 <code>N1_jpeg80</code></h3>
+        <span class="chip expect-ok">应判：一致</span> <span class="chip ok">实判：一致</span> <span class="chip ok">通过</span>
+      </header>
+      <p class="how">怎么造的：只改压缩质量，内容不变</p>
+      <div class="imgs">
+        <figure><img src="_evidence/img/refD2b.jpg" alt=""><figcaption>基准图</figcaption></figure>
+        <figure><img src="_evidence/img/N1_tgt.jpg" alt=""><figcaption>衍生图（待检）</figcaption></figure>
+      </div>
+      <p class="evid"><b>工具给出的证据：</b>没有达到门槛的差异区域</p>
+      <img class="ov" src="_evidence/img/case_N1_jpeg80_overlay.jpg" alt="">
+      <p class="cap">叠加图：左为基准、右为衍生；框为工具标出的差异区域（红=强、橙=中、黄=弱）</p>
+    </section>
+    <section class="case">
+      <header>
+        <h3>轻微噪声 <code>N2_noise3</code></h3>
+        <span class="chip expect-ok">应判：一致</span> <span class="chip ok">实判：一致</span> <span class="chip ok">通过</span>
+      </header>
+      <p class="how">怎么造的：叠加标准差 3/255 的高斯噪声</p>
+      <div class="imgs">
+        <figure><img src="_evidence/img/refD2b.jpg" alt=""><figcaption>基准图</figcaption></figure>
+        <figure><img src="_evidence/img/N2_tgt.jpg" alt=""><figcaption>衍生图（待检）</figcaption></figure>
+      </div>
+      <p class="evid"><b>工具给出的证据：</b>没有达到门槛的差异区域</p>
+      <img class="ov" src="_evidence/img/case_N2_noise3_overlay.jpg" alt="">
+      <p class="cap">叠加图：左为基准、右为衍生；框为工具标出的差异区域（红=强、橙=中、黄=弱）</p>
+    </section>
+    <section class="case">
+      <header>
+        <h3>轻微模糊 <code>N3_blur3</code></h3>
+        <span class="chip expect-ok">应判：一致</span> <span class="chip ok">实判：一致</span> <span class="chip ok">通过</span>
+      </header>
+      <p class="how">怎么造的：3×3 高斯模糊</p>
+      <div class="imgs">
+        <figure><img src="_evidence/img/refD2b.jpg" alt=""><figcaption>基准图</figcaption></figure>
+        <figure><img src="_evidence/img/N3_tgt.jpg" alt=""><figcaption>衍生图（待检）</figcaption></figure>
+      </div>
+      <p class="evid"><b>工具给出的证据：</b>没有达到门槛的差异区域</p>
+      <img class="ov" src="_evidence/img/case_N3_blur3_overlay.jpg" alt="">
+      <p class="cap">叠加图：左为基准、右为衍生；框为工具标出的差异区域（红=强、橙=中、黄=弱）</p>
+    </section>
+    <section class="case">
+      <header>
+        <h3>老师走动（人物框已标） <code>N4_person_walk</code></h3>
+        <span class="chip expect-ok">应判：一致</span> <span class="chip ok">实判：一致</span> <span class="chip ok">通过</span>
+      </header>
+      <p class="how">怎么造的：真实素材 B1 → B2：老师走开并弯腰，背景不变</p>
+      <div class="imgs">
+        <figure><img src="_evidence/img/refB1b.jpg" alt=""><figcaption>基准图</figcaption></figure>
+        <figure><img src="_evidence/img/N4_tgt.jpg" alt=""><figcaption>衍生图（待检）</figcaption></figure>
+      </div>
+      <p class="evid"><b>工具给出的证据：</b>没有达到门槛的差异区域</p>
+      <img class="ov" src="_evidence/img/case_N4_person_walk_overlay.jpg" alt="">
+      <p class="cap">叠加图：左为基准、右为衍生；框为工具标出的差异区域（红=强、橙=中、黄=弱）</p>
+    </section>
+    <section class="case">
+      <header>
+        <h3>同一帧自比 <code>N5_same_frame</code></h3>
+        <span class="chip expect-ok">应判：一致</span> <span class="chip ok">实判：一致</span> <span class="chip ok">通过</span>
+      </header>
+      <p class="how">怎么造的：同一张图和自己比</p>
+      <div class="imgs">
+        <figure><img src="_evidence/img/refB1b.jpg" alt=""><figcaption>基准图</figcaption></figure>
+        <figure><img src="_evidence/img/N5_tgt.jpg" alt=""><figcaption>衍生图（待检）</figcaption></figure>
+      </div>
+      <p class="evid"><b>工具给出的证据：</b>没有达到门槛的差异区域</p>
+      <img class="ov" src="_evidence/img/case_N5_same_frame_overlay.jpg" alt="">
+      <p class="cap">叠加图：左为基准、右为衍生；框为工具标出的差异区域（红=强、橙=中、黄=弱）</p>
+    </section>
+<h2>五、活动机位为什么不成立</h2>
+<p>一句话：<b>教室这种场景，机位一动，不同远近的东西在画面上移动的幅度就不一样</b>（近处桌椅动得多、远处黑板墙面动得少）。
+用一个变换去对齐整幅画面，只能对齐某一个深度，其余深度必然对不齐；而对不齐留下的残差，和「东西真的被换了」一样大。</p>
+
+<h3 style="margin-top:16px">5.1 机位变化量有多少</h3>
+<table><tr><th>帧对</th><th>旋转</th><th>缩放</th><th>平移（2560 像素宽画面）</th></tr>
+<tr><td>D1 → D2</td><td>0.15°</td><td>1.28 倍</td><td>约 290 × 100</td></tr><tr><td>D1 → D3</td><td>2.7°</td><td>1.03 倍</td><td>约 200 × 74</td></tr><tr><td>D2 → D4</td><td>5.3°</td><td>1.31 倍</td><td>约 102 × 208</td></tr>
+</table>
+<p class="sub">这已经是连续镜头切换式的「轻微移动」，比手持微抖（通常小于 1°）大，但远小于换一个位置重拍。</p>
+
+<h3 style="margin-top:16px">5.2 对齐之后，残差与真变化分不开</h3>
+<table><tr><th>对比</th><th>色度残差差 中位数</th><th>99 分位</th><th>占画面超过 12 的比例</th></tr>
+<tr><td>同一张图自比</td><td>0.00</td><td>0.00</td><td>0%</td></tr>
+<tr><td>固定机位 + 整体提亮 10%</td><td>0.20</td><td>3.7</td><td>0%</td></tr>
+<tr><td><b>机位变了、场景没变（D1→D2）</b></td><td><b>0.99</b></td><td><b>15.6</b></td><td><b>4.5%</b></td></tr>
+<tr><td><b>机位变了、场景没变（D1→D3）</b></td><td><b>1.27</b></td><td><b>17.7</b></td><td><b>9.2%</b></td></tr>
+<tr><td>真变化：走廊凭空多一块桌面</td><td colspan="3">块级颜色差 5 ~ 18</td></tr>
+</table>
+<ul>
+  <li><b>整幅对齐本身就不成立</b>：单应给出的整体位移，与相位相关给出的整体位移相比，D1→D2 差 <b>72 像素</b>、D1→D3 差 <b>559 像素</b>、D1→D4 差 <b>218 像素</b>。
+  两套独立方法对同一件事给出完全不同的答案，说明「整幅统一平移」这个假设本身站不住。</li>
+  <li><b>压噪声会连真变化一起压掉</b>：机位残差集中在低纹理区域（大片墙面、桌面）。如果只相信「有纹理的位置」，
+  「干净墙面上出现的物件」这种最典型的家具变化也会一起消失。</li>
+  <li><b>大幅换机位更难</b>：需要位姿、三维重建、对象分割、三维对应一整套，每步出错都整体误判。参考外部数据，
+  CVPR 2025 的 RUBIK 基准里最好的几何方法位姿成功率也只有 54.8%，而那是实拍自然照片。</li>
+  <li><b>更根本的前提问题</b>：「一帧带一段」的关键帧是各自独立生成的，模型并不知道场景的三维结构。
+  第 1 帧和第 3 帧即使看起来是同一间教室，也可能在三维上不是同一个房间。这时对齐做得再完美，
+  工具也会把「本来就不存在的东西」报成新增。</li>
+</ul>
+<p>完整推导与外部资料引用见 <code>doc/公共/技术调研/场景一致性_活动机位不成立说明.md</code>。</p>
+
+<h2>六、对象识别层这次为什么没用上</h2>
+<p>你说得对：<b>固定机位场景少，所以第二层（对象识别）本来就是想把活动机位救回来的关键。</b>这次没用上，有三个原因，前两个是本地条件，第三个才是关键。</p>
+<ul>
+  <li><b>本地没有模型</b>：本机没有 Grounding DINO 和 SAM 2 的权重，只有 CPU 版 torch；装上也至少要几分钟一帧，
+  拿不到批测所需的耗时预算。</li>
+  <li><b>它解决的是「叫什么」，不是「对不对齐」</b>：它能说「这里检测到一张桌子」，但对象框本身是按画面位置比较的；
+  在对不齐的画面上，框也会漂移、误检，最后还是回到几何问题。</li>
+  <li><b>对不齐的前提下，对象级信息救不回来</b>：第五节的结论不依赖「是否认出物件」——它是几何与像素的问题。
+  即使把每个物件都框出来，位置在换机位下本来就变了，同样要先补几何。</li>
+</ul>
+<p>所以准确的结论是：<b>不是「对象识别没用」，而是「在几何没解决之前，它解决不了当前这个问题」。</b>
+它真正的价值是把证据说清楚（「某方位一块棕色区域变了」变成「chair_03 疑似缺失」），那要在几何解决之后才有顺位意义。</p>
+
+<h2>七、文件与复现</h2>
+<ul>
+  <li>工具：<code>temp/rebuild_2026-11-23/scene_consistency.py</code>；受控用例生成与判读：<code>scene_consistency_eval.py</code></li>
+  <li>本页图片：<code>temp/rebuild_2026-11-23/_evidence/img/</code>（本页只引用，不内嵌）</li>
+  <li>逐例原始报告：系统临时目录 <code>dsh-AFsAYo/scene_consistency_out/eval_v3/</code> 下每个用例一个子目录</li>
+  <li>结论文档：<code>doc/公共/技术调研/场景一致性检测验证结论.md</code>、<code>场景一致性_活动机位不成立说明.md</code>；
+      工具说明：<code>doc/代码文件说明/temp/rebuild_2026-11-23/scene_consistency.py.md</code></li>
+</ul>
+</div></body></html>

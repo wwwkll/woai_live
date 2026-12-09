@@ -1,0 +1,18 @@
+[
+  {
+    "tag": "edit_02_lean_noscale",
+    "source": "C:\\Users\\j\\AppData\\Local\\Temp\\dsh-nAj4Ki\\s10s11_out\\grid_p2.png",
+    "prefix": "qwen21-edit/r2a",
+    "scale": false,
+    "resolution": 0,
+    "prompt": "把画面中走道上的老师平移到走道正中，其余内容保持不变。"
+  },
+  {
+    "tag": "edit_03_lean_1024",
+    "source": "C:\\Users\\j\\AppData\\Local\\Temp\\dsh-nAj4Ki\\s10s11_out\\grid_p2.png",
+    "prefix": "qwen21-edit/r2b",
+    "scale": false,
+    "resolution": 1024,
+    "prompt": "把画面中走道上的老师平移到走道正中，其余内容保持不变。"
+  }
+]

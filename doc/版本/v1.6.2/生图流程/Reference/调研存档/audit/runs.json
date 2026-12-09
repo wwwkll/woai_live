@@ -1,0 +1,1016 @@
+[
+  {
+    "name": "flux_t2i_asis",
+    "workflow": "FLUX文生图.json（原样，仅分辨率改 512）",
+    "kind": "load_check",
+    "note": "验证现有 FLUX 文生图工作流原样能否提交（模型名/ LoRA 名是否还在可选列表）",
+    "params": {
+      "unet": "flux1-dev-fp8.safetensors",
+      "lora": "xiaorou_rank16_bf16-step02250",
+      "size": "512x512"
+    },
+    "submitted_at": "2026-11-23T20:44:59",
+    "prompt_id": null,
+    "http_status": 400,
+    "ok": false,
+    "duration_sec": 0.03,
+    "duration_sampling_sec": null,
+    "resolution": null,
+    "vram_peak_mib": 6376,
+    "vram_baseline_mib": 6376,
+    "output_raw": null,
+    "output_audit": null,
+    "error": "Prompt outputs failed validation | node 316 (UNETLoader): Value not in list unet_name: 'flux1-dev-fp8.safetensors' not in ['4x_RealisticRescaler_100000_G.pth', 'F.1-Fill-fp16_Inpaint&Outpaint_1.0.safetensors', 'Flux_动漫二次元大模型_v3_F.1_v3.safetensors', 'flux-2-klein-base-4b.safetensors', 'flux1-dev2pro.safetensors', 'flux3-image-klein-bf16.safetensors', 'minimax_h3_hybrid_fl2va_ref2va_b20-49-int8.safetensors', 'minimax_h3_ref2va_pruned_int8_convrot.safetensors', 'pyramid_flow_miniflux768_StarAi_768-bf16.safetensors', 'shuttle-3-diffusion.safetensors'] | node 326 (LoraLoaderModelOnly): Value not in list lora_name: 'xiaorou\\\\xiaorou_rank16_bf16-step02250.safetensors' not in (list of length 56)",
+    "error_raw": {
+      "error": {
+        "type": "prompt_outputs_failed_validation",
+        "message": "Prompt outputs failed validation",
+        "details": "",
+        "extra_info": {}
+      },
+      "node_errors": {
+        "316": {
+          "errors": [
+            {
+              "type": "value_not_in_list",
+              "message": "Value not in list",
+              "details": "unet_name: 'flux1-dev-fp8.safetensors' not in ['4x_RealisticRescaler_100000_G.pth', 'F.1-Fill-fp16_Inpaint&Outpaint_1.0.safetensors', 'Flux_动漫二次元大模型_v3_F.1_v3.safetensors', 'flux-2-klein-base-4b.safetensors', 'flux1-dev2pro.safetensors', 'flux3-image-klein-bf16.safetensors', 'minimax_h3_hybrid_fl2va_ref2va_b20-49-int8.safetensors', 'minimax_h3_ref2va_pruned_int8_convrot.safetensors', 'pyramid_flow_miniflux768_StarAi_768-bf16.safetensors', 'shuttle-3-diffusion.safetensors']",
+              "extra_info": {
+                "input_name": "unet_name",
+                "input_config": [
+                  [
+                    "4x_RealisticRescaler_100000_G.pth",
+                    "F.1-Fill-fp16_Inpaint&Outpaint_1.0.safetensors",
+                    "Flux_动漫二次元大模型_v3_F.1_v3.safetensors",
+                    "flux-2-klein-base-4b.safetensors",
+                    "flux1-dev2pro.safetensors",
+                    "flux3-image-klein-bf16.safetensors",
+                    "minimax_h3_hybrid_fl2va_ref2va_b20-49-int8.safetensors",
+                    "minimax_h3_ref2va_pruned_int8_convrot.safetensors",
+                    "pyramid_flow_miniflux768_StarAi_768-bf16.safetensors",
+                    "shuttle-3-diffusion.safetensors"
+                  ],
+                  {}
+                ],
+                "received_value": "flux1-dev-fp8.safetensors"
+              }
+            }
+          ],
+          "dependent_outputs": [
+            "329"
+          ],
+          "class_type": "UNETLoader"
+        },
+        "326": {
+          "errors": [
+            {
+              "type": "value_not_in_list",
+              "message": "Value not in list",
+              "details": "lora_name: 'xiaorou\\\\xiaorou_rank16_bf16-step02250.safetensors' not in (list of length 56)",
+              "extra_info": {
+                "input_name": "lora_name",
+                "input_config": null,
+                "received_value": "xiaorou\\xiaorou_rank16_bf16-step02250.safetensors"
+              }
+            }
+          ],
+          "dependent_outputs": [
+            "329"
+          ],
+          "class_type": "LoraLoaderModelOnly"
+        }
+      }
+    },
+    "log": {},
+    "comparison": null,
+    "save_as": "flux_t2i_asis"
+  },
+  {
+    "name": "sd15_neg_empty",
+    "workflow": "SD1.5 epicrealism（项目内唯一相关工作流 PS插件官方工作流.json 缺节点，此为零依赖最小管线）",
+    "kind": "run",
+    "note": "SD1.5 写实路线冒烟，负面为空",
+    "params": {
+      "ckpt": "epicrealism_naturalSinRC1VAE.safetensors",
+      "size": "512x512",
+      "steps": 25,
+      "cfg": 7,
+      "seed": 12345,
+      "negative": ""
+    },
+    "submitted_at": "2026-11-23T20:44:40",
+    "prompt_id": "bd8346f7-14ef-44ea-be22-891cc836d3c4",
+    "http_status": 200,
+    "ok": true,
+    "duration_sec": 3.1,
+    "duration_sampling_sec": 2.35,
+    "resolution": "512x512",
+    "vram_peak_mib": 6540,
+    "vram_baseline_mib": 6380,
+    "output_raw": "D:\\ComfyUI-aki-v1.5\\output\\audit\\sd15_neg_empty_00001_.png",
+    "output_audit": "C:\\woai_live\\temp\\rebuild_2026-11-23\\audit\\sd15_epicrealism_negempty.png",
+    "error": null,
+    "error_raw": null,
+    "log": {
+      "prompt_executed": "\u001b[32m[INFO]\u001b[0m \u001b[32mPrompt executed in 2.35 seconds\u001b[0m",
+      "error_lines": [
+        "\u001b[1m\u001b[31m[ERROR]\u001b[0m Error running sage attention: Unsupported head_dim: 160, using pytorch attention instead.",
+        "\u001b[1m\u001b[31m[ERROR]\u001b[0m Error running sage attention: Unsupported head_dim: 160, using pytorch attention instead.",
+        "\u001b[1m\u001b[31m[ERROR]\u001b[0m Error running sage attention: Unsupported head_dim: 160, using pytorch attention instead.",
+        "\u001b[1m\u001b[31m[ERROR]\u001b[0m Error running sage attention: Unsupported head_dim: 160, using pytorch attention instead.",
+        "\u001b[1m\u001b[31m[ERROR]\u001b[0m Error running sage attention: Unsupported head_dim: 160, using pytorch attention instead.",
+        "\u001b[1m\u001b[31m[ERROR]\u001b[0m Error running sage attention: Unsupported head_dim: 160, using pytorch attention instead.",
+        "\u001b[1m\u001b[31m[ERROR]\u001b[0m Error running sage attention: Unsupported head_dim: 160, using pytorch attention instead.",
+        "\u001b[1m\u001b[31m[ERROR]\u001b[0m Error running sage attention: Unsupported head_dim: 160, using pytorch attention instead.",
+        "\u001b[1m\u001b[31m[ERROR]\u001b[0m Error running sage attention: Unsupported head_dim: 160, using pytorch attention instead.",
+        "\u001b[1m\u001b[31m[ERROR]\u001b[0m Error running sage attention: Unsupported head_dim: 160, using pytorch attention instead.",
+        "\u001b[1m\u001b[31m[ERROR]\u001b[0m Error running sage attention: Unsupported head_dim: 160, using pytorch attention instead.",
+        "\u001b[1m\u001b[31m[ERROR]\u001b[0m Error running sage attention: Unsupported head_dim: 160, using pytorch attention instead.",
+        "\u001b[1m\u001b[31m[ERROR]\u001b[0m Error running sage attention: Unsupported head_dim: 160, using pytorch attention instead.",
+        "\u001b[1m\u001b[31m[ERROR]\u001b[0m Error running sage attention: Unsupported head_dim: 160, using pytorch attention instead.",
+        "\u001b[1m\u001b[31m[ERROR]\u001b[0m Error running sage attention: Unsupported head_dim: 160, using pytorch attention instead."
+      ],
+      "memory_lines": [
+        "\u001b[32m[INFO]\u001b[0m Model AutoencoderKL prepared for dynamic VRAM loading. 159MB Staged. 0 patches attached. Force pre-loaded 112 weights: 91 KB."
+      ]
+    },
+    "comparison": null,
+    "status_str": "success",
+    "comparisons": {
+      "sd15_neg": {
+        "kind": "negative",
+        "desc": "SD1.5 epicrealism：负面空 vs blurry, low quality",
+        "pair_with": "sd15_epicrealism_neglowquality.png",
+        "mean_abs_diff_0_255": 29.9,
+        "pixel_corr": 0.7641,
+        "phash_hamming_0_64": 11,
+        "verdict": "差异很大"
+      }
+    },
+    "save_as": "sd15_epicrealism_negempty"
+  },
+  {
+    "name": "flux2klein_t2i",
+    "workflow": "ComfyUI 官方 flux2-klein-base-4b 文生图模板（项目内无对应工作流）",
+    "kind": "run",
+    "note": "FLUX 文生图路线（flux-2-klein-base-4b + qwen_3_4b + flux2-vae），512 冒烟",
+    "params": {
+      "unet": "flux-2-klein-base-4b.safetensors",
+      "clip": "qwen_3_4b.safetensors",
+      "size": "512x512",
+      "steps": 20,
+      "cfg": 5,
+      "seed": 42
+    },
+    "submitted_at": "2026-11-23T20:44:59",
+    "prompt_id": "1181950b-62f6-4e86-aca5-b51b6804d285",
+    "http_status": 200,
+    "ok": true,
+    "duration_sec": 14.31,
+    "duration_sampling_sec": 13.83,
+    "resolution": "512x512",
+    "vram_peak_mib": 14504,
+    "vram_baseline_mib": 6376,
+    "output_raw": "D:\\ComfyUI-aki-v1.5\\output\\audit\\flux2klein_t2i_00001_.png",
+    "output_audit": "C:\\woai_live\\temp\\rebuild_2026-11-23\\audit\\flux2klein_t2i.png",
+    "error": null,
+    "error_raw": null,
+    "log": {
+      "prompt_executed": "\u001b[32m[INFO]\u001b[0m \u001b[32mPrompt executed in 13.83 seconds\u001b[0m",
+      "error_lines": [
+        "\u001b[1m\u001b[31m[ERROR]\u001b[0m   - Value not in list: unet_name: 'flux1-dev-fp8.safetensors' not in ['4x_RealisticRescaler_100000_G.pth', 'F.1-Fill-fp16_Inpaint&Outpaint_1.0.safetensors', 'Flux_动漫二次元大模型_v3_F.1_v3.safetensors', 'flux-2-klein-base-4b.safetensors', 'flux1-dev2pro.safetensors', 'flux3-image-klein-bf16.safetensors', 'minimax_h3_hybrid_fl2va_ref2va_b20-49-int8.safetensors', 'minimax_h3_ref2va_pruned_int8_convrot.safetensors', 'pyramid_flow_miniflux768_StarAi_768-bf16.safetensors', 'shuttle-3-di",
+        "\u001b[1m\u001b[31m[ERROR]\u001b[0m * LoraLoaderModelOnly 326:",
+        "\u001b[1m\u001b[31m[ERROR]\u001b[0m   - Value not in list: lora_name: 'xiaorou\\\\xiaorou_rank16_bf16-step02250.safetensors' not in (list of length 56)",
+        "\u001b[1m\u001b[31m[ERROR]\u001b[0m Output will be ignored"
+      ],
+      "memory_lines": [
+        "\u001b[32m[INFO]\u001b[0m Requested to load Flux2TEModel_",
+        "\u001b[32m[INFO]\u001b[0m Model Flux2TEModel_ prepared for dynamic VRAM loading. 7671MB Staged. 0 patches attached. Force pre-loaded 145 weights: 383 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model Flux2TEModel_ prepared for dynamic VRAM loading. 7671MB Staged. 0 patches attached. Force pre-loaded 145 weights: 383 KB.",
+        "\u001b[32m[INFO]\u001b[0m model_type FLUX",
+        "\u001b[32m[INFO]\u001b[0m Requested to load Flux2",
+        "\u001b[32m[INFO]\u001b[0m Model Flux2 prepared for dynamic VRAM loading. 7392MB Staged. 0 patches attached. Force pre-loaded 60 weights: 54 KB.",
+        "\u001b[32m[INFO]\u001b[0m Requested to load AutoencoderKL",
+        "\u001b[32m[INFO]\u001b[0m Model AutoencoderKL prepared for dynamic VRAM loading. 160MB Staged. 0 patches attached. Force pre-loaded 110 weights: 187 KB."
+      ]
+    },
+    "comparison": null,
+    "status_str": "success",
+    "comparisons": {
+      "flux2klein_neg": {
+        "kind": "negative",
+        "desc": "flux-2-klein-base-4b：负面空 vs blurry, low quality",
+        "pair_with": "flux2klein_t2i_neg_lowquality.png",
+        "mean_abs_diff_0_255": 26.49,
+        "pixel_corr": 0.9067,
+        "phash_hamming_0_64": 10,
+        "verdict": "差异很大"
+      }
+    },
+    "save_as": "flux2klein_t2i"
+  },
+  {
+    "name": "flux2klein_t2i_neg",
+    "workflow": "ComfyUI 官方 flux2-klein-base-4b 文生图模板",
+    "kind": "negative_test",
+    "note": "同种子，负面提示词写 blurry, low quality，与空负面比较",
+    "params": {
+      "size": "512x512",
+      "steps": 20,
+      "cfg": 5,
+      "seed": 42,
+      "negative": "blurry, low quality"
+    },
+    "submitted_at": "2026-11-23T20:45:14",
+    "prompt_id": "e5460a4b-2cb4-4ddc-8d4f-33e7dc4e0df1",
+    "http_status": 200,
+    "ok": true,
+    "duration_sec": 9.17,
+    "duration_sampling_sec": 8.52,
+    "resolution": "512x512",
+    "vram_peak_mib": 14408,
+    "vram_baseline_mib": 13512,
+    "output_raw": "D:\\ComfyUI-aki-v1.5\\output\\audit\\flux2klein_t2i_neg_00001_.png",
+    "output_audit": "C:\\woai_live\\temp\\rebuild_2026-11-23\\audit\\flux2klein_t2i_neg_lowquality.png",
+    "error": null,
+    "error_raw": null,
+    "log": {
+      "prompt_executed": "\u001b[32m[INFO]\u001b[0m \u001b[32mPrompt executed in 8.52 seconds\u001b[0m",
+      "error_lines": [],
+      "memory_lines": [
+        "\u001b[32m[INFO]\u001b[0m Model Flux2TEModel_ prepared for dynamic VRAM loading. 7671MB Staged. 0 patches attached. Force pre-loaded 145 weights: 383 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model Flux2 prepared for dynamic VRAM loading. 7392MB Staged. 0 patches attached. Force pre-loaded 60 weights: 54 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model AutoencoderKL prepared for dynamic VRAM loading. 160MB Staged. 0 patches attached. Force pre-loaded 110 weights: 187 KB."
+      ]
+    },
+    "comparison": null,
+    "status_str": "success",
+    "save_as": "flux2klein_t2i_neg_lowquality"
+  },
+  {
+    "name": "flux1_dev2pro_t2i",
+    "workflow": "FLUX文生图.json（修正模型名后：flux1-dev2pro）",
+    "kind": "run",
+    "note": "把 UNETLoader 换成现存 flux1-dev2pro、LoRA 换成现存 xiaorou 文件后试跑，验证 dev2pro 路线本身",
+    "params": {
+      "unet": "flux1-dev2pro.safetensors",
+      "lora": "xiaorou\\xiaorou_rank16_bf16",
+      "size": "512x512",
+      "steps": 20,
+      "seed": 313404420452786
+    },
+    "submitted_at": "2026-11-23T20:45:23",
+    "prompt_id": "2f6075f5-bc9e-4cfb-b7cc-82a962331485",
+    "http_status": 200,
+    "ok": false,
+    "duration_sec": 301.06,
+    "duration_sampling_sec": 300.07,
+    "resolution": null,
+    "vram_peak_mib": 14448,
+    "vram_baseline_mib": 13480,
+    "output_raw": null,
+    "output_audit": null,
+    "error": "SamplerCustomAdvanced: None (None)",
+    "error_raw": [
+      [
+        "execution_start",
+        {
+          "prompt_id": "2f6075f5-bc9e-4cfb-b7cc-82a962331485",
+          "timestamp": 1795437923528
+        }
+      ],
+      [
+        "execution_cached",
+        {
+          "nodes": [],
+          "prompt_id": "2f6075f5-bc9e-4cfb-b7cc-82a962331485",
+          "timestamp": 1795437923529
+        }
+      ],
+      [
+        "execution_interrupted",
+        {
+          "prompt_id": "2f6075f5-bc9e-4cfb-b7cc-82a962331485",
+          "node_id": "307",
+          "node_type": "SamplerCustomAdvanced",
+          "executed": [
+            "317",
+            "316",
+            "315",
+            "313",
+            "310",
+            "326",
+            "309",
+            "311",
+            "328",
+            "308"
+          ],
+          "timestamp": 1795438223593
+        }
+      ]
+    ],
+    "log": {
+      "prompt_executed": "\u001b[32m[INFO]\u001b[0m \u001b[32mPrompt executed in 300.07 seconds\u001b[0m",
+      "error_lines": [],
+      "memory_lines": [
+        "\u001b[32m[INFO]\u001b[0m model_type FLUX",
+        "\u001b[32m[INFO]\u001b[0m Requested to load FluxClipModel_",
+        "\u001b[32m[INFO]\u001b[0m Model FluxClipModel_ prepared for dynamic VRAM loading. 9318MB Staged. 0 patches attached. Force pre-loaded 100 weights: 471 KB.",
+        "\u001b[32m[INFO]\u001b[0m Requested to load Flux",
+        "\u001b[32m[INFO]\u001b[0m Model Flux prepared for dynamic VRAM loading. 22700MB Staged. 304 patches attached. Force pre-loaded 152 weights: 77 KB."
+      ]
+    },
+    "comparison": null,
+    "status_str": "error",
+    "save_as": "flux1_dev2pro_t2i"
+  },
+  {
+    "name": "sd15_neg_lowquality",
+    "workflow": "SD1.5 epicrealism 最小管线",
+    "kind": "negative_test",
+    "note": "同种子，负面写 blurry, low quality",
+    "params": {
+      "size": "512x512",
+      "steps": 25,
+      "cfg": 7,
+      "seed": 12345,
+      "negative": "blurry, low quality"
+    },
+    "submitted_at": "2026-11-23T20:50:24",
+    "prompt_id": "b4199988-06d1-4f95-b22c-a44775c48d58",
+    "http_status": 200,
+    "ok": true,
+    "duration_sec": 33.64,
+    "duration_sampling_sec": 32.74,
+    "resolution": "512x512",
+    "vram_peak_mib": 13438,
+    "vram_baseline_mib": 13438,
+    "output_raw": "D:\\ComfyUI-aki-v1.5\\output\\audit\\sd15_neg_lowquality_00001_.png",
+    "output_audit": "C:\\woai_live\\temp\\rebuild_2026-11-23\\audit\\sd15_epicrealism_neglowquality.png",
+    "error": null,
+    "error_raw": null,
+    "log": {
+      "prompt_executed": "\u001b[32m[INFO]\u001b[0m \u001b[32mPrompt executed in 32.74 seconds\u001b[0m",
+      "error_lines": [
+        "\u001b[1m\u001b[31m[ERROR]\u001b[0m Error running sage attention: Unsupported head_dim: 160, using pytorch attention instead.",
+        "\u001b[1m\u001b[31m[ERROR]\u001b[0m Error running sage attention: Unsupported head_dim: 160, using pytorch attention instead.",
+        "\u001b[1m\u001b[31m[ERROR]\u001b[0m Error running sage attention: Unsupported head_dim: 160, using pytorch attention instead.",
+        "\u001b[1m\u001b[31m[ERROR]\u001b[0m Error running sage attention: Unsupported head_dim: 160, using pytorch attention instead.",
+        "\u001b[1m\u001b[31m[ERROR]\u001b[0m Error running sage attention: Unsupported head_dim: 160, using pytorch attention instead.",
+        "\u001b[1m\u001b[31m[ERROR]\u001b[0m Error running sage attention: Unsupported head_dim: 160, using pytorch attention instead.",
+        "\u001b[1m\u001b[31m[ERROR]\u001b[0m Error running sage attention: Unsupported head_dim: 160, using pytorch attention instead.",
+        "\u001b[1m\u001b[31m[ERROR]\u001b[0m Error running sage attention: Unsupported head_dim: 160, using pytorch attention instead.",
+        "\u001b[1m\u001b[31m[ERROR]\u001b[0m Error running sage attention: Unsupported head_dim: 160, using pytorch attention instead.",
+        "\u001b[1m\u001b[31m[ERROR]\u001b[0m Error running sage attention: Unsupported head_dim: 160, using pytorch attention instead.",
+        "\u001b[1m\u001b[31m[ERROR]\u001b[0m Error running sage attention: Unsupported head_dim: 160, using pytorch attention instead.",
+        "\u001b[1m\u001b[31m[ERROR]\u001b[0m Error running sage attention: Unsupported head_dim: 160, using pytorch attention instead.",
+        "\u001b[1m\u001b[31m[ERROR]\u001b[0m Error running sage attention: Unsupported head_dim: 160, using pytorch attention instead.",
+        "\u001b[1m\u001b[31m[ERROR]\u001b[0m Error running sage attention: Unsupported head_dim: 160, using pytorch attention instead.",
+        "\u001b[1m\u001b[31m[ERROR]\u001b[0m Error running sage attention: Unsupported head_dim: 160, using pytorch attention instead."
+      ],
+      "memory_lines": [
+        "\u001b[32m[INFO]\u001b[0m Requested to load AutoencoderKL",
+        "\u001b[32m[INFO]\u001b[0m Model AutoencoderKL prepared for dynamic VRAM loading. 159MB Staged. 0 patches attached. Force pre-loaded 112 weights: 91 KB."
+      ]
+    },
+    "comparison": null,
+    "status_str": "success",
+    "save_as": "sd15_epicrealism_neglowquality"
+  },
+  {
+    "name": "klein_refA",
+    "workflow": "flux3_klein_reverse_shot_00001_.json（参考图=角色_严东兴）",
+    "kind": "reference_test",
+    "note": "FLUX3 Klein 反打/新机位，参考图 A（人物）",
+    "params": {
+      "unet": "flux3-image-klein-bf16",
+      "clip": "qwen3vl_4b_int8_convrot",
+      "size": "512x512",
+      "steps": 50,
+      "cfg": 4,
+      "seed": 758781618552631,
+      "ref": "audit_ref_a_yandongxing.png"
+    },
+    "submitted_at": "2026-11-23T20:50:58",
+    "prompt_id": "540f4768-2803-4009-b06f-9d2d9c984a9a",
+    "http_status": 200,
+    "ok": true,
+    "duration_sec": 85.68,
+    "duration_sampling_sec": 83.29,
+    "resolution": "512x512",
+    "vram_peak_mib": 14533,
+    "vram_baseline_mib": 6575,
+    "output_raw": "D:\\ComfyUI-aki-v1.5\\output\\audit\\klein_refA_00001_.png",
+    "output_audit": "C:\\woai_live\\temp\\rebuild_2026-11-23\\audit\\klein_reverse_refA_yandongxing.png",
+    "error": null,
+    "error_raw": null,
+    "log": {
+      "prompt_executed": "\u001b[32m[INFO]\u001b[0m \u001b[32mPrompt executed in 83.29 seconds\u001b[0m",
+      "error_lines": [],
+      "memory_lines": [
+        "\u001b[32m[INFO]\u001b[0m Requested to load Flux3TEModel_",
+        "\u001b[32m[INFO]\u001b[0m Model Flux3TEModel_ prepared for dynamic VRAM loading. 4632MB Staged. 0 patches attached. Force pre-loaded 249 weights: 627 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model Flux3TEModel_ prepared for dynamic VRAM loading. 4632MB Staged. 0 patches attached. Force pre-loaded 249 weights: 627 KB.",
+        "\u001b[32m[INFO]\u001b[0m Requested to load AutoencoderKL",
+        "\u001b[32m[INFO]\u001b[0m Model AutoencoderKL prepared for dynamic VRAM loading. 160MB Staged. 0 patches attached. Force pre-loaded 110 weights: 187 KB.",
+        "\u001b[32m[INFO]\u001b[0m model_type FLUX",
+        "\u001b[32m[INFO]\u001b[0m Requested to load Flux3",
+        "\u001b[32m[INFO]\u001b[0m Model Flux3 prepared for dynamic VRAM loading. 10583MB Staged. 0 patches attached. Force pre-loaded 86 weights: 60 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model AutoencoderKL prepared for dynamic VRAM loading. 160MB Staged. 0 patches attached. Force pre-loaded 110 weights: 187 KB."
+      ]
+    },
+    "comparison": null,
+    "status_str": "success",
+    "comparisons": {
+      "klein_ref": {
+        "kind": "reference",
+        "desc": "FLUX3 Klein 反打：换参考图（人物三视图 vs 颅骨道具）",
+        "pair_with": "klein_reverse_refB_skull.png",
+        "mean_abs_diff_0_255": 55.57,
+        "pixel_corr": 0.3673,
+        "phash_hamming_0_64": 23,
+        "verdict": "差异很大"
+      },
+      "klein_neg": {
+        "kind": "negative",
+        "desc": "FLUX3 Klein：负面清空 vs 工作流负面",
+        "pair_with": "klein_reverse_negempty.png",
+        "mean_abs_diff_0_255": 25.21,
+        "pixel_corr": 0.8121,
+        "phash_hamming_0_64": 9,
+        "verdict": "差异很大"
+      }
+    },
+    "save_as": "klein_reverse_refA_yandongxing"
+  },
+  {
+    "name": "klein_refB",
+    "workflow": "flux3_klein_reverse_shot_00001_.json（参考图=道具_怪兽颅骨标本）",
+    "kind": "reference_test",
+    "note": "同提示词同种子，参考图 B（完全不同的物件）",
+    "params": {
+      "size": "512x512",
+      "steps": 50,
+      "cfg": 4,
+      "seed": 758781618552631,
+      "ref": "audit_ref_b_skull.png"
+    },
+    "submitted_at": "2026-11-23T20:52:23",
+    "prompt_id": "53e84fe0-3414-4f1c-9949-8a676f21b162",
+    "http_status": 200,
+    "ok": true,
+    "duration_sec": 70.35,
+    "duration_sampling_sec": 69.62,
+    "resolution": "512x512",
+    "vram_peak_mib": 14029,
+    "vram_baseline_mib": 12205,
+    "output_raw": "D:\\ComfyUI-aki-v1.5\\output\\audit\\klein_refB_00001_.png",
+    "output_audit": "C:\\woai_live\\temp\\rebuild_2026-11-23\\audit\\klein_reverse_refB_skull.png",
+    "error": null,
+    "error_raw": null,
+    "log": {
+      "prompt_executed": "\u001b[32m[INFO]\u001b[0m \u001b[32mPrompt executed in 69.62 seconds\u001b[0m",
+      "error_lines": [],
+      "memory_lines": [
+        "\u001b[32m[INFO]\u001b[0m Model AutoencoderKL prepared for dynamic VRAM loading. 160MB Staged. 0 patches attached. Force pre-loaded 110 weights: 187 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model Flux3 prepared for dynamic VRAM loading. 10583MB Staged. 0 patches attached. Force pre-loaded 86 weights: 60 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model AutoencoderKL prepared for dynamic VRAM loading. 160MB Staged. 0 patches attached. Force pre-loaded 110 weights: 187 KB."
+      ]
+    },
+    "comparison": null,
+    "status_str": "success",
+    "save_as": "klein_reverse_refB_skull"
+  },
+  {
+    "name": "klein_neg_empty",
+    "workflow": "flux3_klein_reverse_shot_00001_.json（参考图=角色_严东兴，负面=空）",
+    "kind": "negative_test",
+    "note": "同参考图同种子，负面清空，与 klein_refA 比较负面提示词是否起作用",
+    "params": {
+      "size": "512x512",
+      "steps": 50,
+      "cfg": 4,
+      "seed": 758781618552631,
+      "ref": "audit_ref_a_yandongxing.png",
+      "negative": ""
+    },
+    "submitted_at": "2026-11-23T20:53:34",
+    "prompt_id": "74527ae8-9d1a-4435-ae36-07354d39aa96",
+    "http_status": 200,
+    "ok": true,
+    "duration_sec": 71.18,
+    "duration_sampling_sec": 69.96,
+    "resolution": "512x512",
+    "vram_peak_mib": 14400,
+    "vram_baseline_mib": 13140,
+    "output_raw": "D:\\ComfyUI-aki-v1.5\\output\\audit\\klein_neg_empty_00001_.png",
+    "output_audit": "C:\\woai_live\\temp\\rebuild_2026-11-23\\audit\\klein_reverse_negempty.png",
+    "error": null,
+    "error_raw": null,
+    "log": {
+      "prompt_executed": "\u001b[32m[INFO]\u001b[0m \u001b[32mPrompt executed in 69.96 seconds\u001b[0m",
+      "error_lines": [],
+      "memory_lines": [
+        "\u001b[32m[INFO]\u001b[0m Model Flux3TEModel_ prepared for dynamic VRAM loading. 4632MB Staged. 0 patches attached. Force pre-loaded 249 weights: 627 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model AutoencoderKL prepared for dynamic VRAM loading. 160MB Staged. 0 patches attached. Force pre-loaded 110 weights: 187 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model Flux3 prepared for dynamic VRAM loading. 10583MB Staged. 0 patches attached. Force pre-loaded 86 weights: 60 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model AutoencoderKL prepared for dynamic VRAM loading. 160MB Staged. 0 patches attached. Force pre-loaded 110 weights: 187 KB."
+      ]
+    },
+    "comparison": null,
+    "status_str": "success",
+    "save_as": "klein_reverse_negempty"
+  },
+  {
+    "name": "qwenedit_refA",
+    "workflow": "项目内无 Qwen 编辑工作流；用 ComfyUI 官方 qwen_image_edit_2509 图的等价最小管线",
+    "kind": "reference_test",
+    "note": "Qwen-Image-Edit-2509 Q4_K_M，参考图 A（人物）",
+    "params": {
+      "unet": "Qwen-Image-Edit-2509-Q4_K_M.gguf",
+      "clip": "qwen_2.5_vl_7b_fp8_scaled",
+      "size": "512x512",
+      "steps": 20,
+      "cfg": 2.5,
+      "seed": 362225868152841,
+      "ref": "audit_ref_a_yandongxing.png"
+    },
+    "submitted_at": "2026-11-23T20:54:45",
+    "prompt_id": "2190464d-1c06-461f-82ef-eea63f6a3a60",
+    "http_status": 200,
+    "ok": true,
+    "duration_sec": 166.72,
+    "duration_sampling_sec": 166.06,
+    "resolution": "512x512",
+    "vram_peak_mib": 13701,
+    "vram_baseline_mib": 12564,
+    "output_raw": "D:\\ComfyUI-aki-v1.5\\output\\audit\\qwen_refA_00001_.png",
+    "output_audit": "C:\\woai_live\\temp\\rebuild_2026-11-23\\audit\\qwenedit_refA_yandongxing.png",
+    "error": null,
+    "error_raw": null,
+    "log": {
+      "prompt_executed": "\u001b[32m[INFO]\u001b[0m \u001b[32mPrompt executed in 166.06 seconds\u001b[0m",
+      "error_lines": [],
+      "memory_lines": [
+        "\u001b[32m[INFO]\u001b[0m Requested to load WanVAE",
+        "\u001b[32m[INFO]\u001b[0m Model WanVAE prepared for dynamic VRAM loading. 241MB Staged. 0 patches attached. Force pre-loaded 60 weights: 61 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model WanVAE prepared for dynamic VRAM loading. 241MB Staged. 0 patches attached. Force pre-loaded 60 weights: 61 KB.",
+        "\u001b[32m[INFO]\u001b[0m Requested to load QwenImageTEModel_",
+        "\u001b[32m[INFO]\u001b[0m Model QwenImageTEModel_ prepared for dynamic VRAM loading. 7910MB Staged. 0 patches attached. Force pre-loaded 122 weights: 561 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model WanVAE prepared for dynamic VRAM loading. 241MB Staged. 0 patches attached. Force pre-loaded 60 weights: 61 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model QwenImageTEModel_ prepared for dynamic VRAM loading. 7910MB Staged. 0 patches attached. Force pre-loaded 122 weights: 561 KB.",
+        "\u001b[32m[INFO]\u001b[0m model_type FLUX",
+        "\u001b[32m[INFO]\u001b[0m Requested to load QwenImage",
+        "\u001b[32m[INFO]\u001b[0m loaded partially; 9027.55 MB usable, 8966.47 MB loaded, 3601.85 MB offloaded, 60.89 MB buffer reserved, lowvram patches: 0",
+        "\u001b[32m[INFO]\u001b[0m Requested to load WanVAE",
+        "\u001b[32m[INFO]\u001b[0m Unloaded partially: 379.46 MB freed, 8587.02 MB remains loaded, 60.89 MB buffer reserved, lowvram patches: 0",
+        "\u001b[32m[INFO]\u001b[0m Model WanVAE prepared for dynamic VRAM loading. 241MB Staged. 0 patches attached. Force pre-loaded 60 weights: 61 KB."
+      ]
+    },
+    "comparison": null,
+    "status_str": "success",
+    "comparisons": {
+      "qwenedit_ref": {
+        "kind": "reference",
+        "desc": "Qwen 编辑（最小接线）：换参考图",
+        "pair_with": "qwenedit_refB_skull.png",
+        "mean_abs_diff_0_255": 45.81,
+        "pixel_corr": 0.3318,
+        "phash_hamming_0_64": 33,
+        "verdict": "差异很大"
+      },
+      "qwenedit_neg": {
+        "kind": "negative",
+        "desc": "Qwen 编辑（最小接线）：负面空 vs blurry, low quality",
+        "pair_with": "qwenedit_neglowquality.png",
+        "mean_abs_diff_0_255": 9.64,
+        "pixel_corr": 0.9088,
+        "phash_hamming_0_64": 13,
+        "verdict": "有差异但不大"
+      }
+    },
+    "save_as": "qwenedit_refA_yandongxing"
+  },
+  {
+    "name": "qwenedit_refB",
+    "workflow": "Qwen 编辑最小管线",
+    "kind": "reference_test",
+    "note": "同提示词同种子，参考图 B（颅骨标本）",
+    "params": {
+      "size": "512x512",
+      "steps": 20,
+      "cfg": 2.5,
+      "seed": 362225868152841,
+      "ref": "audit_ref_b_skull.png"
+    },
+    "submitted_at": "2026-11-23T20:57:32",
+    "prompt_id": "68d9e5cb-9b90-4150-9d6c-7820df2df91b",
+    "http_status": 200,
+    "ok": true,
+    "duration_sec": 150.49,
+    "duration_sampling_sec": 149.9,
+    "resolution": "512x512",
+    "vram_peak_mib": 13623,
+    "vram_baseline_mib": 12241,
+    "output_raw": "D:\\ComfyUI-aki-v1.5\\output\\audit\\qwen_refB_00001_.png",
+    "output_audit": "C:\\woai_live\\temp\\rebuild_2026-11-23\\audit\\qwenedit_refB_skull.png",
+    "error": null,
+    "error_raw": null,
+    "log": {
+      "prompt_executed": "\u001b[32m[INFO]\u001b[0m \u001b[32mPrompt executed in 149.90 seconds\u001b[0m",
+      "error_lines": [],
+      "memory_lines": [
+        "\u001b[32m[INFO]\u001b[0m Model WanVAE prepared for dynamic VRAM loading. 241MB Staged. 0 patches attached. Force pre-loaded 60 weights: 61 KB.",
+        "\u001b[32m[INFO]\u001b[0m Unloaded partially: 1926.43 MB freed, 6660.59 MB remains loaded, 88.63 MB buffer reserved, lowvram patches: 0",
+        "\u001b[32m[INFO]\u001b[0m Model WanVAE prepared for dynamic VRAM loading. 241MB Staged. 0 patches attached. Force pre-loaded 60 weights: 61 KB.",
+        "\u001b[32m[INFO]\u001b[0m Requested to load QwenImageTEModel_",
+        "\u001b[32m[INFO]\u001b[0m Unloaded partially: 6515.39 MB freed, 145.20 MB remains loaded, 111.59 MB buffer reserved, lowvram patches: 0",
+        "\u001b[32m[INFO]\u001b[0m Model QwenImageTEModel_ prepared for dynamic VRAM loading. 7910MB Staged. 0 patches attached. Force pre-loaded 122 weights: 561 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model WanVAE prepared for dynamic VRAM loading. 241MB Staged. 0 patches attached. Force pre-loaded 60 weights: 61 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model QwenImageTEModel_ prepared for dynamic VRAM loading. 7910MB Staged. 0 patches attached. Force pre-loaded 122 weights: 561 KB.",
+        "\u001b[32m[INFO]\u001b[0m Requested to load QwenImage",
+        "\u001b[32m[INFO]\u001b[0m loaded partially; 9025.55 MB usable, 8962.16 MB loaded, 3606.16 MB offloaded, 60.89 MB buffer reserved, lowvram patches: 0",
+        "\u001b[32m[INFO]\u001b[0m Requested to load WanVAE",
+        "\u001b[32m[INFO]\u001b[0m Unloaded partially: 395.44 MB freed, 8566.72 MB remains loaded, 60.89 MB buffer reserved, lowvram patches: 0",
+        "\u001b[32m[INFO]\u001b[0m Model WanVAE prepared for dynamic VRAM loading. 241MB Staged. 0 patches attached. Force pre-loaded 60 weights: 61 KB."
+      ]
+    },
+    "comparison": null,
+    "status_str": "success",
+    "save_as": "qwenedit_refB_skull"
+  },
+  {
+    "name": "qwenedit_neg_lowquality",
+    "workflow": "Qwen 编辑最小管线",
+    "kind": "negative_test",
+    "note": "同参考图同种子，负面写 blurry, low quality",
+    "params": {
+      "size": "512x512",
+      "steps": 20,
+      "cfg": 2.5,
+      "seed": 362225868152841,
+      "ref": "audit_ref_a_yandongxing.png",
+      "negative": "blurry, low quality"
+    },
+    "submitted_at": "2026-11-23T21:00:02",
+    "prompt_id": "ea4c2cc9-cd62-4fff-bbe3-a88359e79f45",
+    "http_status": 200,
+    "ok": true,
+    "duration_sec": 149.28,
+    "duration_sampling_sec": 148.14,
+    "resolution": "512x512",
+    "vram_peak_mib": 13612,
+    "vram_baseline_mib": 11997,
+    "output_raw": "D:\\ComfyUI-aki-v1.5\\output\\audit\\qwen_neg_00001_.png",
+    "output_audit": "C:\\woai_live\\temp\\rebuild_2026-11-23\\audit\\qwenedit_neglowquality.png",
+    "error": null,
+    "error_raw": null,
+    "log": {
+      "prompt_executed": "\u001b[32m[INFO]\u001b[0m \u001b[32mPrompt executed in 148.14 seconds\u001b[0m",
+      "error_lines": [],
+      "memory_lines": [
+        "\u001b[32m[INFO]\u001b[0m Model WanVAE prepared for dynamic VRAM loading. 241MB Staged. 0 patches attached. Force pre-loaded 60 weights: 61 KB.",
+        "\u001b[32m[INFO]\u001b[0m Unloaded partially: 1906.14 MB freed, 6660.59 MB remains loaded, 88.63 MB buffer reserved, lowvram patches: 0",
+        "\u001b[32m[INFO]\u001b[0m Model WanVAE prepared for dynamic VRAM loading. 241MB Staged. 0 patches attached. Force pre-loaded 60 weights: 61 KB.",
+        "\u001b[32m[INFO]\u001b[0m Requested to load QwenImageTEModel_",
+        "\u001b[32m[INFO]\u001b[0m Unloaded partially: 6515.39 MB freed, 145.20 MB remains loaded, 111.59 MB buffer reserved, lowvram patches: 0",
+        "\u001b[32m[INFO]\u001b[0m Model QwenImageTEModel_ prepared for dynamic VRAM loading. 7910MB Staged. 0 patches attached. Force pre-loaded 122 weights: 561 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model WanVAE prepared for dynamic VRAM loading. 241MB Staged. 0 patches attached. Force pre-loaded 60 weights: 61 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model QwenImageTEModel_ prepared for dynamic VRAM loading. 7910MB Staged. 0 patches attached. Force pre-loaded 122 weights: 561 KB.",
+        "\u001b[32m[INFO]\u001b[0m Requested to load QwenImage",
+        "\u001b[32m[INFO]\u001b[0m loaded partially; 9025.55 MB usable, 8962.16 MB loaded, 3606.16 MB offloaded, 60.89 MB buffer reserved, lowvram patches: 0",
+        "\u001b[32m[INFO]\u001b[0m Requested to load WanVAE",
+        "\u001b[32m[INFO]\u001b[0m Unloaded partially: 395.44 MB freed, 8566.72 MB remains loaded, 60.89 MB buffer reserved, lowvram patches: 0",
+        "\u001b[32m[INFO]\u001b[0m Model WanVAE prepared for dynamic VRAM loading. 241MB Staged. 0 patches attached. Force pre-loaded 60 weights: 61 KB."
+      ]
+    },
+    "comparison": null,
+    "status_str": "success",
+    "save_as": "qwenedit_neglowquality"
+  },
+  {
+    "name": "ipadapter_refA",
+    "workflow": "一致人物(2).json（缺 UltralyticsDetectorProvider / rgthree，此为核心 IPAdapter 链等价最小管线）",
+    "kind": "reference_test",
+    "note": "SDXL Animagine + IPAdapter PLUS，参考图 A",
+    "params": {
+      "ckpt": "Animagine XL_v3.1_3.1.safetensors",
+      "ipadapter": "PLUS (high strength)",
+      "size": "512x512",
+      "steps": 20,
+      "cfg": 7,
+      "seed": 987654321,
+      "ref": "audit_ref_a_yandongxing.png"
+    },
+    "submitted_at": "2026-11-23T21:02:32",
+    "prompt_id": "ccfcd72a-a908-4f9d-9e4d-6fbf5ae747f1",
+    "http_status": 200,
+    "ok": true,
+    "duration_sec": 157.64,
+    "duration_sampling_sec": 156.9,
+    "resolution": "512x512",
+    "vram_peak_mib": 12671,
+    "vram_baseline_mib": 12207,
+    "output_raw": "D:\\ComfyUI-aki-v1.5\\output\\audit\\ipa_refA_00001_.png",
+    "output_audit": "C:\\woai_live\\temp\\rebuild_2026-11-23\\audit\\ipadapter_refA_yandongxing.png",
+    "error": null,
+    "error_raw": null,
+    "log": {
+      "prompt_executed": "\u001b[32m[INFO]\u001b[0m \u001b[32mPrompt executed in 156.90 seconds\u001b[0m",
+      "error_lines": [
+        "\u001b[1m\u001b[33m[WARNING]\u001b[0m [Impact Pack] ComfyUI-Impact-Pack: Error on prompt - several features will not work.\n'prompt'",
+        "\u001b[1m\u001b[33m[WARNING]\u001b[0m [ERROR] An error occurred during the on_prompt_handler processing",
+        "\u001b[1m\u001b[33m[WARNING]\u001b[0m Traceback (most recent call last):\n  File \"D:\\ComfyUI-aki-v1.5\\server.py\", line 1574, in trigger_on_prompt\n    json_data = handler(json_data)\n  File \"D:\\ComfyUI-aki-v1.5\\custom_nodes\\ComfyUI-Inspire-Pack\\inspire\\inspire_server.py\", line 366, in onprompt\n    workflow_loadimage_update(json_data)\n  File \"D:\\ComfyUI-aki-v1.5\\custom_nodes\\ComfyUI-Inspire-Pack\\inspire\\inspire_server.py\", line 253, in workflow_loadimage_update\n    prompt = json_data['prompt']\nKeyError: 'prompt'"
+      ],
+      "memory_lines": [
+        "\u001b[32m[INFO]\u001b[0m model_type EPS",
+        "\u001b[32m[INFO]\u001b[0m Requested to load SDXLClipModel",
+        "\u001b[32m[INFO]\u001b[0m Model SDXLClipModel prepared for dynamic VRAM loading. 1560MB Staged. 0 patches attached. Force pre-loaded 180 weights: 400 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model SDXLClipModel prepared for dynamic VRAM loading. 1560MB Staged. 0 patches attached. Force pre-loaded 180 weights: 400 KB.",
+        "\u001b[32m[INFO]\u001b[0m Requested to load CLIPVisionModelProjection",
+        "\u001b[32m[INFO]\u001b[0m Model CLIPVisionModelProjection prepared for dynamic VRAM loading. 1209MB Staged. 0 patches attached. Force pre-loaded 132 weights: 660 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model CLIPVisionModelProjection prepared for dynamic VRAM loading. 1209MB Staged. 0 patches attached. Force pre-loaded 132 weights: 660 KB.",
+        "\u001b[32m[INFO]\u001b[0m Requested to load SDXL",
+        "\u001b[32m[INFO]\u001b[0m Model SDXL prepared for dynamic VRAM loading. 4896MB Staged. 0 patches attached. Force pre-loaded 512 weights: 1197 KB.",
+        "\u001b[32m[INFO]\u001b[0m Requested to load AutoencoderKL",
+        "\u001b[32m[INFO]\u001b[0m Model AutoencoderKL prepared for dynamic VRAM loading. 159MB Staged. 0 patches attached. Force pre-loaded 112 weights: 91 KB."
+      ]
+    },
+    "comparison": null,
+    "status_str": "success",
+    "comparisons": {
+      "ipadapter_ref": {
+        "kind": "reference",
+        "desc": "IPAdapter(SDXL) 换参考图",
+        "pair_with": "ipadapter_refB_skull.png",
+        "mean_abs_diff_0_255": 78.75,
+        "pixel_corr": 0.2819,
+        "phash_hamming_0_64": 31,
+        "verdict": "差异很大"
+      }
+    },
+    "save_as": "ipadapter_refA_yandongxing"
+  },
+  {
+    "name": "ipadapter_refB",
+    "workflow": "一致人物(2).json 核心 IPAdapter 链最小管线",
+    "kind": "reference_test",
+    "note": "同提示词同种子，参考图 B（颅骨标本）",
+    "params": {
+      "size": "512x512",
+      "steps": 20,
+      "cfg": 7,
+      "seed": 987654321,
+      "ref": "audit_ref_b_skull.png"
+    },
+    "submitted_at": "2026-11-23T21:05:09",
+    "prompt_id": "428d1c9e-730f-4c97-a9ec-de7e9f01944a",
+    "http_status": 200,
+    "ok": true,
+    "duration_sec": 111.76,
+    "duration_sampling_sec": 39.76,
+    "resolution": "512x512",
+    "vram_peak_mib": 13685,
+    "vram_baseline_mib": 12319,
+    "output_raw": "D:\\ComfyUI-aki-v1.5\\output\\audit\\ipa_refB_00001_.png",
+    "output_audit": "C:\\woai_live\\temp\\rebuild_2026-11-23\\audit\\ipadapter_refB_skull.png",
+    "error": null,
+    "error_raw": null,
+    "log": {
+      "prompt_executed": "\u001b[32m[INFO]\u001b[0m \u001b[32mPrompt executed in 39.76 seconds\u001b[0m",
+      "error_lines": [],
+      "memory_lines": [
+        "\u001b[32m[INFO]\u001b[0m Requested to load AutoencoderKL",
+        "\u001b[32m[INFO]\u001b[0m Model AutoencoderKL prepared for dynamic VRAM loading. 160MB Staged. 0 patches attached. Force pre-loaded 110 weights: 187 KB.",
+        "\u001b[32m[INFO]\u001b[0m Requested to load Flux3TEModel_",
+        "\u001b[32m[INFO]\u001b[0m Model Flux3TEModel_ prepared for dynamic VRAM loading. 4632MB Staged. 0 patches attached. Force pre-loaded 249 weights: 627 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model Flux3TEModel_ prepared for dynamic VRAM loading. 4632MB Staged. 0 patches attached. Force pre-loaded 249 weights: 627 KB.",
+        "\u001b[32m[INFO]\u001b[0m model_type FLUX",
+        "\u001b[32m[INFO]\u001b[0m Requested to load Flux3",
+        "\u001b[32m[INFO]\u001b[0m Model Flux3 prepared for dynamic VRAM loading. 10583MB Staged. 0 patches attached. Force pre-loaded 86 weights: 60 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model AutoencoderKL prepared for dynamic VRAM loading. 160MB Staged. 0 patches attached. Force pre-loaded 110 weights: 187 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model Flux3TEModel_ prepared for dynamic VRAM loading. 4632MB Staged. 0 patches attached. Force pre-loaded 249 weights: 627 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model Flux3 prepared for dynamic VRAM loading. 10583MB Staged. 0 patches attached. Force pre-loaded 86 weights: 60 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model AutoencoderKL prepared for dynamic VRAM loading. 160MB Staged. 0 patches attached. Force pre-loaded 110 weights: 187 KB.",
+        "\u001b[32m[INFO]\u001b[0m model_type EPS",
+        "\u001b[32m[INFO]\u001b[0m Requested to load SDXLClipModel",
+        "\u001b[32m[INFO]\u001b[0m Model SDXLClipModel prepared for dynamic VRAM loading. 1560MB Staged. 0 patches attached. Force pre-loaded 180 weights: 400 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model SDXLClipModel prepared for dynamic VRAM loading. 1560MB Staged. 0 patches attached. Force pre-loaded 180 weights: 400 KB.",
+        "\u001b[32m[INFO]\u001b[0m Requested to load CLIPVisionModelProjection",
+        "\u001b[32m[INFO]\u001b[0m Model CLIPVisionModelProjection prepared for dynamic VRAM loading. 1209MB Staged. 0 patches attached. Force pre-loaded 132 weights: 660 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model CLIPVisionModelProjection prepared for dynamic VRAM loading. 1209MB Staged. 0 patches attached. Force pre-loaded 132 weights: 660 KB.",
+        "\u001b[32m[INFO]\u001b[0m Requested to load SDXL",
+        "\u001b[32m[INFO]\u001b[0m Model SDXL prepared for dynamic VRAM loading. 4896MB Staged. 0 patches attached. Force pre-loaded 512 weights: 1197 KB.",
+        "\u001b[32m[INFO]\u001b[0m Requested to load AutoencoderKL",
+        "\u001b[32m[INFO]\u001b[0m Model AutoencoderKL prepared for dynamic VRAM loading. 159MB Staged. 0 patches attached. Force pre-loaded 112 weights: 91 KB."
+      ]
+    },
+    "comparison": null,
+    "status_str": "success",
+    "save_as": "ipadapter_refB_skull"
+  },
+  {
+    "name": "flux1_dev2pro_fp8_t2i",
+    "workflow": "FLUX文生图.json（模型换 flux1-dev2pro，weight_dtype=fp8_e4m3fn）",
+    "kind": "run",
+    "note": "dev2pro 是 22.7GB bf16，16G 卡上 default 精度无法在合理时间出图；改用 fp8 载入再试一次",
+    "params": {
+      "unet": "flux1-dev2pro.safetensors",
+      "weight_dtype": "fp8_e4m3fn",
+      "size": "512x512",
+      "steps": 20,
+      "seed": 313404420452786
+    },
+    "submitted_at": "2026-11-23T21:08:26",
+    "prompt_id": "25f41974-45d4-43b4-9a1d-f2df6a628fa9",
+    "http_status": 200,
+    "ok": false,
+    "duration_sec": 368.14,
+    "duration_sampling_sec": 351.59,
+    "resolution": null,
+    "vram_peak_mib": 14023,
+    "vram_baseline_mib": 13561,
+    "output_raw": null,
+    "output_audit": null,
+    "error": "SamplerCustomAdvanced: None (None)",
+    "error_raw": [
+      [
+        "execution_start",
+        {
+          "prompt_id": "25f41974-45d4-43b4-9a1d-f2df6a628fa9",
+          "timestamp": 1795439321996
+        }
+      ],
+      [
+        "execution_cached",
+        {
+          "nodes": [],
+          "prompt_id": "25f41974-45d4-43b4-9a1d-f2df6a628fa9",
+          "timestamp": 1795439321997
+        }
+      ],
+      [
+        "execution_interrupted",
+        {
+          "prompt_id": "25f41974-45d4-43b4-9a1d-f2df6a628fa9",
+          "node_id": "307",
+          "node_type": "SamplerCustomAdvanced",
+          "executed": [
+            "317",
+            "316",
+            "315",
+            "313",
+            "310",
+            "326",
+            "309",
+            "311",
+            "328",
+            "308"
+          ],
+          "timestamp": 1795439673583
+        }
+      ]
+    ],
+    "log": {
+      "prompt_executed": "\u001b[32m[INFO]\u001b[0m \u001b[32mPrompt executed in 351.59 seconds\u001b[0m",
+      "error_lines": [],
+      "memory_lines": [
+        "\u001b[32m[INFO]\u001b[0m Model AutoencoderKL prepared for dynamic VRAM loading. 160MB Staged. 0 patches attached. Force pre-loaded 110 weights: 187 KB.",
+        "\u001b[32m[INFO]\u001b[0m model_type FLUX",
+        "\u001b[32m[INFO]\u001b[0m Requested to load FluxClipModel_",
+        "\u001b[32m[INFO]\u001b[0m Model FluxClipModel_ prepared for dynamic VRAM loading. 9318MB Staged. 0 patches attached. Force pre-loaded 100 weights: 471 KB.",
+        "\u001b[32m[INFO]\u001b[0m Requested to load Flux",
+        "\u001b[32m[INFO]\u001b[0m Model Flux prepared for dynamic VRAM loading. 11350MB Staged. 304 patches attached. Force pre-loaded 152 weights: 77 KB."
+      ]
+    },
+    "comparison": null,
+    "status_str": "error",
+    "save_as": "flux1_dev2pro_fp8_t2i"
+  },
+  {
+    "name": "qwenedit_official_refA",
+    "workflow": "ComfyUI 官方 qwen_image_edit_2509 模板接线（Plus/Kontext/AuraFlow/CFGNorm）+ Q4_K_M",
+    "kind": "reference_test",
+    "note": "按官方模板精确接线，参考图 A（人物三视图），目标 1MP",
+    "params": {
+      "unet": "Qwen-Image-Edit-2509-Q4_K_M.gguf",
+      "size": "~1MP",
+      "steps": 20,
+      "cfg": 2.5,
+      "seed": 362225868152841,
+      "ref": "audit_ref_a_yandongxing.png"
+    },
+    "submitted_at": "2026-11-23T21:14:34",
+    "prompt_id": "769d849b-8805-4ea9-a467-018dddabc4a4",
+    "http_status": 200,
+    "ok": true,
+    "duration_sec": 256.56,
+    "duration_sampling_sec": 207.7,
+    "resolution": "1392x752",
+    "vram_peak_mib": 13887,
+    "vram_baseline_mib": 11693,
+    "output_raw": "D:\\ComfyUI-aki-v1.5\\output\\audit\\qwen_off_refA_00001_.png",
+    "output_audit": "C:\\woai_live\\temp\\rebuild_2026-11-23\\audit\\qwenedit_official_refA_yandongxing.png",
+    "error": null,
+    "error_raw": null,
+    "log": {
+      "prompt_executed": "\u001b[32m[INFO]\u001b[0m \u001b[32mPrompt executed in 207.70 seconds\u001b[0m",
+      "error_lines": [],
+      "memory_lines": [
+        "\u001b[32m[INFO]\u001b[0m Requested to load AutoencoderKL",
+        "\u001b[32m[INFO]\u001b[0m Model AutoencoderKL prepared for dynamic VRAM loading. 160MB Staged. 0 patches attached. Force pre-loaded 110 weights: 187 KB.",
+        "\u001b[32m[INFO]\u001b[0m Requested to load Flux3TEModel_",
+        "\u001b[32m[INFO]\u001b[0m Model Flux3TEModel_ prepared for dynamic VRAM loading. 4632MB Staged. 0 patches attached. Force pre-loaded 249 weights: 627 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model Flux3TEModel_ prepared for dynamic VRAM loading. 4632MB Staged. 0 patches attached. Force pre-loaded 249 weights: 627 KB.",
+        "\u001b[32m[INFO]\u001b[0m model_type FLUX",
+        "\u001b[32m[INFO]\u001b[0m Requested to load Flux3",
+        "\u001b[32m[INFO]\u001b[0m Model Flux3 prepared for dynamic VRAM loading. 10583MB Staged. 0 patches attached. Force pre-loaded 86 weights: 60 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model AutoencoderKL prepared for dynamic VRAM loading. 160MB Staged. 0 patches attached. Force pre-loaded 110 weights: 187 KB.",
+        "\u001b[32m[INFO]\u001b[0m Requested to load WanVAE",
+        "\u001b[32m[INFO]\u001b[0m Model WanVAE prepared for dynamic VRAM loading. 241MB Staged. 0 patches attached. Force pre-loaded 60 weights: 61 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model WanVAE prepared for dynamic VRAM loading. 241MB Staged. 0 patches attached. Force pre-loaded 60 weights: 61 KB.",
+        "\u001b[32m[INFO]\u001b[0m Requested to load QwenImageTEModel_",
+        "\u001b[32m[INFO]\u001b[0m Model QwenImageTEModel_ prepared for dynamic VRAM loading. 7910MB Staged. 0 patches attached. Force pre-loaded 122 weights: 561 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model WanVAE prepared for dynamic VRAM loading. 241MB Staged. 0 patches attached. Force pre-loaded 60 weights: 61 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model QwenImageTEModel_ prepared for dynamic VRAM loading. 7910MB Staged. 0 patches attached. Force pre-loaded 122 weights: 561 KB.",
+        "\u001b[32m[INFO]\u001b[0m model_type FLUX",
+        "\u001b[32m[INFO]\u001b[0m Requested to load QwenImage",
+        "\u001b[32m[INFO]\u001b[0m loaded partially; 7858.76 MB usable, 7797.85 MB loaded, 4770.48 MB offloaded, 60.89 MB buffer reserved, lowvram patches: 0",
+        "\u001b[32m[INFO]\u001b[0m Requested to load WanVAE",
+        "\u001b[32m[INFO]\u001b[0m Unloaded partially: 3352.98 MB freed, 4444.86 MB remains loaded, 88.63 MB buffer reserved, lowvram patches: 0",
+        "\u001b[32m[INFO]\u001b[0m Model WanVAE prepared for dynamic VRAM loading. 241MB Staged. 0 patches attached. Force pre-loaded 60 weights: 61 KB."
+      ]
+    },
+    "comparison": null,
+    "status_str": "success",
+    "comparisons": {
+      "qwenedit_official_ref": {
+        "kind": "reference",
+        "desc": "Qwen 编辑（官方模板接线）：换参考图",
+        "pair_with": "qwenedit_official_refB_skull.png",
+        "mean_abs_diff_0_255": 71.37,
+        "pixel_corr": 0.1493,
+        "phash_hamming_0_64": 33,
+        "verdict": "差异很大"
+      }
+    },
+    "save_as": "qwenedit_official_refA_yandongxing"
+  },
+  {
+    "name": "qwenedit_official_refB",
+    "workflow": "ComfyUI 官方 qwen_image_edit_2509 模板接线",
+    "kind": "reference_test",
+    "note": "同提示词同种子，参考图 B（颅骨标本图）",
+    "params": {
+      "size": "~1MP",
+      "steps": 20,
+      "cfg": 2.5,
+      "seed": 362225868152841,
+      "ref": "audit_ref_b_skull.png"
+    },
+    "submitted_at": "2026-11-23T21:18:52",
+    "prompt_id": "228c709e-fe32-48f5-a15c-ee25e11ae87d",
+    "http_status": 200,
+    "ok": true,
+    "duration_sec": 226.22,
+    "duration_sampling_sec": 189.93,
+    "resolution": "1392x752",
+    "vram_peak_mib": 13829,
+    "vram_baseline_mib": 8874,
+    "output_raw": "D:\\ComfyUI-aki-v1.5\\output\\audit\\qwen_off_refB_00001_.png",
+    "output_audit": "C:\\woai_live\\temp\\rebuild_2026-11-23\\audit\\qwenedit_official_refB_skull.png",
+    "error": null,
+    "error_raw": null,
+    "log": {
+      "prompt_executed": "\u001b[32m[INFO]\u001b[0m \u001b[32mPrompt executed in 189.93 seconds\u001b[0m",
+      "error_lines": [],
+      "memory_lines": [
+        "\u001b[32m[INFO]\u001b[0m Requested to load AutoencoderKL",
+        "\u001b[32m[INFO]\u001b[0m Model AutoencoderKL prepared for dynamic VRAM loading. 160MB Staged. 0 patches attached. Force pre-loaded 110 weights: 187 KB.",
+        "\u001b[32m[INFO]\u001b[0m Requested to load Flux3TEModel_",
+        "\u001b[32m[INFO]\u001b[0m Model Flux3TEModel_ prepared for dynamic VRAM loading. 4632MB Staged. 0 patches attached. Force pre-loaded 249 weights: 627 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model Flux3TEModel_ prepared for dynamic VRAM loading. 4632MB Staged. 0 patches attached. Force pre-loaded 249 weights: 627 KB.",
+        "\u001b[32m[INFO]\u001b[0m model_type FLUX",
+        "\u001b[32m[INFO]\u001b[0m Requested to load Flux3",
+        "\u001b[32m[INFO]\u001b[0m Model Flux3 prepared for dynamic VRAM loading. 10583MB Staged. 0 patches attached. Force pre-loaded 86 weights: 60 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model AutoencoderKL prepared for dynamic VRAM loading. 160MB Staged. 0 patches attached. Force pre-loaded 110 weights: 187 KB.",
+        "\u001b[32m[INFO]\u001b[0m Requested to load WanVAE",
+        "\u001b[32m[INFO]\u001b[0m Model WanVAE prepared for dynamic VRAM loading. 241MB Staged. 0 patches attached. Force pre-loaded 60 weights: 61 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model WanVAE prepared for dynamic VRAM loading. 241MB Staged. 0 patches attached. Force pre-loaded 60 weights: 61 KB.",
+        "\u001b[32m[INFO]\u001b[0m Requested to load QwenImageTEModel_",
+        "\u001b[32m[INFO]\u001b[0m Model QwenImageTEModel_ prepared for dynamic VRAM loading. 7910MB Staged. 0 patches attached. Force pre-loaded 122 weights: 561 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model WanVAE prepared for dynamic VRAM loading. 241MB Staged. 0 patches attached. Force pre-loaded 60 weights: 61 KB.",
+        "\u001b[32m[INFO]\u001b[0m Model QwenImageTEModel_ prepared for dynamic VRAM loading. 7910MB Staged. 0 patches attached. Force pre-loaded 122 weights: 561 KB.",
+        "\u001b[32m[INFO]\u001b[0m model_type FLUX",
+        "\u001b[32m[INFO]\u001b[0m Requested to load QwenImage",
+        "\u001b[32m[INFO]\u001b[0m loaded partially; 7858.76 MB usable, 7797.85 MB loaded, 4770.48 MB offloaded, 60.89 MB buffer reserved, lowvram patches: 0",
+        "\u001b[32m[INFO]\u001b[0m Requested to load WanVAE",
+        "\u001b[32m[INFO]\u001b[0m Unloaded partially: 3352.98 MB freed, 4444.86 MB remains loaded, 88.63 MB buffer reserved, lowvram patches: 0",
+        "\u001b[32m[INFO]\u001b[0m Model WanVAE prepared for dynamic VRAM loading. 241MB Staged. 0 patches attached. Force pre-loaded 60 weights: 61 KB."
+      ]
+    },
+    "comparison": null,
+    "status_str": "success",
+    "save_as": "qwenedit_official_refB_skull"
+  }
+]

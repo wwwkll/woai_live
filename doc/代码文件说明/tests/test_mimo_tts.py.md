@@ -2,7 +2,7 @@
 
 新增模型语气请求测试：预置和设计音色均保留保存风格、台词和音色身份，tts_instruct替代固定枚举语气拼接；设计描述继续保留。HTTP替身验证，不调用收费接口，不证明真实听感。
 
-代码路径：`tests/test_mimo_tts.py`。适用版本：v0.5。依据[MiMo语音接口](../../公共/技术规范/MiMo语音接口.md)。
+代码路径：`tests/test_mimo_tts.py`。适用版本：v0.5。依据[MiMo语音接口]()。
 
 使用httpx.MockTransport截获请求，并以标准库wave生成24kHz测试WAV；不访问云端、不启动GPU、不使用真实密钥。audio_bytes生成测试音频，remote夹具注入响应/状态/超时，测试两种模型经正式SpeechModels入口后的请求角色、正文不变、语气/描述和48kHz S16单声道结果。
 

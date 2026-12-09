@@ -1,0 +1,7 @@
+从教室第 4 排椅背与南墙之间那条很窄的走道上、略高于桌面，朝北偏东看，中近景；机位固定，焦点落在这个男生的肩背与压在手臂上的小半张脸上。画面右缘是东墙的窗台与落进窗台的斜光，以及一张椅背；近处是这一排的课桌面、桌沿与椅背；画面中北部是更前面的课桌与椅背，远处虚化；地面是灰色水泥地，天花板上有老式吊扇。本镜朝北偏东看，黑板不进画面，画面里没有黑板；看不见讲台与老师；不出现第二扇门，不出现第二块黑板。画面里只有这一个男生：他坐在第 4 排东端的椅子上，上身向前伏在桌面上，脸压在自己交叠在桌沿的左臂上，头朝桌面，双臂交叠在桌沿以内；他右手一侧是课桌外沿与东墙窗台；乱糟糟的黑发盖住半张脸，背上与额角有汗，左颊有一道深红的睡痕；他闭着眼，一动不动，没有抬头。他身旁西侧那张课桌空着，没有人。长相与服装严格照参考图 2，不要照搬参考图的构图与背景。午后的斜光从画面右侧的窗户照进来，落在他肩背与桌角上；他右手一侧亮，另一侧与身后偏暗；空气里有一点浮尘。一间中国老式高中教室的写实照片，35 毫米胶片质感。材质：旧木桌板、灰色铁架桌腿、米黄色石灰墙面、灰色水泥地面、墨绿色黑板、白框木窗、木门。写实电影质感实拍照片，真人肤质、毛孔与汗，不是 3D 渲染、不是游戏画面、不是插画。严格按参考图：所有物件的位置、数量、比例、视角、窗与门的位置都与参考图一致，不增加、不减少、不放大、不缩小、不移动任何物件。参考图里有的东西必须有，参考图里没有的东西不许出现。
+
+--- negative ---
+extra person, floating head, deformed hands, extra fingers, merged bodies, colored figure, mannequin, blocky person, text, letters, watermark, logo, extra windows, extra doors, extra desks, extra furniture, lectern, teacher desk, 3d render, cgi, clay render, untextured, wireframe, low poly, cartoon, anime, illustration, painting, blurry, low quality, blackboard
+
+参考图: ['wmp-s03.png', '角色_孟超.png']
+steps=28 cfg=4.0 seed=20261123 size=1280x720

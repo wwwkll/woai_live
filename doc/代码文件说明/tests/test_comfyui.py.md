@@ -1,6 +1,6 @@
 # test_comfyui.py
 
-代码路径：`tests/test_comfyui.py`。适用v0.5；验证[ComfyUI队列需求](../../版本/v0.5/业务需求/ComfyUI视频生成队列需求.md)。
+代码路径：`tests/test_comfyui.py`。适用v0.5；验证[ComfyUI队列需求]()。
 
 使用test_core隔离数据库/对象目录与test_planning已确认剧本，Remote替身模拟提交、排队、回执丢失、历史、输出、取消和下载。所有工作流加载、GPU采样和进程恢复均替换，不连接用户ComfyUI、不运行模型或重启实际进程。导入替身验证任务关联及回收次数；真实媒体/人工采用由已有planning和素材测试覆盖。
 

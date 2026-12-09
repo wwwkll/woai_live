@@ -1,0 +1,113 @@
+{
+ "prompt": {
+  "1": {
+   "class_type": "UNETLoader",
+   "inputs": {
+    "unet_name": "minimax_h3_image_pruned_w4a8.safetensors",
+    "weight_dtype": "default"
+   }
+  },
+  "2": {
+   "class_type": "CLIPLoader",
+   "inputs": {
+    "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+    "type": "minimax",
+    "device": "default"
+   }
+  },
+  "3": {
+   "class_type": "VAELoader",
+   "inputs": {
+    "vae_name": "minimax_h3_image_vae_fp16.safetensors"
+   }
+  },
+  "4": {
+   "class_type": "MiniMaxH3ImageConditioning",
+   "inputs": {
+    "clip": [
+     "2",
+     0
+    ],
+    "vae": [
+     "3",
+     0
+    ],
+    "prompt": "图1 是一间教室的空间结构参考图，机位在最后一排贴后墙的过道里、从这名学生身后往他右手侧那道过道看，画面里所有东西都是占位用的方块，请完全按图1 的相机位置、透视和物体位置，重画成一张真实的电影剧照：\n室内是一间二十世纪末中国县城高中的教室，白灰墙面，浅灰色水泥地面，旧木课桌椅。午后低角度的日光从画面深处那整排窗斜射进来，过曝发白。\n图1 里画面中偏左那块人形的位置，是一名十七八岁的男学生坐在椅上：瘦长身形，头发乱，穿浅色短袖上衣，一只手臂抬在胸前，另一只手的手指正挠着自己的头顶，头略低；脸半侧着，脸颊上的睡痕还在。\n图1 里画面右侧那个人形的位置，站着一个中年男老师：身量壮实、面孔偏黑，深色短袖衬衫，身体前倾、手举稳，把左手那只骨白色的怪兽头骨举到两人之间、略高于学生的视线，头骨的面部朝学生那一侧，两个空眼窝都露出来；右手垂着一把单刃战刀。\n图1 里画面深处是窗与过曝的白光。\n图1 里所有方块都要变成真实的物体，画面里不能保留任何方块。\n",
+    "width": 2560,
+    "height": 1440,
+    "images.image_0": [
+     "20",
+     0
+    ]
+   }
+  },
+  "6": {
+   "class_type": "ConditioningZeroOut",
+   "inputs": {
+    "conditioning": [
+     "4",
+     0
+    ]
+   }
+  },
+  "7": {
+   "class_type": "KSampler",
+   "inputs": {
+    "model": [
+     "1",
+     0
+    ],
+    "positive": [
+     "4",
+     0
+    ],
+    "negative": [
+     "6",
+     0
+    ],
+    "latent_image": [
+     "4",
+     1
+    ],
+    "seed": 20261124,
+    "steps": 6,
+    "cfg": 1,
+    "sampler_name": "euler_ancestral",
+    "scheduler": "sgm_uniform",
+    "denoise": 1
+   }
+  },
+  "8": {
+   "class_type": "VAEDecode",
+   "inputs": {
+    "samples": [
+     "7",
+     0
+    ],
+    "vae": [
+     "3",
+     0
+    ]
+   }
+  },
+  "9": {
+   "class_type": "SaveImage",
+   "inputs": {
+    "images": [
+     "8",
+     0
+    ],
+    "filename_prefix": "shuangju2/sc01"
+   }
+  },
+  "20": {
+   "class_type": "LoadImage",
+   "inputs": {
+    "image": "34322dcccdfcd48f.png"
+   }
+  }
+ },
+ "refs": [
+  "S16_1_起幅.png"
+ ]
+}

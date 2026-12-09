@@ -35,6 +35,8 @@
 
 `render` 按机位出图，参数为 `--camera <机位 id|all>`、`--width/--height`（覆盖机位里存的分辨率）、`--out`（默认 `data/shots`）、`--controls`（`depth,lineart,normal`，逗号分隔）、`--depth-mode`（`inverse` 或默认 `linear`）、`--labels`（`category` 或 `object`，只对透视机位有效）。`describe` 只出文字描述，不出图，固定按 640×360 内存渲染后取统计，不落盘。
 
+`render` 与 `describe` 读到的文件若带 `sceneId`（摆位文件），会先按 id 找到基础场景并合并，墙、窗、天花板等场景物件因此进入白模图与深度/线稿；文件名不等于文档 id 时也能找到。物件若写了 `controls` 字段，可单独关掉某类控制图（默认全部参与），用 `object update` 的补丁直接设置即可。
+
 `palette` 改场景根上的分类配色表（`--label` 分类名、`--color` 写成 `#rrggbb`），影响的是彩色标注图，白模图仍按物件自己的 `color` 渲染。`history`/`undo` 是文件级撤销，快照放在 `data/history/cli/`，与网页撤销（服务端快照）互不干扰。
 
 `model` 这组不带 `--file`，直接操作 `data/models/`：`snapshot` 是拍一张四分之三视角的白模照片（自动取景、底面贴地），`update` 写用途描述、分类、类型与正面朝向，两者合起来就是“导入 → 看图 → 写描述”的流程。

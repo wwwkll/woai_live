@@ -1,0 +1,113 @@
+{
+ "prompt": {
+  "1": {
+   "class_type": "UNETLoader",
+   "inputs": {
+    "unet_name": "minimax_h3_image_pruned_w4a8.safetensors",
+    "weight_dtype": "default"
+   }
+  },
+  "2": {
+   "class_type": "CLIPLoader",
+   "inputs": {
+    "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+    "type": "minimax",
+    "device": "default"
+   }
+  },
+  "3": {
+   "class_type": "VAELoader",
+   "inputs": {
+    "vae_name": "minimax_h3_image_vae_fp16.safetensors"
+   }
+  },
+  "4": {
+   "class_type": "MiniMaxH3ImageConditioning",
+   "inputs": {
+    "clip": [
+     "2",
+     0
+    ],
+    "vae": [
+     "3",
+     0
+    ],
+    "prompt": "图1 是一间教室的空间结构参考图，机位在最后一排第一列课桌靠近门的一侧过道上、比桌面略高，朝这名学生的脸看，画面里所有东西都是占位用的方块，请完全按图1 的相机位置、透视和物体位置，重画成一张真实的电影剧照：\n室内是一间二十世纪末中国县城高中的教室，白灰墙面，浅灰色水泥地面，旧木课桌椅。午后低角度的日光从画面左侧那整排窗斜射进来，落在他的左脸与肩上；画面右侧落进阴影。\n图1 里画面中部那个红色人形的位置，坐着一名十七八岁的男学生：瘦长身形，头发乱、被汗黏在额角，穿浅色短袖上衣，上身刚坐直、双手还撑在自己桌子的桌沿上，脸正对镜头，眼睛睁着、看向镜头方向，呼吸还急；他靠桌那一侧的脸颊与颧骨上有一道深红色的睡痕。\n图1 里他右手侧（画面右侧）那块橙色方块的位置是同桌的课桌和那名同学的肩背，同桌被他的动作挤得往旁边挪了一点。\n图1 里画面下沿那块橙色桌面的位置是他自己的桌面，桌面上摊着一本教材，桌面被他的小臂汗洇出一块深色的印子；画面右侧前景伸进来的一段人形，是站在他右手侧过道上的中年男老师的一截前臂与身侧，落在焦外、糊着，只看得到一段，不是他整个人。\n图1 里画面深处的窗与过道，是窗墙那整排白框推拉窗和过曝的白光。\n图1 里所有方块都要变成真实的物体，画面里不能保留任何方块。\n",
+    "width": 2560,
+    "height": 1440,
+    "images.image_0": [
+     "20",
+     0
+    ]
+   }
+  },
+  "6": {
+   "class_type": "ConditioningZeroOut",
+   "inputs": {
+    "conditioning": [
+     "4",
+     0
+    ]
+   }
+  },
+  "7": {
+   "class_type": "KSampler",
+   "inputs": {
+    "model": [
+     "1",
+     0
+    ],
+    "positive": [
+     "4",
+     0
+    ],
+    "negative": [
+     "6",
+     0
+    ],
+    "latent_image": [
+     "4",
+     1
+    ],
+    "seed": 20261124,
+    "steps": 6,
+    "cfg": 1,
+    "sampler_name": "euler_ancestral",
+    "scheduler": "sgm_uniform",
+    "denoise": 1
+   }
+  },
+  "8": {
+   "class_type": "VAEDecode",
+   "inputs": {
+    "samples": [
+     "7",
+     0
+    ],
+    "vae": [
+     "3",
+     0
+    ]
+   }
+  },
+  "9": {
+   "class_type": "SaveImage",
+   "inputs": {
+    "images": [
+     "8",
+     0
+    ],
+    "filename_prefix": "shuangju2/sc01"
+   }
+  },
+  "20": {
+   "class_type": "LoadImage",
+   "inputs": {
+    "image": "1505752108694f86.png"
+   }
+  }
+ },
+ "refs": [
+  "S04_1_起幅.png"
+ ]
+}

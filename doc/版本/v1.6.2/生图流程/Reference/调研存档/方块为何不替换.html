@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>为什么有的方块不会换成人</title>
+<style>
+  :root{--ink:#1b1e22;--muted:#6b7280;--line:#e4e7eb;--bg:#fafaf9;--h:#7c3aed;}
+  *{box-sizing:border-box}
+  body{margin:0;padding:26px 20px 90px;background:var(--bg);color:var(--ink);
+       font:15px/1.65 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  h1{font-size:23px;margin:0 0 4px}
+  h2{font-size:19px;margin:52px 0 8px;padding-bottom:8px;border-bottom:2px solid var(--line)}
+  h3{font-size:15px;margin:26px 0 6px}
+  p.lead{color:var(--muted);margin:0 0 6px}
+  .stage{display:inline-block;font-size:12px;color:#fff;background:#334155;border-radius:12px;
+         padding:1px 10px;margin-right:8px;vertical-align:2px}
+  .g2{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:10px 0}
+  @media(max-width:900px){.g2{grid-template-columns:1fr}}
+  figure{margin:0;background:#fff;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  figure img{display:block;width:100%;height:auto}
+  figcaption{padding:6px 9px;font-size:12px;color:var(--muted);border-top:1px solid var(--line)}
+  figcaption b{color:var(--ink)}
+  .tag{display:inline-block;font-size:11.5px;padding:0 7px;border-radius:9px;margin-right:5px}
+  .ok{background:#dcfce7;color:#166534} .no{background:#fee2e2;color:#991b1b} .mid{background:#fef3c7;color:#92400e}
+  .note{background:#fff;border-left:4px solid #0f766e;padding:11px 15px;margin:16px 0;border-radius:0 6px 6px 0}
+  .bad{background:#fef2f2;border-left:4px solid #b91c1c;padding:11px 15px;margin:16px 0}
+  .warn{background:#fffbeb;border-left:4px solid #b45309;padding:11px 15px;margin:16px 0}
+  table{border-collapse:collapse;width:100%;margin:14px 0;font-size:13.5px;background:#fff}
+  th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+  th{background:#f3f4f6;font-weight:600}
+  code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12.5px}
+  ul,ol{margin:8px 0 8px 20px;padding:0} li{margin:5px 0}
+  .small{font-size:12.5px;color:var(--muted)}
+  .big{font-size:17px;font-weight:600}
+  .q{background:#f8fafc;border:1px solid var(--line);border-radius:6px;padding:9px 12px;margin:8px 0;font-size:13.5px}
+  .q b{color:#b91c1c} .q b.g{color:#166534}
+</style>
+</head>
+<body>
+
+<h1>为什么有的方块不会换成人</h1>
+<p class="lead">2026-11-25 · H3-Image · 固定白模 classroom-overview、固定种子 20261125、2560×1440，一次只改一处，共 34 张对照图。</p>
+
+<div class="note">
+<span class="big">结论</span><br>
+不是随机，也不是种子、颜色、参考图数量的问题，而是<strong>描述那句话的写法</strong>：<br>
+写成「这个方块<strong>是</strong>一个学生」——模型认为方块本身就是学生，于是把方块画出来就交差了，方块留着。<br>
+写成「这个方块的<strong>位置上坐</strong>着一个学生」——模型必须执行替换，方块就变成了真人。<br>
+<strong>哪个方块换不换，由描述它的那一句单独决定，可以逐个控制。</strong>
+</div>
+
+<h2><span class="stage">怎么查的</span>先排除常见猜测</h2>
+
+<p class="lead">第一轮一次改一个变量，跑了 12 组。结果大部分都成功，说明下面这些都不是原因：</p>
+
+<table>
+<tr><th>猜测</th><th>做法</th><th>结果</th></tr>
+<tr><td>不能说"占位块"以外的说法</td><td>把输入称作"白模"</td><td><span class="tag ok">照常替换</span></td></tr>
+<tr><td>不能逐条解释颜色含义</td><td>标定占位块 + 逐条解释颜色</td><td><span class="tag ok">照常替换</span></td></tr>
+<tr><td>结尾那句话是关键</td><td>删掉"不能保留任何方块"</td><td><span class="tag ok">照常替换</span></td></tr>
+<tr><td>开头那句话是关键</td><td>删掉"所有东西都是占位方块"</td><td><span class="tag ok">照常替换</span></td></tr>
+<tr><td>必须用"位置是"而不能用"是一个"</td><td>故意改成等同式描述</td><td><span class="tag mid">单独看也能成功</span></td></tr>
+<tr><td>颜色太扎眼会被保留</td><td>把红块、蓝块分别改成灰</td><td><span class="tag ok">照常替换</span></td></tr>
+<tr><td>输入太模糊会照抄</td><td>输入压到 640×360 再放大</td><td><span class="tag ok">照常替换</span></td></tr>
+<tr><td>要加负面强调</td><td>追加"留着方块就是错的"</td><td><span class="tag ok">照常替换</span></td></tr>
+</table>
+
+<p class="lead">真正会失败的只有三类：提示词写得极简、给输入图去色、再挂一张全景参考图。这三类下面单独说。</p>
+
+<h2><span class="stage">第一步</span>先确认是提示词决定，不是每次抽签</h2>
+
+<p class="lead">旧版失败用例和新版成功用例的提示词不同。先排除"只是这次运气不好"：同一段提示词换 4 个种子各跑一次。</p>
+
+<div class="g2">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/probe_montage/s.png" alt="种子对照">
+    <figcaption><b>上两行＝旧版提示词，4 个种子；下两行＝新版提示词，3 个种子</b><br>
+    旧版 4 次<strong>全部失败</strong>（墙和桌照片化了，蓝块红块一个没动）；新版<strong>全部成功</strong>。所以是提示词决定的，换种子改不了。</figcaption></figure>
+</div>
+
+<h2><span class="stage">第二步</span>单变量拆解：到底是哪一句</h2>
+
+<p class="lead">从必然失败的旧版提示词出发，每次只改一处，看哪一处改完就通了。</p>
+
+<table>
+<tr><th>组</th><th>只改这一处</th><th>结果</th></tr>
+<tr><td>T0</td><td>旧版原文（对照）</td><td><span class="tag no">全是方块</span></td></tr>
+<tr><td>T1</td><td><strong>把学生那句改成"方块的位置坐着一个学生"</strong></td><td><span class="tag ok">学生全变成真人</span></td></tr>
+<tr><td>T2</td><td>开头补"所有东西都是占位方块"</td><td><span class="tag no">仍是方块</span></td></tr>
+<tr><td>T3</td><td>结尾补"不能保留任何方块"</td><td><span class="tag no">仍是方块</span></td></tr>
+<tr><td>T4</td><td>把"改画"改成"按图重画"</td><td><span class="tag no">仍是方块</span></td></tr>
+<tr><td>T5</td><td>删掉"必须和原图完全一致"</td><td><span class="tag no">仍是方块</span></td></tr>
+</table>
+
+<div class="warn">
+<strong>只有 T1 通了。</strong>注意 T1 里学生换成真人之后，<strong>老师仍然是红色方块</strong>——因为老师那一句还是"红色人形是站在讲台前的老师"。同一个提示词里，两个元素一个换了一个没换，正好说明是<strong>逐句生效</strong>的。
+</div>
+
+<div class="g2">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/probe4_out/T0.png" alt="T0">
+    <figcaption><span class="tag no">T0</span>旧版原文：墙、桌、窗都照片化了，<strong>蓝块红块原样保留</strong></figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/probe4_out/T1.png" alt="T1">
+    <figcaption><span class="tag ok">T1</span>只改学生那句：<strong>学生全变真人，红人形还是方块</strong></figcaption></figure>
+</div>
+
+<h2><span class="stage">第三步</span>四象限镜像验证</h2>
+
+<p class="lead">如果结论成立，那么两个元素应该各自独立、互不影响。用「等同式 / 位置式」两两组合验证：</p>
+
+<table>
+<tr><th>组</th><th>老师那句</th><th>学生那句</th><th>老师</th><th>学生</th></tr>
+<tr><td>U0</td><td>等同式「红色人形<strong>是</strong>老师」</td><td>等同式「方块<strong>是</strong>学生」</td><td><span class="tag no">方块</span></td><td><span class="tag no">方块</span></td></tr>
+<tr><td>U1</td><td>位置式「红色人形的<strong>位置站着</strong>老师」</td><td>等同式</td><td><span class="tag ok">真人</span></td><td><span class="tag no">方块</span></td></tr>
+<tr><td>U2</td><td>位置式</td><td>位置式</td><td><span class="tag ok">真人</span></td><td><span class="tag ok">真人</span></td></tr>
+<tr><td>U3</td><td>位置式（用成功版提示词，只把学生改回等同式）</td><td>等同式</td><td><span class="tag ok">真人</span></td><td><span class="tag no">方块</span></td></tr>
+<tr><td>U4</td><td>位置式（成功版原文）</td><td>位置式</td><td><span class="tag ok">真人</span></td><td><span class="tag ok">真人</span></td></tr>
+</table>
+
+<p class="lead">四象限完全吻合：老师换不换只看老师那句，学生换不换只看学生那句。U3 尤其关键——从成功版提示词出发，只把学生那句改回等同式，学生就退回成方块。</p>
+
+<div class="g2">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/probe5_out/U1.png" alt="U1">
+    <figcaption><span class="tag mid">U1</span>只老师用位置式：<strong>老师变真人，学生还是蓝方块</strong></figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/probe5_out/U3.png" alt="U3">
+    <figcaption><span class="tag mid">U3</span>成功版提示词、只把学生改回等同式：<strong>学生又变成蓝方块</strong></figcaption></figure>
+</div>
+
+<h2><span class="stage">为什么</span>模型其实没违反要求</h2>
+
+<div class="q">
+「深蓝色方块是一个趴在桌面上的学生——<b>方块就是学生的背和低下去的头</b>」
+</div>
+<p class="lead">这句话把方块本身定义成了学生的背。模型忠实执行的方式就是：画一个蓝色方块，它<em>就是</em>学生的背。要求"不要保留方块"和这句话自相矛盾，模型只能二选一，它选了后者。</p>
+
+<div class="q">
+「每一块深蓝色方块的<b class="g">位置上坐着一个</b>穿深蓝校服的学生」
+</div>
+<p class="lead">这句话里方块和学生是两个东西，方块只是方位坐标。模型必须把方块拿掉、在坐标上放一个人。</p>
+
+<h2><span class="stage">顺带推翻</span>人物位置其实可以在提示词里改</h2>
+
+<p class="lead">之前记录过"要换人物位置只能回引擎改白模"。这次用正确写法重测，结论不成立：</p>
+
+<div class="g2">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/probe6_out/V1.png" alt="V1">
+    <figcaption><span class="tag ok">做到</span>位置式 + "这个老师已经走下讲台，走到教室中间的过道上，停在画面水平正中"，<strong>单人、无重复、无残留方块</strong></figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/probe5_out/U4.png" alt="U4">
+    <figcaption><span class="tag">对照</span>不改位置时的同场景：老师站在讲台旁</figcaption></figure>
+</div>
+
+<p class="lead">之前那次失败（"要求主角移开，结果原地红块还在、又多出一个人"），原因是当时的写法把红块直接叫成"老师"：既要求把红块移走，又告诉模型红块就是老师，模型于是保留了红块、另外画了一个人。这是写法问题，不是模型能力边界。</p>
+
+<h2><span class="stage">还有三种情况会失败</span></h2>
+
+<h3>1 提示词写得太简</h3>
+<div class="g2">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/probe_out/K10.png" alt="K10">
+    <figcaption><span class="tag no">失败</span>只写"把方块全部换成真人"。模型把整个教室也重做了（白墙、吊顶灯），并且<strong>桌上留了一堆蓝色方块，红人形原样保留</strong></figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/probe_out/K0.png" alt="K0">
+    <figcaption><span class="tag ok">成功</span>逐块指定位置 + 场景描述，全部替换</figcaption></figure>
+</div>
+<p class="lead">写太简时模型进入"自由发挥"模式，不再把输入当结构依据，方块就变成画面里的装饰被照抄。</p>
+
+<h3>2 输入图去色，但提示词还在提颜色</h3>
+<figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/probe_out/K5.png" alt="K5">
+  <figcaption><span class="tag no">失败</span>输入是灰白模（图里没有红色），提示词写着"红色人形的位置站着男老师"——模型找不到红块，<strong>干脆凭空画了一个红色人偶</strong></figcaption></figure>
+<p class="lead">颜色是用来指路的，输入里没有这个颜色就会导致模特自己造一个。用去色白模时，提示词里必须换成"又高又窄的占位块"这种不讲颜色的说法。</p>
+
+<h3>3 同时挂一张全景参考图</h3>
+<div class="g2">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/probe_out/K11.png" alt="K11">
+    <figcaption><span class="tag no">失败</span>成功版提示词 + 一张全景参考：<strong>红块残留</strong>，被画成老师手里拿的红色物件</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/pano_out2/PA1.png" alt="PA1">
+    <figcaption><span class="tag no">失败</span>全景参考下红块也没被替换，另外画面构图被全景抢走</figcaption></figure>
+</div>
+<p class="lead">挂第二张图时，模型对第一张图（白模）的依附变弱，开始按参考图自由组织画面。要统一美术，用文字描述而不是再挂一张大图。</p>
+
+<h2>落地规则</h2>
+<ol>
+<li><strong>每个要替换的方块，都用「⋯⋯的<strong>位置</strong>是/站着/坐着 ⋯⋯」写，不要用「⋯⋯是一个 ⋯⋯」。</strong></li>
+<li><strong>想保留成原样的东西才用等同式</strong>——这反而是个可控开关，比如某块本来就该是一摞书。</li>
+<li>方块一个都不要漏写。漏写的那块会按等同式处理，留在画面里。</li>
+<li>位置可以靠提示词改，但必须写成"这个老师已经走下讲台、走到⋯⋯"，让人物先成立再位移。</li>
+<li>输入用彩色白模；若用去色白模，提示词里不许出现颜色词。</li>
+<li>不要同时挂全景大图当参考。</li>
+</ol>
+
+<h2>复现</h2>
+<p class="small">
+白模 <code>C:\woai_live\blockout-studio\data\shots\classroom-overview-1280x720.png</code>　
+种子 <code>20261125</code>　步骤 6 · cfg 1 · euler_ancestral · sgm_uniform<br>
+脚本 <code>temp\rebuild_2026-11-23\blockout_probe.py</code>（12 组）、<code>blockout_probe2.py</code>（写法）、<code>blockout_probe3.py</code>（种子）、<code>blockout_probe4.py</code>（单变量拆解）、<code>blockout_probe5.py</code>（四象限）、<code>blockout_probe6.py</code>（位移）<br>
+输出 <code>C:\Users\j\AppData\Local\Temp\dsh-nAj4Ki\probe_out</code>、<code>probe2_out</code> … <code>probe6_out</code>
+</p>
+
+</body>
+</html>

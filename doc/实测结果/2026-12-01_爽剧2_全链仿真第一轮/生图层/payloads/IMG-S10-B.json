@@ -1,0 +1,113 @@
+{
+ "prompt": {
+  "1": {
+   "class_type": "UNETLoader",
+   "inputs": {
+    "unet_name": "minimax_h3_image_pruned_w4a8.safetensors",
+    "weight_dtype": "default"
+   }
+  },
+  "2": {
+   "class_type": "CLIPLoader",
+   "inputs": {
+    "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+    "type": "minimax",
+    "device": "default"
+   }
+  },
+  "3": {
+   "class_type": "VAELoader",
+   "inputs": {
+    "vae_name": "minimax_h3_image_vae_fp16.safetensors"
+   }
+  },
+  "4": {
+   "class_type": "MiniMaxH3ImageConditioning",
+   "inputs": {
+    "clip": [
+     "2",
+     0
+    ],
+    "vae": [
+     "3",
+     0
+    ],
+    "prompt": "图1 是一间教室的空间结构参考图，机位在教室门一侧的过道上、比桌面略高，从侧面把两人与中间那段过道一起收进画面，画面里所有东西都是占位用的方块，请完全按图1 的相机位置、透视和物体位置，重画成一张真实的电影剧照：\n室内是一间二十世纪末中国县城高中的教室，白灰墙面，浅灰色水泥地面，旧木课桌椅。午后低角度的日光从两人身后那整排窗斜射进来，他们背后是一片过曝的白光。\n图1 里画面左半边那个红色人形的位置，坐着一名十七八岁的男学生：瘦长身形，头发乱、被汗黏在额角，穿浅色短袖上衣，坐在椅上、双手撑在桌沿上，身体偏朝自己右手侧的那道过道；脸颊上的睡痕已经浅下去。\n图1 里画面右半边、过道里那个人形的位置，站着一个中年男老师：身量壮实、面孔偏黑，深色短袖衬衫前襟汗湿，身体前倾、上半身压进学生的近前，脸对着他，耳朵与脖子到整张脸都是红的；他左手把一只骨白色的怪兽头骨扣在手里，指节因为用力泛白，右手垂着一把单刃战刀。\n两人之间是一道三步宽的过道和学生的桌角，桌上摊着教材；画面更远处是他这一列往前排的课桌，坐直了的学生都安静着，后排靠门一侧有一个人低着头。\n图1 里所有方块都要变成真实的物体，画面里不能保留任何方块。\n",
+    "width": 2560,
+    "height": 1440,
+    "images.image_0": [
+     "20",
+     0
+    ]
+   }
+  },
+  "6": {
+   "class_type": "ConditioningZeroOut",
+   "inputs": {
+    "conditioning": [
+     "4",
+     0
+    ]
+   }
+  },
+  "7": {
+   "class_type": "KSampler",
+   "inputs": {
+    "model": [
+     "1",
+     0
+    ],
+    "positive": [
+     "4",
+     0
+    ],
+    "negative": [
+     "6",
+     0
+    ],
+    "latent_image": [
+     "4",
+     1
+    ],
+    "seed": 20261124,
+    "steps": 6,
+    "cfg": 1,
+    "sampler_name": "euler_ancestral",
+    "scheduler": "sgm_uniform",
+    "denoise": 1
+   }
+  },
+  "8": {
+   "class_type": "VAEDecode",
+   "inputs": {
+    "samples": [
+     "7",
+     0
+    ],
+    "vae": [
+     "3",
+     0
+    ]
+   }
+  },
+  "9": {
+   "class_type": "SaveImage",
+   "inputs": {
+    "images": [
+     "8",
+     0
+    ],
+    "filename_prefix": "shuangju2/sc01"
+   }
+  },
+  "20": {
+   "class_type": "LoadImage",
+   "inputs": {
+    "image": "f21e9080a770db0a.png"
+   }
+  }
+ },
+ "refs": [
+  "S10_2_落点.png"
+ ]
+}

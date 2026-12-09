@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>关键帧生图 · 问题记录</title>
+<style>
+  body{font-family:-apple-system,"Microsoft YaHei",sans-serif;max-width:1100px;margin:32px auto;padding:0 20px;color:#1d1d1f;line-height:1.6;background:#fbfbfa}
+  h1{font-size:24px;margin:0 0 4px}
+  .sub{color:#6b6b70;font-size:13px;margin-bottom:24px}
+  table{border-collapse:collapse;width:100%;font-size:14px;background:#fff}
+  th,td{border:1px solid #e2e2e0;padding:10px 12px;vertical-align:top;text-align:left}
+  th{background:#f2f2ef;font-weight:600;white-space:nowrap}
+  td.n{width:36px;color:#8a8a90;text-align:center}
+  .tag{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;white-space:nowrap}
+  .fixed{background:#e3f2e5;color:#256b34}
+  .open{background:#fbe9e7;color:#a33327}
+  .todo{background:#fff3d6;color:#8a6100}
+  .note{background:#f5f5f2;border-left:3px solid #c9c9c4;padding:10px 14px;margin:24px 0;font-size:14px;color:#3a3a3e}
+</style>
+</head>
+<body>
+<h1>关键帧生图 · 问题记录</h1>
+<div class="sub">《爽剧2》第01集 · 教室场景 · 2026-11-23</div>
+
+<table>
+<tr><th class="n">#</th><th>现象</th><th>根因</th><th>状态</th><th>怎么处理</th></tr>
+
+<tr><td class="n">1</td>
+<td>S02 白模里没有主角：蓝色块 0 像素。提示词却写"他在画面左前"，成品把人放到中间偏后。</td>
+<td>白模取景错，机位离他太近、压得太低，头肩掉出画面下沿。不是提示词的问题。</td>
+<td><span class="tag open">未修</span></td>
+<td>重定机位，让他的后脑与肩线真的出现在左下近景。</td></tr>
+
+<tr><td class="n">2</td>
+<td>S01 白模里没有老师：红色块 0 像素，但提示词写他在讲台上。</td>
+<td>同上，老师的色块落在取景框外。</td>
+<td><span class="tag open">未修</span></td>
+<td>先校白模，再谈提示词。</td></tr>
+
+<tr><td class="n">3</td>
+<td>S03 白模机位太近，蓝块占了大半个画面；成品被画成大全景。</td>
+<td>写过一版修正脚本但没执行，白模文件还是旧的。</td>
+<td><span class="tag todo">待定</span></td>
+<td>是否重出看这一镜最终定哪版取景。</td></tr>
+
+<tr><td class="n">4</td>
+<td>参考图没传全：s02 只接了老师、孟超两张，s03 只接了孟超一张，同班同学群像一次没用上。</td>
+<td>出图脚本里写死了参考图列表，漏了第三张。</td>
+<td><span class="tag fixed">已修</span></td>
+<td>s03 已改成白模 + 老师 + 孟超 + 同学群像，共四张。</td></tr>
+
+<tr><td class="n">5</td>
+<td>成品左缘多出一扇门，白模里没有，提示词也写了"画面里没有门"。</td>
+<td>模型按教室常识补的，文字约束没压住。</td>
+<td><span class="tag open">未修</span></td>
+<td>下一张把"门"加进负面词，或用框选把左侧锁死。</td></tr>
+
+<tr><td class="n">6</td>
+<td>机位整体漂移：成品能看到西墙角，黑板往右跑，老师从黑板左端漂到中段。</td>
+<td>模型对参考图的视角遵守不严。</td>
+<td><span class="tag open">未修</span></td>
+<td>框选或收紧锁定段，逐张对白模核。</td></tr>
+
+<tr><td class="n">7</td>
+<td>主角被画成正对镜头，提示词明明写了"背对镜头、只看得到后脑"。</td>
+<td>三条：整段用东南西北（模型不知道哪边是北）；机位段写"焦点在侧脸"与"看不到正脸"自相矛盾；"课桌后的椅子上"含糊，模型补成面向镜头。</td>
+<td><span class="tag fixed">已修</span></td>
+<td>改画面语言、去掉侧脸、写明课桌在身体前方。重出后后背朝向正确。</td></tr>
+
+<tr><td class="n">8</td>
+<td>分镜稿没写"所有人的身体朝向老师"，只写了"脸朝桌面或偏向东侧窗口"。</td>
+<td>分镜侧漏项：群演的朝向只写了脸，没写身体。</td>
+<td><span class="tag todo">待你改</span></td>
+<td>分镜与提示词两头补：趴在桌上的人，身体朝讲台、脸朝桌面。</td></tr>
+
+<tr><td class="n">9</td>
+<td>白模每次重算，场景存不下来；出图脚本还写不进 temp 子目录，只能落在工作区根目录。</td>
+<td>白模是纯脚本，没有场景文件；文件权限另说。</td>
+<td><span class="tag todo">待做</span></td>
+<td>做网页版白模工具：场景存成文件、能下载上传、网页里摆机位调焦距。</td></tr>
+</table>
+
+<div class="note">
+结论：占位图（白模）和提示词各错一半。白模错在不该缺人、缺朝向；提示词错在用了模型读不懂的方位词、还自相矛盾。两边都要按"镜头实际看到什么"来写，模型才能照做。
+</div>
+<h2 style="font-size:18px;margin:28px 0 8px">新增原则（2026-11-24）：物理位置优先于分镜稿的字面描述</h2><div class="note" style="border-left-color:#a33327">
+<p>分镜稿写“主角正脸朝相机”，同时又写“所有学生朝黑板坐、课桌在身前”。这两条在几何上不能同时成立：镜头在他东南侧，他要正脸对镜头就得连人带桌转 180 度，课桌会跑到他和镜头之间——物理上错的。</p>
+<p><b>处理口径：以物理位置为优先。</b>人坐在自己的座位上、桌椅朝向不变、课桌在身体前方；镜头绕到能看见需要看见的那一面。分镜稿里与该物理关系冲突的字面描述（正脸、哪半边脸被照亮）随之调整，不反过来改人的朝向。</p>
+<p>连带影响：<br>
+① 人物朝向永远由“他坐在哪、桌子朝哪”决定，不由“稿子说他看哪”决定；<br>
+② 某半边脸的细节（睡痕、光）能不能入画，取决于镜头绕到哪一侧；镜头绕不过去，就改这一条，不硬掰人；<br>
+③ 提示词里必须写明“课桌在他身体前方、离镜头远，不在他和镜头之间”，这一句缺了模型就会把桌子塞到镜头前面，看起来就像人转过来了。</p>
+</div>
+<h2 style="font-size:18px;margin:28px 0 8px">新增原则（2026-11-24）：千问 2.1 图生图统一口径</h2>
+<div class="note" style="border-left-color:#8a6100">
+<p>同一张底图、同一句提示词，只变两个参数，结果差很多：</p>
+<table style="font-size:13px;background:#fff">
+<tr><th>组</th><th>输出尺寸</th><th>guidance</th><th>负面词</th><th>耗时</th><th>观感</th></tr>
+<tr><td>A</td><td>1280×720（跟底图一致）</td><td>1.0</td><td>无</td><td>27.5 秒</td><td class="ok">最干净，皮肤不油</td></tr>
+<tr><td>B</td><td>2048×1152</td><td>1.0</td><td>无</td><td>42.4 秒</td><td class="ok">干净，略软</td></tr>
+<tr><td>C</td><td>2048×1152</td><td>2.5</td><td>有</td><td>90.4 秒</td><td class="bad">发亮、发塑料、暗部压死</td></tr>
+</table>
+<p><b>结论：</b>guidance 必须留在 1.0；一抬高画面就变“塑料感”。负面词在 1.0 下不生效，所以“不要看镜头、不要回头、不要出现某物”这类要求，只能写进正面描述（眼睛看向哪、身体朝哪），不能靠负面词。</p>
+<p>输出尺寸跟底图一致最稳；要放大，先用放大模型把底图放大再改，不要用图生图硬拉。</p>
+</div>
+<h2 style="font-size:18px;margin:28px 0 8px">新增原则（2026-11-24）：物件朝向由握持方式决定，不许自动转向镜头</h2>
+<div class="note" style="border-left-color:#a33327">
+<p><b>现象：</b>老师背对镜头、左手把人的头骨提在耳边，生成出来的头骨却正面朝着镜头，像在给观众展示。人手握着它的方向被无视了。</p>
+<p><b>成因：</b>模型对任何有正反面的物件都有“产品展示”倾向——书、手机、牌子、碗、刀、头骨，一律把有信息的一面转向镜头，好让人看清。这跟演员不许看镜头是同一个毛病：把画面当成展示，而不是当成现场。</p>
+<p><b>口径：</b>物件的朝向由“手怎么握、东西放在哪”决定，不由镜头决定。镜头在背后，看到的就该是它的背面或侧面。</p>
+<p><b>提示词写法：</b>写清握持细节和物件自身朝向，例如“左手从上方扣住头骨的颅顶，颅面朝下、下巴朝他的身体那一侧”，并明确“物件的正面不朝向镜头”。不能只写“左手提着标本”，那样模型只会把它摆正给观众看。</p>
+<p><b>适用：</b>头骨、刀、纸张、书本、手机、牌子、碗碟、镜面等一切有正反面的手持物或摆放物。</p>
+<p><b>待办：</b>用户后续更新生图要求文档时，把这一条并入“物理关系”章节，与“人不许看镜头”“桌椅朝向不变”并列。</p>
+</div>
+</body>
+</html>

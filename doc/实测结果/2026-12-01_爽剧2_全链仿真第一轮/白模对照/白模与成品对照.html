@@ -1,0 +1,779 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
+<title>爽剧2 第01集 白模与成品对照</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#12151a;color:#e8eaed;font-family:"Microsoft YaHei","Segoe UI",sans-serif}
+header{padding:26px 32px 18px;border-bottom:1px solid #262b33;position:sticky;top:0;background:#12151af2;backdrop-filter:blur(8px);z-index:9}
+h1{margin:0 0 8px;font-size:22px;font-weight:700}
+.sub{color:#9aa4b2;font-size:13px;line-height:1.7}
+.sub b{color:#e8eaed}
+.stats{display:flex;gap:22px;margin-top:12px;flex-wrap:wrap}
+.stat{background:#1a1f27;border:1px solid #262b33;border-radius:8px;padding:8px 14px;font-size:13px}
+.stat span{color:#7c8798;font-size:12px;margin-right:6px}
+.stat b{font-size:16px;color:#7cb3ff}
+main{padding:24px 32px 80px}
+.card{background:#171b22;border:1px solid #262b33;border-radius:12px;margin-bottom:22px;overflow:hidden}
+.card.miss{border-color:#4a3030}
+.chead{display:flex;align-items:center;gap:14px;padding:14px 18px;border-bottom:1px solid #262b33;flex-wrap:wrap}
+.rid{font-family:Consolas,monospace;font-size:14px;color:#7cb3ff;font-weight:700}
+.chip{font-size:12px;padding:2px 9px;border-radius:99px;border:1px solid #2f3742;color:#9aa4b2}
+.chip.ok{color:#5fd08a;border-color:#2c4a38;background:#16241c}
+.chip.no{color:#e07070;border-color:#4a3030;background:#241717}
+.chip.t2i{color:#e0b050;border-color:#4a3f22;background:#241f12}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:0}
+.side{padding:16px;min-width:0}
+.side+.side{border-left:1px solid #262b33}
+.side h3{margin:0 0 10px;font-size:13px;font-weight:600;color:#9aa4b2;letter-spacing:.5px}
+.side h3 em{font-style:normal;color:#5f6a7a;font-weight:400;margin-left:6px}
+.imgbox{background:#0d1014;border-radius:8px;min-height:180px;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.imgbox img{width:100%;height:auto;display:block;cursor:zoom-in}
+.empty{color:#5f6a7a;font-size:13px;padding:44px 12px;text-align:center;line-height:1.8}
+.prompt{padding:14px 18px;border-top:1px solid #262b33;background:#14181e}
+.prompt summary{cursor:pointer;font-size:13px;color:#9aa4b2;user-select:none}
+.prompt pre{margin:12px 0 0;white-space:pre-wrap;word-break:break-word;font-family:Consolas,"Microsoft YaHei",monospace;font-size:12.5px;line-height:1.85;color:#c3cad4;background:#0d1014;border-radius:8px;padding:14px;max-height:340px;overflow:auto}
+.warn{background:#241a12;border:1px solid #4a3a22;color:#e0b050;border-radius:8px;padding:10px 14px;font-size:13px;line-height:1.7;margin:0 0 20px}
+.warn b{color:#f0c860}
+#lb{position:fixed;inset:0;background:#000000f0;display:none;align-items:center;justify-content:center;z-index:99;cursor:zoom-out}
+#lb img{max-width:96vw;max-height:96vh}
+</style></head><body>
+<header><h1>爽剧2 第01集 · 白模与成品对照</h1>
+<div class="sub">左边是送给 H3-Image 的白模截图（占位图），右边是它生成的成品。每一镜的白模只给模型看<span style="color:#e8eaed">一个固定机位的一张透视截图</span>，模型据此重画。</div>
+<div class="stats">
+<div class="stat"><span>需求总数</span><b>33</b></div>
+<div class="stat"><span>有白模参考</span><b>26</b></div>
+<div class="stat"><span>已出成品</span><b>21</b></div>
+<div class="stat"><span>两者齐备可对照</span><b>17</b></div>
+</div></header>
+<main>
+<div class="warn"><b>看对照时注意三件事：</b><br>① 白模里<b>没有任何人物</b>，也没有战刀、颅骨等道具——教室里本来就没人没刀；<br>② 白模用的是<b>单一分类配色</b>，不是「红标主角、蓝标其他角色、白标群演」的那一套分类着色；<br>③ 白模每镜只给一张透视截图，模型据此重建整个房间，换成别的方向时没有第二张图约束它。</div>
+<div class="card">
+<div class="chead">
+<span class="rid">IMG-S01-A</span>
+<span class="chip">S01 · 起幅</span>
+<span class="chip">白模出成片</span>
+<span class="chip ok">成品已出</span>
+</div>
+<div class="pair">
+<div class="side"><h3>白模截图 <em>送给模型的参考图</em></h3><div class="imgbox">
+<img src="S01_1_起幅.png" alt="IMG-S01-A" onclick="zoom(this.src)">
+</div></div>
+<div class="side"><h3>生成成品 <em>H3-Image 2560×1440</em></h3><div class="imgbox">
+<img src="IMG-S01-A.png" alt="IMG-S01-A" onclick="zoom(this.src)">
+</div></div>
+</div>
+<details class="prompt"><summary>查看这一镜的提示词（656 字）</summary><pre>图1 是一间教室的空间结构参考图，机位在教室门一侧靠前的过道上、比讲台台面略高，朝讲台与黑板方向看，画面里所有东西都是占位用的方块，请完全按图1 的相机位置、透视和物体位置，重画成一张真实的电影剧照：
+室内是一间二十世纪末中国县城高中的教室，白灰墙面，地面是浅灰色水泥，桌椅是旧木料、漆面磨花。午后低角度的日光从画面左侧那整排窗斜射进来，又把窗框的影子切成一条条横条落在左侧过道的地面上；画面左侧与中景因此过曝发白，画面右侧靠讲台与前三排落在窗框和讲台的投影里，暗而闷。
+图1 里靠黑板墙那张高箱体的位置是一张木质讲台，台面靠窗一侧放着一叠教案，靠门一侧放着一本摊开的书；讲台前那一级矮台阶的位置保持原有的一块水泥踏步。
+图1 里讲台右前方、门侧过道上那一个红色人形的位置，站着一个中年男性老师：身量壮实，面孔偏黑，额角与鬓角有汗，深色短袖作训衬衫的前襟被汗洇深一片；他身体朝后墙方向、背对黑板，前倾着上身，右手在身侧斜举着一把单刃战刀、刀尖朝斜下，左手把一只骨白色的怪兽头骨举到与自己脸齐高的位置，头骨的两个空眼窝朝外。
+图1 中画面左侧那一片橙色方块的位置是一列列旧木单人课桌，四列六排，每张桌后都坐着一名学生，大多数把上半身趴在桌面上、脸埋在自己的手臂里，只有后背与后脑朝向画面深处；第一排靠门一侧那张桌面上摊着一本笔记本。
+图1 里画面上方那几块带扇叶和灯管形状的方块的位置，是六台吊扇和四盏吊挂日光灯管，灯管不发光，画面里只有窗光一种光源。
+图1 里所有方块都要变成真实的物体，画面里不能保留任何方块。</pre></details>
+</div>
+<div class="card">
+<div class="chead">
+<span class="rid">IMG-S01-B</span>
+<span class="chip">S01 · 第一次移动后（横移收排头通道）</span>
+<span class="chip">白模出成片</span>
+<span class="chip ok">成品已出</span>
+</div>
+<div class="pair">
+<div class="side"><h3>白模截图 <em>送给模型的参考图</em></h3><div class="imgbox">
+<img src="S01_2_段二门侧过道.png" alt="IMG-S01-B" onclick="zoom(this.src)">
+</div></div>
+<div class="side"><h3>生成成品 <em>H3-Image 2560×1440</em></h3><div class="imgbox">
+<img src="IMG-S01-B.png" alt="IMG-S01-B" onclick="zoom(this.src)">
+</div></div>
+</div>
+<details class="prompt"><summary>查看这一镜的提示词（612 字）</summary><pre>图1 是一间教室的空间结构参考图，机位在教室门一侧的过道上、比讲台台面略低，朝讲台与黑板方向看，画面里所有东西都是占位用的方块，请完全按图1 的相机位置、透视和物体位置，重画成一张真实的电影剧照：
+室内是一间二十世纪末中国县城高中的教室，白灰墙面，浅灰色水泥地面，旧木课桌椅。午后低角度的日光从画面左侧那整排窗斜射进来，窗框把光切成条状落在左侧过道与中景的地面上，左侧与中景过曝发白；画面右侧的讲台与黑板下沿落在窗框的投影里，暗而闷。
+图1 里靠黑板墙那张高箱体的位置是一张木质讲台，台面两侧各有一叠教案与一本摊开的书；讲台右端连同它台面上的东西申入画面中部偏左。
+图1 里黑板与它下方那道窄条的整块位置是一面深绿色的黑板和一条木质粉笔槽；粉笔槽上散着几支白色粉笔。
+图1 里从画面左侧向深处排开的那一片橙色方块的位置是一列列旧木单人课桌，四列六排，每张桌后坐着一名学生，都趴在桌面上、脸埋在自己的手臂里，只有后背与后脑朝向镜头；其中第四排靠窗一侧一张桌后的学生，是椅子靠背被从后面轻轻碰到、把脸埋得更深的一个。
+图1 里讲台右前方门侧过道上那个红色人形的位置站着一位中年男老师，背对镜头的方向、已经朝教室深处走去，只留背影的上半段在画面右侧；他右手在身侧斜举着一把单刃战刀，刀尖朝斜下。
+图1 里画面顶部的吊扇与灯管方块，是六台吊扇与四盏不点亮的吊挂日光灯管。
+图1 里所有方块都要变成真实的物体，画面里不能保留任何方块。</pre></details>
+</div>
+<div class="card">
+<div class="chead">
+<span class="rid">IMG-S01-C</span>
+<span class="chip">S01 · 末端（第六排斜俯）</span>
+<span class="chip">白模出成片</span>
+<span class="chip ok">成品已出</span>
+</div>
+<div class="pair">
+<div class="side"><h3>白模截图 <em>送给模型的参考图</em></h3><div class="imgbox">
+<img src="S01_3_段三末端.png" alt="IMG-S01-C" onclick="zoom(this.src)">
+</div></div>
+<div class="side"><h3>生成成品 <em>H3-Image 2560×1440</em></h3><div class="imgbox">
+<img src="IMG-S01-C.png" alt="IMG-S01-C" onclick="zoom(this.src)">
+</div></div>
+</div>
+<details class="prompt"><summary>查看这一镜的提示词（580 字）</summary><pre>图1 是一间教室的空间结构参考图，机位在教室靠窗那条过道靠近后墙的位置、高过椅背，朝第六排第一列课桌斜俯下去，画面里所有东西都是占位用的方块，请完全按图1 的相机位置、透视和物体位置，重画成一张真实的电影剧照：
+室内是一间二十世纪末中国县城高中的教室，白灰墙面，浅灰色水泥地面，旧木课桌椅。午后低角度的日光从画面左侧那整排窗斜射进来到最后几排，第六排这一带过曝发白，白到读不清脸；画面深处是后墙。
+图1 里画面下部这一张橙色课桌的位置是第六排第一列的一张旧木单人课桌，桌面朝黑板；桌前那名学生把上半身压在自己的桌沿和前臂上，脸埋在自己的左小臂里、朝窗的那一侧，后颈与后背的短袖被汗洇出一片，头发乱、被汗黏在额角。
+图1 里他右手侧（画面右）那张课桌的位置，是第六排第二列的课桌，桌后那名学生同样趴着、后脑朝向镜头。
+图1 里画面深处那段白墙上的门形方块，是后墙靠窗一端一扇关着的深棕色木门，门就在这名学生座位的正后方。
+图1 里画面右缘伸进来的那段人形，是站在第六排第一列与第二列之间过道上的中年男老师，他侧身朝画面左侧、上身前倾，右手的刀从他身侧斜下来，刀身在过他身后的一段地面上投出一道横着的影子。
+图1 里从画面左侧向深处排开的那一片橙色方块，是一列列旧木单人课桌与椅背，越远越密，越远越白。
+图1 里所有方块都要变成真实的物体，画面里不能保留任何方块。</pre></details>
+</div>
+<div class="card">
+<div class="chead">
+<span class="rid">IMG-S02-A</span>
+<span class="chip">S02 · 单帧（固定高位全景）</span>
+<span class="chip">白模出成片</span>
+<span class="chip ok">成品已出</span>
+</div>
+<div class="pair">
+<div class="side"><h3>白模截图 <em>送给模型的参考图</em></h3><div class="imgbox">
+<img src="S02_1_高位全景.png" alt="IMG-S02-A" onclick="zoom(this.src)">
+</div></div>
+<div class="side"><h3>生成成品 <em>H3-Image 2560×1440</em></h3><div class="imgbox">
+<img src="IMG-S02-A.png" alt="IMG-S02-A" onclick="zoom(this.src)">
+</div></div>
+</div>
+<details class="prompt"><summary>查看这一镜的提示词（642 字）</summary><pre>图1 是一间教室的空间结构参考图，机位在教室后墙前沿、靠门一侧那一头，从高处朝讲台与黑板方向俯看整间教室，画面里所有东西都是占位用的方块，请完全按图1 的相机位置、透视和物体位置，重画成一张真实的电影剧照：
+室内是一间二十世纪末中国县城高中的教室，白灰墙面，浅灰色水泥地面，旧木课桌椅。午后低角度的日光从画面左侧那整排窗斜射进来，落在靠窗那几列桌面上，左下角的第五排、第六排一带过曝发白；画面深处讲台与前三排落在窗框与讲台的投影里，暗而闷。
+图1 里每一块橙色课桌方块的位置都坐着一个学生，四列六排；坐在靠窗与后排的学生大多数还把上半身撑在桌面或压在手臂上，肩膀塌着，只有少数几个人刚把头抬起来、朝同一侧转过去。
+图1 里画面左下靠窗那一张课桌的位置，是第六排第一列，桌前那个男生半撑在桌上、背对镜头、脸朝窗的一侧，整个人在过曝的白光里只剩一个背的剪影；他右手侧紧邻那张桌后的男生刚把头抬起来。
+图1 里画面深处靠黑板墙那张高箱体的位置是一张木质讲台，讲台后的墙上是整块深绿色黑板和一条木质粉笔槽，黑板上离得远，只读得到有字。
+图1 里两人的站立位置是第六排第一列与第二列之间那道过道上：一个中年男老师侧身朝窗的一侧、上身前倾，右手在身侧握着一把单刃战刀，左手托着一只骨白色的怪兽头骨，手和刀都停在半举的位置，僵住不动。
+图1 里画面顶部的吊扇与灯管方块，是六台吊扇与四盏不点亮的吊挂日光灯管，其中三台吊扇的扇叶在画面里。
+图1 里所有方块都要变成真实的物体，画面里不能保留任何方块。</pre></details>
+</div>
+<div class="card">
+<div class="chead">
+<span class="rid">IMG-S03-A</span>
+<span class="chip">S03 · 落点（门侧过道低角度）</span>
+<span class="chip">白模出成片</span>
+<span class="chip ok">成品已出</span>
+</div>
+<div class="pair">
+<div class="side"><h3>白模截图 <em>送给模型的参考图</em></h3><div class="imgbox">
+<img src="S03_1_落点.png" alt="IMG-S03-A" onclick="zoom(this.src)">
+</div></div>
+<div class="side"><h3>生成成品 <em>H3-Image 2560×1440</em></h3><div class="imgbox">
+<img src="IMG-S03-A.png" alt="IMG-S03-A" onclick="zoom(this.src)">
+</div></div>
+</div>
+<details class="prompt"><summary>查看这一镜的提示词（544 字）</summary><pre>图1 是一间教室的空间结构参考图，机位在教室门一侧的过道上、贴近桌面高度，朝窗那侧横向看，画面里所有东西都是占位用的方块，请完全按图1 的相机位置、透视和物体位置，重画成一张真实的电影剧照：
+室内是一间二十世纪末中国县城高中的教室，白灰墙面，浅灰色水泥地面，旧木课桌椅，桌面有明显刻痕与磨花。午后低角度的日光从画面深处那整排窗斜射进来，窗前那一片过曝发白，窗框把光切成条状落在过道地面上。
+图1 里画面近处这一串橙色方块的位置，是第四列几张旧木单人课桌的侧沿和一整排椅背；桌后的几名学生已经坐直，头转过来朝窗的一侧，有人一只胳膊还抬在半空。
+图1 里从画面中部横过去的那一片橙色方块，是前面三列的课桌与椅背，一层层横着排向窗的一侧，中景有把脸转过来的学生，也有还在趴着的人。
+图1 里画面深处偏右那道白亮的长条，是窗墙整排五樘白框推拉窗与过道上的白光的结合处；再往右上方是黑板左段、粉笔槽和黑板墙的一角，左边是后墙沿线与那扇关着的深棕色后门门框的一角。
+图1 里画面最远、靠窗那道过道上的人形是一个中年男老师，他已经把刀垂在右手身侧、刀尖朝下，身子刚转过去、重心前移，朝教室深处迈出第一步，只看得到他的一段身影，脸不在画面里。
+图1 里所有方块都要变成真实的物体，画面里不能保留任何方块。</pre></details>
+</div>
+<div class="card">
+<div class="chead">
+<span class="rid">IMG-S04-A</span>
+<span class="chip">S04 · 起幅（孟超脸与胸口）</span>
+<span class="chip">白模出成片</span>
+<span class="chip ok">成品已出</span>
+</div>
+<div class="pair">
+<div class="side"><h3>白模截图 <em>送给模型的参考图</em></h3><div class="imgbox">
+<img src="S04_1_起幅.png" alt="IMG-S04-A" onclick="zoom(this.src)">
+</div></div>
+<div class="side"><h3>生成成品 <em>H3-Image 2560×1440</em></h3><div class="imgbox">
+<img src="IMG-S04-A.png" alt="IMG-S04-A" onclick="zoom(this.src)">
+</div></div>
+</div>
+<details class="prompt"><summary>查看这一镜的提示词（543 字）</summary><pre>图1 是一间教室的空间结构参考图，机位在最后一排第一列课桌靠近门的一侧过道上、比桌面略高，朝这名学生的脸看，画面里所有东西都是占位用的方块，请完全按图1 的相机位置、透视和物体位置，重画成一张真实的电影剧照：
+室内是一间二十世纪末中国县城高中的教室，白灰墙面，浅灰色水泥地面，旧木课桌椅。午后低角度的日光从画面左侧那整排窗斜射进来，落在他的左脸与肩上；画面右侧落进阴影。
+图1 里画面中部那个红色人形的位置，坐着一名十七八岁的男学生：瘦长身形，头发乱、被汗黏在额角，穿浅色短袖上衣，上身刚坐直、双手还撑在自己桌子的桌沿上，脸正对镜头，眼睛睁着、看向镜头方向，呼吸还急；他靠桌那一侧的脸颊与颧骨上有一道深红色的睡痕。
+图1 里他右手侧（画面右侧）那块橙色方块的位置是同桌的课桌和那名同学的肩背，同桌被他的动作挤得往旁边挪了一点。
+图1 里画面下沿那块橙色桌面的位置是他自己的桌面，桌面上摊着一本教材，桌面被他的小臂汗洇出一块深色的印子；画面右侧前景伸进来的一段人形，是站在他右手侧过道上的中年男老师的一截前臂与身侧，落在焦外、糊着，只看得到一段，不是他整个人。
+图1 里画面深处的窗与过道，是窗墙那整排白框推拉窗和过曝的白光。
+图1 里所有方块都要变成真实的物体，画面里不能保留任何方块。</pre></details>
+</div>
+<div class="card">
+<div class="chead">
+<span class="rid">IMG-S04-B</span>
+<span class="chip">S04 · 落点（仰看黑板）</span>
+<span class="chip">白模出成片</span>
+<span class="chip ok">成品已出</span>
+</div>
+<div class="pair">
+<div class="side"><h3>白模截图 <em>送给模型的参考图</em></h3><div class="imgbox">
+<img src="S04_2_落点.png" alt="IMG-S04-B" onclick="zoom(this.src)">
+</div></div>
+<div class="side"><h3>生成成品 <em>H3-Image 2560×1440</em></h3><div class="imgbox">
+<img src="IMG-S04-B.png" alt="IMG-S04-B" onclick="zoom(this.src)">
+</div></div>
+</div>
+<details class="prompt"><summary>查看这一镜的提示词（435 字）</summary><pre>图1 是一间教室的空间结构参考图，机位在最后一排第一列课桌前的过道上、比桌面略低，斜着朝黑板上楼看，画面里所有东西都是占位用的方块，请完全按图1 的相机位置、透视和物体位置，重画成一张真实的电影剧照：
+室内是一间二十世纪末中国县城高中的教室，白灰墙面，浅灰色水泥地面，旧木课桌椅。画面深处是黑板墙。
+图1 里画面深处墙上那块深色的长方形，是一整块深绿色的黑板，板面擦过、留着淡淡的粉笔灰痕；板下一条木质粉笔槽，槽里散着几支白粉笔；黑板右端被讲台挡住板面下沿的一段，讲台是一张木质的高箱体、上面放着教案与一本摊开的书。
+图1 里画面下沿那一排橙色方块的位置，是最后一排第一列、第二列课桌的桌面与桌沿，桌面上摊着教材与笔袋，从下沿露出一条。
+图1 里画面下沿中间那个人形的头部位置，是一个刚坐直的男学生的后脑与肩，头发乱，只露后脑，脸在画外。
+图1 里黑板板面上的内容只读得到有粉笔字迹，具体是什么字不要求写清。
+图1 里所有方块都要变成真实的物体，画面里不能保留任何方块。</pre></details>
+</div>
+<div class="card">
+<div class="chead">
+<span class="rid">IMG-S05-A</span>
+<span class="chip">S05 · 起（睡痕极近景）</span>
+<span class="chip">白模出成片</span>
+<span class="chip ok">成品已出</span>
+</div>
+<div class="pair">
+<div class="side"><h3>白模截图 <em>送给模型的参考图</em></h3><div class="imgbox">
+<img src="S05_1_起幅.png" alt="IMG-S05-A" onclick="zoom(this.src)">
+</div></div>
+<div class="side"><h3>生成成品 <em>H3-Image 2560×1440</em></h3><div class="imgbox">
+<img src="IMG-S05-A.png" alt="IMG-S05-A" onclick="zoom(this.src)">
+</div></div>
+</div>
+<details class="prompt"><summary>查看这一镜的提示词（419 字）</summary><pre>图1 是一间教室的空间结构参考图，机位在最后一排第一列课桌的右手侧过道上、比桌面略高，极近地朝这名学生的左脸看，画面里所有东西都是占位用的方块，请完全按图1 的相机位置、透视和物体位置，重画成一张真实的电影剧照：
+室内是一间二十世纪末中国县城高中的教室。这是他坐直后的一瞬间，画面被他的左脸颊、颧骨与下颌占满，眼角与鼻翼都在画框之外；背景只有过曝的白光与桌沿的一道黑线。
+图1 里画面中部那个红色人形的位置，是一名十七八岁的男学生：瘦长脸型，头发乱、被汗黏在额角，额角有汗光。他的左脸颊与颧骨上压着一道深红色、发亮的睡痕，折痕的走向从左下斜向右上；皮肤上能看到被压出来的细纹与一点汗。他的下眼睑收紧、眉间聚起、牙关咬住。
+图1 里画面左缘那片白，是窗外过曝的光，落在他靠窗一侧的脸缘上；他靠桌那一侧的脸与脖子落在阴影里。
+画面里没有别人，画面里没有任何人物以外的陈设进入近景。
+图1 里所有方块都要变成真实的物体，画面里不能保留任何方块。</pre></details>
+</div>
+<div class="card">
+<div class="chead">
+<span class="rid">IMG-S05-B</span>
+<span class="chip">S05 · 替换后（城墙裂缝）</span>
+<span class="chip t2i">文生图（无参考图）</span>
+<span class="chip ok">成品已出</span>
+</div>
+<div class="pair">
+<div class="side"><h3>白模截图 <em>送给模型的参考图</em></h3><div class="imgbox">
+<div class="empty">这一镜没有挂白模<br><small>文生图路线，不挂任何参考图</small></div>
+</div></div>
+<div class="side"><h3>生成成品 <em>H3-Image 2560×1440</em></h3><div class="imgbox">
+<img src="IMG-S05-B.png" alt="IMG-S05-B" onclick="zoom(this.src)">
+</div></div>
+</div>
+<details class="prompt"><summary>查看这一镜的提示词（255 字）</summary><pre>一节被战火浸透的古城墙，画面里没有完整的人，也没有可辨的五官。
+画面正中是城墙的粗粝土面：灰土色的夯土与烧硬的土块，表面一层盐霜与裂缝；正中一道裂缝自上斜向下裂开，裂口边缘的土块翘起、碎屑挂着往下掉，裂缝深处透出橙红色的火光，火光一跳一跳，明灭不均。
+画面左侧一小块沉成暗黑的土与石，画面右侧被强光冲成过曝的白，两侧都缺一块、边缘不完整。
+画面下沿是地面的土与碎掉的土块，土面上有压出来的碎痕。
+写实电影质感的实拍废墟特写，颗粒粗，35 毫米胶片，不是 3D 渲染、不是游戏画面、不是插画；画面里没有任何文字。</pre></details>
+</div>
+<div class="card">
+<div class="chead">
+<span class="rid">IMG-S06-A</span>
+<span class="chip">S06 · 单帧（低角度手持记忆）</span>
+<span class="chip t2i">文生图（无参考图）</span>
+<span class="chip ok">成品已出</span>
+</div>
+<div class="pair">
+<div class="side"><h3>白模截图 <em>送给模型的参考图</em></h3><div class="imgbox">
+<div class="empty">这一镜没有挂白模<br><small>文生图路线，不挂任何参考图</small></div>
+</div></div>
+<div class="side"><h3>生成成品 <em>H3-Image 2560×1440</em></h3><div class="imgbox">
+<img src="IMG-S06-A.png" alt="IMG-S06-A" onclick="zoom(this.src)">
+</div></div>
+</div>
+<details class="prompt"><summary>查看这一镜的提示词（288 字）</summary><pre>一段被战火撕下来的记忆画面，画面里没有一张正脸。
+机位贴在地面附近，朝画面深处看：前景是拖在地上的破布包袱、一把断掉的刀刃和一截断杆，都沾着灰土；中景是一群朝画面深处的城墙逃跑的人，全部背对镜头，只给背影和跑到一半的腿，衣服是旧布料的短打，看不清任何一个人的脸；远处是城墙的轮廓与火光，烟在城墙上方翻起来。
+地面是踩烂的灰土与散落的兵器影子，一块黑、一块过曝的白；画面右手边被光冲成过曝的白，左手边缺边成黑，画面边缘不完整。
+低角度手持拍出来的晃动感，画面轻微拖影，写实电影质感的实拍废墟，颗粒粗，35 毫米胶片，不是 3D 渲染、不是游戏画面、不是插画；画面里没有任何文字。</pre></details>
+</div>
+<div class="card">
+<div class="chead">
+<span class="rid">IMG-S07-A</span>
+<span class="chip">S07 · 单帧（贴地极近景）</span>
+<span class="chip t2i">文生图（无参考图）</span>
+<span class="chip ok">成品已出</span>
+</div>
+<div class="pair">
+<div class="side"><h3>白模截图 <em>送给模型的参考图</em></h3><div class="imgbox">
+<div class="empty">这一镜没有挂白模<br><small>文生图路线，不挂任何参考图</small></div>
+</div></div>
+<div class="side"><h3>生成成品 <em>H3-Image 2560×1440</em></h3><div class="imgbox">
+<img src="IMG-S07-A.png" alt="IMG-S07-A" onclick="zoom(this.src)">
+</div></div>
+</div>
+<details class="prompt"><summary>查看这一镜的提示词（228 字）</summary><pre>一片被拖行过的地面，贴地极近，画面里没有完整的东西，也没有人。
+画面里只有湿的灰土地面、一道从画面左下伸向画面外的深色湿拖痕，和拖痕尽头几枚骨白色的齿状物：齿根连着一点碎骨，齿面湿着，齿缝里挂着粘稠的液体，黏液还在反光。没有完整的虫体，没有其它器物。
+画面左下一块黑，右手边过曝成白，画面下缘缺边。
+焦点在画面正中那几枚齿与黏液上，其余全部虚掉；写实电影质感的实拍特写，颗粒粗，35 毫米胶片，不是 3D 渲染、不是游戏画面、不是插画；画面里没有任何文字。</pre></details>
+</div>
+<div class="card">
+<div class="chead">
+<span class="rid">IMG-S08-A</span>
+<span class="chip">S08 · 单帧（逆光剪影）</span>
+<span class="chip t2i">文生图（无参考图）</span>
+<span class="chip ok">成品已出</span>
+</div>
+<div class="pair">
+<div class="side"><h3>白模截图 <em>送给模型的参考图</em></h3><div class="imgbox">
+<div class="empty">这一镜没有挂白模<br><small>文生图路线，不挂任何参考图</small></div>
+</div></div>
+<div class="side"><h3>生成成品 <em>H3-Image 2560×1440</em></h3><div class="imgbox">
+<img src="IMG-S08-A.png" alt="IMG-S08-A" onclick="zoom(this.src)">
+</div></div>
+</div>
+<details class="prompt"><summary>查看这一镜的提示词（268 字）</summary><pre>一段逆光的记忆画面，画面里只有一个人的轮廓，看不到脸。
+一个人形站在一片火光前面，全身逆光，只剩一层剪影；脸被光与散下来的头发挡住，人始终没有转向镜头。身形偏瘦，穿一身看不出颜色的旧布料，肩线塌着。
+人形后面的火光在织物与烟气里，一点一点地亮起来又压下去，轮廓周围一圈全是过曝的白，边缘烧出缺角。画面四周过曝，画面边缘不完整。
+镜头与人形在同一水平线上，略微仰起；画面中轴上只有她一个人的轮廓，写实电影质感的实拍逆光，颗粒粗，35 毫米胶片，背影与轮廓都像真人在实景里拍的，不是 3D 渲染、不是游戏画面、不是插画；画面里没有任何文字。</pre></details>
+</div>
+<div class="card">
+<div class="chead">
+<span class="rid">IMG-S09-A</span>
+<span class="chip">S09 · 单帧（孟超近景、后景身影虚）</span>
+<span class="chip">白模出成片</span>
+<span class="chip ok">成品已出</span>
+</div>
+<div class="pair">
+<div class="side"><h3>白模截图 <em>送给模型的参考图</em></h3><div class="imgbox">
+<img src="S09_1_近景.png" alt="IMG-S09-A" onclick="zoom(this.src)">
+</div></div>
+<div class="side"><h3>生成成品 <em>H3-Image 2560×1440</em></h3><div class="imgbox">
+<img src="IMG-S09-A.png" alt="IMG-S09-A" onclick="zoom(this.src)">
+</div></div>
+</div>
+<details class="prompt"><summary>查看这一镜的提示词（542 字）</summary><pre>图1 是一间教室的空间结构参考图，机位在这名学生的右手侧过道上、比桌面略高，朝他的脸略仰着看，画面里所有东西都是占位用的方块，请完全按图1 的相机位置、透视和物体位置，重画成一张真实的电影剧照：
+室内是一间二十世纪末中国县城高中的教室，白灰墙面，浅灰色水泥地面，旧木课桌椅。午后低角度的日光从他身后那整排窗斜射进来，窗与窗框在他身后过曝发白，形成一圈轮廓光。
+图1 里画面中部那个红色人形的位置，坐着一名十七八岁的男学生：瘦长身形，头发乱、被汗黏在额角，穿浅色短袖上衣，坐直在椅上，双手撑在自己的桌沿上；脸正对镜头，眼睛睁着，额角有一块自己手压出来的红印，靠桌那侧脸颊上的深红睡痕还在、比先前浅一档，后背的短袖被汗洇着。
+图1 里他右手侧（画面右）那块橙色方块的位置，是同桌的肩膀与后背，同桌已经安静地坐着，双手放在桌面上。
+图1 里画面右缘、隔着一道过道的那个人形，是站在过道里的中年男老师：身体转向这名学生，上身前倾，脸落在阴影里，右手在身侧垂着一把单刃战刀，左手托着一只骨白色的怪兽头骨；他整个人在焦外，糊成一块暗影，只读得到前倾的轮廓与朝向。
+图1 里画面下沿那块桌面，是他自己的课桌，桌上摊着教材、放着一只笔袋。
+图1 里所有方块都要变成真实的物体，画面里不能保留任何方块。</pre></details>
+</div>
+<div class="card">
+<div class="chead">
+<span class="rid">IMG-S10-A</span>
+<span class="chip">S10 · 起幅（过严东兴肩的孟超近景）</span>
+<span class="chip">白模出成片</span>
+<span class="chip ok">成品已出</span>
+</div>
+<div class="pair">
+<div class="side"><h3>白模截图 <em>送给模型的参考图</em></h3><div class="imgbox">
+<img src="S10_1_起幅.png" alt="IMG-S10-A" onclick="zoom(this.src)">
+</div></div>
+<div class="side"><h3>生成成品 <em>H3-Image 2560×1440</em></h3><div class="imgbox">
+<img src="IMG-S10-A.png" alt="IMG-S10-A" onclick="zoom(this.src)">
+</div></div>
+</div>
+<details class="prompt"><summary>查看这一镜的提示词（487 字）</summary><pre>图1 是一间教室的空间结构参考图，机位在这名学生的右手侧过道上、正对着他的脸，画面里所有东西都是占位用的方块，请完全按图1 的相机位置、透视和物体位置，重画成一张真实的电影剧照：
+室内是一间二十世纪末中国县城高中的教室，白灰墙面，浅灰色水泥地面，旧木课桌椅。午后低角度的日光从他身后那整排窗斜射进来，窗与窗框过曝发白。
+图1 里画面中部偏左那个人形的位置，坐着一名十七八岁的男学生：瘦长身形，头发乱，穿浅色短袖上衣，坐直在椅上、双手撑在自己的桌沿上，脸偏朝黑板的方向；脸颊上是已经浅下去的睡痕，呼吸已经平了一半。
+图1 里画面右缘压进来的人形上半段，是站在他右手侧过道上的中年男老师：只露肩与前倾的胸膛，把画面右侧压住；他的脸上有从耳根和脖子起的一片红，深色短袖衬衫的前襟汗湿；他的左手在画面右缘外托着一只骨白色的怪兽头骨、右手的战刀在画框外垂着。他的脸在画框之外。
+图1 里画面底部那块橙色的桌面，是这名学生自己的课桌，桌上摊着教材；画面左下方那些橙色方块的位置，是其他几列的课桌与趴着或坐着的学生，越远越白。
+图1 里所有方块都要变成真实的物体，画面里不能保留任何方块。</pre></details>
+</div>
+<div class="card">
+<div class="chead">
+<span class="rid">IMG-S10-B</span>
+<span class="chip">S10 · 落点（两人侧向同框）</span>
+<span class="chip">白模出成片</span>
+<span class="chip ok">成品已出</span>
+</div>
+<div class="pair">
+<div class="side"><h3>白模截图 <em>送给模型的参考图</em></h3><div class="imgbox">
+<img src="S10_2_落点.png" alt="IMG-S10-B" onclick="zoom(this.src)">
+</div></div>
+<div class="side"><h3>生成成品 <em>H3-Image 2560×1440</em></h3><div class="imgbox">
+<img src="IMG-S10-B.png" alt="IMG-S10-B" onclick="zoom(this.src)">
+</div></div>
+</div>
+<details class="prompt"><summary>查看这一镜的提示词（506 字）</summary><pre>图1 是一间教室的空间结构参考图，机位在教室门一侧的过道上、比桌面略高，从侧面把两人与中间那段过道一起收进画面，画面里所有东西都是占位用的方块，请完全按图1 的相机位置、透视和物体位置，重画成一张真实的电影剧照：
+室内是一间二十世纪末中国县城高中的教室，白灰墙面，浅灰色水泥地面，旧木课桌椅。午后低角度的日光从两人身后那整排窗斜射进来，他们背后是一片过曝的白光。
+图1 里画面左半边那个红色人形的位置，坐着一名十七八岁的男学生：瘦长身形，头发乱、被汗黏在额角，穿浅色短袖上衣，坐在椅上、双手撑在桌沿上，身体偏朝自己右手侧的那道过道；脸颊上的睡痕已经浅下去。
+图1 里画面右半边、过道里那个人形的位置，站着一个中年男老师：身量壮实、面孔偏黑，深色短袖衬衫前襟汗湿，身体前倾、上半身压进学生的近前，脸对着他，耳朵与脖子到整张脸都是红的；他左手把一只骨白色的怪兽头骨扣在手里，指节因为用力泛白，右手垂着一把单刃战刀。
+两人之间是一道三步宽的过道和学生的桌角，桌上摊着教材；画面更远处是他这一列往前排的课桌，坐直了的学生都安静着，后排靠门一侧有一个人低着头。
+图1 里所有方块都要变成真实的物体，画面里不能保留任何方块。</pre></details>
+</div>
+<div class="card">
+<div class="chead">
+<span class="rid">IMG-S11-A</span>
+<span class="chip">S11 · 单帧（孟超近景、严东兴背侧一角虚）</span>
+<span class="chip">白模出成片</span>
+<span class="chip ok">成品已出</span>
+</div>
+<div class="pair">
+<div class="side"><h3>白模截图 <em>送给模型的参考图</em></h3><div class="imgbox">
+<img src="S11_1_近景.png" alt="IMG-S11-A" onclick="zoom(this.src)">
+</div></div>
+<div class="side"><h3>生成成品 <em>H3-Image 2560×1440</em></h3><div class="imgbox">
+<img src="IMG-S11-A.png" alt="IMG-S11-A" onclick="zoom(this.src)">
+</div></div>
+</div>
+<details class="prompt"><summary>查看这一镜的提示词（410 字）</summary><pre>图1 是一间教室的空间结构参考图，机位在这名学生的右手侧过道上、从门那侧朝窗的方向拍他，画面里所有东西都是占位用的方块，请完全按图1 的相机位置、透视和物体位置，重画成一张真实的电影剧照：
+室内是一间二十世纪末中国县城高中的教室，浅灰色水泥地面，旧木课桌椅。午后低角度的日光从他身后那整排窗斜射进来，在他身后形成一片过曝的轮廓光。
+图1 里画面中部那个人形的位置，坐着一名十七八岁的男学生：瘦长身形，头发乱、被汗黏在额角，穿浅色短袖上衣，双手撑在桌沿上，嘴唇闭紧；脸与半张脸占满画面，眼睛与咬肌都读得到，瞳孔缩着，肩膀微微往后收，额角有一块手压出来的红印，脸颊上的睡痕还在。
+图1 里画面右缘那段人形，是他右手侧过道上中年男老师的背侧一角，只看得到一段肩背，糊着。
+图1 里画面下沿那块橙色桌面与桌沿，是他自己的课桌与撑在上面的手；画面深处是窗与过曝的白光。
+图1 里所有方块都要变成真实的物体，画面里不能保留任何方块。</pre></details>
+</div>
+<div class="card">
+<div class="chead">
+<span class="rid">IMG-S12-A</span>
+<span class="chip">S12 · 单帧（两人关系镜）</span>
+<span class="chip">白模出成片</span>
+<span class="chip ok">成品已出</span>
+</div>
+<div class="pair">
+<div class="side"><h3>白模截图 <em>送给模型的参考图</em></h3><div class="imgbox">
+<img src="S12_1_关系镜.png" alt="IMG-S12-A" onclick="zoom(this.src)">
+</div></div>
+<div class="side"><h3>生成成品 <em>H3-Image 2560×1440</em></h3><div class="imgbox">
+<img src="IMG-S12-A.png" alt="IMG-S12-A" onclick="zoom(this.src)">
+</div></div>
+</div>
+<details class="prompt"><summary>查看这一镜的提示词（479 字）</summary><pre>图1 是一间教室的空间结构参考图，机位在教室门一侧的过道上、比桌面略高，把两人与中间那道过道一起收进画面，画面里所有东西都是占位用的方块，请完全按图1 的相机位置、透视和物体位置，重画成一张真实的电影剧照：
+室内是一间二十世纪末中国县城高中的教室，白灰墙面，浅灰色水泥地面，旧木课桌椅。午后低角度的日光从两人身后那整排窗斜射进来，背后过曝发白。
+图1 里画面左半边那个红色人形的位置，坐着一名十七八岁的男学生：瘦长身形，头发乱，穿浅色短袖上衣，身体坐在椅上、偏朝自己右手侧的那道过道，一只手刚离开桌沿、抬到胸前，脸颊上的睡痕还在。
+图1 里画面右半边、过道里那个人形的位置，站着一个中年男老师：身量壮实、面孔偏黑，深色短袖衬衫，身体前倾、脸对着这名学生，脸上的红已经压下去、变得平静；他左手托着一只骨白色的怪兽头骨，三根手指压在骨面上没有松开，右手垂着一把单刃战刀。
+两人之间是那道三步宽的过道与学生桌的桌角，桌面上摊着教材；画面更远处是他这一列往前排的课桌和已经坐直的学生，有人的手还停在胸前。
+图1 里所有方块都要变成真实的物体，画面里不能保留任何方块。</pre></details>
+</div>
+<div class="card">
+<div class="chead">
+<span class="rid">IMG-S13-A</span>
+<span class="chip">S13 · 单帧（越肩中景，排尾机位）</span>
+<span class="chip">白模出成片</span>
+<span class="chip ok">成品已出</span>
+</div>
+<div class="pair">
+<div class="side"><h3>白模截图 <em>送给模型的参考图</em></h3><div class="imgbox">
+<img src="S13_1_越肩.png" alt="IMG-S13-A" onclick="zoom(this.src)">
+</div></div>
+<div class="side"><h3>生成成品 <em>H3-Image 2560×1440</em></h3><div class="imgbox">
+<img src="IMG-S13-A.png" alt="IMG-S13-A" onclick="zoom(this.src)">
+</div></div>
+</div>
+<details class="prompt"><summary>查看这一镜的提示词（452 字）</summary><pre>图1 是一间教室的空间结构参考图，机位在最后一排贴后墙的过道里、从这名学生身后偏左朝他的右手侧过道方向看，画面里所有东西都是占位用的方块，请完全按图1 的相机位置、透视和物体位置，重画成一张真实的电影剧照：
+室内是一间二十世纪末中国县城高中的教室，白灰墙面，浅灰色水泥地面，旧木课桌椅。午后低角度的日光从画面深处那整排窗斜射进来，过曝发白。
+图1 里画面左侧前景那块人形的位置，是一名十七八岁的男学生坐在椅上：只看得到他的右肩与头发，肩在前景、糊着，头发乱；他的脸从他自己的肩后露出来，正朝画面中部那道过道方向说话，一只手抬在胸前比划。
+图1 里画面中部、过道里那个人形的位置，站着一个中年男老师：身量壮实、面孔偏黑，深色短袖衬衫前襟汗湿，身体前倾、眼睛看着学生，脸朝向学生这一侧；他的左手托着一只骨白色的怪兽头骨，手指停在骨面上，右手垂着一把单刃战刀。
+图1 里两人背后是窗与窗框，再往后是坐直了的学生；画面右上角是天花板与一台吊扇的扇叶。
+图1 里所有方块都要变成真实的物体，画面里不能保留任何方块。</pre></details>
+</div>
+<div class="card">
+<div class="chead">
+<span class="rid">IMG-S14-A</span>
+<span class="chip">S14 · 单帧（窗侧过道正打近景）</span>
+<span class="chip">白模出成片</span>
+<span class="chip ok">成品已出</span>
+</div>
+<div class="pair">
+<div class="side"><h3>白模截图 <em>送给模型的参考图</em></h3><div class="imgbox">
+<img src="S14_1_正打.png" alt="IMG-S14-A" onclick="zoom(this.src)">
+</div></div>
+<div class="side"><h3>生成成品 <em>H3-Image 2560×1440</em></h3><div class="imgbox">
+<img src="IMG-S14-A.png" alt="IMG-S14-A" onclick="zoom(this.src)">
+</div></div>
+</div>
+<details class="prompt"><summary>查看这一镜的提示词（402 字）</summary><pre>图1 是一间教室的空间结构参考图，机位在这名学生左手侧的过道上、比他坐着的肩略低，朝他的右手侧方向拍他的正面偏侧，画面里所有东西都是占位用的方块，请完全按图1 的相机位置、透视和物体位置，重画成一张真实的电影剧照：
+室内是一间二十世纪末中国县城高中的教室，浅灰色水泥地面，旧木课桌椅。午后低角度的日光从画面左手边那整排窗斜射进来，左侧过曝发白。
+图1 里画面中部那个人形的位置，是一名十七八岁的男学生坐在椅上：瘦长身形，头发乱、被汗黏在额角，穿浅色短袖上衣，一只手抬在胸前比划、另一只手按在桌沿上，身体略朝自己右手侧的那道过道，脸正对镜头偏侧；脸颊上的睡痕比先前又浅一档，额角有手压出来的红印。
+图1 里画面下沿那块橙色桌面是他桌沿与摊开的教材；画面右手边是通向那道过道的一侧，那里画面里没有人。
+图1 里画面左缘那片白是整排窗与过曝的窗光。
+图1 里所有方块都要变成真实的物体，画面里不能保留任何方块。</pre></details>
+</div>
+<div class="card">
+<div class="chead">
+<span class="rid">IMG-S15-A</span>
+<span class="chip">S15 · 单帧（越肩近景，孟超右肩前景）</span>
+<span class="chip">白模出成片</span>
+<span class="chip ok">成品已出</span>
+</div>
+<div class="pair">
+<div class="side"><h3>白模截图 <em>送给模型的参考图</em></h3><div class="imgbox">
+<img src="S15_1_越肩.png" alt="IMG-S15-A" onclick="zoom(this.src)">
+</div></div>
+<div class="side"><h3>生成成品 <em>H3-Image 2560×1440</em></h3><div class="imgbox">
+<img src="IMG-S15-A.png" alt="IMG-S15-A" onclick="zoom(this.src)">
+</div></div>
+</div>
+<details class="prompt"><summary>查看这一镜的提示词（404 字）</summary><pre>图1 是一间教室的空间结构参考图，机位在最后一排贴后墙的过道里、从这名学生身后往他右手侧那道过道看，画面里所有东西都是占位用的方块，请完全按图1 的相机位置、透视和物体位置，重画成一张真实的电影剧照：
+室内是一间二十世纪末中国县城高中的教室，白灰墙面，浅灰色水泥地面，旧木课桌椅。午后低角度的日光从画面深处那整排窗斜射进来，过曝发白，他背后是半逆光。
+图1 里画面左侧三分之一那块人形的位置，是坐在椅上那名十七八岁男学生的右肩与头发，在最近处、糊着，只看得到肩线和他后脑的乱发。
+图1 里画面中部偏右、过道里那个人形的位置，站着一个中年男老师：身量壮实、面孔偏黑，深色短袖衬衫前襟汗湿，身体前倾，脸在阴影里、只有眼睛那一点有光；他已经把左手那只骨白色的怪兽头骨提到胸前，右手垂着一把单刃战刀。
+图1 里画面下沿是他提到胸前的颅骨边缘与过道的地面。
+图1 里所有方块都要变成真实的物体，画面里不能保留任何方块。</pre></details>
+</div>
+<div class="card">
+<div class="chead">
+<span class="rid">IMG-S16-A</span>
+<span class="chip">S16 · 起幅（孟超头与肩、右侧举起的颅骨）</span>
+<span class="chip">白模出成片</span>
+<span class="chip ok">成品已出</span>
+</div>
+<div class="pair">
+<div class="side"><h3>白模截图 <em>送给模型的参考图</em></h3><div class="imgbox">
+<img src="S16_1_起幅.png" alt="IMG-S16-A" onclick="zoom(this.src)">
+</div></div>
+<div class="side"><h3>生成成品 <em>H3-Image 2560×1440</em></h3><div class="imgbox">
+<img src="IMG-S16-A.png" alt="IMG-S16-A" onclick="zoom(this.src)">
+</div></div>
+</div>
+<details class="prompt"><summary>查看这一镜的提示词（425 字）</summary><pre>图1 是一间教室的空间结构参考图，机位在最后一排贴后墙的过道里、从这名学生身后往他右手侧那道过道看，画面里所有东西都是占位用的方块，请完全按图1 的相机位置、透视和物体位置，重画成一张真实的电影剧照：
+室内是一间二十世纪末中国县城高中的教室，白灰墙面，浅灰色水泥地面，旧木课桌椅。午后低角度的日光从画面深处那整排窗斜射进来，过曝发白。
+图1 里画面中偏左那块人形的位置，是一名十七八岁的男学生坐在椅上：瘦长身形，头发乱，穿浅色短袖上衣，一只手臂抬在胸前，另一只手的手指正挠着自己的头顶，头略低；脸半侧着，脸颊上的睡痕还在。
+图1 里画面右侧那个人形的位置，站着一个中年男老师：身量壮实、面孔偏黑，深色短袖衬衫，身体前倾、手举稳，把左手那只骨白色的怪兽头骨举到两人之间、略高于学生的视线，头骨的面部朝学生那一侧，两个空眼窝都露出来；右手垂着一把单刃战刀。
+图1 里画面深处是窗与过曝的白光。
+图1 里所有方块都要变成真实的物体，画面里不能保留任何方块。</pre></details>
+</div>
+<div class="card miss">
+<div class="chead">
+<span class="rid">IMG-S16-B</span>
+<span class="chip">S16 · 落点（眼窝框住孟超的眼睛）</span>
+<span class="chip">白模出成片</span>
+<span class="chip no">成品未出</span>
+</div>
+<div class="pair">
+<div class="side"><h3>白模截图 <em>送给模型的参考图</em></h3><div class="imgbox">
+<img src="S16_2_落点.png" alt="IMG-S16-B" onclick="zoom(this.src)">
+</div></div>
+<div class="side"><h3>生成成品 <em>H3-Image 2560×1440</em></h3><div class="imgbox">
+<div class="empty">这一条还没出图</div>
+</div></div>
+</div>
+<details class="prompt"><summary>查看这一镜的提示词（338 字）</summary><pre>图1 是一间教室的空间结构参考图，机位在最后一排两人之间、贴着这名学生的右手侧，画面里所有东西都是占位用的方块，请完全按图1 的相机位置、透视和物体位置，重画成一张真实的电影剧照：
+室内是一间二十世纪末中国县城高中的教室。两人近到能看清对方眼里的反光，画面深处是过曝的窗。
+画面最近处偏右是一只骨白色的怪兽头骨，占画面一大块，头骨的面部朝镜头；它的两个空眼窝都大而深，穿过其中一只眼窝，是这名学生的眼睛与半张脸：一只眼、半张脸、脸颊上的睡痕，被骨面挡住的另半边脸在骨面之后。他的眼睛看着头骨的眼窝，身体没有往后缩，一只手已经放下。
+头骨的骨面被一只手握紧，指节压在骨头上。
+画面里没有课堂里其他的人和桌椅进入近景。
+图1 里所有方块都要变成真实的物体，画面里不能保留任何方块。</pre></details>
+</div>
+<div class="card miss">
+<div class="chead">
+<span class="rid">IMG-S17-A</span>
+<span class="chip">S17 · 起幅（捏碎前）</span>
+<span class="chip">白模出成片</span>
+<span class="chip no">成品未出</span>
+</div>
+<div class="pair">
+<div class="side"><h3>白模截图 <em>送给模型的参考图</em></h3><div class="imgbox">
+<img src="S17_1_起幅.png" alt="IMG-S17-A" onclick="zoom(this.src)">
+</div></div>
+<div class="side"><h3>生成成品 <em>H3-Image 2560×1440</em></h3><div class="imgbox">
+<div class="empty">这一条还没出图</div>
+</div></div>
+</div>
+<details class="prompt"><summary>查看这一镜的提示词（381 字）</summary><pre>图1 是一间教室的空间结构参考图，机位在最后一排两人的桌前侧、比桌面略高，画面里所有东西都是占位用的方块，请完全按图1 的相机位置、透视和物体位置，重画成一张真实的电影剧照：
+室内是一间二十世纪末中国县城高中的教室，浅灰色水泥地面，旧木课桌椅。午后低角度的日光从画面深处那整排窗斜射进来，过曝发白。
+图1 里画面右侧那个人形的位置，站着一个中年男老师：身量壮实、面孔偏黑，深色短袖衬衫前襟汗湿，上身前倾；他的左手把那只骨白色的怪兽头骨举在两人之间、整只握在手里、骨面完整，右手垂着一把单刃战刀。
+图1 里画面左侧那块人形的位置，是一名十七八岁的男学生坐在椅上：瘦长身形，头发乱，穿浅色短袖上衣，半侧脸朝老师那一侧，嘴唇动着、眼睛还对着他。
+图1 里画面下沿那块橙色桌面是他自己的课桌沿，桌上摊着教材。
+图1 里所有方块都要变成真实的物体，画面里不能保留任何方块。</pre></details>
+</div>
+<div class="card miss">
+<div class="chead">
+<span class="rid">IMG-S17-B</span>
+<span class="chip">S17 · 捏碎一帧（颅骨碎裂瞬间）</span>
+<span class="chip">白模出成片</span>
+<span class="chip no">成品未出</span>
+</div>
+<div class="pair">
+<div class="side"><h3>白模截图 <em>送给模型的参考图</em></h3><div class="imgbox">
+<img src="S17_2_捏碎.png" alt="IMG-S17-B" onclick="zoom(this.src)">
+</div></div>
+<div class="side"><h3>生成成品 <em>H3-Image 2560×1440</em></h3><div class="imgbox">
+<div class="empty">这一条还没出图</div>
+</div></div>
+</div>
+<details class="prompt"><summary>查看这一镜的提示词（405 字）</summary><pre>图1 是一间教室的空间结构参考图，机位在最后一排两人的桌前、贴近颅骨的位置，画面里所有东西都是占位用的方块，请完全按图1 的相机位置、透视和物体位置，重画成一张真实的电影剧照：
+室内是一间二十世纪末中国县城高中的教室，浅灰色水泥地面，旧木课桌椅。午后低角度的日光从画面深处那整排窗斜射进来，过曝发白。
+画面正中是这一瞬间：一个中年男老师整只手包住那只骨白色的怪兽头骨，手指收紧、指节泛白，头骨的骨面正在向里塌下去、裂成几块，细碎的骨屑从他指缝里迸出来；他的左上臂绷紧，深色短袖衬衫的前襟汗湿。
+碎骨向下撒到画面下方这名学生的桌面上与桌沿，一块碎屑跳过桌沿往下落。
+图1 里画面左侧那块人形的位置，是坐在椅上那名十七八岁男学生的半侧脸与肩，瘦长身形、头发乱、穿浅色短袖上衣，脸正对着老师。
+图1 里画面下沿那块橙色桌面是他自己的课桌沿，桌上摊着教材。
+图1 里所有方块都要变成真实的物体，画面里不能保留任何方块。</pre></details>
+</div>
+<div class="card miss">
+<div class="chead">
+<span class="rid">IMG-S17-C</span>
+<span class="chip">S17 · 落点（两人半身关系镜）</span>
+<span class="chip">白模出成片</span>
+<span class="chip no">成品未出</span>
+</div>
+<div class="pair">
+<div class="side"><h3>白模截图 <em>送给模型的参考图</em></h3><div class="imgbox">
+<img src="S17_3_落点.png" alt="IMG-S17-C" onclick="zoom(this.src)">
+</div></div>
+<div class="side"><h3>生成成品 <em>H3-Image 2560×1440</em></h3><div class="imgbox">
+<div class="empty">这一条还没出图</div>
+</div></div>
+</div>
+<details class="prompt"><summary>查看这一镜的提示词（454 字）</summary><pre>图1 是一间教室的空间结构参考图，机位在教室门一侧的过道上、比桌面略低，朝最后一排两人看，画面里所有东西都是占位用的方块，请完全按图1 的相机位置、透视和物体位置，重画成一张真实的电影剧照：
+室内是一间二十世纪末中国县城高中的教室，浅灰色水泥地面，旧木课桌椅。午后低角度的日光从画面深处那整排窗斜射进来，过曝发白。
+图1 里画面右侧那个人形的位置，站着一个中年男老师：身量壮实、面孔偏黑，深色短袖衬衫前襟汗湿，张开的左手悬在两人之间，手指是松开的，剩下的碎骨正从他手上落到桌面上；他下颌上挂着一滴汗，右手垂着一把单刃战刀，刀身贴在手背外侧。
+图1 里画面左侧与中间那几个橙色方块的位置，是这名学生的课桌与桌沿，骨白色的碎骨摊在桌面和桌沿上、有碎屑正往下掉；画面左下的过道上，是一名十七八岁的男学生从椅子上向侧后方矮下去、一只手护在脖颈前、另一只手朝桌面外侧抓空，头发乱、穿浅色短袖上衣，半个身子在画面左下。
+两人之间是那道过道，桌边歪着一把椅子。
+图1 里所有方块都要变成真实的物体，画面里不能保留任何方块。</pre></details>
+</div>
+<div class="card miss">
+<div class="chead">
+<span class="rid">IMG-S18-A</span>
+<span class="chip">S18 · 矮下前（碎屑下落）</span>
+<span class="chip">白模出成片</span>
+<span class="chip no">成品未出</span>
+</div>
+<div class="pair">
+<div class="side"><h3>白模截图 <em>送给模型的参考图</em></h3><div class="imgbox">
+<img src="S18_1_矮下前.png" alt="IMG-S18-A" onclick="zoom(this.src)">
+</div></div>
+<div class="side"><h3>生成成品 <em>H3-Image 2560×1440</em></h3><div class="imgbox">
+<div class="empty">这一条还没出图</div>
+</div></div>
+</div>
+<details class="prompt"><summary>查看这一镜的提示词（443 字）</summary><pre>图1 是一间教室的空间结构参考图，机位在教室门一侧的过道上、比桌面略低，画面里所有东西都是占位用的方块，请完全按图1 的相机位置、透视和物体位置，重画成一张真实的电影剧照：
+室内是一间二十世纪末中国县城高中的教室，浅灰色水泥地面，旧木课桌椅。午后低角度的日光从画面深处那整排窗斜射进来，过曝发白。
+图1 里画面右上方那段人形，是站在过道上的中年男老师：只看得到张开的左手与手臂、他胸口的下半截和下颌，下颌上有一道汗痕；骨白色的碎骨正从他手上落到下面的桌面。
+图1 里画面中部那块橙色桌面的位置，是这名学生的课桌与桌沿，碎骨摊开在桌面上、有一半挂在桌沿往下掉，桌上还摊着一本教材。
+图1 里画面左下那个人形的位置，是一名十七八岁的男学生刚向侧后方矮下去、正滑到椅子旁：一只手护在脖颈前，另一只手往桌面外侧抓空，头发乱、穿浅色短袖上衣，椅子被他带歪、从桌面下歪出来；他右手侧同桌的桌面方向，一只笔袋刚被扫落到地上、落在过道边上。
+图1 里所有方块都要变成真实的物体，画面里不能保留任何方块。</pre></details>
+</div>
+<div class="card miss">
+<div class="chead">
+<span class="rid">IMG-S18-B</span>
+<span class="chip">S18 · 落地后（孟超滑到椅侧）</span>
+<span class="chip">白模出成片</span>
+<span class="chip no">成品未出</span>
+</div>
+<div class="pair">
+<div class="side"><h3>白模截图 <em>送给模型的参考图</em></h3><div class="imgbox">
+<img src="S18_2_落地后.png" alt="IMG-S18-B" onclick="zoom(this.src)">
+</div></div>
+<div class="side"><h3>生成成品 <em>H3-Image 2560×1440</em></h3><div class="imgbox">
+<div class="empty">这一条还没出图</div>
+</div></div>
+</div>
+<details class="prompt"><summary>查看这一镜的提示词（435 字）</summary><pre>图1 是一间教室的空间结构参考图，机位在教室门一侧的过道上、比桌面略低，画面里所有东西都是占位用的方块，请完全按图1 的相机位置、透视和物体位置，重画成一张真实的电影剧照：
+室内是一间二十世纪末中国县城高中的教室，浅灰色水泥地面，旧木课桌椅。午后低角度的日光从画面深处那整排窗斜射进来，过曝发白。
+图1 里画面右上方那段人形，是站在过道上的中年男老师：只看得到他胸口的下半截与下颌，下颌上挂着汗痕，右手仍握着一把单刃战刀、刀身贴在手背外侧。
+图1 里画面中部那块橙色桌面的位置，是这名学生的课桌与桌沿，骨白色的碎骨摊在桌面和桌沿上，有几片已经落到地上。
+图1 里画面左下那个人形的位置，是一名十七八岁的男学生已经滑定在椅子旁的地上：一只手慢慢从脖颈前放下，另一只手刚收拢、停在半空，头发乱、穿浅色短袖上衣，人还半跪半撑在自己桌边；他身下的椅子歪着。
+他右手侧同桌桌下、过道边上的地面上，躺着那只被扫落的笔袋。
+图1 里所有方块都要变成真实的物体，画面里不能保留任何方块。</pre></details>
+</div>
+<div class="card miss">
+<div class="chead">
+<span class="rid">IMG-S19-A</span>
+<span class="chip">S19 · 单帧（固定关系镜）</span>
+<span class="chip">白模出成片</span>
+<span class="chip no">成品未出</span>
+</div>
+<div class="pair">
+<div class="side"><h3>白模截图 <em>送给模型的参考图</em></h3><div class="imgbox">
+<img src="S19_1_关系镜.png" alt="IMG-S19-A" onclick="zoom(this.src)">
+</div></div>
+<div class="side"><h3>生成成品 <em>H3-Image 2560×1440</em></h3><div class="imgbox">
+<div class="empty">这一条还没出图</div>
+</div></div>
+</div>
+<details class="prompt"><summary>查看这一镜的提示词（514 字）</summary><pre>图1 是一间教室的空间结构参考图，机位在最后一排第一列与第二列之间的过道上、比桌面略高，画面里所有东西都是占位用的方块，请完全按图1 的相机位置、透视和物体位置，重画成一张真实的电影剧照：
+室内是一间二十世纪末中国县城高中的教室，浅灰色水泥地面，旧木课桌椅。午后低角度的日光从画面深处那整排窗斜射进来，过曝发白。
+图1 里画面右侧那个人形的位置，站着一个中年男老师：身量壮实、面孔偏黑，深色短袖衬衫前襟汗湿、胸前起伏大，下颌挂着汗痕，脸偏暗、只有按到光的那一侧亮，眼珠瞪大；他身体朝画面左侧，右手垂着一把单刃战刀，左手空着。
+图1 里画面左侧那个人形的位置，是一名十七八岁的男学生半跪半撑在自己桌侧的地上：瘦长身形，头发乱、被汗黏在额角，穿浅色短袖上衣，一手撑在桌沿上、一手垂在膝上，下颌挂着汗，额角有红印、脸颊上的睡痕已经很浅；他身下的椅子歪着。
+两人之间画面下部是这名学生的桌面，骨白色的碎骨摊在桌面与桌沿，窗光条落在碎骨上；地面偏右下、他右手侧同桌的桌下是那只被扫落的笔袋。
+图1 里画面深处是这一列往讲台方向的课桌与回头看的人，画面上沿是天花板与吊扇的扇叶。
+图1 里所有方块都要变成真实的物体，画面里不能保留任何方块。</pre></details>
+</div>
+<div class="card miss">
+<div class="chead">
+<span class="rid">IMG-S20-A</span>
+<span class="chip">S20 · 单帧（孟超中近景）</span>
+<span class="chip">白模出成片</span>
+<span class="chip no">成品未出</span>
+</div>
+<div class="pair">
+<div class="side"><h3>白模截图 <em>送给模型的参考图</em></h3><div class="imgbox">
+<img src="S20_1_中近景.png" alt="IMG-S20-A" onclick="zoom(this.src)">
+</div></div>
+<div class="side"><h3>生成成品 <em>H3-Image 2560×1440</em></h3><div class="imgbox">
+<div class="empty">这一条还没出图</div>
+</div></div>
+</div>
+<details class="prompt"><summary>查看这一镜的提示词（366 字）</summary><pre>图1 是一间教室的空间结构参考图，机位在这名学生右手侧的过道上、比桌面略高，画面里所有东西都是占位用的方块，请完全按图1 的相机位置、透视和物体位置，重画成一张真实的电影剧照：
+室内是一间二十世纪末中国县城高中的教室，浅灰色水泥地面，旧木课桌椅。午后低角度的日光从画面深处那整排窗斜射进来，过曝发白。
+图1 里画面中部那个人形的位置，是一名十七八岁的男学生半跪半撑在自己桌侧的地上：瘦长身形，头发乱、被汗黏在额角，穿浅色短袖上衣，头微低，视线落在桌沿那堆骨白色的碎骨上，呼吸还乱，额角有红印、脸颊上是最后一道很浅的睡痕；画面右侧是他撑在桌沿上的手。
+图1 里画面左下那块橙色桌面与桌沿，是他自己的桌子，碎骨摊在桌面和桌沿；画面深处是窗与窗框，地上那只笔袋在取景下沿之外。
+图1 里所有方块都要变成真实的物体，画面里不能保留任何方块。</pre></details>
+</div>
+<div class="card miss">
+<div class="chead">
+<span class="rid">IMG-S02-B</span>
+<span class="chip">S02 · 待定（同机位改机位版本）</span>
+<span class="chip">白模出成片</span>
+<span class="chip no">成品未出</span>
+</div>
+<div class="pair">
+<div class="side"><h3>白模截图 <em>送给模型的参考图</em></h3><div class="imgbox">
+<div class="empty">这一镜没有挂白模<br><small>依赖前图或其他需求</small></div>
+</div></div>
+<div class="side"><h3>生成成品 <em>H3-Image 2560×1440</em></h3><div class="imgbox">
+<div class="empty">这一条还没出图</div>
+</div></div>
+</div>
+<details class="prompt"><summary>查看这一镜的提示词（56 字）</summary><pre>把机位向下压低并向后收，画面中心对准教室地面的中段；人物位置与朝向不变，光向仍从窗侧进来，其余保持图1 的样子。</pre></details>
+</div>
+<div class="card miss">
+<div class="chead">
+<span class="rid">IMG-E01-PANO</span>
+<span class="chip">场地资产（非镜头） · 全景</span>
+<span class="chip">白模出成片</span>
+<span class="chip no">成品未出</span>
+</div>
+<div class="pair">
+<div class="side"><h3>白模截图 <em>送给模型的参考图</em></h3><div class="imgbox">
+<img src="PANO_全景.png" alt="IMG-E01-PANO" onclick="zoom(this.src)">
+</div></div>
+<div class="side"><h3>生成成品 <em>H3-Image 2560×1440</em></h3><div class="imgbox">
+<div class="empty">这一条还没出图</div>
+</div></div>
+</div>
+<details class="prompt"><summary>查看这一镜的提示词（802 字）</summary><pre>请生成一张真正的 360 度全景图，采用等距柱状投影：画面最上端和最下端都要有极点拉伸，画面最左端和最右端要能首尾相接；画面中部一条水平线以上是天花板，以下是地面。
+图1 是一间教室的 360 度全景白模图（等距柱状投影，左右两端首尾相连），画面里所有东西都是占位用的方块，请完全按图1 的空间结构和物体位置，重画成一张真实的电影剧照级 360 度全景图。图2 是同一个教室某个机位的透视成品图，只取它的墙面材质、墙面色调、窗框样式、课桌材质、黑板颜色与整体光感，不取图2 的构图与透视。
+二十世纪末中国县城高中的一间教室：白灰墙面，浅灰色水泥地面，旧木课桌与木椅，桌面有刻痕与磨花，深绿色黑板。
+图1 里画面上部那条深色的长方形位置是一整块深绿色黑板，板面擦过、留着淡淡的粉笔灰痕，板下一条木质粉笔槽、槽里散着几支白粉笔；一段白墙上开出的一整排洞口的位置是整排白框推拉窗，共五樘，每樘分上下两格，窗台是白色石材台面。
+图1 里每一块橙色方块的位置是一张旧木单人课桌或一把木椅，四列六排，每张桌后都坐着一个穿浅色短袖上衣的学生，大多数把上半身趴在桌面上、脸埋在自己的手臂里，只有后背与后脑朝向画面，少数几个坐直了。
+图1 里靠黑板墙那张高箱体的位置是一张木质讲台，台面上放着一叠教案与一本摊开的书；讲台前一级矮踏步。
+图1 里成排出现的扇叶与灯管形状的方块，是六台吊扇与四盏吊挂日光灯管，灯管不点亮。
+图1 里画面上部那片平面的位置是刷白的平顶天花板。
+午后的低角度日光从整排窗那一侧照进来，窗洞那一带被冲得发白，窗框把光切成条状落在近窗的过道地面与后几排桌面上，讲台与靠黑板那几排落在窗框与讲台的投影里。
+这是一张完整的 360 度全景：左右两端必须是同一个方向的画面、能首尾相接，不出现重复的人或重复的课桌，不出现接缝。图1 里所有方块都要变成真实的物体，画面里不能保留任何方块。画面里没有任何文字。</pre></details>
+</div>
+<div class="card miss">
+<div class="chead">
+<span class="rid">IMG-S17-D</span>
+<span class="chip">S17 · 待定（往后推一帧）</span>
+<span class="chip">白模出成片</span>
+<span class="chip no">成品未出</span>
+</div>
+<div class="pair">
+<div class="side"><h3>白模截图 <em>送给模型的参考图</em></h3><div class="imgbox">
+<div class="empty">这一镜没有挂白模<br><small>依赖前图或其他需求</small></div>
+</div></div>
+<div class="side"><h3>生成成品 <em>H3-Image 2560×1440</em></h3><div class="imgbox">
+<div class="empty">这一条还没出图</div>
+</div></div>
+</div>
+<details class="prompt"><summary>查看这一镜的提示词（195 字）</summary><pre>这是同一间教室、同一个机位的下一个瞬间。画面里的门窗位置、课桌排数、光向都不变。
+参考图 1 是上一帧。
+老师的手已经松开：他包住颅骨的那五根手指张开、骨节还绷着，手里空着，剩下的碎骨正在往下落；他身后靠窗那几排学生里，有两三个人的肩膀往后靠了靠、贴在椅背上。
+其余的人、桌椅与光都不变。
+写实电影质感实拍照片，35 毫米胶片，真人肤质、毛孔与汗，不是 3D 渲染、不是游戏画面、不是插画。</pre></details>
+</div>
+<div class="card miss">
+<div class="chead">
+<span class="rid">IMG-S21-STYLE</span>
+<span class="chip">S01 · 待定（场景参考画风）</span>
+<span class="chip">白模出成片</span>
+<span class="chip no">成品未出</span>
+</div>
+<div class="pair">
+<div class="side"><h3>白模截图 <em>送给模型的参考图</em></h3><div class="imgbox">
+<div class="empty">这一镜没有挂白模<br><small>依赖前图或其他需求</small></div>
+</div></div>
+<div class="side"><h3>生成成品 <em>H3-Image 2560×1440</em></h3><div class="imgbox">
+<div class="empty">这一条还没出图</div>
+</div></div>
+</div>
+<details class="prompt"><summary>查看这一镜的提示词（210 字）</summary><pre>图1 是这个教室的全景图，只参考同一间教室的墙面材质、墙面色调、窗框样式、课桌材质与整体光感，不参考图1 的构图与透视。
+当前画面是教室门一侧靠前的过道面朝讲台与黑板方向的中景：画面右侧是讲台右端与它台面上的教案，讲台后是深绿色黑板的一段；画面左侧是一列列旧木课桌向深处排开；门侧过道在画面下部。
+画面中部站着一个中年男老师，背对黑板、身体前倾，右手在身侧斜举着一把单刃战刀，左手把一只骨白色的怪兽头骨举到与自己脸齐高。</pre></details>
+</div>
+</main>
+<div id="lb" onclick="this.style.display='none'"><img id="lbi"></div>
+<script>function zoom(s){document.getElementById("lbi").src=s;document.getElementById("lb").style.display="flex";}</script>
+</body></html>

@@ -1,0 +1,18 @@
+[
+  {
+    "tag": "edit_06_center",
+    "source": "C:\\Users\\j\\AppData\\Local\\Temp\\dsh-nAj4Ki\\s10s11_out\\grid_p2.png",
+    "prefix": "qwen21-edit/r4a",
+    "scale": false,
+    "resolution": 1024,
+    "prompt": "把老师向右移动，让他站在画面水平正中的走道中线上，身体中心与画面中心对齐，与左右两排课桌等距；其余一切保持不变。"
+  },
+  {
+    "tag": "edit_07_forward",
+    "source": "C:\\Users\\j\\AppData\\Local\\Temp\\dsh-nAj4Ki\\s10s11_out\\grid_p2.png",
+    "prefix": "qwen21-edit/r4b",
+    "scale": false,
+    "resolution": 1024,
+    "prompt": "把老师沿走道向前移动，让他走到画面下方近处、第一排课桌旁边站定，身体比现在更大更近；其余一切保持不变。"
+  }
+]

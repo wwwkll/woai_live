@@ -1,6 +1,6 @@
 # runtime_events.py - 在本地SQLite索引运行事件，支持查询、重放和清理
 
-代码路径：backend/runtime_events.py。适用版本：v0.5。状态：开发实现。依据[日志与轮询方案](../../版本/v0.5/技术方案/运行日志与轮询优化方案.md)。
+代码路径：backend/runtime_events.py。适用版本：v0.5。状态：开发实现。依据[日志与轮询方案]()。
 
 RuntimeEvents用标准库sqlite3在受管日志目录建立独立事件索引，序号/关联id/时间索引和JSON数据与业务MySQL分离。reserve产生未提交记录，finish按业务提交/回滚标记可见或移除；query止于最早未确认seq，支持任务、会话、kind前缀、时间及500条查询。latest提供最新设备诊断；replay按event_id去重；import_audit仅把旧MySQL已提交历史事件只读导入本地索引。
 

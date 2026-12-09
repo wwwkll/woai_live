@@ -1,0 +1,20 @@
+[
+  {
+    "tag": "full_short_2mp",
+    "source": "C:\\Users\\j\\AppData\\Local\\Temp\\dsh-nAj4Ki\\s10s11_out\\grid_p2.png",
+    "prefix": "qwen21-full/r1",
+    "scale": true,
+    "megapixels": 2,
+    "resolution": 1024,
+    "prompt": "把画面中的男老师改为弯腰姿势，右手掌心向下按在课桌桌面上；保持他的脸、发型和黑色立领制服不变。"
+  },
+  {
+    "tag": "full_minimal_2mp",
+    "source": "C:\\Users\\j\\AppData\\Local\\Temp\\dsh-nAj4Ki\\s10s11_out\\grid_p2.png",
+    "prefix": "qwen21-full/r2",
+    "scale": true,
+    "megapixels": 2,
+    "resolution": 1024,
+    "prompt": "让老师弯下腰，双手撑在课桌上。"
+  }
+]

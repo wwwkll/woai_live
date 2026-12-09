@@ -1,6 +1,6 @@
 # api.ts - 统一封装后台请求、内存令牌与401重试
 
-路径：`frontend-admin/src/api.ts`。适用v0.5，依据[ComfyUI接口链路](../../../版本/v0.5/技术方案/ComfyUI前端接入与接口链路.md)。统一管理后台的JSON/FormData请求和控制令牌，供App及策划/队列调用，不向ComfyUI直连。
+路径：`frontend-admin/src/api.ts`。适用v0.5，依据[ComfyUI接口链路]()。统一管理后台的JSON/FormData请求和控制令牌，供App及策划/队列调用，不向ComfyUI直连。
 
 `createApiClient`返回api与authFetch；bootstrap响应更新内存令牌。401/403明确拒绝时重新bootstrap并重发原请求一次，保留原请求体与幂等键；网络断开、非JSON及未知结果不重发。ApiError保留HTTP状态供409/422和已知失败处理，errorMessage将字段数组转换为可读文字；短剧业务错误返回 `{ok:false,error:{code,message}}` 时提取其中的 message，页面不再只显示笼统的“未说明错误”。无令牌持久化，不记录密钥和请求全文。
 

@@ -1,0 +1,119 @@
+{
+  "1": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "minimax_h3_image_pruned_w4a8.safetensors",
+      "weight_dtype": "default"
+    }
+  },
+  "2": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+      "type": "minimax"
+    }
+  },
+  "3": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "minimax_h3_image_vae_fp16.safetensors"
+    }
+  },
+  "4": {
+    "class_type": "MiniMaxH3ImageConditioning",
+    "inputs": {
+      "clip": [
+        "2",
+        0
+      ],
+      "prompt": "图1是龙城九中高三6班教室第六排第一列的机位A白模截图，只负责锁定镜头透视、桌沿、窗侧过曝光和孟超座位，不照搬白模灰色占位块；图2是孟超定妆照，只锁他的脸型、短黑发、年龄感和浅灰蓝色短袖翻领校服，不照搬图2的构图和背景。生成写实真人电影剧照，中近景，摄影机位于孟超前侧偏门侧、略低于坐姿视线。孟超仍坐在第六排第一列，刚由半撑状态坐直，手已从桌面撑扶处收回，头转向黑板，目光凝在黑板公式与“决战高考50天”。孟超约17至18岁，清瘦，短黑发，穿浅灰蓝色短袖翻领校服上衣；额角有细汗，呼吸急促，眼睛明亮。左颊靠近颧骨下方有一条清楚可辨的粉红色睡痕压印，位置和走向固定；它是皮肤受压后形成的柔和泛红，边缘自然弥散、皮肤完整平滑，没有创口或血迹；坐起看黑板时仍然明显可见，并在后续机位B起点帧中保持同一位置、走向与颜色。画面以孟超脸和上半身为主体，保留桌沿；背景中可见黑板方向及窗侧过曝白光，黑板保留既有公式和“决战高考50天”。只呈现孟超一个清晰人物，不出现学生群像，不新增桌椅，不改变课桌布局。自然真实皮肤、校服布料、午后窗光与电影摄影质感。",
+      "width": 2560,
+      "height": 1440,
+      "vae": [
+        "3",
+        0
+      ],
+      "images": [
+        [
+          "9",
+          0
+        ],
+        [
+          "10",
+          0
+        ]
+      ]
+    }
+  },
+  "5": {
+    "class_type": "ConditioningZeroOut",
+    "inputs": {
+      "conditioning": [
+        "4",
+        0
+      ]
+    }
+  },
+  "6": {
+    "class_type": "KSampler",
+    "inputs": {
+      "model": [
+        "1",
+        0
+      ],
+      "seed": 1261202,
+      "steps": 6,
+      "cfg": 1,
+      "sampler_name": "euler_ancestral",
+      "scheduler": "sgm_uniform",
+      "positive": [
+        "4",
+        0
+      ],
+      "negative": [
+        "5",
+        0
+      ],
+      "latent_image": [
+        "4",
+        1
+      ],
+      "denoise": 1
+    }
+  },
+  "7": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": [
+        "6",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ]
+    }
+  },
+  "8": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "7",
+        0
+      ],
+      "filename_prefix": "K01_S04_A_v3"
+    }
+  },
+  "9": {
+    "inputs": {
+      "image": "jiu6-classroom-s01-v2-20261202-S04-A-1280x720.png"
+    },
+    "class_type": "LoadImage"
+  },
+  "10": {
+    "inputs": {
+      "image": "B01_Mengchao_v1.png"
+    },
+    "class_type": "LoadImage"
+  }
+}

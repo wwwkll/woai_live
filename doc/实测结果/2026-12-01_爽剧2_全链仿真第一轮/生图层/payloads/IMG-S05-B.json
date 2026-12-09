@@ -1,0 +1,101 @@
+{
+ "prompt": {
+  "1": {
+   "class_type": "UNETLoader",
+   "inputs": {
+    "unet_name": "minimax_h3_image_pruned_w4a8.safetensors",
+    "weight_dtype": "default"
+   }
+  },
+  "2": {
+   "class_type": "CLIPLoader",
+   "inputs": {
+    "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+    "type": "minimax",
+    "device": "default"
+   }
+  },
+  "3": {
+   "class_type": "VAELoader",
+   "inputs": {
+    "vae_name": "minimax_h3_image_vae_fp16.safetensors"
+   }
+  },
+  "4": {
+   "class_type": "MiniMaxH3ImageConditioning",
+   "inputs": {
+    "clip": [
+     "2",
+     0
+    ],
+    "vae": [
+     "3",
+     0
+    ],
+    "prompt": "一节被战火浸透的古城墙，画面里没有完整的人，也没有可辨的五官。\n画面正中是城墙的粗粝土面：灰土色的夯土与烧硬的土块，表面一层盐霜与裂缝；正中一道裂缝自上斜向下裂开，裂口边缘的土块翘起、碎屑挂着往下掉，裂缝深处透出橙红色的火光，火光一跳一跳，明灭不均。\n画面左侧一小块沉成暗黑的土与石，画面右侧被强光冲成过曝的白，两侧都缺一块、边缘不完整。\n画面下沿是地面的土与碎掉的土块，土面上有压出来的碎痕。\n写实电影质感的实拍废墟特写，颗粒粗，35 毫米胶片，不是 3D 渲染、不是游戏画面、不是插画；画面里没有任何文字。\n",
+    "width": 2560,
+    "height": 1440
+   }
+  },
+  "6": {
+   "class_type": "ConditioningZeroOut",
+   "inputs": {
+    "conditioning": [
+     "4",
+     0
+    ]
+   }
+  },
+  "7": {
+   "class_type": "KSampler",
+   "inputs": {
+    "model": [
+     "1",
+     0
+    ],
+    "positive": [
+     "4",
+     0
+    ],
+    "negative": [
+     "6",
+     0
+    ],
+    "latent_image": [
+     "4",
+     1
+    ],
+    "seed": 20261124,
+    "steps": 6,
+    "cfg": 1,
+    "sampler_name": "euler_ancestral",
+    "scheduler": "sgm_uniform",
+    "denoise": 1
+   }
+  },
+  "8": {
+   "class_type": "VAEDecode",
+   "inputs": {
+    "samples": [
+     "7",
+     0
+    ],
+    "vae": [
+     "3",
+     0
+    ]
+   }
+  },
+  "9": {
+   "class_type": "SaveImage",
+   "inputs": {
+    "images": [
+     "8",
+     0
+    ],
+    "filename_prefix": "shuangju2/sc01"
+   }
+  }
+ },
+ "refs": []
+}

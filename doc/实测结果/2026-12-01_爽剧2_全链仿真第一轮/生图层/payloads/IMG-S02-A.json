@@ -1,0 +1,113 @@
+{
+ "prompt": {
+  "1": {
+   "class_type": "UNETLoader",
+   "inputs": {
+    "unet_name": "minimax_h3_image_pruned_w4a8.safetensors",
+    "weight_dtype": "default"
+   }
+  },
+  "2": {
+   "class_type": "CLIPLoader",
+   "inputs": {
+    "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+    "type": "minimax",
+    "device": "default"
+   }
+  },
+  "3": {
+   "class_type": "VAELoader",
+   "inputs": {
+    "vae_name": "minimax_h3_image_vae_fp16.safetensors"
+   }
+  },
+  "4": {
+   "class_type": "MiniMaxH3ImageConditioning",
+   "inputs": {
+    "clip": [
+     "2",
+     0
+    ],
+    "vae": [
+     "3",
+     0
+    ],
+    "prompt": "图1 是一间教室的空间结构参考图，机位在教室后墙前沿、靠门一侧那一头，从高处朝讲台与黑板方向俯看整间教室，画面里所有东西都是占位用的方块，请完全按图1 的相机位置、透视和物体位置，重画成一张真实的电影剧照：\n室内是一间二十世纪末中国县城高中的教室，白灰墙面，浅灰色水泥地面，旧木课桌椅。午后低角度的日光从画面左侧那整排窗斜射进来，落在靠窗那几列桌面上，左下角的第五排、第六排一带过曝发白；画面深处讲台与前三排落在窗框与讲台的投影里，暗而闷。\n图1 里每一块橙色课桌方块的位置都坐着一个学生，四列六排；坐在靠窗与后排的学生大多数还把上半身撑在桌面或压在手臂上，肩膀塌着，只有少数几个人刚把头抬起来、朝同一侧转过去。\n图1 里画面左下靠窗那一张课桌的位置，是第六排第一列，桌前那个男生半撑在桌上、背对镜头、脸朝窗的一侧，整个人在过曝的白光里只剩一个背的剪影；他右手侧紧邻那张桌后的男生刚把头抬起来。\n图1 里画面深处靠黑板墙那张高箱体的位置是一张木质讲台，讲台后的墙上是整块深绿色黑板和一条木质粉笔槽，黑板上离得远，只读得到有字。\n图1 里两人的站立位置是第六排第一列与第二列之间那道过道上：一个中年男老师侧身朝窗的一侧、上身前倾，右手在身侧握着一把单刃战刀，左手托着一只骨白色的怪兽头骨，手和刀都停在半举的位置，僵住不动。\n图1 里画面顶部的吊扇与灯管方块，是六台吊扇与四盏不点亮的吊挂日光灯管，其中三台吊扇的扇叶在画面里。\n图1 里所有方块都要变成真实的物体，画面里不能保留任何方块。\n",
+    "width": 2560,
+    "height": 1440,
+    "images.image_0": [
+     "20",
+     0
+    ]
+   }
+  },
+  "6": {
+   "class_type": "ConditioningZeroOut",
+   "inputs": {
+    "conditioning": [
+     "4",
+     0
+    ]
+   }
+  },
+  "7": {
+   "class_type": "KSampler",
+   "inputs": {
+    "model": [
+     "1",
+     0
+    ],
+    "positive": [
+     "4",
+     0
+    ],
+    "negative": [
+     "6",
+     0
+    ],
+    "latent_image": [
+     "4",
+     1
+    ],
+    "seed": 20261124,
+    "steps": 6,
+    "cfg": 1,
+    "sampler_name": "euler_ancestral",
+    "scheduler": "sgm_uniform",
+    "denoise": 1
+   }
+  },
+  "8": {
+   "class_type": "VAEDecode",
+   "inputs": {
+    "samples": [
+     "7",
+     0
+    ],
+    "vae": [
+     "3",
+     0
+    ]
+   }
+  },
+  "9": {
+   "class_type": "SaveImage",
+   "inputs": {
+    "images": [
+     "8",
+     0
+    ],
+    "filename_prefix": "shuangju2/sc01"
+   }
+  },
+  "20": {
+   "class_type": "LoadImage",
+   "inputs": {
+    "image": "d9dfdf929dbcb7ff.png"
+   }
+  }
+ },
+ "refs": [
+  "S02_1_高位全景.png"
+ ]
+}

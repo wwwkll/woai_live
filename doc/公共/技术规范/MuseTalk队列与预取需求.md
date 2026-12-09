@@ -3,7 +3,7 @@
 > 适用：`C:\models\musetalk\lipsync_service.py` v1.1.0 及以后（`POST /v1/jobs` 异步 Job 模型）。
 > 目标：平台已经按播放顺序提前提交多条口型任务，但连续 Job 之间仍有约 1～2 秒的空档，GPU 没有持续满载。本需求只改服务端调度与预取，不改变现有接口语义、渲染参数和 FIFO 顺序。
 
-> **实施状态（2026-10-18）**：服务端 v1.2.0 已实现批量提交、队列非空保持 GPU 租约、空闲宽限、下一 Job 预取和 Job 间指标。本机实测同批 Job2/Job3 的 `dispatch_gap_s=0.0`、`prefetch_hit=true`、`avatar_load_s=0`，`stream=false/true` 均成立；验收细节见[测试报告](../../版本/v0.5/测试报告.md)。
+> **实施状态（2026-10-18）**：服务端 v1.2.0 已实现批量提交、队列非空保持 GPU 租约、空闲宽限、下一 Job 预取和 Job 间指标。本机实测同批 Job2/Job3 的 `dispatch_gap_s=0.0`、`prefetch_hit=true`、`avatar_load_s=0`，`stream=false/true` 均成立；验收细节见[测试报告]()。
 
 ## 1 现状与问题
 

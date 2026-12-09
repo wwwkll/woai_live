@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>H3-Image 白模生图测试（第二版·语义修正）</title>
+<style>
+  :root{--ink:#1b1e22;--muted:#6b7280;--line:#e4e7eb;--bg:#fafaf9;--h:#7c3aed;}
+  *{box-sizing:border-box}
+  body{margin:0;padding:26px 20px 90px;background:var(--bg);color:var(--ink);
+       font:15px/1.65 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  h1{font-size:23px;margin:0 0 4px}
+  h2{font-size:19px;margin:50px 0 6px;padding-bottom:8px;border-bottom:2px solid var(--line)}
+  h3{font-size:15px;margin:26px 0 6px}
+  p.lead{color:var(--muted);margin:0 0 6px}
+  .stage{display:inline-block;font-size:12px;color:#fff;background:#334155;border-radius:12px;
+         padding:1px 10px;margin-right:8px;vertical-align:2px}
+  .pair{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:10px 0 8px;align-items:start}
+  @media(max-width:900px){.pair{grid-template-columns:1fr}}
+  figure{margin:0;background:#fff;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  figure img{display:block;width:100%;height:auto}
+  figcaption{padding:6px 9px;font-size:12px;color:var(--muted);border-top:1px solid var(--line)}
+  figcaption b{color:var(--ink)}
+  .tag{display:inline-block;font-size:11.5px;padding:0 7px;border-radius:9px;margin-right:5px}
+  .in{background:#e2e8f0;color:#334155} .h{background:#ede9fe;color:var(--h)}
+  .ok{background:#dcfce7;color:#166534} .no{background:#fee2e2;color:#991b1b} .mid{background:#fef3c7;color:#92400e}
+  .note{background:#fff;border-left:4px solid #0f766e;padding:11px 15px;margin:16px 0;border-radius:0 6px 6px 0}
+  .warn{background:#fffbeb;border-left:4px solid #b45309;padding:11px 15px;margin:16px 0}
+  .bad{background:#fef2f2;border-left:4px solid #b91c1c;padding:11px 15px;margin:16px 0}
+  table{border-collapse:collapse;width:100%;margin:14px 0;font-size:13.5px;background:#fff}
+  th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+  th{background:#f3f4f6;font-weight:600}
+  code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12.5px}
+  ul,ol{margin:8px 0 8px 20px;padding:0} li{margin:4px 0}
+  .small{font-size:12.5px;color:var(--muted)}
+  .big{font-size:17px;font-weight:600}
+  .kv{display:grid;grid-template-columns:130px 1fr;gap:6px 14px;background:#fff;
+      border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin:14px 0}
+  .kv dt{font-weight:600}
+  .sw{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px}
+</style>
+</head>
+<body>
+
+<h1>H3-Image 白模生图测试（第二版）</h1>
+<p class="lead">2026-11-25 · 上一版我把白模语义认错了，这一版用正确的白模重测。全部 2560×1440。</p>
+
+<div class="bad">
+<strong>先更正上一版的错误。</strong>上一版我把 90° 侧拍、讲台往下拍的那几张白模当成了主参考，
+还把深蓝色方块说成"椅子靠背"——实际上那些蓝块是<strong>趴在桌上的学生</strong>，红色方块是<strong>主角</strong>，
+而且那几张白模里根本没有老师。所以上一版关于"人物站位可控"的判断虽然结果对，但依据是错的，这一版重做。
+</div>
+
+<h2><span class="stage">认知</span>白模到底该怎么读</h2>
+<p class="lead">以 <code>classroom-overview</code> 这张为准——镜头在教室后方朝前墙看，这是最完整的一张。</p>
+<figure><img src="file:///C:/woai_live/blockout-studio/data/shots/classroom-overview-1280x720.png" alt="正确的白模">
+  <figcaption><b>镜头在教室后方朝前墙看</b>　画面正中偏后棕色方盒 = 讲台；讲台后墙上深色大平面 = 黑板；
+  讲台右侧红色人形 = 站着的主角；右墙浅蓝色板 = 窗玻璃；左墙棕色竖块 = 门；
+  成排米色长方体 = 课桌桌面；每个课桌后面的深蓝色方块 = 一个趴在桌上的学生</figcaption></figure>
+
+<dl class="kv">
+  <dt><span class="sw" style="background:#c0392b"></span>红色人形</dt><dd>主角（老师），站在黑板前讲台右侧</dd>
+  <dt><span class="sw" style="background:#3d5678"></span>深蓝色方块</dt><dd>趴在课桌上的学生——方块就是学生的背和低下去的头</dd>
+  <dt><span class="sw" style="background:#e8d5a8"></span>米色长方体</dt><dd>课桌桌面</dd>
+  <dt><span class="sw" style="background:#8a5a30"></span>棕色方盒</dt><dd>讲台</dd>
+  <dt><span class="sw" style="background:#2b3440"></span>深色大平面</dt><dd>黑板</dd>
+  <dt><span class="sw" style="background:#a8d0f0"></span>浅蓝色板</dt><dd>右墙窗玻璃</dd>
+</dl>
+
+<h2><span class="stage">核心发现</span>提示词怎么写，决定方块会不会变成人</h2>
+<p class="lead">同一个白模、同一个种子，只换提示词写法，结果完全不同。</p>
+
+<h3>写法 A：逐条解释方块是什么 → 方块被原样留下</h3>
+<figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/blockout2/DO1.png" alt="写法A">
+  <figcaption><span class="tag h">H3-Image</span><span class="tag no">失败</span>35 秒<br>
+  提示词里详细写了"深蓝色方块是一个趴在桌面上的学生……红色人形是老师"，结果<strong>蓝色方块还是蓝色方块，红色人形还是红色方块</strong>，只有墙和窗变成了真实材质</figcaption></figure>
+
+<h3>写法 B：一句话把整张图标成占位方块 → 全部变成真实物体</h3>
+<figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/blockout3/DP6.png" alt="写法B">
+  <figcaption><span class="tag h">H3-Image</span><span class="tag ok">成功</span>50 秒<br>
+  开头改成"图1 里<strong>所有东西都是占位用的方块</strong>，请完全按图1 的相机位置、透视和物体位置重画成真实剧照"，
+  结尾加"所有方块都要变成真实物体，画面里不能保留任何方块"。<strong>没有一个方块留下</strong>，老师站在讲台右侧，学生全部趴桌，位置全对</figcaption></figure>
+
+<div class="note">
+<strong>为什么差别这么大：</strong>当你花好几句去描述"某颜色的方块代表什么"，模型接收到的信号是"这个颜色很重要、要保留"，
+于是它把颜色当材质画出来。当你说"整张图都是占位块、按位置重画"，颜色就不带语义，模型才敢把它们换掉。<br>
+<strong>结论：不要在提示词里解释白模的颜色含义，直接把整张图标定为占位块。</strong>
+</div>
+
+<h2><span class="stage">验证</span>这套写法换个机位、换种白模还成立吗</h2>
+
+<h3>换机位一：近机位 a-2</h3>
+<div class="pair">
+  <figure><img src="file:///C:/woai_live/blockout-studio/data/shots/classroom-a-2-1280x720.png" alt="a-2 白模">
+    <figcaption><span class="tag in">输入白模</span>更近，讲台居中偏左，红人在黑板右侧</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/blockout3/DP1.png" alt="DP1">
+    <figcaption><span class="tag h">H3-Image</span><span class="tag ok">成立</span><br>老师站在黑板右侧（对应红人位置），学生全部趴桌，讲台在黑板前</figcaption></figure>
+</div>
+
+<h3>换机位二：a-1</h3>
+<div class="pair">
+  <figure><img src="file:///C:/woai_live/blockout-studio/data/shots/classroom-a-1-1280x720.png" alt="a-1 白模">
+    <figcaption><span class="tag in">输入白模</span>红块在左侧门边，不是站在讲台前</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/blockout3/DP2.png" alt="DP2">
+    <figcaption><span class="tag h">H3-Image</span><span class="tag mid">按白模走了</span><br>老师被放在左侧门边——<strong>因为这张白模的红块本来就在门边</strong>。说明模型严格照白模位置放人，白模摆错就是成片错</figcaption></figure>
+</div>
+
+<h3>换白模形态：深度图 / 线稿</h3>
+<div class="pair">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/blockout3/DP4.png" alt="DP4 深度">
+    <figcaption><span class="tag h">深度图输入</span><span class="tag no">出双人</span><br>深度图没有颜色区分，模型<strong>画出两个老师</strong>：讲台中央一个、右侧一个穿红衣的</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/blockout3/DP5.png" alt="DP5 线稿">
+    <figcaption><span class="tag h">线稿输入</span><span class="tag mid">颜色污染</span><br>线稿本来无颜色，模型却给老师画了<strong>红裤子</strong>，主线稿里残留的红色块渗进去了</figcaption></figure>
+</div>
+
+<div class="warn">
+<strong>白模形态排名修正：</strong>上一版我说"纯灰素模最好"，那是在错误的白模上测的，<strong>结论作废</strong>。
+这一版在正确机位上测：<strong>彩色块白模最好用</strong>（颜色能当语义标记），深度图和线稿会丢信息、产生多余人物或颜色污染。
+</div>
+
+<h2><span class="stage">加强</span>加定妆照</h2>
+<div class="pair">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/blockout2/DO2.png" alt="DO2">
+    <figcaption><span class="tag h">写法 A + 两组定妆照</span><span class="tag ok">成立</span>105 秒<br>老师的脸换成了定妆照里的人，服装是黑中山装，站在讲台右侧；学生按学生定妆照的校服</figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/blockout3/DP3.png" alt="DP3">
+    <figcaption><span class="tag h">写法 B + 两组定妆照</span><span class="tag ok">最优</span>110 秒<br>画面更干净，老师位置和脸都对，学生全部趴桌，光带完整</figcaption></figure>
+</div>
+
+<h2><span class="stage">边界</span>让主角换位置，会怎样</h2>
+<div class="pair">
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/blockout2/DO6.png" alt="DO6">
+    <figcaption><span class="tag h">主角移到过道中段</span><span class="tag no">出现两个人</span><br>新的人在过道正中，全身有脚、站在地上；<strong>但原来讲台旁的红块没有被删掉，还留在原处变成红色方块</strong></figcaption></figure>
+  <figure><img src="file:///C:/Users/j/AppData/Local/Temp/dsh-nAj4Ki/blockout2/DO7.png" alt="DO7">
+    <figcaption><span class="tag h">主角俯身到学生桌边</span><span class="tag no">没照片化</span><br>姿势对了（俯身、手按桌面），但整个人<strong>保持红色人偶形态</strong>，没有变成真人</figcaption></figure>
+</div>
+<div class="note">
+<strong>要换人物位置，必须在白模里改，不能在提示词里改。</strong>白模里红块在哪，成片里的主角就在哪；
+提示词让他挪位，模型会"再画一个"，原来的位置还留着残留。<br>
+<strong>这正是白模的价值：位置由三维场景决定，不由提示词决定。</strong>
+</div>
+
+<h2>汇总</h2>
+<table>
+<tr><th>用例</th><th>输入 / 写法</th><th>结果</th><th>要点</th></tr>
+<tr><td>DO1</td><td>彩色白模 / 逐条解释方块</td><td><span class="tag no">失败</span></td><td>蓝块红块全部原样保留</td></tr>
+<tr><td>DO10 = DP6</td><td>彩色白模 / 整图标为占位块</td><td><span class="tag ok">成功</span></td><td>无参考图，方块全部转换，位置全对</td></tr>
+<tr><td>DP1</td><td>a-2 机位 / 新写法</td><td><span class="tag ok">成立</span></td><td>换机位同样稳定</td></tr>
+<tr><td>DP2</td><td>a-1 机位 / 新写法</td><td><span class="tag mid">照白模走</span></td><td>白模红块在门边，人就站在门边</td></tr>
+<tr><td>DP4</td><td>深度图 / 新写法</td><td><span class="tag no">出双人</span></td><td>丢颜色信息，多画一个老师</td></tr>
+<tr><td>DP5</td><td>线稿 / 新写法</td><td><span class="tag mid">颜色污染</span></td><td>凭空画出红裤子</td></tr>
+<tr><td>DP3</td><td>彩色白模 + 定妆照 / 新写法</td><td><span class="tag ok">最优</span></td><td>身份可控 + 画面干净</td></tr>
+<tr><td>DO6</td><td>提示词让主角挪位</td><td><span class="tag no">两人</span></td><td>原位置残留，必须改白模</td></tr>
+<tr><td>DO7</td><td>提示词让主角俯身</td><td><span class="tag no">红色人偶</span></td><td>姿势对但没照片化</td></tr>
+</table>
+
+<h2>可执行的用法</h2>
+<ol>
+<li><strong>用彩色块白模</strong>，不要用深度图或线稿——会丢语义或带出多余元素。</li>
+<li><strong>提示词第一句就把整张图标定成占位块</strong>："图1 里所有东西都是占位用的方块，请完全按图1 的相机位置、透视和物体位置，重画成一张真实的电影剧照"。</li>
+<li><strong>不要逐条解释颜色代表什么。</strong>越解释，颜色越会被当材质留下。</li>
+<li><strong>位置只写"某块在哪、那里放什么"</strong>，不写"把谁移动到哪"——要换位置就回引擎改白模重出图。</li>
+<li><strong>要固定人脸就挂定妆照</strong>，挂两组（主角 + 学生群）效果最完整。</li>
+<li><strong>结尾固定加一句</strong>"图1 里所有方块都要变成真实的物体，画面里不能保留任何方块"。</li>
+<li><strong>种子固定时输出完全一致</strong>（DO10 与 DP6 是同一张文件），可以放心复现。</li>
+</ol>
+
+<p class="small" style="margin-top:32px">
+白模素材 <code>C:\woai_live\blockout-studio\data\shots\</code>　
+输出 <code>C:\Users\j\AppData\Local\Temp\dsh-nAj4Ki\blockout2\</code> 与 <code>…\blockout3\</code>　
+脚本 <code>temp\rebuild_2026-11-23\blockout_test2.py</code>、<code>blockout_test3.py</code>
+</p>
+
+</body>
+</html>

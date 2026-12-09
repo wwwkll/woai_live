@@ -1,6 +1,6 @@
 # test_model_boundaries.py
 
-代码路径：`tests/test_model_boundaries.py`。适用版本：v0.5。依据[模型交互鲁棒性检查](../../版本/v0.5/技术方案/模型交互鲁棒性检查.md)。
+代码路径：`tests/test_model_boundaries.py`。适用版本：v0.5。依据[模型交互鲁棒性检查]()。
 
 职责：使用HTTP替身、模拟模型及test_core隔离client验证不可信模型结果的边界与业务恢复，不访问真实模型或生成服务。
 
