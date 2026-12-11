@@ -14,6 +14,9 @@ from ..database import Entity
 TZ = timezone(timedelta(hours=8))
 H3_SKILL_ID = 'short-drama-h3-prompt'
 STAGE_NAMES = ('写剧本', '导演设计', '转分镜', '写提示词')
+SKILL_STAGE_NAMES = {'script': '写剧本', 'director': '导演设计', 'world': '物理世界整理',
+                     'storyboard': '转分镜', 'image_plan': '生图', 'image_prepare': '生图',
+                     'image_review': '生图', 'video_prompt': '写提示词'}
 MODE_GENERAL = 'general'
 MODE_CATEGORIES = 'categories'
 MODE_PENDING = 'pending_migration'
@@ -35,6 +38,39 @@ def project_category(project):
 
 def alive(rows):
     return [row for row in rows if row.status != 'deleted']
+
+
+def skill_rows(database, db):
+    return [row for row in alive(database.list(db, 'drama_knowledge_item'))
+            if row.data.get('kind') == 'rule' and row.data.get('type') == 'skill']
+
+
+def skill_status(row):
+    return str(row.data.get('skill_status') or 'enabled')
+
+
+def skill_stage_scope(row):
+    return [stage for stage in row.data.get('stage_scope') or [] if stage]
+
+
+def skill_stage_matches(row, stage):
+    scope = skill_stage_scope(row)
+    return not stage or not scope or SKILL_STAGE_NAMES.get(stage, stage) in scope
+
+
+def visible_skill_rows(database, db, *, project=None, stage=None, category=None, statuses=('enabled',)):
+    """Select the same Skill candidates for MCP discovery and Harness task materials."""
+    projects = project_maps(database, db)
+    for row in skill_rows(database, db):
+        if skill_status(row) not in statuses or not skill_stage_matches(row, stage):
+            continue
+        if project is not None and not applies(row, project, *projects):
+            continue
+        if category is not None:
+            scope = resolve_scope(row, *projects)
+            if scope['mode'] != MODE_GENERAL and category_key(category) not in scope['categories']:
+                continue
+        yield row
 
 
 def project_maps(database, db):

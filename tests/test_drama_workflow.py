@@ -1,4 +1,6 @@
 """短剧工作流编译参数的最小回归。"""
+import pytest
+
 from backend.drama.queue import default_params
 from backend.drama.workflow import chunk_count, render, validate
 
@@ -22,6 +24,16 @@ def template():
 
 def test_chunk_rule():
     assert [chunk_count(value) for value in (5, 6, 7, 8, 10)] == [1, 2, 2, 3, 3]
+
+
+def test_video_duration_checks_share_selected_workflow_limit():
+    with pytest.raises(ValueError, match='10'):
+        validate(template(), '提示词', 15, [])
+    validate(template(), '提示词', 15, [], max_seconds=15)
+    graph = render(template(), '提示词', 15, [], 'test', max_seconds=15)
+    assert graph['185']['inputs']['duration_seconds'] == 15
+    with pytest.raises(ValueError, match='15'):
+        render(template(), '提示词', 16, [], 'test', max_seconds=15)
 
 
 def test_render_injects_prompt_refs_and_oom_params():

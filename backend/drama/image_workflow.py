@@ -10,6 +10,7 @@ from pathlib import Path
 
 IMAGE_ASPECT = '16:9 (Widescreen)'
 IMAGE_MEGAPIXELS = 2.0
+H3_LATENT_STRIDE = 16
 _MISSING = object()
 
 
@@ -42,6 +43,72 @@ def load_workflow(meta, store, source_root=''):
     except ValueError:
         raise ImageWorkflowError('生图工作流不是合法 JSON') from None
     return workflow, hashlib.sha256(raw).hexdigest()
+
+
+def h3_image_node_types(workflow, has_references, *, width=None, height=None):
+    graph = workflow.get('prompt', workflow)
+    types = {node.get('class_type') for node in graph.values() if isinstance(node, dict)}
+    if has_references:
+        types.add('LoadImage')
+    if any(size and size % H3_LATENT_STRIDE for size in (width, height)):
+        types.add('ImageCrop')
+    if None in types or not all(isinstance(kind, str) and kind.isidentifier() for kind in types):
+        raise ImageWorkflowError('H3 API 图包含无效的节点类型')
+    return sorted(types)
+
+
+def h3_api_image(workflow, info, prompt, filenames, *, width=None, height=None, overrides=None):
+    """将文档中的 H3 API 图填上实际模型输入，原样保留上传文件的子目录。"""
+    graph = copy.deepcopy(workflow.get('prompt', workflow))
+    condition = [key for key, node in graph.items() if isinstance(node, dict)
+                 and node.get('class_type') == 'MiniMaxH3ImageConditioning']
+    outputs = [key for key, node in graph.items() if isinstance(node, dict)
+               and node.get('class_type') == 'SaveImage']
+    if len(condition) != 1 or len(outputs) != 1:
+        raise ImageWorkflowError('H3 工作流须包含一个图像条件节点和一个保存图片节点')
+    if any(not isinstance(node, dict) or node.get('class_type') not in info
+           or not isinstance(node.get('inputs'), dict) for node in graph.values()):
+        raise ImageWorkflowError('目标 ComfyUI 缺少 H3 工作流使用的节点，或 API 图格式无效')
+    for node in graph.values():
+        for key, value in (overrides or {}).get(node['class_type'], {}).items():
+            if key in node['inputs']:
+                node['inputs'][key] = value
+    inputs = graph[condition[0]]['inputs']
+    for key in list(inputs):
+        if key.startswith('images.image_'):
+            del inputs[key]
+    inputs['prompt'] = prompt
+    crop = None
+    if width is not None or height is not None:
+        if any(type(size) is not int or size < 1 for size in (width, height)):
+            raise ImageWorkflowError('H3 输出宽高须一起指定为正整数')
+        aligned_width = (width + H3_LATENT_STRIDE - 1) // H3_LATENT_STRIDE * H3_LATENT_STRIDE
+        aligned_height = (height + H3_LATENT_STRIDE - 1) // H3_LATENT_STRIDE * H3_LATENT_STRIDE
+        inputs.update(width=aligned_width, height=aligned_height)
+        if (aligned_width, aligned_height) != (width, height):
+            crop = {'width': width, 'height': height, 'x': (aligned_width - width) // 2,
+                    'y': (aligned_height - height) // 2}
+    # 接入所选实际图片，去掉模板中残留的占位图片。
+    used = {value[0] for node in graph.values() for value in node['inputs'].values()
+            if isinstance(value, list) and len(value) == 2 and isinstance(value[0], str)}
+    graph = {key: node for key, node in graph.items()
+             if node['class_type'] != 'LoadImage' or key in used}
+    if filenames and 'LoadImage' not in info:
+        raise ImageWorkflowError('目标 ComfyUI 缺少 LoadImage 节点')
+    first_id = max((int(key) for key in graph if key.isdigit()), default=0) + 1
+    for index, filename in enumerate(filenames):
+        key = str(first_id + index)
+        graph[key] = {'class_type': 'LoadImage', 'inputs': {'image': filename}}
+        inputs[f'images.image_{index}'] = [key, 0]
+    if crop:
+        output = graph[outputs[0]]['inputs']
+        source = output.get('images')
+        if 'ImageCrop' not in info or not isinstance(source, list) or len(source) != 2:
+            raise ImageWorkflowError('H3 工作流缺少成品裁边节点或可裁切的图像输出')
+        key = str(first_id + len(filenames))
+        graph[key] = {'class_type': 'ImageCrop', 'inputs': {**crop, 'image': source}}
+        output['images'] = [key, 0]
+    return {'graph': graph, 'output_node': outputs[0]}
 
 
 def _instance_value(node, index):
@@ -354,8 +421,8 @@ def _set_widget(node, name, value, index=None):
 
 
 def inject(workflow, prompt_text, negative_prompt='', reference_name='',
-           megapixels=IMAGE_MEGAPIXELS, aspect=IMAGE_ASPECT):
-    """在 UI 画布上注入提示词、参考图、负面提示和 16:9/2MP。"""
+           megapixels=IMAGE_MEGAPIXELS, aspect=IMAGE_ASPECT, reference_files=None):
+    """在 UI 画布注入提示词与参考图。多图以配置的 LoadImage 编号定位。"""
     workflow = copy.deepcopy(workflow)
     subgraphs = {item.get('id'): item for item in
                  (workflow.get('definitions') or {}).get('subgraphs') or []}
@@ -390,6 +457,14 @@ def inject(workflow, prompt_text, negative_prompt='', reference_name='',
         if image_node is None:
             raise ImageWorkflowError('生图工作流缺少参考图节点')
         _set_widget(image_node, 'image', reference_name, 0)
+    if reference_files:
+        nodes = {str(node.get('id')): node for node in workflow.get('nodes') or []
+                 if node.get('type') == 'LoadImage'
+                 and any(output.get('links') for output in node.get('outputs') or [])}
+        for node_id, filename in reference_files.items():
+            if node_id not in nodes:
+                raise ImageWorkflowError(f'工作流缺少已接线的参考图节点 {node_id}')
+            _set_widget(nodes[node_id], 'image', filename, 0)
     if size_node is not None:
         _set_widget(size_node, 'aspect_ratio', aspect, 0)
         _set_widget(size_node, 'megapixels', megapixels, 1)
@@ -412,10 +487,10 @@ def inject(workflow, prompt_text, negative_prompt='', reference_name='',
     return workflow
 
 
-def randomize_seeds(graph):
+def randomize_seeds(graph, seed=None):
     for node in graph.values():
         if node.get('class_type') == 'KSampler':
-            node.setdefault('inputs', {})['seed'] = secrets.randbits(63)
+            node.setdefault('inputs', {})['seed'] = secrets.randbits(63) if seed is None else seed
         elif node.get('class_type') == 'RandomNoise':
-            node.setdefault('inputs', {})['noise_seed'] = secrets.randbits(63)
+            node.setdefault('inputs', {})['noise_seed'] = secrets.randbits(63) if seed is None else seed
     return graph

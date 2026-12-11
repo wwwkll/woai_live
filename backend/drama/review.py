@@ -857,12 +857,13 @@ class PromptReviewService:
 
     def initialize(self, background=True):
         queued = []
+        harness = getattr(self, 'harness_reviews', None)
         with self.service.db.transaction() as db:
             for row in self.service.db.list(db, 'drama_prompt_review'):
-                if row.status == 'queued':
+                if row.status == 'queued' and not harness:
                     queued.append(row.id)
                     continue
-                if row.status != 'reviewing':
+                if row.status not in ('queued', 'reviewing'):
                     continue
                 self.service.db.change(row, {
                     **row.data, 'status': 'error', 'error': '服务重启，审核中断',
@@ -873,7 +874,7 @@ class PromptReviewService:
                         **prompt.data, 'review_status': 'none', 'review_job_id': '',
                         'review_reason': '服务重启，审核中断，请重新提交',
                         'review_updated_at': now_iso()})
-        if background:
+        if background and not harness:
             for index in range(self._concurrency()):
                 thread = threading.Thread(target=self._loop, daemon=True,
                                           name='drama-prompt-review-%d' % (index + 1))
@@ -1074,6 +1075,8 @@ class PromptReviewService:
                                  field='stage', reason='只审不生成与二采互斥',
                                  allowed_values=['pass1'])
             return self._enqueue(value)
+        if getattr(self, 'harness_reviews', None):
+            return self.submit_harness(value, review_only)
         wait = value.get('wait')
         if wait is None:
             wait = True
@@ -1230,6 +1233,29 @@ class PromptReviewService:
         return {**job, 'status': 'queued', 'prompt_version': prompt.version,
                 'review': decision,
                 'review_skipped': decision.get('review_status') in ('skipped', 'passed')}
+
+    def submit_harness(self, value, review_only):
+        with self.service.db.transaction() as db:
+            segment, prompt, episode, project = self._context(db, value)
+            result = self.harness_reviews.handoff_review(db, {'project_id': project.id, 'episode_id': episode.id,
+                'stage': '写提示词', 'prompt_id': prompt.id}, submit=True)
+            result.update(prompt_id=prompt.id, prompt_version=prompt.version, segment_id=segment.id)
+            if result['status'] != 'released':
+                return result
+            from .pipeline_production import confirm_media, confirmed_inputs
+            adopted = prompt.data.get('adopted_storyboard') or {}
+            frames = (confirmed_inputs(self.harness_reviews.mcp.drama, db, episode.id, project.id, segment.id, adopted)
+                      if adopted else [])
+            if not frames or not confirm_media(prompt.data.get('confirmed_keyframes') or [], frames):
+                raise DramaError('CONFLICT', '已确认关键帧发生变化，请回原 Harness 对话核对', 409)
+            from .precheck import check_prompt
+            snapshot = review_snapshot(db, self.service.db, prompt, segment, episode, project, [], [], [])
+            if issues := check_prompt(snapshot):
+                raise DramaError('PRECHECK_FAILED', '提交前机械核对未通过', 409, extra={'issues': issues})
+        if review_only:
+            return {**result, 'status': 'passed', 'generation_enqueue': False}
+        job = self._enqueue({**value, 'prompt_id': result['prompt_id']})
+        return {**job, 'status': 'queued', 'review': result, 'review_skipped': True, 'prompt_version': result['prompt_version']}
 
     def _enqueue(self, value):
         if self.generation is None:

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>白模工作台</title>
+<link rel="stylesheet" href="/style.css" />
+<script type="importmap">
+{ "imports": { "three": "/vendor/three.module.js", "three/addons/": "/vendor/addons/" } }
+</script>
+</head>
+<body>
+<div id="app">
+  <aside id="left">
+    <h1>白模工作台</h1>
+    <div class="row">
+      <select id="scene-select"></select>
+      <select id="layout-select"></select>
+    </div>
+    <div class="row">
+      <button id="btn-save">保存</button>
+      <button id="btn-undo">撤销</button>
+      <button id="btn-reload">重载</button>
+    </div>
+
+    <h2>加物件</h2>
+    <div class="row">
+      <select id="add-shape">
+        <option value="box">盒子</option>
+        <option value="billboard">永远朝相机</option>
+        <option value="terrain">地形</option>
+      </select>
+      <button id="btn-add">添加</button>
+    </div>
+
+    <h2>物件</h2>
+    <ul id="object-list"></ul>
+
+    <h2>选中</h2>
+    <div id="sel-panel" class="muted">未选中</div>
+
+    <h2>操作</h2>
+    <div class="hotkeys muted">W 移动 · E 旋转 · R 缩放 · Delete 删除</div>
+  </aside>
+
+  <main id="stage">
+    <canvas id="view"></canvas>
+  </main>
+
+  <aside id="right">
+    <h2>机位</h2>
+    <div class="row">
+      <button id="btn-addcam">用当前视角建机位</button>
+    </div>
+    <ul id="camera-list"></ul>
+    <div id="cam-panel" class="muted">未选机位</div>
+
+    <h2>出图</h2>
+    <div class="row">
+      <button id="btn-shot">拍照</button>
+      <button id="btn-describe">生成描述</button>
+    </div>
+    <label class="row"><input type="checkbox" id="chk-labels" /> <span>同时出彩色标注图</span>
+      <select id="label-mode">
+        <option value="category">按分类</option>
+        <option value="object">按元素</option>
+      </select>
+    </label>
+    <div id="palette-panel"></div>
+    <div class="muted" id="shot-info"></div>
+    <img id="preview" alt="" />
+    <img id="preview-labels" alt="" />
+    <pre id="describe-out"></pre>
+  </aside>
+</div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

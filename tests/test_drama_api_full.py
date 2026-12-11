@@ -1266,6 +1266,355 @@ def test_feedback_issue_routes(client):
     assert updated['status'] == 'verified'
 
 
+def test_keyframe_feedback_and_shot_coverage(client):
+    project, episode, scene, first, prompt = base(client)
+    episode_id, project_id = episode['id'], project['id']
+    segments_path = f'/episodes/{episode_id}/segments'
+    assert failed(client, 'POST', segments_path, {'duration': 11})['code'] == 'INVALID_ARGUMENT'
+    first = ok(client, 'PUT', f"/segments/{first['id']}", {
+        'duration': 8, 'shot_coverage': [{'shot': 'S01', 'start': 0, 'end': 8}],
+    })
+    for wrong_start in (7, 9):
+        rejected = failed(client, 'POST', segments_path, {
+            'duration': 6, 'scene_id': scene['id'],
+            'shot_coverage': [{'shot': 'S01', 'start': wrong_start, 'end': wrong_start + 6}],
+        })
+        assert rejected['code'] == 'SHOT_COVERAGE_CONFLICT'
+    second = ok(client, 'POST', segments_path, {
+        'duration': 6, 'scene_id': scene['id'],
+        'shot_coverage': [{'shot': 'S01', 'start': 8, 'end': 14}],
+    })
+
+    def make_image(name, color):
+        from PIL import Image
+        buffer = BytesIO()
+        Image.new('RGB', (4, 4), color).save(buffer, 'PNG')
+        asset = ok(client, 'POST', f'/projects/{project_id}/assets',
+                   {'type': '场景', 'name': name, 'cat1': '场景图', 'desc': '时点参照'})
+        assert upload(client, f"/assets/{asset['id']}/file", buffer.getvalue()).status_code == 200
+        return asset['id'], buffer.getvalue()
+
+    a, pixels_a = make_image('第一张', 'blue')
+    b, _ = make_image('第二张', 'green')
+    c, _ = make_image('替换图', 'red')
+    action = {'action': 'publish_keyframe', 'shot': 'S01', 'frame': 1}
+    key = mcp_ok(client, 'write', {**action, 'segment_id': first['id'], 'asset_id': a})
+    ok(client, 'POST', f"/prompts/{prompt['id']}/slots", {'slots': {'Picture 1': a}})
+    no_grid = {'action': 'publish_keyframe', 'segment_id': second['id'], 'asset_id': a}
+    assert mcp_call(client, 'write', no_grid)['error']['code'] == 'INVALID_ARGUMENT'
+    grid = {'rows': 2, 'columns': 2,
+            'cells': [{'row': r, 'column': c, 'shot': 'S01', 'purpose': '帧点'}
+                      for r in (1, 2) for c in (1, 2)]}
+    grid_frame = mcp_ok(client, 'write', {**no_grid, 'grid': grid})
+    assert grid_frame['grid'] == grid
+    ok(client, 'POST', f"/segments/{second['id']}/keyframes/review",
+       {'keyframe_id': grid_frame['id'], 'status': 'confirmed'})
+    writer = mcp_ok(client, 'query', {'action': 'prepare', 'stage': '写提示词',
+                                     'project_id': project_id, 'episode_id': episode_id,
+                                     'segment_id': second['id']})
+    selected = writer['production_handoff']['confirmed_keyframes']
+    assert [frame['grid'] for frame in selected] == [grid]
+    dependent = mcp_ok(client, 'write', {**action, 'segment_id': second['id'], 'asset_id': b,
+                                         'references': [{'asset_id': a, 'purpose': '上一帧'}]})
+    review_path = f"/segments/{first['id']}/keyframes/review"
+    video_path = f"/segments/{first['id']}/generate"
+    client.app.state.drama_queue.config['enabled'] = True
+    assert failed(client, 'POST', video_path, {'prompt_id': prompt['id']})[
+        'code'] == 'KEYFRAME_NOT_CONFIRMED'
+    ok(client, 'POST', review_path, {'keyframe_id': key['id'], 'status': 'confirmed'})
+    initial_video = ok(client, 'POST', video_path, {'prompt_id': prompt['id']})
+    reference_path = f"/segments/{second['id']}/keyframes/{dependent['id']}/file?reference_id={a}"
+    assert call(client, 'GET', reference_path).content == pixels_a
+    response = ok(client, 'POST', f"/segments/{second['id']}/keyframes/review",
+                  {'keyframe_id': dependent['id'], 'reference_id': a,
+                   'status': 'changes_requested', 'note': '参考图的背景需要补光'})
+    assert response['asset_id'] == a
+    reference_feedback = mcp_ok(client, 'query', {'action': 'list', 'resource': 'keyframe',
+                                                   'episode_id': episode_id, 'pending_only': True})['items']
+    assert reference_feedback[0]['id'] == dependent['id']
+    assert reference_feedback[0]['reference_images'][0]['used_in_video']
+    assert reference_feedback[0]['reference_images'][0]['feedback']['notes'][0]['text'] == '参考图的背景需要补光'
+    ok(client, 'POST', review_path, {'keyframe_id': key['id'], 'status': 'changes_requested',
+                                     'note': '保留背景'})
+    items = mcp_ok(client, 'query', {'action': 'list', 'resource': 'keyframe',
+                                    'episode_id': episode_id, 'pending_only': True})['items']
+    assert items[0]['notes'][0]['text'] == '保留背景'
+    published = mcp_ok(client, 'write', {**action, 'segment_id': first['id'], 'asset_id': c,
+                                         'expected_keyframe_id': key['id']})
+    assert published['status'] == 'pending'
+    assert failed(client, 'POST', review_path, {'keyframe_id': key['id'], 'status': 'confirmed'})
+    frames = ok(client, 'GET', f'/episodes/{episode_id}/keyframes')
+    assert any(item['changed_references'] == [a] for item in frames if item['segment_id'] == second['id'])
+    assert call(client, 'GET', f"/segments/{first['id']}/keyframes/{key['id']}/file").content == pixels_a
+    assert ok(client, 'POST', review_path, {'keyframe_id': published['id'],
+                                           'status': 'confirmed'})['status'] == 'confirmed'
+    updated = ok(client, 'GET', f"/segments/{first['id']}/prompts")[0]
+    assert updated['slots']['ref_image_1'] == c and updated['keyframe_updated']
+    with client.service.db.transaction() as db:
+        frozen = db.get(Entity, initial_video['id']).data
+        assert frozen['reference_slots']['ref_image_1'] == a
+        assert frozen['keyframe_images'][a]['media_key'] == key['image']['media_key']
+    ok(client, 'POST', f"/queue/{initial_video['id']}/cancel")
+    new_video = ok(client, 'POST', video_path, {'prompt_id': prompt['id']})
+    with client.service.db.transaction() as db:
+        frozen = db.get(Entity, new_video['id']).data
+        assert frozen['reference_slots']['ref_image_1'] == c
+        assert frozen['keyframe_images'][c]['media_key'] == published['image']['media_key']
+
+
+def test_white_model_h3_submission_and_collection(client, tmp_path, monkeypatch):
+    import json
+    from backend.drama.queue import _job_data
+
+    project, episode, scene, segment, _ = base(client)
+    scope = {'project_id': project['id'], 'episode_id': episode['id']}
+    scene_id, segment_id = scene['id'], segment['id']
+    ok(client, 'PUT', f'/segments/{segment_id}', {
+        'shot_coverage': [{'shot': 'S01', 'start': 0, 'end': 6}],
+    })
+    images = []
+    for index in (1, 2):
+        asset = ok(client, 'POST', f"/projects/{project['id']}/assets",
+                   {'type': '场景', 'name': f'参照{index}', 'cat1': '场景图', 'desc': '拍摄依据'})
+        assert upload(client, f"/assets/{asset['id']}/file", png_bytes()).status_code == 200
+        images.append(asset['id'])
+    storyboard = ok(client, 'POST', '/documents', {
+        **scope, 'scope': 'episode', 'type': 'storyboard', 'title': '分镜',
+        'body': '# 分镜\n\n## 2.1 制作交接\n'
+                '| 类别 | 事项或实际编号 | 状态 | 影响场/镜/组及受限步骤 | 下一步及验收证据 |\n'
+                '| --- | --- | --- | --- | --- |\n'
+                f'| 白模 | 白模截图 {images[0]} | 已具备 | 镜S01 | 用已核对截图 |\n'
+                f'| 素材 | 图 {images[1]} | 已具备 | S01—S03 | 保持外观 |',
+    })
+    model = {'action': 'register_white_model', 'scene_id': scene_id,
+             'model_id': 'office', 'model_version': 'main-v1', 'scene_state': '白天',
+             'model': {'objects': []}, 'approved_scope': ['人物近景'], 'evidence': '正侧面审图'}
+    root = mcp_ok(client, 'write', model)
+    derived = mcp_ok(client, 'write', {**model, 'model_id': 'pose', 'model_version': 'pose-v1',
+                                      'source_id': root['id']})
+    capture = mcp_ok(client, 'write', {
+        'action': 'register_white_model_capture', 'scene_id': scene_id, 'segment_id': segment_id,
+        'white_model_id': derived['id'], 'storyboard_id': storyboard['id'], 'approved_use': '人物近景',
+        'shot': 'S01', 'frame': 1, 'camera': 'side', 'dimensions': [8, 8],
+        'description': '办公桌位于人物右侧', 'checks': {'people': '在画', 'background': '已核', 'props': '在桌面'},
+        'asset_id': images[0],
+    })
+    library = mcp_ok(client, 'query', {'action': 'list', 'resource': 'white_model', **scope,
+                                      'scene_id': scene_id})
+    assert [item['id'] for item in library['models']] == [root['id'], derived['id']]
+    graph = {'4': {'class_type': 'MiniMaxH3ImageConditioning',
+                   'inputs': {'prompt': '', 'width': 2560, 'height': 1440}},
+             '8': {'class_type': 'SaveImage', 'inputs': {'filename_prefix': 'test', 'images': ['4', 0]}}}
+    template = tmp_path / 'h3-api.json'
+    template.write_text(json.dumps({'prompt': graph}), encoding='utf-8')
+    workflow = ok(client, 'POST', '/image-workflows', {
+        'name': 'H3 Image', 'gen_mode': 'reference_to_image',
+        'workflow': {'format': 'h3_api', 'source_path': str(template)},
+    })
+    request = {'type': '场景', 'cat1': '场景图', 'need': '正式帧', 'desc': '侧面',
+               'gen_prompt': 'Side view, follow Picture 2', 'gen_mode': 'reference_to_image',
+               'scene_id': scene_id, 'shot': 'S01', 'frame': 1, 'image_workflow_id': workflow['id'],
+               'references': [{'asset_id': images[1], 'purpose': '画风'},
+                              {'asset_id': images[0], 'purpose': '白模截图'}]}
+    path = f'/segments/{segment_id}/asset-requests'
+    queue = client.app.state.drama_queue
+    queue.config['enabled'] = True
+    first = ok(client, 'POST', path, {**request, 'image_no': 'cycle-a', 'shot': '', 'frame': None})
+    second = ok(client, 'POST', path, {**request, 'image_no': 'cycle-b', 'shot': '', 'frame': None,
+                'references': [{'request_id': first['id'], 'purpose': '前一轮'}]})
+    ok(client, 'PUT', f"/asset-requests/{first['id']}", {
+        'references': [{'request_id': second['id'], 'purpose': '前一轮'}]})
+    cycle = failed(client, 'POST', f"/asset-requests/{first['id']}/generate")
+    assert cycle['code'] == 'IMAGE_REFERENCE_CYCLE'
+    assert cycle['request_ids'] == [first['id'], second['id'], first['id']]
+
+    for index, ref in enumerate(request['references']):
+        partial = ok(client, 'POST', path, {
+            **request, 'image_no': f'partial-{index}', 'references': [ref]})
+        error = failed(client, 'POST', f"/asset-requests/{partial['id']}/generate")
+        assert error['code'] == 'IMAGE_HANDOFF_REFERENCES_MISSING'
+        assert [item['id'] for item in error['missing']] == [images[index]]
+
+    unchecked = ok(client, 'POST', path, {**request, 'image_no': 'unverified'})
+    assert failed(client, 'POST', f"/asset-requests/{unchecked['id']}/generate")[
+        'code'] == 'WHITE_MODEL_CHECK_REQUIRED'
+    profile = mcp_ok(client, 'write', {'action': 'save_asset_profile', 'project_id': project['id'],
+                                      'type': '场地', 'name': '办公室', 'description': '桌在中心'})
+    state = mcp_ok(client, 'write', {'action': 'save_asset_state', 'project_id': project['id'],
+                                    'profile_id': profile['id'], 'description': '桌在中心'})
+    ready = ok(client, 'POST', path, {**request, 'image_no': 'verified',
+                                     'profile_id': profile['id'], 'state_id': state['id'],
+                                     'asset_purpose': '核对样图', 'white_model_capture_id': capture['id']})
+    job = ok(client, 'POST', f"/asset-requests/{ready['id']}/generate")
+
+    class StubComfy:
+        def request(self, method, path):
+            assert method == 'GET' and path.startswith('/object_info/')
+            node = path.rsplit('/', 1)[-1]
+            assert node in ('MiniMaxH3ImageConditioning', 'SaveImage', 'LoadImage', 'ImageCrop')
+            return {node: {}}
+
+        def download(self, output, limit):
+            return BytesIO(png_bytes())
+
+    stub = StubComfy()
+    names = iter(('incoming/first.png', 'incoming/second.png'))
+    monkeypatch.setattr(stub, 'upload', lambda source, name: next(names), raising=False)
+    monkeypatch.setattr(queue, 'remote', stub)
+    monkeypatch.setattr(queue, 'submit', lambda job_id: None)
+    with client.service.db.transaction() as db:
+        data = _job_data(db.get(Entity, job['id']))
+    assert data['white_model'][0]['source_chain'][1]['id'] == root['id']
+    queue.prepare_image(data)
+    with client.service.db.transaction() as db:
+        prepared = _job_data(db.get(Entity, job['id']))
+    assert prepared['graph']['4']['inputs']['prompt'] == request['gen_prompt']
+    inputs = prepared['graph']['4']['inputs']
+    assert (inputs['width'], inputs['height']) == (1088, 1920)
+    crop_id = prepared['graph']['8']['inputs']['images'][0]
+    assert prepared['graph'][crop_id] == {'class_type': 'ImageCrop', 'inputs': {
+        'width': 1080, 'height': 1920, 'x': 4, 'y': 0, 'image': ['4', 0],
+    }}
+    assert [prepared['graph'][inputs[f'images.image_{index}'][0]]['inputs']['image']
+            for index in (0, 1)] == ['incoming/first.png', 'incoming/second.png']
+    queue.collect_image({**prepared, 'output_history': {'8': {'images': [
+        {'filename': 'out.png', 'subfolder': '', 'type': 'output'}]}}})
+    with client.service.db.transaction() as db:
+        assert db.get(Entity, job['id']).status == 'completed'
+        assert db.get(Entity, ready['id']).data['candidate_media_key']
+    detail = mcp_ok(client, 'query', {'action': 'detail', 'resource': 'asset_profile',
+                                      'project_id': project['id'], 'profile_id': profile['id']})
+    assert detail['states'][0]['images'][0]['asset_id'] == ready['asset_id']
+
+    for index in range(3):
+        extra = ok(client, 'POST', f"/projects/{project['id']}/assets",
+                   {'type': '场景', 'name': f'补充参照{index}', 'cat1': '场景图', 'desc': '全景依据'})
+        assert upload(client, f"/assets/{extra['id']}/file", png_bytes()).status_code == 200
+        images.append(extra['id'])
+    panorama = ok(client, 'POST', path, {
+        **request, 'image_no': 'panorama', 'cat1': '全景母版', 'shot': '', 'frame': None,
+        'references': [{'asset_id': asset_id, 'purpose': '全景参照'} for asset_id in images],
+        'white_model_capture_id': capture['id'],
+    })
+    panorama_job = ok(client, 'POST', f"/asset-requests/{panorama['id']}/generate")
+    with client.service.db.transaction() as db:
+        panorama_data = _job_data(db.get(Entity, panorama_job['id']))
+    uploads = iter(f'incoming/source-{index}.png' for index in range(5))
+    monkeypatch.setattr(stub, 'upload', lambda source, name: next(uploads))
+    queue.prepare_image(panorama_data)
+    with client.service.db.transaction() as db:
+        graph = _job_data(db.get(Entity, panorama_job['id']))['graph']
+    inputs = graph['4']['inputs']
+    assert (inputs['width'], inputs['height']) == (4096, 2048)
+    assert [graph[inputs[f'images.image_{index}'][0]]['inputs']['image']
+            for index in range(5)] == [f'incoming/source-{index}.png' for index in range(5)]
+
+    intermediate = ok(client, 'POST', path, {
+        **request, 'image_no': 'intermediate', 'shot': '', 'frame': None,
+        'gen_prompt': 'Keep the camera and placement of Picture 1.',
+        'references': [request['references'][1]], 'white_model_capture_id': capture['id'],
+    })
+    intermediate_job = ok(client, 'POST', f"/asset-requests/{intermediate['id']}/generate")
+    with client.service.db.transaction() as db:
+        intermediate_data = _job_data(db.get(Entity, intermediate_job['id']))
+    queue.collect_image({**intermediate_data, 'output_node': '8',
+                         'output_history': {'8': {'images': [
+                             {'filename': 'prepared.png', 'subfolder': '', 'type': 'output'}]}}})
+    followup = ok(client, 'POST', path, {
+        **request, 'image_no': 'followup',
+        'references': [{'request_id': intermediate['id'], 'purpose': '上一轮成品'},
+                       request['references'][0]],
+    })
+    followup_job = ok(client, 'POST', f"/asset-requests/{followup['id']}/generate")
+    with client.service.db.transaction() as db:
+        followup_data = _job_data(db.get(Entity, followup_job['id']))
+    assert [item['asset_id'] for item in followup_data['references']] == [intermediate['asset_id'], images[1]]
+    assert [item['asset_id'] for item in followup_data['source_references']] == [images[0]]
+    assert followup_data['white_model'][0]['id'] == capture['id']
+
+    delivery = {'action': 'publish_keyframe', 'segment_id': segment_id, 'shot': 'S01', 'frame': 1}
+    incomplete = mcp_call(client, 'write', {**delivery, 'asset_id': intermediate['asset_id']})
+    assert incomplete['error']['code'] == 'IMAGE_HANDOFF_REFERENCES_MISSING'
+    queue.collect_image({**followup_data, 'output_node': '8',
+                         'output_history': {'8': {'images': [
+                             {'filename': 'final.png', 'subfolder': '', 'type': 'output'}]}}})
+    final = mcp_ok(client, 'write', {**delivery, 'asset_id': followup['asset_id']})
+    assert final['status'] == 'pending'
+    assert [item['asset_id'] for item in final['source_references']] == [images[0]]
+
+    mcp_ok(client, 'write', {'action': 'update_scene', 'scene_id': scene_id,
+                             'image_route': '白模出成片'})
+    assert mcp_ok(client, 'query', {'action': 'list', 'resource': 'scene', **scope})[0][
+        'image_route'] == '白模出成片'
+    mcp_ok(client, 'write', {'action': 'update_segment', 'segment_id': segment_id,
+                             'shot_routes': [{'shot': 'S01', 'category': 'A',
+                                              'skill': '白模出成片', 'reason': '场地已审核'}]})
+    assert mcp_ok(client, 'query', {'action': 'list', 'resource': 'segment', **scope})[0][
+        'shot_routes'][0]['consistency'] == '未给出'
+
+    mcp_ok(client, 'write', {**model, 'model_version': 'main-v2'})
+    assert mcp_call(client, 'write', {'action': 'regenerate_image', 'request_id': ready['id']})[
+        'error']['code'] == 'WHITE_MODEL_CHECK_REQUIRED'
+
+
+def test_kb_routes_are_exercised(client):
+    """知识中心 P0 路由冒烟：目录、分类字段、资源、关系、状态、改写、搜索、批量、删除预览与迁移盘点。"""
+    project = ok(client, 'POST', '/projects', {'name': '知识中心冒烟剧'})
+    episode = ok(client, 'POST', '/projects/%s/episodes' % project['id'],
+                 {'no': 1, 'title': '第01集'})
+    pid = project['id']
+    kb = ok(client, 'GET', '/projects/%s/kb' % pid)
+    assert kb['kb']['name'] == '项目知识库'
+    person = ok(client, 'POST', '/projects/%s/kb/categories' % pid,
+                {'code': 'person', 'name': '人物'})
+    place = ok(client, 'POST', '/projects/%s/kb/categories' % pid,
+               {'code': 'place', 'name': '场地'})
+    assert ok(client, 'PUT', '/projects/%s/kb/categories/%s' % (pid, person['id']),
+              {'version': person['version'], 'name': '主要人物'})['name'] == '主要人物'
+    cloth = ok(client, 'POST', '/projects/%s/kb/categories/%s/fields' % (pid, person['id']),
+               {'code': 'clothes', 'name': '服装', 'type': 'text'})
+    level = ok(client, 'POST', '/projects/%s/kb/categories/%s/fields' % (pid, person['id']),
+               {'code': 'level', 'name': '等级', 'type': 'single',
+                'options': [{'code': 'a', 'label': '甲'}], 'required': True})
+    assert ok(client, 'PUT', '/projects/%s/kb/fields/%s' % (pid, level['id']),
+              {'version': level['version'], 'name': '实力等级'})['name'] == '实力等级'
+    buddy = ok(client, 'POST', '/projects/%s/kb/resources' % pid,
+               {'category_id': person['id'], 'name': '阿珍',
+                'values': {'clothes': '红外套', 'level': 'a'}})
+    hall = ok(client, 'POST', '/projects/%s/kb/resources' % pid,
+              {'category_id': place['id'], 'name': '大厅'})
+    assert ok(client, 'GET', '/projects/%s/kb/resources' % pid,
+              params={'keyword': '阿珍'})['total'] >= 1
+    assert ok(client, 'POST', '/projects/%s/kb/search' % pid,
+              {'keyword': '大厅'})['total'] >= 1
+    assert ok(client, 'GET', '/projects/%s/kb/resources/%s' % (pid, buddy['id']))['name'] == '阿珍'
+    assert ok(client, 'PUT', '/projects/%s/kb/resources/%s' % (pid, buddy['id']),
+              {'version': buddy['version'], 'summary': '女主角'})['summary'] == '女主角'
+    relation = ok(client, 'POST', '/projects/%s/kb/relations' % pid,
+                  {'from_id': buddy['id'], 'to_id': hall['id'],
+                   'label': '常驻', 'description': '阿珍住大厅'})
+    assert ok(client, 'GET', '/projects/%s/kb/resources/%s/relations' % (pid, buddy['id']))
+    assert ok(client, 'POST', '/projects/%s/kb/resources/%s/states' % (pid, buddy['id']),
+              {'episode_id': episode['id'], 'values': {'clothes': '蓝外套'}})['changes'] == ['clothes']
+    assert ok(client, 'GET', '/projects/%s/kb/resources/%s/state' % (pid, buddy['id']),
+              params={'episode_id': episode['id'], 'point': 'end'})['values']['clothes']['value'] == '蓝外套'
+    assert ok(client, 'POST', '/projects/%s/kb/resources/%s/rewrite-preview' % (pid, buddy['id']),
+              {'episode_id': episode['id'], 'values': {'clothes': '绿外套'}})['fields'] == ['clothes']
+    assert ok(client, 'POST', '/projects/%s/kb/resources/%s/rewrite-apply' % (pid, buddy['id']),
+              {'episode_id': episode['id'], 'values': {'clothes': '绿外套'}})['fields'] == ['clothes']
+    batched = ok(client, 'POST', '/projects/%s/kb/batch' % pid, {'operations': [
+        {'op': 'save_category', 'temp_id': 'tmp:c', 'code': 'prop', 'name': '道具'},
+        {'op': 'save_field', 'category_id': 'tmp:c', 'code': 'owner', 'name': '归属', 'type': 'text'},
+        {'op': 'save_resource', 'category_id': 'tmp:c', 'name': '钥匙'}]})
+    assert set(batched['ids']) == {'tmp:c'}
+    assert ok(client, 'POST', '/projects/%s/kb/delete-preview' % pid,
+              {'kind': 'resource', 'id': hall['id']})['relations'] >= 1
+    assert ok(client, 'POST', '/projects/%s/kb/delete' % pid,
+              {'kind': 'relation', 'id': relation['id']})['status'] == 'deleted'
+    assert ok(client, 'GET', '/projects/%s/kb/migrate-preview' % pid)['totals']['profiles'] >= 0
+    assert cloth['code'] == 'clothes' and level['code'] == 'level'
+
+
 def test_every_drama_route_is_exercised(client):
     routes = [route for route in client.app.routes if route.path.startswith('/api/drama')]
     missing = [(sorted(route.methods)[0], route.path) for route in routes

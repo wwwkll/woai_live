@@ -1,0 +1,13 @@
+﻿import { readDoc } from "../lib/store.mjs";
+import { heightAt, surfaceYAt } from "../shared/terrain-ops.mjs";
+import { placed } from "../shared/placement.mjs";
+const scene = await readDoc("scene","outdoor");
+const terrain = scene.objects.find(o=>o.shape==="terrain");
+const test = { id:"t", label:"树", shape:"box", position:[2.5,0,-9], size:[1.4,4,1.4] };
+const p = placed(test, [terrain]);
+console.log("地形高程@该点:", heightAt(terrain, (2.5+20)/40, (-9+20)/40).toFixed(2), "米");
+console.log("吸附后基准高度:", p.position[1].toFixed(2), "米（未显式设高度）");
+const sky = { id:"s", label:"云", shape:"billboard", position:[0,18,-20], size:[6,2], snapToTerrain:false };
+console.log("天空物件高度（关掉吸附）:", placed(sky,[terrain]).position[1], "米");
+const raised = placed({ ...test, position:[2.5, 5, -9] }, [terrain]);
+console.log("显式设了 5 米相对高度:", raised.position[1].toFixed(2), "米");

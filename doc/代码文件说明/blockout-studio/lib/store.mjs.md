@@ -15,6 +15,8 @@
 - `readDoc(kind, id)`：返回解析后的对象；文件不存在返回 `null`；文件为空或 JSON 损坏直接抛错（不会静默当成空文档）。
 - `findDoc(kind, id)`：先按文件名读；读不到再扫同一目录逐份解析，按文档里的 `id` 字段匹配（文件名不一定等于文档 id，例如 `ep01-loc01-classroom-r5.json` 的 id 是 `EP01-LOC01`）；都没有返回 `null`，坏文件跳过。
 - `writeDoc(kind, id, doc)`：先尽力把旧内容压一份快照，再写临时文件并 `rename` 覆盖，避免半截文件；返回写入的文档。
+
+基础场景首次通过 MCP 保存时记录审核轮次。后续写入和快照撤销保留该轮次，供上传回执区分首次独立检查和原作者自检。
 - `listDocs(kind)`：列出目录下 id 合法且能解析的文档，返回 `{ id, name, sceneId }`，跳过临时文件与非法名字。
 - `listHistory(kind, id)` / `undoDoc(kind, id)`：查看与回退快照；撤销成功返回 `{ ok: true, doc, remaining }`，没有可撤销项返回 `{ ok: false, reason }`。
 - `applyOps(kind, id, ops, { createIfMissing })`：对一份文档连续执行物件/机位操作，最后一次写盘，返回 `{ doc, results }`。

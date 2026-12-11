@@ -26,10 +26,10 @@ from .review_flow import DEFAULT_FLOW, load_review_flow, position_round_step
 from .suggestions import (PROTOCOL_VERSION as SUGGESTION_PROTOCOL_VERSION,
                           SUGGESTION_PHRASES, SUGGESTION_PROTOCOL,
                           parse_suggestions_tolerant)
-from .service import (DramaError, alive, doc_enabled as _doc_enabled,
+from .service import (ASSET_PROFILE_KIND, PROJECT_FORMAT_RESOLUTIONS, DramaError, alive, doc_enabled as _doc_enabled,
                       doc_scope as _doc_scope, normalize_tasks,
                       now_iso, priority_value, rule_enabled as _rule_enabled,
-                      validate_skill_references)
+                      validate_asset_profile, validate_skill_references)
 from .source import SourceService, STAGES as SOURCE_STAGES
 
 TZ = timezone(timedelta(hours=8))
@@ -46,8 +46,8 @@ PROMPT_STAGE = '写提示词'
 SEGMENT_MAX_SECONDS = 10
 SEGMENT_MIN_SECONDS = 1
 DEFAULT_ASPECT = {'横屏': '16:9', '竖屏': '9:16'}
-ASPECT_PIXELS = {'16:9': {'width': 1920, 'height': 1080},
-                 '9:16': {'width': 1080, 'height': 1920}}
+ASPECT_PIXELS = {DEFAULT_ASPECT[key]: {'width': width, 'height': height}
+                 for key, (width, height) in PROJECT_FORMAT_RESOLUTIONS.items()}
 
 
 def _hard_rule_facts(stage, project):
@@ -269,7 +269,7 @@ def rule_role(item):
 
 
 def call_plan(rules, skills=None, line='rule'):
-    """按段号派发；调用数取所有矩阵规则段数的最大值。
+    """按规则和段号逐段派发；每个调用只使用一份矩阵稿的一段规则。
 
     每段可配置固定参考 Skill（建议线 data.segments[].skill_ids）；没有配置时沿用
     该线的全部适用 Skill。技能随调用进入系统提示词，避免不同段互相污染。
@@ -279,27 +279,19 @@ def call_plan(rules, skills=None, line='rule'):
     scored = [item for item in rules if rule_role(item) == 'global_scored']
     references = [item for item in rules if rule_role(item) == 'global_reference']
     skill_rows = list(skills or [])
-    has_segment_config = any(item.get('segment_skill_ids') for item in matrix)
     calls = []
     if matrix:
-        count = max(len(item['matrix_segments']) for item in matrix)
-        for index in range(count):
-            allow = set()
-            for item in matrix:
-                if len(item['matrix_segments']) <= index:
-                    continue
-                label = item['matrix_segments'][index].get('label')
-                ids = (item.get('segment_skill_ids') or {}).get(label) or []
-                allow.update(ids)
-            selected = ([item for item in skill_rows
-                         if (item.get('skill_id') or item.get('id')) in allow]
-                        if has_segment_config else skill_rows)
-            calls.append({
-                'call_id': 'call-%d' % (index + 1), 'segment_index': index + 1,
-                'matrix': [item for item in matrix
-                           if len(item['matrix_segments']) > index],
-                'references': references, 'scored': [], 'skills': selected,
-            })
+        for rule in matrix:
+            config = rule.get('segment_skill_ids') or {}
+            for index, segment in enumerate(rule['matrix_segments'], 1):
+                allowed = set(config.get(segment.get('label')) or [])
+                selected = ([item for item in skill_rows
+                             if (item.get('skill_id') or item.get('id')) in allowed]
+                            if config else skill_rows)
+                call_id = ('call-%d' % index if len(matrix) == 1
+                           else 'call-%s-%d' % (rule['id'], index))
+                calls.append({'call_id': call_id, 'segment_index': index, 'matrix': [rule],
+                              'references': references, 'scored': [], 'skills': selected})
     elif scored:
         calls.append({'call_id': 'call-1', 'segment_index': 0,
                       'matrix': [], 'references': references, 'scored': scored,
@@ -765,15 +757,15 @@ class StageReviewService:
         with self.db.transaction() as db:
             for row in self.db.list(db, REVIEW_KIND):
                 status = row.data.get('status')
-                if status == 'queued':
+                if status == 'queued' and not getattr(self, 'harness_reviews', None):
                     queued.append(row.id)
                     continue
-                if status != 'reviewing':
+                if status not in ('queued', 'reviewing'):
                     continue
                 self.db.change(row, {
-                    **row.data, 'status': 'error', 'error': '服务重启，审核中断',
+                    **row.data, 'status': 'error', 'error': '请在 DeepSeek Harness 继续阶段审核' if getattr(self, 'harness_reviews', None) else '服务重启，审核中断',
                     'finished_at': now_iso()}, 'error')
-        if background:
+        if background and not getattr(self, 'harness_reviews', None):
             for index in range(self.workers):
                 thread = threading.Thread(target=self._loop,
                                           name='drama-stage-review-%d' % (index + 1),
@@ -1088,6 +1080,24 @@ class StageReviewService:
                 continue
             seen.add(doc_id)
             row = db.get(Entity, doc_id)
+            if row is not None and row.kind == ASSET_PROFILE_KIND:
+                validate_asset_profile(row, project.id)
+                detail = self.service_drama().asset_profile_detail(db, row, episode)
+                selected = (candidate_row.data.get('used_asset_states') or {}).get(row.id)
+                if selected is not None:
+                    states = [state for state in detail['states'] if state['id'] in selected]
+                    if set(selected) != {state['id'] for state in states}:
+                        raise DramaError('INVALID_REFERENCE_DOCUMENT', '采用的资产状态不可用，请核对所属集', 409,
+                                         field='used_documents', extra={'asset_id': row.id})
+                else:
+                    states = [detail['adopted_state']] if detail['adopted_state'] else []
+                items.append({'resource_type': 'asset_profile', 'resource_id': row.id, 'declared': True,
+                              'title': detail['name'], 'asset_type': detail['type'], 'revision': row.version,
+                              'content': detail['description'], 'note': notes.get(row.id) or '',
+                              'states': states, 'relations': detail['relations']})
+                continue
+            if row is not None and row.kind == 'drama_knowledge_item' and row.data.get('type') == 'skill':
+                continue
             if row is None or row.kind != 'drama_document' or row.status == 'deleted':
                 raise DramaError('INVALID_REFERENCE_DOCUMENT',
                                  '参考文档不存在或已删除：%s' % doc_id, 404,
@@ -1347,9 +1357,7 @@ class StageReviewService:
         reads = self._read_items(db, creation_task_id, project)
         # 参考文档清单（声明制）：Agent 保存创作稿时声明参考了哪些项目文档；
         # 声明了才带全文，未声明的项目文档不再按自动读取自动带入。
-        reads.extend(self._declared_reference_docs(
-            db, candidate['row'] if candidate['kind'] == 'document' else None,
-            project, episode))
+        reads.extend(self._declared_reference_docs(db, candidate['row'], project, episode))
         attachments = []
         if creation_task_id:
             task = db.get(Entity, creation_task_id)
@@ -1676,7 +1684,10 @@ class StageReviewService:
                 required.append(item)
         clone['required'] = required
         if not node.get('creation_reads', True):
-            clone.pop('reads', None)
+            declared_assets = [item for item in clone.pop('reads', [])
+                               if item.get('resource_type') == 'asset_profile' and item.get('declared')]
+            if declared_assets:
+                clone['reads'] = declared_assets
         if not node.get('attachments', True):
             clone.pop('attachments', None)
         if not node.get('asset_requests', True):
@@ -1804,8 +1815,7 @@ class StageReviewService:
             'stale_sources': package.get('stale_sources') or [],
             'matrix': {
                 'calls': len(plan),
-                'segment_count': max((len(item['matrix_segments']) for item in matrix),
-                                     default=0),
+                'segment_count': sum(len(item['matrix_segments']) for item in matrix),
                 'rules': [{'id': item.get('id'), 'title': item.get('title'),
                            'role': rule_role(item),
                            'segment_status': item.get('segment_status'),
@@ -1929,6 +1939,8 @@ class StageReviewService:
         }
 
     def prepare(self, db, payload):
+        if getattr(self, 'harness_reviews', None):
+            return self.harness_reviews.handoff_review(db, payload)
         stage = payload.get('stage')
         line = str(payload.get('line') or 'rule').strip()
         # 写提示词建议线是产品层禁用：即使存在建议规则也不触发，不组包不调模型。
@@ -2014,6 +2026,8 @@ class StageReviewService:
         }
 
     def submit(self, db, payload):
+        if getattr(self, 'harness_reviews', None):
+            return self.harness_reviews.handoff_review(db, payload, submit=True)
         stage = payload.get('stage')
         line = str(payload.get('line') or 'rule').strip()
         # 写提示词建议线是产品层禁用：即使存在建议规则也不触发，不组包不调模型。

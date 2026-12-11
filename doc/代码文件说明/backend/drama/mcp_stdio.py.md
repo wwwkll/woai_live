@@ -6,6 +6,8 @@
 
 ## 职责与需求依据
 
+声明场地机位和图片维护动作，以及人物原声与混响音轨的查询和生成参数。字段解释和采用版本见 [短剧 MCP 接口说明](../../../公共/技术规范/MCP接口说明.md)。输入和权限在短剧后端校验。
+
 `query_drama` 的 `get_workflow` 用于取得 v1.6.2 完整工作流，参数只需填写动作。`prepare_workflow` 接受项目及采用资料，支持按采用导演稿检查物理世界整理起点。桥接按现有本机控制凭证转发请求，由后端处理配置和业务校验。
 
 白模登记、截图证据查询、关键帧格位与截图核对记录进入短剧 MCP 工具参数。
@@ -20,7 +22,7 @@
 
 创建素材需求可传所属场次，供平台生图队列按场固定种子。批量创建时可在每条需求中单独指定场次。
 
-开工和技能读取支持物理世界整理、生图两个阶段。场次可按集查询、创建和更新，创建分镜段时可指定所属场次。
+开工和技能读取支持物理世界整理、生图两个阶段。技能工具的参数说明引导调用方按当前阶段筛选，适用阶段为空的技能各阶段可用。带创作任务编号时由后端使用实际项目与阶段，详情读取记录实际版本。场次可按集查询、创建和更新，创建分镜段时可指定所属场次。
 
 依据：[v1.1 MCP 接口规划](../../../版本/v1.1/技术方案/MCP接口规划.md)。
 
@@ -181,3 +183,9 @@ python -m backend.drama.mcp_stdio [--config 配置路径]
 
 - `main()` 入口最早处把输入输出固定成 UTF-8，不跟随窗口代码页；协议仍为 UTF-8 JSON，`ensure_ascii=False` 与原子写出行不变。
 - 只改字段与工具说明，不新增校验；三种形式实际都写入画布负面节点，由控制服务和生图注入实现。
+
+## v1.6.2 增量（项目知识中心 P0，2026-12-11）
+
+- `QUERY_SCHEMA`：`resource` 枚举增加 `kb`，`action` 增加 `directory/state/relations`（`detail/search` 已有）；新增 `keyword`、`category_id`、`resource_id`、`point`（`start/end`）、`per_page` 字段（`project_id/episode_id/page/id` 已有，复用）。
+- `WRITE_SCHEMA`：动作枚举增加 10 个知识中心动作（`kb_save_category`、`kb_save_field`、`kb_save_resource`、`kb_save_relation`、`kb_publish_state`、`kb_rewrite_preview`、`kb_rewrite_apply`、`kb_delete`、`kb_delete_preview`、`kb_batch`）；新增与服务入参同名的 `category_id`、`field_id`、`resource_id`、`code`、`media`、`doc_link`、`doc_id`、`required`、`allow_unspecified`、`options`、`values`、`operations`、`aliases`、`summary`、`point` 字段（`from_id/to_id/label/description/kind/name/type/order/version/id/episode_id` 已有，复用）。
+- 校验见 `tests/test_drama_kb.py`；`tests/test_drama_mcp.py` 35 项无回归。

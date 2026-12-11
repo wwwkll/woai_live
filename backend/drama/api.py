@@ -5,6 +5,7 @@ from pathlib import Path
 from fastapi import APIRouter, File, UploadFile
 from fastapi.responses import FileResponse, Response
 
+from ..database import Entity
 from .service import ASSET_UPLOAD_LIMIT, DramaError, DramaService
 from .feedback import FeedbackService
 from .source import SourceService
@@ -289,6 +290,38 @@ def create_router(service):
     def delete_segment(segment_id: str, payload: dict | None = None):
         with service.db.transaction() as db:
             return {'ok': True, 'data': drama.delete_segment(db, segment_id, body(payload))}
+
+    @api.get('/episodes/{episode_id}/keyframes')
+    def list_keyframes(episode_id: str):
+        with service.lock, service.db.transaction() as db:
+            return {'ok': True, 'data': drama.list_keyframes(db, episode_id)}
+
+    @api.post('/segments/{segment_id}/keyframes/review')
+    def review_keyframe(segment_id: str, payload: dict):
+        with service.lock, service.db.transaction() as db:
+            return {'ok': True, 'data': drama.review_keyframe(
+                db, segment_id, payload, user_review=True)}
+
+    @api.get('/segments/{segment_id}/keyframes/{keyframe_id}/file')
+    def keyframe_file(segment_id: str, keyframe_id: str, reference_id: str | None = None):
+        with service.db.transaction() as db:
+            row = drama._row(db, segment_id, 'drama_segment')
+            frame = next((item for item in row.data.get('keyframes') or []
+                          if item['id'] == keyframe_id), None)
+            if row.status == 'deleted' or frame is None:
+                raise DramaError('NOT_FOUND', '关键帧不存在', 404)
+            image = frame['image']
+            if reference_id:
+                image = next((item for item in frame['references'] if item['asset_id'] == reference_id), None)
+                if image is None:
+                    raise DramaError('NOT_FOUND', '该关键帧没有引用这张参考图片', 404)
+                asset = db.get(Entity, reference_id)
+                image = {**image, 'mime': image.get('mime') or (asset.data.get('mime') if asset else None)}
+            try:
+                path = service.store.path(image['media_key'])
+            except Exception:
+                raise DramaError('NOT_FOUND', '关键帧文件不可读', 404) from None
+            return FileResponse(path, media_type=image.get('mime'))
 
     @api.get('/segments/{segment_id}/prompts')
     def list_prompts(segment_id: str):
@@ -666,6 +699,134 @@ def create_router(service):
     def unadopt_clip(episode_id: str, segment_id: str):
         with service.db.transaction() as db:
             return {'ok': True, 'data': adopt_timeline(service, db, episode_id, segment_id, False)}
+
+    # ---------------------------------------------------------------- 项目知识中心
+    @api.get('/projects/{project_id}/kb')
+    def kb_directory(project_id: str):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.kb_directory(db, project_id)}
+
+    @api.post('/projects/{project_id}/kb/categories')
+    def kb_create_category(project_id: str, payload: dict):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.save_kb_category(db, project_id, body(payload))}
+
+    @api.put('/projects/{project_id}/kb/categories/{category_id}')
+    def kb_update_category(project_id: str, category_id: str, payload: dict):
+        data = body(payload)
+        data['category_id'] = category_id
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.save_kb_category(db, project_id, data)}
+
+    @api.post('/projects/{project_id}/kb/delete-preview')
+    def kb_delete_preview(project_id: str, payload: dict):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.kb_delete_preview(db, project_id, body(payload))}
+
+    @api.post('/projects/{project_id}/kb/delete')
+    def kb_delete_object(project_id: str, payload: dict):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.delete_kb_object(db, project_id, body(payload))}
+
+    @api.post('/projects/{project_id}/kb/categories/{category_id}/fields')
+    def kb_create_field(project_id: str, category_id: str, payload: dict):
+        data = body(payload)
+        data['category_id'] = category_id
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.save_kb_field(db, project_id, data)}
+
+    @api.put('/projects/{project_id}/kb/fields/{field_id}')
+    def kb_update_field(project_id: str, field_id: str, payload: dict):
+        data = body(payload)
+        data['field_id'] = field_id
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.save_kb_field(db, project_id, data)}
+
+    @api.get('/projects/{project_id}/kb/resources')
+    def kb_list_resources(project_id: str, keyword: str | None = None,
+                          category_id: str | None = None, page: int | None = None,
+                          per_page: int | None = None):
+        params: dict = {}
+        if keyword:
+            params['keyword'] = keyword
+        if category_id:
+            params['category_id'] = category_id
+        if page:
+            params['page'] = page
+        if per_page:
+            params['per_page'] = per_page
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.kb_search(db, project_id, params)}
+
+    @api.post('/projects/{project_id}/kb/search')
+    def kb_search(project_id: str, payload: dict | None = None):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.kb_search(db, project_id, body(payload))}
+
+    @api.post('/projects/{project_id}/kb/resources')
+    def kb_create_resource(project_id: str, payload: dict):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.save_kb_resource(db, project_id, body(payload))}
+
+    @api.get('/projects/{project_id}/kb/resources/{resource_id}')
+    def kb_resource_detail(project_id: str, resource_id: str):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.kb_resource_detail(db, project_id, resource_id)}
+
+    @api.put('/projects/{project_id}/kb/resources/{resource_id}')
+    def kb_update_resource(project_id: str, resource_id: str, payload: dict):
+        data = body(payload)
+        data['resource_id'] = resource_id
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.save_kb_resource(db, project_id, data)}
+
+    @api.post('/projects/{project_id}/kb/relations')
+    def kb_create_relation(project_id: str, payload: dict):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.save_kb_relation(db, project_id, body(payload))}
+
+    @api.get('/projects/{project_id}/kb/resources/{resource_id}/relations')
+    def kb_list_relations(project_id: str, resource_id: str):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.kb_relations(db, project_id, resource_id)}
+
+    @api.post('/projects/{project_id}/kb/resources/{resource_id}/states')
+    def kb_publish_state(project_id: str, resource_id: str, payload: dict):
+        data = body(payload)
+        data['resource_id'] = resource_id
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.publish_kb_state(db, project_id, data)}
+
+    @api.get('/projects/{project_id}/kb/resources/{resource_id}/state')
+    def kb_read_state(project_id: str, resource_id: str, episode_id: str,
+                      point: str | None = None):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.kb_state_at(
+                db, project_id, resource_id, episode_id, point or 'end')}
+
+    @api.post('/projects/{project_id}/kb/resources/{resource_id}/rewrite-preview')
+    def kb_rewrite_preview(project_id: str, resource_id: str, payload: dict):
+        data = body(payload)
+        data['resource_id'] = resource_id
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.kb_rewrite_preview(db, project_id, data)}
+
+    @api.post('/projects/{project_id}/kb/resources/{resource_id}/rewrite-apply')
+    def kb_rewrite_apply(project_id: str, resource_id: str, payload: dict):
+        data = body(payload)
+        data['resource_id'] = resource_id
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.kb_rewrite_apply(db, project_id, data)}
+
+    @api.post('/projects/{project_id}/kb/batch')
+    def kb_batch(project_id: str, payload: dict):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.kb_batch(db, project_id, body(payload))}
+
+    @api.get('/projects/{project_id}/kb/migrate-preview')
+    def kb_migrate_preview(project_id: str):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.kb_migrate_preview(db, project_id)}
 
     # ---------------------------------------------------------------- 运行模式
     @api.get('/mode')

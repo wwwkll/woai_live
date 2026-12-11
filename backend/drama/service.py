@@ -4,7 +4,10 @@
 本模块只做业务编排和版本控制，不直接操作 ComfyUI 或外部剪辑。
 """
 from datetime import datetime, timedelta, timezone
+import json
 import re
+
+from sqlalchemy import select
 
 from ..database import Entity, dump, uid
 from . import rules
@@ -38,6 +41,7 @@ def rule_enabled(data):
 
 
 IMAGE_ASSET_TYPES = ('人物参考', '场景', '道具', '姿态')
+ASSET_PROFILE_KIND = 'drama_asset_profile'
 ASSET_TYPES = ('人物参考', '场景', '道具', '声音')
 ASSET_CATEGORIES = {
     '人物参考': ('角色定妆',),
@@ -47,6 +51,7 @@ ASSET_CATEGORIES = {
 REQUEST_STATES = ('pending', 'uploaded', 'applied', 'resolved', 'merged', 'ignored', 'deleted')
 REQUEST_DONE = ('applied', 'resolved', 'merged', 'ignored', 'deleted')
 PROJECT_FORMATS = ('横屏', '竖屏')
+PROJECT_FORMAT_RESOLUTIONS = {'横屏': (1920, 1080), '竖屏': (1080, 1920)}
 # 项目级画面风格：写实或 3D 建模（3D 动画渲染质感），人物、场景、道具共用同一档。
 PROJECT_IMAGE_STYLES = ('realistic', 'render3d')
 PROJECT_IMAGE_STYLE_LABELS = {'realistic': '写实', 'render3d': '3D 建模'}
@@ -94,6 +99,73 @@ SLOT_PATTERN = re.compile(r'^ref_(image|audio)_(\d+)$')
 SLOT_ALIAS_PATTERN = re.compile(r'^(picture|audio)\s+(\d+)$', re.IGNORECASE)
 SLOT_LIMITS = {'image': 4, 'audio': 9}
 ASSET_UPLOAD_LIMIT = 50 * 1024**2
+# 项目知识中心（P0）：可配置分类字段、资源、直接关系、集末完整状态快照。
+# 页面沿用文档中心和素材库老入口；跨库读写本期明确拒绝；删除按逻辑删除。
+KB_KIND = 'drama_kb'
+KB_CATEGORY_KIND = 'drama_kb_category'
+KB_FIELD_KIND = 'drama_kb_field'
+KB_RESOURCE_KIND = 'drama_kb_resource'
+KB_STATE_KIND = 'drama_kb_state'
+KB_RELATION_KIND = 'drama_kb_relation'
+# 字段类型：文本/数字/布尔/单选/多选/标签列表/图片/音频/视频/模型/通用附件/资源引用。
+KB_FIELD_TYPES = ('text', 'number', 'boolean', 'single', 'multi', 'tags',
+                  'image', 'audio', 'video', 'model', 'file', 'ref')
+KB_FIELD_TYPE_LABELS = {'text': '文本', 'number': '数字', 'boolean': '布尔',
+                        'single': '单选', 'multi': '多选', 'tags': '标签列表',
+                        'image': '图片', 'audio': '音频', 'video': '视频',
+                        'model': '模型', 'file': '通用附件', 'ref': '资源引用'}
+KB_MEDIA_FIELD_TYPES = ('image', 'audio', 'video', 'model', 'file')
+KB_MEDIA_MIME_PREFIX = {'image': 'image/', 'audio': 'audio/', 'video': 'video/'}
+KB_CODE_PATTERN = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
+
+
+def _kb_code(value, field, required=False):
+    """知识中心稳定编号：字母、数字、短横线和下划线，最多 64 字，创建后不可改。"""
+    text = _text(value, field, required=required)
+    if text and not KB_CODE_PATTERN.match(text):
+        raise DramaError('INVALID_ARGUMENT', '编号只能是字母、数字、短横线和下划线，最多 64 字',
+                         field=field)
+    return text
+
+
+def _kb_same_kb(db, project_id, row, kind_label):
+    """断言记录属于当前项目的知识库；跨库读写本期明确拒绝。返回原记录供链式使用。"""
+    kb = db.get(Entity, row.parent) if row else None
+    if row is None or kb is None or kb.kind != KB_KIND or kb.parent != project_id \
+            or kb.status == 'deleted' or row.status == 'deleted':
+        raise DramaError('NOT_FOUND', kind_label + '不存在或已移除', 404)
+    return row
+
+
+def validate_kb_category(db, row, project_id):
+    if row is None or row.kind != KB_CATEGORY_KIND:
+        raise DramaError('NOT_FOUND', '分类不存在或已移除', 404)
+    return _kb_same_kb(db, project_id, row, '分类')
+
+
+def validate_kb_field(db, row, project_id):
+    if row is None or row.kind != KB_FIELD_KIND:
+        raise DramaError('NOT_FOUND', '字段不存在或已移除', 404)
+    category = db.get(Entity, row.parent)
+    validate_kb_category(db, category, project_id)
+    return row
+
+
+def validate_kb_resource(db, row, project_id):
+    if row is None or row.kind != KB_RESOURCE_KIND:
+        raise DramaError('NOT_FOUND', '资源不存在或已移除', 404)
+    return _kb_same_kb(db, project_id, row, '资源')
+
+
+def readable_kb_resource(db, row, project_id):
+    """已删资源仍可读：历史状态和已采用记录可追查，新写和搜索照旧拒绝。"""
+    if row is None or row.kind != KB_RESOURCE_KIND:
+        raise DramaError('NOT_FOUND', '资源不存在或已移除', 404)
+    kb = db.get(Entity, row.parent)
+    if kb is None or kb.kind != KB_KIND or kb.parent != project_id \
+            or kb.status == 'deleted':
+        raise DramaError('NOT_FOUND', '资源不存在或已移除', 404)
+    return row
 
 
 def alive(rows):
@@ -170,6 +242,7 @@ def slot_asset_type_ok(slot, asset_type):
 # 后端判断、MCP 查询、迁移和测试都必须按 tasks/review_stages 识别，不能按 type 识别；
 # 若以后要改成真正的类型，必须同时迁移数据、MCP 字段、审核组包和页面，不能只改展示。
 REVIEW_STAGES = ('写剧本', '导演设计', '转分镜', '写提示词')
+WORK_STAGES = ('写剧本', '导演设计', '物理世界整理', '转分镜', '生图', '写提示词')
 
 
 def primary_review_stages(values):
@@ -372,6 +445,13 @@ def skill_description(body):
     return ''
 
 
+def skill_summary(row):
+    return {'skill_id': row.data.get('skill_id') or row.id,
+            'name': row.data.get('title') or row.id,
+            'description': skill_description(row.data.get('body')),
+            'stage_scope': rules.skill_stage_scope(row)}
+
+
 def validate_skill_references(database, db, values, stage=''):
     """校验采用清单：Skill 必须存在、启用、适用当前阶段，修订号必须可追溯。"""
     if not isinstance(values, list):
@@ -393,12 +473,11 @@ def validate_skill_references(database, db, values, stage=''):
             raise DramaError('INVALID_SKILL_REFERENCE',
                              '参考的 Skill 不存在：%s' % skill_id,
                              field='used_skills', extra={'skill_id': skill_id})
-        if str(row.data.get('skill_status') or 'enabled') != 'enabled':
+        if rules.skill_status(row) != 'enabled':
             raise DramaError('INVALID_SKILL_REFERENCE',
                              '参考的 Skill 未启用：%s' % skill_id,
                              field='used_skills', extra={'skill_id': skill_id})
-        scope = [item for item in row.data.get('stage_scope') or [] if item]
-        if stage and scope and stage not in scope:
+        if not rules.skill_stage_matches(row, stage):
             raise DramaError('INVALID_SKILL_REFERENCE',
                              'Skill %s 不适用于阶段 %s' % (skill_id, stage),
                              field='used_skills', extra={'skill_id': skill_id,
@@ -473,6 +552,10 @@ def validate_used_documents(db, values, project_id, episode_id, notes=None):
             continue
         seen.add(doc_id)
         row = db.get(Entity, doc_id)
+        if row is not None and row.kind == ASSET_PROFILE_KIND:
+            validate_asset_profile(row, project_id)
+            result.append(doc_id)
+            continue
         if row is not None and row.kind == 'drama_knowledge_item':
             # 技能是跨项目可用的方法资料，没有项目归属，只校验存在且启用。
             if (row.data or {}).get('type') != 'skill' or row.status == 'deleted':
@@ -517,11 +600,64 @@ def clean_reference_notes(values, document_ids):
     return {key: value for key, value in kept.items() if key in allowed}
 
 
+def validate_asset_profile(row, project_id):
+    if row is None or row.kind != ASSET_PROFILE_KIND or row.status != 'active':
+        raise DramaError('INVALID_REFERENCE_DOCUMENT', '资产档案不存在或已停用', 404)
+    if row.parent != project_id:
+        raise DramaError('SCOPE_MISMATCH', '资产档案不属于当前项目', 409)
+    return row
+
+
+def asset_profile_states(db, row):
+    """初始状态在所有集可用，集末状态保留在发布该状态的有效集下。"""
+    states = []
+    for state in (row.data.get('states') or {}).values():
+        episode_id = state.get('episode_id')
+        episode = db.get(Entity, episode_id) if episode_id else None
+        if episode_id and (not episode or episode.kind != 'drama_episode'
+                           or episode.parent != row.parent or episode.status == 'deleted'):
+            continue
+        states.append({**state, 'episode_no': episode.data.get('no') if episode else None})
+    return sorted(states, key=lambda item: item['episode_no'] or 0)
+
+
+def declared_asset_states(db, values, ids, episode_id=None):
+    """保存声明中选择的状态编号，沿用同一份参考资料清单。"""
+    allowed = set(ids)
+    selected = {}
+    for item in values or []:
+        if not isinstance(item, dict) or 'state_ids' not in item:
+            continue
+        profile_id = item.get('id')
+        row = db.get(Entity, profile_id) if isinstance(profile_id, str) and profile_id in allowed else None
+        state_ids = item['state_ids']
+        if (row is None or row.kind != ASSET_PROFILE_KIND or not isinstance(state_ids, list)
+                or not state_ids or any(not isinstance(key, str) for key in state_ids)):
+            raise DramaError('INVALID_ARGUMENT', '采用状态须填写该资产档案的状态编号列表',
+                             field='used_documents')
+        available = {state['id'] for state in asset_profile_states(db, row)}
+        if set(state_ids) - available:
+            raise DramaError('INVALID_ARGUMENT', '采用状态不属于本档案或所属集已删除',
+                             field='used_documents')
+        selected[profile_id] = list(dict.fromkeys([*selected.get(profile_id, []), *state_ids]))
+    episode = db.get(Entity, episode_id) if episode_id else None
+    for profile_id in ids:
+        if profile_id in selected:
+            continue
+        row = db.get(Entity, profile_id)
+        if row is None or row.kind != ASSET_PROFILE_KIND:
+            continue
+        effective = [state for state in asset_profile_states(db, row) if state['episode_no'] is None
+                     or (episode and state['episode_no'] < episode.data['no'])]
+        selected[profile_id] = [effective[-1]['id']] if effective else []
+    return selected
+
+
 def _stage_scope(value):
     result = []
     for item in value or []:
         key = str(item or '').strip()
-        if key in ('写剧本', '导演设计', '转分镜', '写提示词') and key not in result:
+        if key in WORK_STAGES and key not in result:
             result.append(key)
     return result
 
@@ -657,18 +793,21 @@ def priority_value(value, default=2):
     return int(match.group()) if match else default
 
 
-def _duration(value, default=None):
-    """分镜段时长：1～10 的整数秒；上限与开工下发的硬规则一致。"""
+SEGMENT_MAX_SECONDS = 10
+
+
+def _duration(value, default=None, maximum=SEGMENT_MAX_SECONDS):
+    """按该段工作流的时长上限校验整数秒。"""
+    requirement = f'每一段最长 {maximum} 秒，按整数秒'
     if value is None:
         if default is not None:
             return default
         raise DramaError('INVALID_ARGUMENT', 'duration 不能为空', field='duration',
-                         reason='每一段最长 10 秒，按整数秒',
-                         allowed_values=list(range(1, 11)))
-    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 10:
-        raise DramaError('INVALID_ARGUMENT', 'duration 必须是 1～10 的整数秒：每一段最长 10 秒',
-                         field='duration', reason='每一段最长 10 秒，按整数秒，超过请拆段',
-                         allowed_values=list(range(1, 11)))
+                         reason=requirement, allowed_values=list(range(1, maximum + 1)))
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= maximum:
+        raise DramaError('INVALID_ARGUMENT', f'duration 必须是 1～{maximum} 的整数秒：{requirement}',
+                         field='duration', reason=requirement + '，超过请拆段',
+                         allowed_values=list(range(1, maximum + 1)))
     return value
 
 
@@ -981,6 +1120,7 @@ class DramaService:
             'location': _text(payload.get('location'), 'location'),
             'time': _text(payload.get('time'), 'time'),
             'intro': _text(payload.get('intro'), 'intro'),
+            'image_route': _text(payload.get('image_route'), 'image_route'),
         }, status=payload.get('status') or 'active', parent=episode_id)
         return dump(row)
 
@@ -993,6 +1133,8 @@ class DramaService:
                 data[key] = payload[key]
         if 'no' in data:
             data['no'] = _int(data['no'], 'no', minimum=1)
+        if 'image_route' in payload:
+            data['image_route'] = _text(payload['image_route'], 'image_route')
         self.db.change(row, data, status=payload.get('status'))
         return dump(row)
 
@@ -1095,6 +1237,8 @@ class DramaService:
             'used_documents': documents_value,
             'used_document_notes': clean_reference_notes(
                 payload.get('used_documents'), documents_value),
+            'used_asset_states': declared_asset_states(db, payload.get('used_documents'),
+                                                      documents_value, episode_id),
         }, status='draft', parent=episode_id or project_id)
         return {**dump(row), **document_scope_view(row.data), **enabled_view(row.data)}
 
@@ -1241,6 +1385,8 @@ class DramaService:
             data['used_documents'] = new_documents
             data['used_document_notes'] = clean_reference_notes(
                 payload.get('used_documents'), new_documents)
+            data['used_asset_states'] = declared_asset_states(
+                db, payload.get('used_documents'), new_documents, data.get('episode_id'))
         if 'enabled' in payload:
             data['enabled'] = enabled
         if payload.get('operation'):
@@ -1331,6 +1477,8 @@ class DramaService:
                 data.get('episode_id') or '')
             data['used_document_notes'] = clean_reference_notes(
                 payload.get('used_documents'), data['used_documents'])
+            data['used_asset_states'] = declared_asset_states(
+                db, payload.get('used_documents'), data['used_documents'], data.get('episode_id'))
         snapshot = (self._segment_snapshot(db, data.get('episode_id'))
                     if data.get('type') == 'storyboard' else None)
         if data.get('type') == 'storyboard' and not payload.get('force'):
@@ -1441,7 +1589,62 @@ class DramaService:
         return ordered
 
     def list_segments(self, db, episode_id, sort='order'):
-        return [dump(row) for row in self.segment_rows(db, episode_id, sort)]
+        return [{**dump(row), 'max_seconds': self.segment_max_seconds(db, row.data.get('workflow_profile_id'))}
+                for row in self.segment_rows(db, episode_id, sort=sort)]
+
+    def segment_max_seconds(self, db, profile_id=None, *, required=False):
+        if profile_id:
+            profile = db.get(Entity, profile_id)
+            if profile and profile.kind == 'drama_workflow_profile' and profile.status != 'deleted':
+                return profile.data.get('max_segment_seconds', SEGMENT_MAX_SECONDS)
+            if required:
+                raise DramaError('NOT_FOUND', '视频工作流不存在或已删除', 404)
+        return SEGMENT_MAX_SECONDS
+
+    @staticmethod
+    def _shot_coverage(values, duration):
+        if not isinstance(values, list) or not values:
+            raise DramaError('INVALID_ARGUMENT', '请填写生成段覆盖的原镜号及起止秒数', field='shot_coverage')
+        coverage = []
+        for item in values:
+            if not isinstance(item, dict):
+                raise DramaError('INVALID_ARGUMENT', '每项覆盖需要原镜号及起止秒数')
+            shot = _text(item.get('shot'), 'shot', required=True)
+            start, end = item.get('start'), item.get('end')
+            if any(type(value) is not int for value in (start, end)) or not 0 <= start < end:
+                raise DramaError('INVALID_ARGUMENT', '镜内覆盖起止须为非负整数秒，结束大于开始')
+            declared = item.get('source_duration')
+            if declared is not None and (type(declared) is not int or declared < end):
+                raise DramaError('INVALID_ARGUMENT', '本段覆盖不能超过原镜头时长')
+            coverage.append({'shot': shot, 'start': start, 'end': end,
+                             **({'source_duration': declared} if declared is not None else {})})
+        if sum(item['end'] - item['start'] for item in coverage) != duration:
+            raise DramaError('INVALID_ARGUMENT', '镜内覆盖合计必须等于生成段时长')
+        return coverage
+
+    @staticmethod
+    def validate_shot_sequence(segments, *, complete=False):
+        """同一原镜按播放顺序覆盖，段与段之间不可重叠或跳过。"""
+        ends, lengths = {}, {}
+        for data in segments:
+            for item in data.get('shot_coverage') or []:
+                key = (data.get('scene_id'), item['shot'])
+                expected = ends.get(key, 0)
+                if item['start'] != expected:
+                    raise DramaError(
+                        'SHOT_COVERAGE_CONFLICT',
+                        f"{item['shot']} 的覆盖应从 {expected} 秒接续，实际从 {item['start']} 秒开始",
+                        field='shot_coverage', extra={'shot': item['shot'], 'expected_start': expected})
+                ends[key] = item['end']
+                declared = item.get('source_duration')
+                if declared is not None and lengths.setdefault(key, declared) != declared:
+                    raise DramaError('SHOT_COVERAGE_CONFLICT', '同一个原镜号登记了不同的成片时长')
+                if key in lengths and item['end'] > lengths[key]:
+                    raise DramaError('SHOT_COVERAGE_CONFLICT', '生成段覆盖超过原镜头时长')
+        if complete:
+            for key, length in lengths.items():
+                if ends[key] != length:
+                    raise DramaError('SHOT_COVERAGE_CONFLICT', f'{key[1]} 的原镜头尚未全部覆盖')
 
     def create_segment(self, db, episode_id, payload):
         self._row(db, episode_id, 'drama_episode')
@@ -1456,7 +1659,6 @@ class DramaService:
                 raise DramaError('INVALID_ARGUMENT',
                                  '分镜段编号由插入位置决定（本次为 %d）；如需其他位置请传 position' % no,
                                  field='no', reason='编号与顺序绑定', allowed_values=[no])
-        duration = _duration(payload.get('duration'), 5)
         dialogue = _text(payload.get('dialogue'), 'dialogue')
         # 未指定档案时绑定唯一的启用档案；MCP/页面新建分镜段也能明确登记工作流来源。
         profile_id = payload.get('workflow_profile_id') or ''
@@ -1464,6 +1666,16 @@ class DramaService:
             profiles = [x for x in self.db.list(db, 'drama_workflow_profile') if x.status != 'deleted']
             if len(profiles) == 1:
                 profile_id = profiles[0].id
+        duration = _duration(payload.get('duration'), 5,
+                             self.segment_max_seconds(db, profile_id, required=True))
+        coverage = (self._shot_coverage(payload['shot_coverage'], duration)
+                    if 'shot_coverage' in payload else [])
+        if coverage and not scene_id:
+            raise DramaError('INVALID_ARGUMENT', '登记生成段时请填写所属场次', field='scene_id')
+        if coverage:
+            self.validate_shot_sequence([*(row.data for row in ordered[:index]),
+                                         {'scene_id': scene_id, 'shot_coverage': coverage},
+                                         *(row.data for row in ordered[index:])])
         for row in ordered[index:]:
             self.db.change(row, {**row.data, 'order': row.data['order'] + 1})
         row = self.db.add(db, 'drama_segment', {
@@ -1476,6 +1688,9 @@ class DramaService:
             'dialogue': dialogue,
             'refs': payload.get('refs') or [],
             'workflow_profile_id': profile_id,
+            'shot_coverage': coverage,
+            'shot_routes': self._shot_image_routes(payload.get('shot_routes', []), coverage),
+            'continuity': _text(payload.get('continuity'), 'continuity'),
             'selected_prompt_id': payload.get('selected_prompt_id') or '',
         }, status=payload.get('status') or 'draft', parent=episode_id)
         # 新段插入后，后续段的 order/no 一起顺延，快照与正文使用同一套编号。
@@ -1535,11 +1750,13 @@ class DramaService:
         for item in items:
             if not isinstance(item, dict):
                 raise DramaError('INVALID_ARGUMENT', 'segments 的每一项必须是对象')
-            created.append(self.create_segment(db, episode_id, {**item, 'episode_id': episode_id}))
+            created.append(self.create_segment(db, episode_id, {
+                'workflow_profile_id': payload.get('workflow_profile_id'), **item}))
         return {'items': created, 'count': len(created)}
 
     def _apply_segment_orders(self, db, rows, ordered_ids):
         """按 ordered_ids 重写 order；返回实际变化的段。"""
+        self.validate_shot_sequence(rows[segment_id].data for segment_id in ordered_ids)
         changed = []
         for index, segment_id in enumerate(ordered_ids, 1):
             row = rows[segment_id]
@@ -1638,10 +1855,629 @@ class DramaService:
                     'storyboard', 'dialogue', 'workflow_profile_id', 'video_status'):
             if key in payload:
                 data[key] = payload[key]
-        if 'duration' in payload:
-            data['duration'] = _duration(data['duration'])
+        if 'duration' in payload or 'workflow_profile_id' in payload:
+            data['duration'] = _duration(
+                data['duration'], maximum=self.segment_max_seconds(
+                    db, data.get('workflow_profile_id'), required='workflow_profile_id' in payload))
+        if 'shot_coverage' in payload or data.get('shot_coverage'):
+            data['shot_coverage'] = self._shot_coverage(
+                payload.get('shot_coverage', data.get('shot_coverage')), data['duration'])
+            if not data.get('scene_id'):
+                raise DramaError('INVALID_ARGUMENT', '登记生成段时请填写所属场次', field='scene_id')
+        if 'continuity' in payload:
+            data['continuity'] = _text(payload['continuity'], 'continuity')
+        if 'shot_routes' in payload:
+            data['shot_routes'] = self._shot_image_routes(payload['shot_routes'], data.get('shot_coverage') or [])
+        elif 'shot_coverage' in payload and data.get('shot_routes'):
+            shots = {item['shot'] for item in data['shot_coverage']}
+            data['shot_routes'] = [item for item in data['shot_routes'] if item['shot'] in shots]
+        if data.get('shot_coverage') or row.data.get('shot_coverage'):
+            self.validate_shot_sequence([data if item.id == row.id else item.data
+                                         for item in self.segment_rows(db, row.parent)])
         self.db.change(row, data, status=payload.get('status'))
         return dump(row)
+
+    @staticmethod
+    def _shot_image_routes(routes, coverage):
+        shots = {item['shot'] for item in coverage}
+        if not isinstance(routes, list):
+            raise DramaError('INVALID_ARGUMENT', '每镜路线需按镜号填写列表', field='shot_routes')
+        result, seen = [], set()
+        for route in routes:
+            if not isinstance(route, dict):
+                raise DramaError('INVALID_ARGUMENT', '每镜路线须填写镜号、类别和依据')
+            shot = _text(route.get('shot'), 'shot', required=True)
+            category = _text(route.get('category'), 'category', required=True)
+            if shot not in shots or shot in seen or category not in ('A', 'B', 'C', 'D', 'E', 'F', 'G', 'G2', 'H'):
+                raise DramaError('INVALID_ARGUMENT', '每条路线须使用本段唯一镜号和已定义的类别')
+            seen.add(shot)
+            consistency = _text(route.get('consistency'), 'consistency') or '未给出'
+            if consistency not in ('严格', '中等', '无', '未给出'):
+                raise DramaError('INVALID_ARGUMENT', '一致性要求须填严格、中等、无或未给出')
+            result.append({
+                'shot': shot, 'category': category, 'consistency': consistency,
+                'skill': _text(route.get('skill'), 'skill', required=True),
+                'reason': _text(route.get('reason'), 'reason', required=True),
+                'world_tier': _text(route.get('world_tier'), 'world_tier'),
+                'frame_count': _int(route.get('frame_count', 1), 'frame_count', minimum=1),
+                'missing': _text(route.get('missing'), 'missing'),
+            })
+        return result
+
+    PHYSICAL_CHECKS = tuple(f'9.{number}' for number in range(1, 17)) + ('9.8.1',)
+
+    def _production_document(self, db, episode_id, doc_id, doc_type):
+        row = self._row(db, doc_id, 'drama_document')
+        if (row.status == 'deleted' or row.data.get('archived')
+                or not doc_enabled(row.data) or row.data.get('episode_id') != episode_id
+                or row.data.get('type') != doc_type
+                or not (row.data.get('draft') or '').strip()):
+            raise DramaError('INVALID_ARGUMENT', '请选择本集有效的采用文档')
+        return row
+
+    def require_physical_world_release(self, db, episode_id):
+        episode = self._row(db, episode_id, 'drama_episode')
+        physical = episode.data.get('physical_world_check') or {}
+        if not physical.get('released'):
+            raise DramaError('PHYSICAL_WORLD_NOT_READY', '物理世界整理未全部通过', 409,
+                             extra={'missing': physical.get('missing', list(self.PHYSICAL_CHECKS)),
+                                    'failed': physical.get('failed', [])})
+        director = self._production_document(db, episode.id, physical['director_id'], 'director_design')
+        world = self._production_document(db, episode.id, physical['world_id'], 'world')
+        if any((doc.data.get('revision') or 1) != physical[f'{key}_revision']
+               for key, doc in (('director', director), ('world', world))):
+            raise DramaError('PHYSICAL_WORLD_NOT_READY', '采用导演稿或整理结果已修改，请复查后重新放行', 409)
+        return director, world
+
+    @staticmethod
+    def production_handoff(storyboard):
+        body = storyboard.data.get('draft') or ''
+        lines = body.splitlines()
+        heading = re.compile(r'^#{1,6}\s+(?:[\d.]+\s+)?制作交接\s*$')
+        expected = ['类别', '事项或实际编号', '状态', '影响场/镜/组及受限步骤', '下一步及验收证据']
+        structured = re.fullmatch(r'\s*(?:#[^\n]*\n\s*)?```json\s*\n([\s\S]+)\n```\s*', body)
+        if structured:
+            try:
+                document = json.loads(structured[1])
+            except ValueError:
+                document = None
+            rows = document.get('二_制作交接') if isinstance(document, dict) else None
+            keys = [*expected[:3], '影响场镜组及受限步骤', expected[-1]]
+            if isinstance(rows, list) and all(isinstance(row, dict) and set(row) == set(keys)
+                                               and all(isinstance(value, str) for value in row.values()) for row in rows):
+                values = [[row[key] for key in keys] for row in rows]
+                table = ['| ' + ' | '.join(value.replace('|', '｜').replace('\n', ' ') for value in row) + ' |'
+                         for row in [expected, ['---'] * len(expected), *values]]
+                return {'document_id': storyboard.id, 'revision': storyboard.data.get('revision') or 1,
+                        'section': '制作交接', 'available': True, 'empty': not rows, 'body': '\n'.join(table),
+                        'rows': values}
+        cells = lambda line: [part.strip() for part in line.strip().strip('|').split('|')]
+        for index, line in enumerate(lines):
+            if not heading.match(line):
+                continue
+            section = []
+            for row in lines[index + 1:]:
+                if re.match(r'^#{1,6}\s+', row):
+                    break
+                if row.strip():
+                    section.append(row.strip())
+            if (len(section) >= 2 and cells(section[0]) == expected
+                    and len(cells(section[1])) == len(expected)
+                    and all(re.fullmatch(r':?-{3,}:?', part) for part in cells(section[1]))
+                    and all(row.startswith('|') and len(cells(row)) == len(expected) for row in section[2:])):
+                return {'document_id': storyboard.id, 'revision': storyboard.data.get('revision') or 1,
+                        'section': '制作交接', 'available': True, 'empty': len(section) == 2,
+                        'body': '\n'.join(section)}
+        raise DramaError('PRODUCTION_HANDOFF_MISSING', '采用分镜缺少同版的完整制作交接表', 409)
+
+    def image_handoff_requirements(self, db, data, segment, storyboard_id):
+        """读取正式画面在同版制作交接中明确绑定的素材或生图需求。"""
+        shot = data.get('shot')
+        if not segment or (not shot and data.get('frame') is None):
+            return None, {}
+        episode_id = segment.parent
+        if storyboard_id:
+            storyboard = self._production_document(db, episode_id, storyboard_id, 'storyboard')
+        else:
+            candidates = [row for row in self.db.list(db, 'drama_document', episode_id)
+                          if row.data.get('episode_id') == episode_id
+                          and row.data.get('type') == 'storyboard'
+                          and row.status != 'deleted' and not row.data.get('archived')
+                          and doc_enabled(row.data) and (row.data.get('draft') or '').strip()]
+            if not candidates:
+                return None, {}
+            if len(candidates) > 1:
+                raise DramaError('INVALID_ARGUMENT', '本集有多份分镜，请指定本镜采用的分镜文档编号', 409,
+                                 field='document_id', allowed_values=[row.id for row in candidates])
+            storyboard = candidates[0]
+        handoff = self.production_handoff(storyboard)
+        shots = [shot] if shot else [item['shot'] for item in segment.data.get('shot_coverage') or []]
+        shot_numbers = {int(code[1:]) for code in shots if re.fullmatch(r'S\d+', code, re.I)}
+        scene_id = data.get('scene_id') or segment.data.get('scene_id')
+        required = {}
+        rows = handoff.get('rows')
+        if rows is None:
+            rows = [[cell.strip() for cell in line.strip('|').split('|')] for line in handoff['body'].splitlines()[2:]]
+        for category, material, _, scope, _ in rows:
+            if category not in ('素材', '生图', '人物', '场景', '道具', '白模'):
+                continue
+            ranges = re.findall(r'(?<![a-z0-9])S(\d+)(?:\s*[-–—~～至到]\s*S(\d+))?(?![a-z0-9])', scope, re.I)
+            matches_shot = any(int(start) <= number <= int(end or start)
+                               for start, end in ranges for number in shot_numbers)
+            scope_ids = set(re.findall(r'(?<![a-z0-9])[0-9a-f]{32}(?![a-z0-9])', scope.lower()))
+            if not matches_shot and (ranges or scene_id not in scope_ids):
+                continue
+            for entity_id in re.findall(r'(?<![a-z0-9])[0-9a-f]{32}(?![a-z0-9])', material.lower()):
+                entity = db.get(Entity, entity_id)
+                if entity is None:
+                    continue
+                if entity.kind == 'drama_asset' and entity.data.get('type') in IMAGE_ASSET_TYPES:
+                    asset_id = entity.id
+                    available = entity.parent == data['project_id'] and entity.status == 'active'
+                elif (entity.kind == 'drama_asset_request'
+                      and entity.data.get('type') in IMAGE_ASSET_TYPES):
+                    asset_id = entity.data.get('resolved_asset_id') or entity.data.get('asset_id')
+                    available = (entity.data.get('project_id') == data['project_id']
+                                 and entity.status not in ('deleted', 'ignored'))
+                else:
+                    continue
+                asset = db.get(Entity, asset_id) if asset_id and available else None
+                required[entity.id] = {
+                    'asset_id': asset.id if asset else '',
+                    'media_key': asset.data.get('media_key') if asset and asset.status == 'active' else '',
+                    'name': entity.data.get('name') or material,
+                    'white_model': category == '白模' or '白模截图' in material,
+                }
+        return storyboard.id, required
+
+    def check_image_handoff(self, db, data, segment, references, sources, *, route_override=None):
+        """正式生图入队和交图沿用同一个素材及白模检查。"""
+        if ((data.get('shot') or data.get('frame') is not None)
+                and (segment is None or len(data.get('segment_ids') or []) != 1)):
+            raise DramaError('INVALID_ARGUMENT', '正式画面需求须归属一个生成段', field='segment_ids')
+        adopted, handoff = self.image_handoff_requirements(db, data, segment, data.get('document_id'))
+        available = {(item['asset_id'], item.get('media_key')): item for item in [*sources, *references]}
+        missing = [{'id': entity_id, 'name': item['name']} for entity_id, item in handoff.items()
+                   if not item['media_key'] or (item['asset_id'], item['media_key']) not in available]
+        if missing:
+            raise DramaError('IMAGE_HANDOFF_REFERENCES_MISSING',
+                             '制作交接所需参考图尚未接入：' + '、'.join(item['name'] for item in missing),
+                             409, extra={'missing': missing})
+        white_inputs = list(references)
+        for item in handoff.values():
+            if not item['white_model']:
+                continue
+            ref = available[item['asset_id'], item['media_key']]
+            if ref in white_inputs:
+                white_inputs.remove(ref)
+            white_inputs.append({**ref, 'purpose': '白模截图'})
+        shot_routes = (segment.data.get('shot_routes') or []) if segment else []
+        shot = data.get('shot')
+        covered = ({shot} if shot else
+                   {item['shot'] for item in (segment.data.get('shot_coverage') or [])}
+                   if segment and data.get('frame') is not None else set())
+        white_required = (route_override == 'A' if route_override else
+                          any(route['shot'] in covered and route['category'] == 'A' for route in shot_routes))
+        white_model = self.require_white_model_capture(db, data, white_inputs,
+                                                      required=white_required, sources=sources)
+        if adopted and any(item['storyboard_id'] != adopted for item in white_model):
+            raise DramaError('WHITE_MODEL_CHECK_REQUIRED', '白模截图核对记录与本镜采用分镜不一致', 409)
+        return adopted, white_model
+
+    def save_physical_world_check(self, db, episode_id, payload):
+        episode = self._row(db, episode_id, 'drama_episode')
+        director = self._production_document(db, episode_id, payload.get('director_id'), 'director_design')
+        world = self._production_document(db, episode_id, payload.get('world_id'), 'world')
+        adoption = episode.data.get('physical_world_started')
+        if isinstance(adoption, dict) and adoption != {'id': director.id,
+                                                       'revision': director.data.get('revision') or 1}:
+            raise DramaError('CONFLICT', '采用导演稿或修订已变化，请重新开工后登记检查', 409)
+        checks = payload.get('checks')
+        if not isinstance(checks, dict) or set(checks) - set(self.PHYSICAL_CHECKS):
+            raise DramaError('INVALID_ARGUMENT', '按物理世界整理第 9 节登记逐项检查')
+        for key, value in checks.items():
+            if (not isinstance(value, dict)
+                    or value.get('result') not in ('passed', 'failed', 'not_applicable')
+                    or not isinstance(value.get('evidence'), str) or not value['evidence'].strip()
+                    or (key in ('9.15', '9.16') and value['result'] == 'not_applicable')):
+                raise DramaError('INVALID_ARGUMENT', f'请填写检查 {key} 的结论和依据')
+        missing = [key for key in self.PHYSICAL_CHECKS if key not in checks]
+        failed = [key for key, item in checks.items() if item['result'] == 'failed']
+        result = {'director_id': director.id, 'director_revision': director.data.get('revision') or 1,
+                  'world_id': world.id, 'world_revision': world.data.get('revision') or 1,
+                  'checks': checks, 'missing': missing, 'failed': failed,
+                  'released': not missing and not failed}
+        self.db.change(episode, {**episode.data, 'physical_world_check': result})
+        return result
+
+    def register_white_model(self, db, scene_id, payload):
+        scene = self._row(db, scene_id, 'drama_scene')
+        if scene.status == 'deleted':
+            raise DramaError('NOT_FOUND', '场次已删除', 404)
+        model_id = _text(payload.get('model_id'), 'model_id', required=True)
+        version = _text(payload.get('model_version'), 'model_version', required=True)
+        state = _text(payload.get('scene_state'), 'scene_state', required=True)
+        source_id = _text(payload.get('source_id'), 'source_id')
+        registry = dict(scene.data.get('white_models') or {})
+        source = registry.get(source_id)
+        if source_id and (source is None or source['scene_state'] != state):
+            raise DramaError('INVALID_ARGUMENT', '派生摆位须指向本场同一剧情状态的已登记版本')
+        model = payload.get('model')
+        if not isinstance(model, dict) or not any(key in model for key in ('objects', 'cameras')):
+            raise DramaError('INVALID_ARGUMENT', '请提交白模或摆位的 JSON 数据')
+        evidence = _text(payload.get('evidence'), 'evidence', required=not source_id)
+        scope = payload.get('approved_scope')
+        if not source_id and (not isinstance(scope, list) or not scope
+                              or not all(isinstance(item, str) and item.strip() for item in scope)):
+            raise DramaError('INVALID_ARGUMENT', '主白模需登记实际检查通过的适用范围和依据')
+        project = self._project_of(db, scene)
+        placements = payload.get('placements') or []
+        if not isinstance(placements, list) or any(not isinstance(item, dict) for item in placements):
+            raise DramaError('INVALID_ARGUMENT', '摆入素材须附素材编号、状态和用途')
+        links = [{**self._keyframe_asset(db, item.get('asset_id'), project.id),
+                  'state': _text(item.get('state'), 'state', required=True),
+                  'purpose': _text(item.get('purpose'), 'purpose', required=True)}
+                 for item in placements]
+        record = {'model_id': model_id, 'model_version': version, 'scene_state': state,
+                  'source_id': source_id, 'evidence': evidence, 'model': model,
+                  'approved_scope': source['approved_scope'] if source else scope,
+                  'placements': links}
+        for saved in registry.values():
+            if (saved['model_id'], saved['model_version']) == (model_id, version):
+                if any(saved.get(key) != value for key, value in record.items()):
+                    raise DramaError('CONFLICT', '该白模版本已经登记，变更须另存新版本', 409)
+                return saved
+        record['id'] = uid()
+        record['registration'] = len(registry) + 1
+        registry[record['id']] = record
+        self.db.change(scene, {**scene.data, 'white_models': registry})
+        return record
+
+    def white_model_library(self, db, scene_id, project_id=None):
+        scene = self._row(db, scene_id, 'drama_scene')
+        if scene.status == 'deleted' or (project_id and self._project_of(db, scene).id != project_id):
+            raise DramaError('NOT_FOUND', '未找到该场白模资料', 404)
+        return {'models': list((scene.data.get('white_models') or {}).values()),
+                'captures': list((scene.data.get('white_model_captures') or {}).values())}
+
+    def register_white_model_capture(self, db, scene_id, payload):
+        scene = self._row(db, scene_id, 'drama_scene')
+        segment = self._row(db, payload.get('segment_id'), 'drama_segment')
+        if segment.status == 'deleted' or segment.data.get('scene_id') != scene.id:
+            raise DramaError('INVALID_ARGUMENT', '白模截图不属于本场生成段')
+        registry = scene.data.get('white_models') or {}
+        model = registry.get(payload.get('white_model_id'))
+        if not model or not model['source_id']:
+            raise DramaError('INVALID_ARGUMENT', '正式镜头截图须采用已登记的派生摆位')
+        scope = _text(payload.get('approved_use'), 'approved_use', required=True)
+        if scope not in model['approved_scope']:
+            raise DramaError('INVALID_ARGUMENT', '镜头用途超出主白模已通过的范围')
+        storyboard = self._production_document(db, scene.parent, payload.get('storyboard_id'), 'storyboard')
+        self.production_handoff(storyboard)
+        shot = _text(payload.get('shot'), 'shot', required=True)
+        if shot not in {item['shot'] for item in segment.data.get('shot_coverage') or []}:
+            raise DramaError('INVALID_ARGUMENT', '截图镜号不在该生成段覆盖中')
+        frame = payload.get('frame')
+        if type(frame) is not int or frame < 1:
+            raise DramaError('INVALID_ARGUMENT', '截图须登记帧序')
+        camera = _text(payload.get('camera'), 'camera', required=True)
+        panorama = payload.get('panorama') is True
+        description = _text(payload.get('description'), 'description', required=not panorama)
+        checks = payload.get('checks')
+        if not isinstance(checks, dict) or any(
+                not isinstance(checks.get(key), str) or not checks[key].strip()
+                for key in ('people', 'background', 'props')):
+            raise DramaError('INVALID_ARGUMENT', '须分别提供人物、背景、道具核对通过的依据')
+        dimensions = payload.get('dimensions')
+        if (not isinstance(dimensions, list) or len(dimensions) != 2
+                or any(type(value) is not int or value < 1 for value in dimensions)):
+            raise DramaError('INVALID_ARGUMENT', '截图须登记实际宽高')
+        image = self._keyframe_asset(db, payload.get('asset_id'), self._project_of(db, scene).id)
+        media = self.asset_media_info(self._row(db, image['asset_id'], 'drama_asset'))
+        if dimensions != [media['width'], media['height']]:
+            raise DramaError('INVALID_ARGUMENT', '登记宽高与截图文件的实际尺寸不符')
+        capture = {'id': uid(), 'white_model_id': model['id'], 'approved_use': scope,
+                   'storyboard_id': storyboard.id, 'storyboard_revision': storyboard.data.get('revision') or 1,
+                   'segment_id': segment.id, 'shot': shot, 'frame': frame,
+                   'camera': camera, 'description': description, 'panorama': panorama,
+                   'dimensions': dimensions, 'checks': checks, 'image': image}
+        records = scene.data.get('white_model_captures') or {}
+        self.db.change(scene, {**scene.data, 'white_model_captures': {**records, capture['id']: capture}})
+        from .pipeline_images import flag_capture_routes
+        flag_capture_routes(self, db, self._project_of(db, scene).id, capture)
+        return capture
+
+    def require_white_model_capture(self, db, data, references, *, required=False, sources=()):
+        record_id = data.get('white_model_capture_id')
+        scene_id = data.get('scene_id')
+        if not scene_id and data.get('segment_ids'):
+            segment = db.get(Entity, data['segment_ids'][0])
+            scene_id = segment.data.get('scene_id') if segment else None
+        scene = db.get(Entity, scene_id) if scene_id else None
+        captures = (scene.data.get('white_model_captures') or {}
+                    if scene and scene.kind == 'drama_scene' and scene.status != 'deleted' else {})
+        white_assets = {capture['image']['asset_id'] for capture in captures.values()}
+        white_refs = [item for item in references
+                      if item.get('white_model_capture_id') or item['asset_id'] in white_assets
+                      or any(label in (item.get('purpose') or '').lower()
+                             for label in ('白模', 'blockout', 'white_model'))]
+        if required and not white_refs:
+            white_refs = [item for item in sources
+                          if (capture := captures.get(item.get('white_model_capture_id')))
+                          and (capture['shot'], capture['frame']) == (data['shot'], data.get('frame') or 1)
+                          and capture['segment_id'] in (data.get('segment_ids') or [])]
+            if not white_refs:
+                raise DramaError('WHITE_MODEL_CHECK_REQUIRED', '本镜采用白模出成片，缺少已核对的机位截图', 409)
+        if not record_id and not white_refs:
+            return []
+        if not white_refs:
+            raise DramaError('WHITE_MODEL_CHECK_REQUIRED', '核对过的白模截图必须实际接入生图', 409)
+        records = []
+        for ref in white_refs:
+            capture = captures.get(ref.get('white_model_capture_id') or record_id)
+            if (not capture or capture['segment_id'] not in (data.get('segment_ids') or [])
+                    or (data.get('shot') and (capture['shot'], capture['frame'])
+                        != (data['shot'], data.get('frame') or 1))):
+                raise DramaError('WHITE_MODEL_CHECK_REQUIRED', '正式白模生图须使用本镜本帧已核对的截图', 409)
+            storyboard = self._production_document(db, scene.parent, capture['storyboard_id'], 'storyboard')
+            if capture['storyboard_revision'] != (storyboard.data.get('revision') or 1):
+                raise DramaError('WHITE_MODEL_CHECK_REQUIRED', '采用分镜已改版，请重新核对机位截图', 409)
+            image = capture['image']
+            if (ref['asset_id'], ref.get('media_key')) != (image['asset_id'], image['media_key']):
+                raise DramaError('WHITE_MODEL_CHECK_REQUIRED', '实际引用的白模截图与核对记录不一致', 409)
+            registry = scene.data.get('white_models') or {}
+            chain = []
+            model = registry.get(capture['white_model_id'])
+            while model:
+                latest = max((item for item in registry.values()
+                              if item['model_id'] == model['model_id']
+                              and item['scene_state'] == model['scene_state']),
+                             key=lambda item: item.get('registration', 0))
+                if latest['id'] != model['id']:
+                    raise DramaError('WHITE_MODEL_CHECK_REQUIRED', '白模或摆位已改版，请重新拍照核对', 409)
+                chain.append({key: model[key] for key in ('id', 'model_id', 'model_version', 'source_id')})
+                model = registry.get(model['source_id'])
+            records.append({**capture, 'source_chain': chain})
+        return records
+
+    def _keyframe_asset(self, db, asset_id, project_id):
+        asset = self._row(db, asset_id, 'drama_asset')
+        data = asset.data
+        if (asset.parent != project_id or asset.status != 'active'
+                or not (data.get('mime') or '').startswith('image/') or not data.get('media_key')):
+            raise DramaError('INVALID_ARGUMENT', '请选择本项目中可读取的正式图片素材')
+        return {'asset_id': asset.id, 'asset_version': asset.version,
+                'media_key': data['media_key'], 'mime': data['mime']}
+
+    @staticmethod
+    def _grid(value, coverage):
+        if not isinstance(value, dict) or (value.get('rows'), value.get('columns')) not in ((2, 2), (2, 3)):
+            raise DramaError('INVALID_ARGUMENT', '段级参考图须填写 2×2 或 2×3 格位映射', field='grid')
+        rows, columns = value['rows'], value['columns']
+        cells = value.get('cells')
+        if not isinstance(cells, list) or len(cells) != rows * columns:
+            raise DramaError('INVALID_ARGUMENT', '段级参考图每个格位均须指定一个镜号')
+        shots = {item['shot'] for item in coverage}
+        seen, used = set(), set()
+        normalized = []
+        for item in cells:
+            if not isinstance(item, dict):
+                raise DramaError('INVALID_ARGUMENT', '每格须填写行、列、镜号和用途')
+            row, col, shot = item.get('row'), item.get('column'), item.get('shot')
+            if (type(row) is not int or type(col) is not int or not 1 <= row <= rows
+                    or not 1 <= col <= columns or (row, col) in seen or not isinstance(shot, str)
+                    or not shot.strip() or (shots and shot not in shots)):
+                raise DramaError('INVALID_ARGUMENT', '格位重复、越界或镜号不属于该生成段')
+            seen.add((row, col))
+            used.add(shot)
+            normalized.append({'row': row, 'column': col, 'shot': shot,
+                               'purpose': _text(item.get('purpose'), 'purpose', required=True)})
+        if shots and used != shots:
+            raise DramaError('INVALID_ARGUMENT', '格位映射应覆盖生成段内的全部镜号')
+        return {'rows': rows, 'columns': columns,
+                'cells': sorted(normalized, key=lambda item: (item['row'], item['column']))}
+
+    def publish_keyframe(self, db, segment_id, payload, *, reuse_source=None):
+        segment = self._row(db, segment_id, 'drama_segment')
+        project = self._project_of(db, segment)
+        if segment.status == 'deleted' or project is None:
+            raise DramaError('NOT_FOUND', '生成段不存在', 404)
+        shot = _text(payload.get('shot'), 'shot')
+        frame = payload.get('frame', 1)
+        coverage = segment.data.get('shot_coverage') or []
+        if type(frame) is not int or frame < 1 or (not shot and frame != 1):
+            raise DramaError('INVALID_ARGUMENT', '帧序须为正整数；分镜参考图每段一张')
+        if shot and coverage and shot not in {item['shot'] for item in coverage}:
+            raise DramaError('INVALID_ARGUMENT', '镜号不属于本生成段')
+        grid = self._grid(payload.get('grid'), coverage) if not shot else None
+        image = self._keyframe_asset(db, payload.get('asset_id'), project.id)
+        references = payload.get('references', [])
+        if not isinstance(references, list) or any(not isinstance(ref, dict) for ref in references):
+            raise DramaError('INVALID_ARGUMENT', '参考图须为列表，每张附素材编号与用途')
+        selected_asset = self._row(db, image['asset_id'], 'drama_asset')
+        job_id = selected_asset.data.get('generation_job_id')
+        job = db.get(Entity, job_id) if job_id else None
+        document_id = _text(payload.get('document_id'), 'document_id')
+        capture_id = _text(payload.get('white_model_capture_id'), 'white_model_capture_id')
+        if reuse_source:
+            if reuse_source['status'] != 'confirmed' or reuse_source['image']['media_key'] != image['media_key']:
+                raise DramaError('CONFLICT', '复用成品的确认或采用版本已变化', 409)
+            inputs = list(reuse_source['references'])
+            source_inputs = list(reuse_source.get('source_references') or [])
+            registered = {}
+        elif (job is not None and job.kind == 'drama_job'
+                and any(item.get('media_key') == image['media_key']
+                        for item in job.data.get('results') or [])
+                and 'references' in job.data):
+            registered = {item['image']['asset_id']: item['id'] for item in job.data.get('white_model') or []}
+            inputs = list(job.data['references'])
+            source_inputs = list(job.data.get('source_references') or [])
+            generated_from = job.data.get('storyboard_id')
+            if generated_from and document_id and generated_from != document_id:
+                raise DramaError('CONFLICT', '成品生成时采用的分镜与交图指定的分镜不同', 409)
+            if generated_from and job.data.get('storyboard_revision') is not None:
+                adopted = self._production_document(db, segment.parent, generated_from, 'storyboard')
+                if (adopted.data.get('revision') or 1) != job.data['storyboard_revision']:
+                    raise DramaError('CONFLICT', '成品生成所用的分镜已改版，请按当前采用稿核对成品', 409)
+            document_id = generated_from or document_id
+        else:
+            inputs = [{**self._keyframe_asset(db, ref.get('asset_id'), project.id),
+                       'purpose': _text(ref.get('purpose'), 'purpose', required=True),
+                       **({'white_model_capture_id': _text(ref['white_model_capture_id'], 'white_model_capture_id')}
+                          if ref.get('white_model_capture_id') else {})}
+                      for ref in references]
+            source_inputs = []
+            registered = {}
+        frames = list(segment.data.get('keyframes') or [])
+        current = next((item for item in frames if item['shot'] == shot
+                        and item['frame'] == frame and item['current']), None)
+        if current and current['image']['media_key'] == image['media_key']:
+            if current['references'] != inputs or current.get('grid') != grid:
+                raise DramaError('CONFLICT', '同一成品的实际参考图记录已登记', 409)
+            return current
+        checked_inputs = [{**item, 'white_model_capture_id':
+                           item.get('white_model_capture_id') or registered.get(item['asset_id'], '')}
+                          for item in inputs]
+        scope = {'project_id': project.id, 'segment_ids': [segment.id], 'shot': shot, 'frame': frame,
+                 'document_id': document_id, 'white_model_capture_id': capture_id}
+        if reuse_source:
+            adopted_id, required = self.image_handoff_requirements(db, scope, segment, document_id)
+            bound = {(ref['asset_id'], ref.get('media_key')) for ref in [*checked_inputs, *source_inputs]}
+            missing = [item['name'] for item in required.values() if (item['asset_id'], item['media_key']) not in bound]
+            if missing:
+                raise DramaError('IMAGE_HANDOFF_REFERENCES_MISSING', '历史成品与本镜制作交接不匹配：' + '、'.join(missing), 409)
+        else:
+            adopted_id, _ = self.check_image_handoff(db, scope, segment, checked_inputs, source_inputs)
+        if current:
+            if payload.get('expected_keyframe_id') != current['id']:
+                raise DramaError('CONFLICT', '当前关键帧已经变化，请刷新后再提交', 409)
+            previous = {**current, 'current': False}
+            if current['status'] in ('changes_requested', 'in_progress'):
+                previous['status'] = 'revised'
+            frames[frames.index(current)] = previous
+        entry = {'id': uid(), 'segment_id': segment.id, 'shot': shot, 'frame': frame,
+                 'current': True, 'status': 'pending', 'image': image, 'references': inputs, 'grid': grid,
+                 'source_references': source_inputs,
+                 'notes': [], 'replaces': current['id'] if current else '',
+                 'created': now_iso()}
+        if adopted_id:
+            adopted = self._production_document(db, segment.parent, adopted_id, 'storyboard')
+            entry['adopted_storyboard'] = {'document_id': adopted.id, 'revision': adopted.data.get('revision') or 1}
+        if reuse_source:
+            entry['reused_from'] = {key: reuse_source[key] for key in ('id', 'segment_id', 'shot', 'frame', 'image')}
+        self.db.change(segment, {**segment.data, 'keyframes': [*frames, entry]})
+        return entry
+
+    def review_keyframe(self, db, segment_id, payload, *, user_review=False):
+        segment = self._row(db, segment_id, 'drama_segment')
+        frames = list(segment.data.get('keyframes') or [])
+        entry = next((item for item in frames if item['id'] == payload.get('keyframe_id')), None)
+        if entry is None or not entry['current']:
+            raise DramaError('CONFLICT', '当前关键帧已经变化，请刷新后再处理', 409)
+        status = payload.get('status')
+        reference_id = _text(payload.get('reference_id'), 'reference_id')
+        if reference_id:
+            reference = next((item for item in entry['references'] if item['asset_id'] == reference_id), None)
+            if reference is None:
+                raise DramaError('NOT_FOUND', '该关键帧没有引用这张参考图片', 404)
+            asset = self._row(db, reference_id, 'drama_asset')
+            reviews = dict(asset.data.get('image_feedback') or {})
+            key = reference['media_key']
+            previous = reviews.get(key) or {'notes': [], 'status': ''}
+            if user_review and status == 'changes_requested':
+                note = _text(payload.get('note'), 'note', required=True)
+                notes = [*previous['notes'], {'id': uid(), 'text': note, 'created': now_iso()}]
+            elif not user_review and status == 'in_progress' and previous['status'] in (
+                    'changes_requested', 'in_progress'):
+                notes = previous['notes']
+            else:
+                raise DramaError('INVALID_ARGUMENT', '当前参考图片无法执行该操作')
+            reviews[key] = {'status': status, 'notes': notes}
+            self.db.change(asset, {**asset.data, 'image_feedback': reviews})
+            return {**reviews[key], 'asset_id': asset.id, 'media_key': key}
+        if user_review and status == 'changes_requested':
+            note = _text(payload.get('note'), 'note', required=True)
+            changes = {'notes': [*entry['notes'], {'id': uid(), 'text': note, 'created': now_iso()}]}
+        elif user_review and status == 'confirmed':
+            changes = {}
+        elif not user_review and status == 'in_progress' and entry['status'] in (
+                'changes_requested', 'in_progress'):
+            changes = {}
+        else:
+            raise DramaError('INVALID_ARGUMENT', '当前图片无法执行该操作')
+        if status == 'confirmed' and entry['status'] == 'confirmed':
+            return entry
+        result = {**entry, **changes, 'status': status}
+        frames[frames.index(entry)] = result
+        self.db.change(segment, {**segment.data, 'keyframes': frames})
+        if user_review and status == 'confirmed':
+            self._replace_video_keyframe(db, segment, result, frames)
+        return result
+
+    def _replace_video_keyframe(self, db, segment, current, frames):
+        older = {frame['image']['asset_id'] for frame in frames if not frame['current']
+                 and (frame['shot'], frame['frame']) == (current['shot'], current['frame'])}
+        if not older:
+            return
+        new_image = current['image']['asset_id']
+        for prompt in alive(self.db.list(db, 'drama_prompt', segment.id)):
+            slots = {slot: new_image for slot, asset in (prompt.data.get('slots') or {}).items()
+                     if slot.startswith('ref_image_') and asset in older}
+            if slots:
+                before = {**prompt.data}
+                data = {**before}
+                self._apply_prompt_slots(db, data, slots, self._project_of(db, segment))
+                self._append_prompt_version(before, data)
+                data.update(keyframe_updated=True, revision=(before.get('revision') or 0) + 1)
+                self.db.change(prompt, data)
+
+    def list_keyframes(self, db, episode_id, project_id=None, pending_only=False):
+        episode = self._row(db, episode_id, 'drama_episode')
+        if project_id and episode.parent != project_id:
+            raise DramaError('SCOPE_MISMATCH', '该集不属于指定项目')
+        segments = self.segment_rows(db, episode.id)
+        replacements = {}
+        for segment in segments:
+            frames = segment.data.get('keyframes') or []
+            current = {(frame['shot'], frame['frame']): frame['image'] for frame in frames if frame['current']}
+            for frame in frames:
+                if not frame['current']:
+                    image = frame['image']
+                    replacements[(image['asset_id'], image['media_key'])] = current.get((frame['shot'], frame['frame']))
+        assets = {row.id: row.data for row in alive(self.db.list(db, 'drama_asset', episode.parent))}
+        generated = {(item['asset_id'], item['media_key'])
+                     for job in self.db.list(db, 'drama_job', episode.parent)
+                     if job.data.get('episode_id') == episode.id and job.data.get('kind') == 'image'
+                     for item in job.data.get('results') or []
+                     if item.get('asset_id') and item.get('media_key')}
+        used = {(item['asset_id'], item['media_key'])
+                for segment in segments for job in self.db.list(db, 'drama_job', segment.id)
+                if job.status != 'deleted' for item in (job.data.get('keyframe_images') or {}).values()
+                if item and item.get('asset_id') and item.get('media_key')}
+        result = []
+        for segment in segments:
+            for frame in segment.data.get('keyframes') or []:
+                refs = [*frame['references'], *(frame.get('source_references') or [])]
+                stale = list(dict.fromkeys(ref['asset_id'] for ref in refs
+                                           if (ref['asset_id'], ref['media_key']) in replacements
+                                           or assets.get(ref['asset_id'], {}).get('media_key') != ref['media_key']))
+                reference_images = [
+                    {**ref, 'name': assets.get(ref['asset_id'], {}).get('name') or ref.get('purpose'),
+                     'newly_generated': (ref['asset_id'], ref['media_key']) in generated,
+                     'used_in_video': (ref['asset_id'], ref['media_key']) in used,
+                     'replacement_asset_id': (replacements.get((ref['asset_id'], ref['media_key'])) or {}).get('asset_id'),
+                     'feedback': (assets.get(ref['asset_id'], {}).get('image_feedback') or {}).get(
+                         ref['media_key']) or {}}
+                    for ref in frame['references']]
+                feedback_pending = any(ref['feedback'].get('status') in ('changes_requested', 'in_progress')
+                                       and ref['asset_id'] not in stale for ref in reference_images)
+                if pending_only and (not frame['current'] or (not feedback_pending and frame['status'] not in
+                                     ('changes_requested', 'in_progress'))):
+                    continue
+                result.append({**frame, 'scene_id': segment.data.get('scene_id'),
+                               'segment_no': segment.data.get('no'), 'changed_references': stale,
+                               'reference_images': reference_images})
+        return result
 
     def set_segment_refs(self, db, segment_id, payload):
         row = self._row(db, segment_id, 'drama_segment')
@@ -1789,7 +2625,14 @@ class DramaService:
         self._check_version(row, payload)
         self._check_revision(row, payload)
         before = {**row.data}
-        data = {**row.data, 'prompt': text}
+        data = {**row.data, 'prompt': text, 'keyframe_updated': False}
+        if 'used_documents' in payload:
+            project = self._project_of(db, row)
+            segment = self._row(db, row.parent, 'drama_segment')
+            declared = payload['used_documents']
+            data['used_documents'] = validate_used_documents(db, declared, project.id, segment.parent)
+            data['used_document_notes'] = clean_reference_notes(declared, data['used_documents'])
+            data['used_asset_states'] = declared_asset_states(db, declared, data['used_documents'], segment.parent)
         self._append_prompt_version(before, data)
         data['revision'] = data.get('revision', 0) + 1
         self.db.change(row, data, status=payload.get('status'))
@@ -2142,11 +2985,31 @@ class DramaService:
                     one['segment_id'] = segment_id
                 if one.get('project_id') is None:
                     one['project_id'] = payload.get('project_id')
+                if one.get('scene_id') is None:
+                    one['scene_id'] = payload.get('scene_id')
                 merged.append(one)
             return {'requests': [self._create_asset_request_one(db, one.get('segment_id'),
                                                                one, batch_nos)
                                  for one in merged]}
         return self._create_asset_request_one(db, segment_id, payload)
+
+    @staticmethod
+    def _image_references(values, main_image, mode):
+        if not isinstance(values, list) or (values and (main_image or mode == 'text_to_image')):
+            raise DramaError('INVALID_ARGUMENT', '参考图列表用于图生图或参考生图，不能同时填写旧主参考')
+        result = []
+        for item in values:
+            if not isinstance(item, dict):
+                raise DramaError('INVALID_ARGUMENT', '每项参考图须填写素材编号或生图需求编号及用途')
+            asset_id, request_id = item.get('asset_id'), item.get('request_id')
+            if bool(asset_id) == bool(request_id):
+                raise DramaError('INVALID_ARGUMENT', '每项参考图须且只须填一个编号')
+            field, value = ('asset_id', asset_id) if asset_id else ('request_id', request_id)
+            result.append({field: _text(value, field, required=True),
+                           'purpose': _text(item.get('purpose'), 'purpose', required=True),
+                           'white_model_capture_id': _text(item.get('white_model_capture_id'),
+                                                           'white_model_capture_id')})
+        return result
 
     def _create_asset_request_one(self, db, segment_id, payload, batch_nos=None):
         """创建单条素材需求，并先生成一条无文件的占位素材。
@@ -2183,6 +3046,15 @@ class DramaService:
                 raise DramaError('SCOPE_MISMATCH', '分镜段不属于当前项目')
         if not episode_id and len(segment_ids) == 1:
             episode_id = self._row(db, segment_ids[0], 'drama_segment').parent
+        scene_id = _text(payload.get('scene_id'), 'scene_id')
+        if scene_id:
+            scene = self._row(db, scene_id, 'drama_scene')
+            scene_project = self._project_of(db, scene)
+            if (scene.status == 'deleted' or scene_project is None
+                    or scene_project.id != project.id
+                    or (episode_id and scene.parent != episode_id)):
+                raise DramaError('SCOPE_MISMATCH', '场不属于素材需求所在项目或集')
+            episode_id = scene.parent
         slot = _text(payload.get('slot'), 'slot')
         rtype = _text(payload.get('type'), 'type', required=True)
         need = _text(payload.get('need'), 'need', required=True)
@@ -2196,6 +3068,9 @@ class DramaService:
                 field='cat1', reason='声音需求分类受限',
                 allowed_values=list(REQUEST_SOUND_CATEGORIES))
         owner = _text(payload.get('owner'), 'owner')
+        destination = {key: _text(payload.get(key), key)
+                       for key in ('profile_id', 'state_id', 'asset_purpose') if key in payload}
+        self.asset_state_destination(db, project.id, destination)
         gen_prompt = _text(payload.get('gen_prompt', payload.get('prompt')), 'gen_prompt')
         if rtype != '声音' and not gen_prompt.strip():
             raise DramaError('INVALID_ARGUMENT',
@@ -2247,6 +3122,7 @@ class DramaService:
         row = self.db.add(db, 'drama_asset_request', {
             'project_id': project.id,
             'episode_id': episode_id,
+            'scene_id': scene_id,
             'segment_ids': segment_ids,
             'prompt_ids': prompt_ids,
             'slot': slot.strip(),
@@ -2264,7 +3140,15 @@ class DramaService:
             'depends_on': depends_on,
             'main_image': main_image,
             'priority': payload.get('priority') or 'must',
+            'references': self._image_references(payload.get('references', []), main_image, gen_mode),
+            'image_workflow_id': _text(payload.get('image_workflow_id'), 'image_workflow_id'),
+            'document_id': _text(payload.get('document_id'), 'document_id'),
+            'white_model_capture_id': _text(payload.get('white_model_capture_id'), 'white_model_capture_id'),
+            'shot': _text(payload.get('shot'), 'shot'),
+            'frame': payload.get('frame', 1 if payload.get('shot') else None),
+            'image_width': payload.get('image_width'), 'image_height': payload.get('image_height'),
             'asset_id': asset.id,
+            **destination,
         }, status=payload.get('status') or 'pending', parent=parent)
         # 写提示词阶段新建需求时，直接把占位素材挂到目标提示词槽位；
         # 早期阶段没有槽位或提示词时只登记需求，等链接时再写入。
@@ -2285,7 +3169,10 @@ class DramaService:
         data = {**row.data}
         asset_fields = ('type', 'name', 'cat1', 'owner', 'desc', 'gen_prompt',
                         'gen_mode', 'negative_prompt', 'source_prompt')
-        structural = asset_fields + ('slot', 'image_no', 'depends_on', 'main_image')
+        structural = asset_fields + ('slot', 'image_no', 'depends_on', 'main_image',
+                                     'references', 'image_workflow_id', 'document_id', 'white_model_capture_id',
+                                     'shot', 'frame', 'image_width', 'image_height',
+                                     'profile_id', 'state_id', 'asset_purpose')
         self._reject_sound_deps(data.get('type') or '', payload)
         ref_sent = 'ref_images' in payload
         if ref_sent and (payload.get('ref_images') or []):
@@ -2296,6 +3183,11 @@ class DramaService:
         for key in structural + ('need', 'priority', 'prompt_ids', 'segment_ids'):
             if key in payload:
                 data[key] = payload[key]
+        if {'profile_id', 'state_id', 'asset_purpose'} & payload.keys():
+            for key in ('profile_id', 'state_id', 'asset_purpose'):
+                if key in payload:
+                    data[key] = _text(payload[key], key)
+            self.asset_state_destination(db, data['project_id'], data)
         if 'segment_ids' in payload:
             project = self._require_project(db, data.get('project_id'))
             for sid in data.get('segment_ids') or []:
@@ -2329,6 +3221,9 @@ class DramaService:
             data['negative_prompt'] = ''
             data['source_prompt'] = ''
         data.pop('ref_images', None)
+        if data.get('references') or 'references' in payload:
+            data['references'] = self._image_references(data.get('references', []),
+                                                        data.get('main_image'), data.get('gen_mode'))
         if any(key in payload for key in structural):
             if data.get('type') != '声音' and not str(data.get('gen_prompt') or '').strip():
                 raise DramaError('INVALID_ARGUMENT', '图片类素材需求必须填写生成提示词',
@@ -2363,7 +3258,12 @@ class DramaService:
             placeholder = db.get(Entity, data.get('asset_id')) if data.get('asset_id') else None
             if placeholder is not None and placeholder.status == 'pending':
                 self.db.change(placeholder, {**placeholder.data, **asset_data}, 'pending')
+        reference_changed = data.get('pipeline_preflight') and any(
+            data.get(key) != row.data.get(key) for key in ('references', 'main_image', 'depends_on'))
         self.db.change(row, data, status=payload.get('status'))
+        if reference_changed:
+            from .pipeline_images import mark_route_pending
+            mark_route_pending(self, db, row, {'原因': '生图需求更换参考图'})
         return dump(row)
 
     def link_asset_request(self, db, request_id, payload):
@@ -2504,6 +3404,8 @@ class DramaService:
 
     def _finish_asset_request(self, db, row, asset_id):
         applied = self._apply_request_slots(db, row, asset_id)
+        if row.data.get('profile_id'):
+            self.attach_profile_asset(db, row.data, self._row(db, asset_id, 'drama_asset'))
         image_no = row.data.get('image_no') or ''
         if image_no:
             asset = db.get(Entity, asset_id)
@@ -2708,6 +3610,1049 @@ class DramaService:
                             'prompt_id': prompt.id, 'pid': prompt.data.get('pid')})
         return references
 
+    def save_asset_profile(self, db, project_id, payload):
+        self._require_project(db, project_id)
+        profile_id = _text(payload.get('profile_id'), 'profile_id')
+        row = self._row(db, profile_id, ASSET_PROFILE_KIND) if profile_id else None
+        if row and (row.parent != project_id or row.status == 'deleted'):
+            raise DramaError('SCOPE_MISMATCH', '资产档案不属于当前项目或已删除')
+        if row:
+            self._check_version(row, payload)
+        data = dict(row.data) if row else {'states': {}, 'abstract': False}
+        for field in ('name', 'type', 'description'):
+            if field in payload or not row:
+                data[field] = _text(payload.get(field), field, required=True)
+        for field in ('aliases', 'scene_ids'):
+            if field not in payload:
+                continue
+            values = payload[field]
+            if not isinstance(values, list) or any(not isinstance(item, str) or not item.strip()
+                                                   for item in values):
+                raise DramaError('INVALID_ARGUMENT', '请填写有效的别名或场次列表', field=field)
+            data[field] = list(dict.fromkeys(item.strip() for item in values))
+        for scene_id in data.get('scene_ids') or []:
+            scene = self._row(db, scene_id, 'drama_scene')
+            project = self._project_of(db, scene)
+            if scene.status == 'deleted' or project is None or project.id != project_id:
+                raise DramaError('SCOPE_MISMATCH', '场次不属于当前项目或已删除')
+        abstract = payload.get('abstract', data['abstract'] or data['type'] == '概念资产')
+        if type(abstract) is not bool or (data['type'] == '概念资产' and not abstract):
+            raise DramaError('INVALID_ARGUMENT', 'abstract 须为布尔值', field='abstract')
+        if abstract and any(state.get('images') or state.get('white_models') or state.get('audio')
+                            for state in data['states'].values()):
+            raise DramaError('INVALID_ARGUMENT', '概念资产只能保留文字状态和关联')
+        data['abstract'] = abstract
+        enabled = payload.get('enabled', not row or row.status == 'active')
+        if type(enabled) is not bool:
+            raise DramaError('INVALID_ARGUMENT', 'enabled 须为布尔值', field='enabled')
+        status = 'active' if enabled else 'disabled'
+        if row:
+            self.db.change(row, data, status=status)
+        else:
+            row = self.db.add(db, ASSET_PROFILE_KIND, data, status, parent=project_id)
+        return dump(row)
+
+    def save_asset_state(self, db, project_id, payload):
+        profile_id = _text(payload.get('profile_id'), 'profile_id', required=True)
+        row = validate_asset_profile(db.scalar(select(Entity).where(Entity.id == profile_id).with_for_update()), project_id)
+        self._check_version(row, payload)
+        episode_id = _text(payload.get('episode_id'), 'episode_id')
+        if episode_id:
+            episode = self._row(db, episode_id, 'drama_episode')
+            if episode.parent != project_id or episode.status == 'deleted':
+                raise DramaError('SCOPE_MISMATCH', '状态所属集不属于当前项目或已删除')
+        states = dict(row.data.get('states') or {})
+        state = dict(states.get(episode_id) or {'id': uid(), 'episode_id': episode_id})
+        prior_images = {(ref['asset_id'], ref['media_key']) for ref in state.get('images', [])}
+        prior_models = state.get('white_models', [])
+        if 'description' in payload or 'description' not in state:
+            state['description'] = _text(payload.get('description'), 'description', required=True)
+        for field, prefix in (('images', 'image/'), ('audio', 'audio/')):
+            if field not in payload:
+                continue
+            refs = payload[field]
+            if not isinstance(refs, list) or any(not isinstance(item, dict) for item in refs):
+                raise DramaError('INVALID_ARGUMENT', '状态附件须逐项填写素材编号与用途', field=field)
+            current = []
+            for ref in refs:
+                asset = self._row(db, _text(ref.get('asset_id'), 'asset_id', required=True), 'drama_asset')
+                if (asset.parent != project_id or asset.status != 'active' or not asset.data.get('media_key')
+                        or not str(asset.data.get('mime') or '').startswith(prefix)):
+                    raise DramaError('INVALID_ARGUMENT', '状态附件须使用本项目中可用的对应类型素材', field=field)
+                entry = {'asset_id': asset.id, 'media_key': asset.data['media_key'],
+                         'purpose': _text(ref.get('purpose'), 'purpose', required=True)}
+                if field == 'audio':
+                    entry.update({key: _text(ref[key], key) for key in ('tone', 'occasion') if key in ref})
+                current.append(entry)
+            state[field] = current
+        if 'white_models' in payload:
+            refs = payload['white_models']
+            if not isinstance(refs, list) or any(not isinstance(item, dict) for item in refs):
+                raise DramaError('INVALID_ARGUMENT', '白模关联须填写场次与白模版本编号')
+            models = []
+            for ref in refs:
+                library = self.white_model_library(db, ref.get('scene_id'), project_id)
+                model = next((item for item in library['models'] if item['id'] == ref.get('model_id')), None)
+                if model is None:
+                    raise DramaError('NOT_FOUND', '白模版本未登记', 404)
+                models.append({'scene_id': ref['scene_id'], 'model_id': model['id'],
+                               'model_version': model['model_version']})
+            state['white_models'] = models
+        if row.data.get('abstract') and any(state.get(key) for key in ('images', 'audio', 'white_models')):
+            raise DramaError('INVALID_ARGUMENT', '概念资产不能绑定图片、原声或白模')
+        states[episode_id] = state
+        self.db.change(row, {**row.data, 'states': states})
+        if 'images' in payload:
+            from .pipeline_images import flag_image_routes
+            for ref in state['images']:
+                if (ref['asset_id'], ref['media_key']) not in prior_images:
+                    flag_image_routes(self, db, project_id, db.get(Entity, ref['asset_id']),
+                                      destination={'profile_id': row.id, 'state_id': state['id']})
+        if 'white_models' in payload and state['white_models'] != prior_models:
+            from .pipeline_images import flag_camera_routes
+            flag_camera_routes(self, db, project_id, {'profile_id': row.id, 'state_id': state['id']}, '场地白模已更新')
+        return {**state, 'profile_id': row.id, 'profile_version': row.version}
+
+    @staticmethod
+    def asset_state_destination(db, project_id, data, *, lock=False):
+        profile_id, state_id = data.get('profile_id'), data.get('state_id')
+        if not profile_id and not state_id and not data.get('asset_purpose'):
+            return None, None
+        if not profile_id or not state_id or not data.get('asset_purpose'):
+            raise DramaError('INVALID_ARGUMENT', '存入资产档案须填写状态编号与素材用途', field='state_id')
+        row = (db.scalar(select(Entity).where(Entity.id == profile_id).with_for_update().execution_options(populate_existing=True))
+               if lock else db.get(Entity, profile_id))
+        profile = validate_asset_profile(row, project_id)
+        state = next((item for item in asset_profile_states(db, profile) if item['id'] == state_id), None)
+        if profile.data.get('abstract') or state is None:
+            raise DramaError('INVALID_ARGUMENT', '素材须挂到实体档案内的有效状态', field='state_id')
+        return profile, state
+
+    def attach_profile_asset(self, db, data, asset, *, exclude=None):
+        profile, state = self.asset_state_destination(db, data['project_id'], data, lock=True)
+        if profile is None:
+            return
+        mime = str(asset.data.get('mime') or '')
+        field = 'images' if mime.startswith('image/') else 'audio' if mime.startswith('audio/') else ''
+        if asset.parent != profile.parent or not field or not asset.data.get('media_key'):
+            raise DramaError('INVALID_ARGUMENT', '档案附件须使用同项目的图片或音频文件')
+        states = dict(profile.data['states'])
+        episode_id = state['episode_id']
+        stored = states[episode_id]
+        attachment = {'asset_id': asset.id, 'media_key': asset.data['media_key'], 'purpose': data['asset_purpose']}
+        previous = next((item for item in stored.get(field, []) if item['asset_id'] == asset.id
+                         and item['purpose'] == attachment['purpose']), {})
+        for key in ('tone', 'occasion'):
+            if key in previous:
+                attachment[key] = previous[key]
+        refs = [item for item in stored.get(field) or []
+                if (item['asset_id'], item['purpose']) != (asset.id, attachment['purpose'])]
+        states[episode_id] = {**stored, field: [*refs, attachment]}
+        self.db.change(profile, {**profile.data, 'states': states})
+        if field == 'images' and attachment not in (stored.get(field) or []):
+            from .pipeline_images import flag_image_routes
+            flag_image_routes(self, db, profile.parent, asset, destination=data, exclude=exclude)
+
+    def save_asset_relation(self, db, project_id, payload):
+        start = validate_asset_profile(db.get(Entity, _text(payload.get('from_id'), 'from_id',
+                                                            required=True)), project_id)
+        end = validate_asset_profile(db.get(Entity, _text(payload.get('to_id'), 'to_id',
+                                                          required=True)), project_id)
+        if start.id == end.id:
+            raise DramaError('INVALID_ARGUMENT', '关联须连接两个不同的资产档案')
+        label = _text(payload.get('label'), 'label', required=True)
+        description = _text(payload.get('description'), 'description', required=True)
+        kind = 'drama_asset_relation'
+        relation = next((item for item in self.db.list(db, kind, project_id)
+                         if (item.data['from_id'], item.data['to_id'], item.data['label'])
+                         == (start.id, end.id, label)), None)
+        data = {'from_id': start.id, 'to_id': end.id, 'label': label, 'description': description}
+        if relation:
+            self.db.change(relation, data, status='active')
+        else:
+            relation = self.db.add(db, kind, data, 'active', parent=project_id)
+        return dump(relation)
+
+    def asset_profile_detail(self, db, row, episode=None):
+        states = asset_profile_states(db, row)
+        relations = []
+        for relation in alive(self.db.list(db, 'drama_asset_relation', row.parent)):
+            link = relation.data
+            if row.id not in (link['from_id'], link['to_id']):
+                continue
+            target_id = link['to_id'] if link['from_id'] == row.id else link['from_id']
+            other = db.get(Entity, target_id)
+            if other and other.kind == ASSET_PROFILE_KIND and other.parent == row.parent and other.status == 'active':
+                relations.append({**dump(relation), 'other_name': other.data['name']})
+        prior = [item for item in states if item['episode_no'] is None
+                 or (episode is not None and item['episode_no'] < episode.data['no'])]
+        visible = [item for item in states if episode is None or item['episode_no'] is None
+                   or item['episode_no'] <= episode.data['no']]
+        return {**dump(row), 'states': visible, 'relations': relations,
+                'adopted_state': prior[-1] if prior else None}
+
+    # -------------------------------------------------------- 项目知识中心
+    def kb_ensure(self, db, project_id):
+        """取本项目知识库；没有时自动建一个，不增加额外操作。"""
+        self._require_project(db, project_id)
+        for row in self.db.list(db, KB_KIND, project_id):
+            if row.status != 'deleted':
+                return row
+        return self.db.add(db, KB_KIND, {'name': '项目知识库'}, 'active', parent=project_id)
+
+    def _kb_fields(self, db, category_id):
+        rows = [row for row in self.db.list(db, KB_FIELD_KIND, category_id)
+                if row.status != 'deleted']
+        return sorted(rows, key=lambda row: (row.data.get('order') or 0, row.created, row.id))
+
+    def _kb_episodes(self, db, project_id):
+        rows = [row for row in self.db.list(db, 'drama_episode', project_id)
+                if row.status != 'deleted']
+        return sorted(rows, key=lambda row: (row.data.get('no') or 0, row.created, row.id))
+
+    def kb_directory(self, db, project_id):
+        """知识库目录：知识库、分类、字段定义和各分类资源数量。"""
+        kb = self.kb_ensure(db, project_id)
+        categories = []
+        for category in sorted(
+                [row for row in self.db.list(db, KB_CATEGORY_KIND, kb.id)
+                 if row.status != 'deleted'],
+                key=lambda row: (row.data.get('order') or 0, row.created, row.id)):
+            fields = self._kb_fields(db, category.id)
+            count = len([row for row in self.db.list(db, KB_RESOURCE_KIND, kb.id)
+                         if row.status != 'deleted'
+                         and row.data.get('category_id') == category.id])
+            categories.append({**dump(category), 'type_label': '资源分类',
+                               'fields': [dump(field) for field in fields],
+                               'resource_count': count})
+        return {'kb': dump(kb), 'categories': categories}
+
+    def save_kb_category(self, db, project_id, payload):
+        """新建或修改分类：编号稳定、创建后不可改；改名不影响原值和引用。"""
+        kb = self.kb_ensure(db, project_id)
+        category_id = _text(payload.get('category_id'), 'category_id')
+        row = self._row(db, category_id, KB_CATEGORY_KIND) if category_id else None
+        if row:
+            validate_kb_category(db, row, project_id)
+            self._check_version(row, payload)
+        data = dict(row.data) if row else {'order': 0, 'media': True, 'doc_link': False}
+        code = _kb_code(payload.get('code'), 'code', required=not row)
+        if code:
+            if row and code != row.data.get('code'):
+                raise DramaError('INVALID_ARGUMENT', '分类编号创建后不可改', field='code')
+            clash = next((item for item in self.db.list(db, KB_CATEGORY_KIND, kb.id)
+                          if item.status != 'deleted' and item.data.get('code') == code
+                          and (row is None or item.id != row.id)), None)
+            if clash:
+                raise DramaError('INVALID_ARGUMENT', '分类编号已存在', field='code')
+            data['code'] = code
+        if 'name' in payload or not row:
+            data['name'] = _text(payload.get('name'), 'name', required=True)
+        if 'order' in payload:
+            order = payload.get('order') or 0
+            if not isinstance(order, int) or isinstance(order, bool):
+                raise DramaError('INVALID_ARGUMENT', '排序须为整数', field='order')
+            data['order'] = order
+        if 'media' in payload:
+            media = payload.get('media')
+            if type(media) is not bool:
+                raise DramaError('INVALID_ARGUMENT', '素材字段开关须为布尔值', field='media')
+            if not media and row and any(field.data.get('type') in KB_MEDIA_FIELD_TYPES
+                                            for field in self._kb_fields(db, row.id)):
+                raise DramaError('INVALID_ARGUMENT', '分类下已有素材类字段，先调整字段再关闭',
+                                 field='media')
+            data['media'] = media
+        if 'doc_link' in payload:
+            doc_link = payload.get('doc_link')
+            if type(doc_link) is not bool:
+                raise DramaError('INVALID_ARGUMENT', '文档关联开关须为布尔值', field='doc_link')
+            data['doc_link'] = doc_link
+        if row:
+            self.db.change(row, data)
+        else:
+            data.setdefault('code', 'cat-%s' % uid()[:8])
+            row = self.db.add(db, KB_CATEGORY_KIND, data, 'active', parent=kb.id)
+        return dump(row)
+
+    def kb_delete_preview(self, db, project_id, payload):
+        """删除前预览影响范围：关联的资源、状态、关系计数。"""
+        kind = _text(payload.get('kind'), 'kind', required=True)
+        target_id = _text(payload.get('id'), 'id', required=True)
+        kb = self.kb_ensure(db, project_id)
+        if kind == 'category':
+            row = validate_kb_category(db, db.get(Entity, target_id), project_id)
+            resources = [item for item in self.db.list(db, KB_RESOURCE_KIND, kb.id)
+                         if item.status != 'deleted' and item.data.get('category_id') == row.id]
+            resource_ids = {item.id for item in resources}
+            states = [item for item in (self.db.list(db, KB_STATE_KIND, rid) for rid in resource_ids)
+                      for item in item if item.status != 'deleted'] if resource_ids else []
+            relations = [item for item in self.db.list(db, KB_RELATION_KIND, kb.id)
+                         if item.status != 'deleted'
+                         and (item.data.get('from_id') in resource_ids
+                              or item.data.get('to_id') in resource_ids)]
+            return {'kind': kind, 'id': row.id, 'resources': len(resources),
+                    'states': len(states), 'relations': len(relations)}
+        if kind == 'field':
+            row = validate_kb_field(db, db.get(Entity, target_id), project_id)
+            code = row.data.get('code')
+            resources = [item for item in self.db.list(db, KB_RESOURCE_KIND, kb.id)
+                         if item.status != 'deleted'
+                         and (item.data.get('values') or {}).get(code, {}).get('state') == 'filled']
+            states = []
+            for res in self.db.list(db, KB_RESOURCE_KIND, kb.id):
+                for state in self.db.list(db, KB_STATE_KIND, res.id):
+                    if state.status != 'deleted' and (state.data.get('values') or {}).get(
+                            code, {}).get('state') == 'filled':
+                        states.append(state)
+            return {'kind': kind, 'id': row.id, 'resources': len(resources),
+                    'states': len(states), 'relations': 0}
+        if kind == 'resource':
+            row = validate_kb_resource(db, db.get(Entity, target_id), project_id)
+            states = [item for item in self.db.list(db, KB_STATE_KIND, row.id)
+                      if item.status != 'deleted']
+            relations = [item for item in self.db.list(db, KB_RELATION_KIND, kb.id)
+                         if item.status != 'deleted'
+                         and (item.data.get('from_id') == row.id or item.data.get('to_id') == row.id)]
+            return {'kind': kind, 'id': row.id, 'resources': 1,
+                    'states': len(states), 'relations': len(relations)}
+        if kind == 'relation':
+            row = self._row(db, target_id, KB_RELATION_KIND)
+            _kb_same_kb(db, project_id, row, '关系')
+            return {'kind': kind, 'id': row.id, 'resources': 0, 'states': 0, 'relations': 1}
+        raise DramaError('INVALID_ARGUMENT', '预览只支持分类、字段、资源和关系', field='kind')
+
+    def delete_kb_object(self, db, project_id, payload):
+        """逻辑删除：隐藏后新写和搜索不再出现，历史快照和已采用记录保留。"""
+        kind = _text(payload.get('kind'), 'kind', required=True)
+        target_id = _text(payload.get('id'), 'id', required=True)
+        self.kb_ensure(db, project_id)
+        if kind == 'category':
+            row = validate_kb_category(db, db.get(Entity, target_id), project_id)
+        elif kind == 'field':
+            row = validate_kb_field(db, db.get(Entity, target_id), project_id)
+        elif kind == 'resource':
+            row = validate_kb_resource(db, db.get(Entity, target_id), project_id)
+        elif kind == 'relation':
+            row = self._row(db, target_id, KB_RELATION_KIND)
+            _kb_same_kb(db, project_id, row, '关系')
+        else:
+            raise DramaError('INVALID_ARGUMENT', '删除只支持分类、字段、资源和关系', field='kind')
+        self._check_version(row, payload)
+        self.db.change(row, row.data, status='deleted')
+        return {'id': row.id, 'kind': kind, 'status': 'deleted'}
+
+    def save_kb_field(self, db, project_id, payload):
+        """新建或修改字段：编号稳定；改类型先看已填值，不兼容时拒绝并给出数量。"""
+        self.kb_ensure(db, project_id)
+        field_id = _text(payload.get('field_id'), 'field_id')
+        if field_id:
+            row = self._row(db, field_id, KB_FIELD_KIND)
+            category = db.get(Entity, row.parent)
+        else:
+            row = None
+            category_id = _text(payload.get('category_id'), 'category_id', required=True)
+            category = db.get(Entity, category_id)
+        validate_kb_category(db, category, project_id)
+        if row:
+            if row.parent != category.id:
+                raise DramaError('SCOPE_MISMATCH', '字段不属于指定分类')
+            validate_kb_field(db, row, project_id)
+            self._check_version(row, payload)
+        data = dict(row.data) if row else {'order': 0, 'required': False,
+                                           'allow_unspecified': True, 'options': []}
+        code = _kb_code(payload.get('code'), 'code', required=not row)
+        if code:
+            if row and code != row.data.get('code'):
+                raise DramaError('INVALID_ARGUMENT', '字段编号创建后不可改', field='code')
+            clash = next((item for item in self.db.list(db, KB_FIELD_KIND, category.id)
+                          if item.status != 'deleted' and item.data.get('code') == code
+                          and (row is None or item.id != row.id)), None)
+            if clash:
+                raise DramaError('INVALID_ARGUMENT', '字段编号已存在', field='code')
+            data['code'] = code
+        field_type = _text(payload.get('type'), 'type')
+        if field_type:
+            if field_type not in KB_FIELD_TYPES:
+                raise DramaError('INVALID_ARGUMENT', '字段类型不在支持范围', field='type',
+                                 allowed_values=list(KB_FIELD_TYPES))
+            if row and field_type != row.data.get('type') and self._kb_field_used(
+                    db, row):
+                raise DramaError('INVALID_ARGUMENT', '已有已填值，改类型前先逐项补齐或新建字段迁移',
+                                 field='type')
+            if field_type in KB_MEDIA_FIELD_TYPES and not category.data.get('media', True):
+                raise DramaError('INVALID_ARGUMENT', '该分类不配置素材字段', field='type')
+            data['type'] = field_type
+        elif not row:
+            raise DramaError('INVALID_ARGUMENT', '新建字段须指定类型', field='type')
+        if 'name' in payload or not row:
+            data['name'] = _text(payload.get('name'), 'name', required=True)
+        if 'order' in payload:
+            order = payload.get('order') or 0
+            if not isinstance(order, int) or isinstance(order, bool):
+                raise DramaError('INVALID_ARGUMENT', '排序须为整数', field='order')
+            data['order'] = order
+        for flag in ('required', 'allow_unspecified'):
+            if flag in payload:
+                value = payload.get(flag)
+                if type(value) is not bool:
+                    raise DramaError('INVALID_ARGUMENT', '开关须为布尔值', field=flag)
+                data[flag] = value
+        if 'options' in payload or data.get('type') in ('single', 'multi'):
+            options = payload.get('options', data.get('options') or [])
+            if data.get('type') in ('single', 'multi'):
+                if not isinstance(options, list) or not options:
+                    raise DramaError('INVALID_ARGUMENT', '单选多选须给出选项', field='options')
+                seen = set()
+                cleaned = []
+                for item in options:
+                    if not isinstance(item, dict):
+                        raise DramaError('INVALID_ARGUMENT', '选项须含编号和名称',
+                                         field='options')
+                    option_code = _kb_code(item.get('code'), 'options.code', required=True)
+                    label = _text(item.get('label'), 'options.label', required=True)
+                    if option_code in seen:
+                        raise DramaError('INVALID_ARGUMENT', '选项编号重复', field='options')
+                    seen.add(option_code)
+                    cleaned.append({'code': option_code, 'label': label})
+                data['options'] = cleaned
+            else:
+                data['options'] = []
+        if row:
+            self.db.change(row, data)
+        else:
+            data.setdefault('code', 'f-%s' % uid()[:8])
+            row = self.db.add(db, KB_FIELD_KIND, data, 'active', parent=category.id)
+        return dump(row)
+
+    def _kb_field_used(self, db, field_row):
+        """字段是否在当前资源或历史状态里有已填值。"""
+        code = field_row.data.get('code')
+        kb = db.get(Entity, db.get(Entity, field_row.parent).parent)
+        for resource in self.db.list(db, KB_RESOURCE_KIND, kb.id):
+            values = resource.data.get('values') or {}
+            if values.get(code, {}).get('state') == 'filled':
+                return True
+            for state in self.db.list(db, KB_STATE_KIND, resource.id):
+                if state.status == 'deleted':
+                    continue
+                values = state.data.get('values') or {}
+                if values.get(code, {}).get('state') == 'filled':
+                    return True
+        return False
+
+    def _kb_check_value(self, db, project_id, kb_id, field_def, raw):
+        """校验单个字段值，返回规范后的 {state, value}。"""
+        field_type = field_def.data.get('type')
+        if raw is None or raw == '' or raw == [] or raw == {}:
+            return {'state': 'empty'}
+        if isinstance(raw, dict) and raw.get('unspecified') is True and len(raw) == 1:
+            if not field_def.data.get('allow_unspecified', True):
+                raise DramaError('INVALID_ARGUMENT', '该字段不接受暂无', field=field_def.data.get('code'))
+            return {'state': 'unspecified'}
+        code = field_def.data.get('code')
+        if field_type == 'text':
+            if not isinstance(raw, str):
+                raise DramaError('INVALID_ARGUMENT', '文本字段须填写文字', field=code)
+            return {'state': 'filled', 'value': raw} if raw.strip() else {'state': 'empty'}
+        if field_type == 'number':
+            if not isinstance(raw, (int, float)) or isinstance(raw, bool):
+                raise DramaError('INVALID_ARGUMENT', '数字字段须填写数字', field=code)
+            return {'state': 'filled', 'value': raw}
+        if field_type == 'boolean':
+            if type(raw) is not bool:
+                raise DramaError('INVALID_ARGUMENT', '布尔字段须填写是或否', field=code)
+            return {'state': 'filled', 'value': raw}
+        if field_type == 'single':
+            options = {item['code'] for item in field_def.data.get('options') or []}
+            if raw not in options:
+                raise DramaError('INVALID_ARGUMENT', '单选值不在选项内', field=code)
+            return {'state': 'filled', 'value': raw}
+        if field_type == 'multi':
+            if not isinstance(raw, list) or not all(isinstance(item, str) for item in raw):
+                raise DramaError('INVALID_ARGUMENT', '多选须填写选项编号列表', field=code)
+            options = {item['code'] for item in field_def.data.get('options') or []}
+            if any(item not in options for item in raw):
+                raise DramaError('INVALID_ARGUMENT', '多选值不在选项内', field=code)
+            return {'state': 'filled', 'value': list(dict.fromkeys(raw))}
+        if field_type == 'tags':
+            if not isinstance(raw, list) or not all(isinstance(item, str) and item.strip()
+                                                    for item in raw):
+                raise DramaError('INVALID_ARGUMENT', '标签列表须填写文字列表', field=code)
+            return {'state': 'filled', 'value': [item.strip() for item in raw]}
+        if field_type in KB_MEDIA_FIELD_TYPES:
+            if not isinstance(raw, dict):
+                raise DramaError('INVALID_ARGUMENT', '素材引用须填写素材编号与用途', field=code)
+            asset = self._row(db, _text(raw.get('asset_id'), 'asset_id', required=True),
+                              'drama_asset')
+            if asset.parent != project_id or asset.status != 'active' \
+                    or not asset.data.get('media_key'):
+                raise DramaError('INVALID_ARGUMENT', '素材不可用或不属于当前项目', field=code)
+            prefix = KB_MEDIA_MIME_PREFIX.get(field_type)
+            if prefix and not str(asset.data.get('mime') or '').startswith(prefix):
+                raise DramaError('INVALID_ARGUMENT', '素材类型与字段类型不符', field=code)
+            return {'state': 'filled', 'value': {
+                'asset_id': asset.id, 'media_key': asset.data['media_key'],
+                'purpose': _text(raw.get('purpose'), 'purpose', required=True)}}
+        if field_type == 'ref':
+            if not isinstance(raw, dict):
+                raise DramaError('INVALID_ARGUMENT', '资源引用须填写资源编号', field=code)
+            target = self._row(db, _text(raw.get('resource_id'), 'resource_id',
+                                        required=True), KB_RESOURCE_KIND)
+            target_kb = db.get(Entity, target.parent)
+            if target.status == 'deleted' or target_kb is None or target_kb.id != kb_id:
+                raise DramaError('CROSS_LIBRARY_DISABLED', '本期只支持本知识库内的引用',
+                                 field=code)
+            return {'state': 'filled', 'value': {'resource_id': target.id}}
+        raise DramaError('INVALID_ARGUMENT', '字段类型不在支持范围', field=code)
+
+    def _kb_missing_required(self, fields, values):
+        """返回缺失的必填字段编号；明确暂无且配置允许的不算缺失。"""
+        missing = []
+        for field_def in fields:
+            if not field_def.data.get('required'):
+                continue
+            entry = (values or {}).get(field_def.data.get('code'), {})
+            if entry.get('state') != 'filled' and entry.get('state') != 'unspecified':
+                missing.append(field_def.data.get('code'))
+        return missing
+
+    def save_kb_resource(self, db, project_id, payload):
+        """新建或修改资源：校验分类、字段值、文档关联和素材引用。"""
+        kb = self.kb_ensure(db, project_id)
+        resource_id = _text(payload.get('resource_id'), 'resource_id')
+        if resource_id:
+            row = self._row(db, resource_id, KB_RESOURCE_KIND)
+            validate_kb_resource(db, row, project_id)
+            self._check_version(row, payload)
+            category = db.get(Entity, row.data.get('category_id'))
+        else:
+            row = None
+            category_id = _text(payload.get('category_id'), 'category_id', required=True)
+            category = db.get(Entity, category_id)
+        category = validate_kb_category(db, category, project_id)
+        fields = self._kb_fields(db, category.id)
+        data = dict(row.data) if row else {'category_id': category.id, 'aliases': []}
+        if 'name' in payload or not row:
+            data['name'] = _text(payload.get('name'), 'name', required=True)
+        if 'aliases' in payload:
+            aliases = payload.get('aliases') or []
+            if not isinstance(aliases, list) or any(not isinstance(item, str) for item in aliases):
+                raise DramaError('INVALID_ARGUMENT', '别名须为文字列表', field='aliases')
+            data['aliases'] = [item.strip() for item in aliases if item.strip()]
+        if 'summary' in payload:
+            data['summary'] = _text(payload.get('summary'), 'summary')
+        if category.data.get('doc_link'):
+            doc_id = _text(payload.get('doc_id'), 'doc_id', required=not row)
+            if doc_id:
+                document = db.get(Entity, doc_id)
+                if document is None or document.kind != 'drama_document' \
+                        or document.status == 'deleted':
+                    raise DramaError('INVALID_ARGUMENT', '关联文档不存在或已移除', field='doc_id')
+                if self._project_of(db, document) is None \
+                        or self._project_of(db, document).id != project_id:
+                    raise DramaError('SCOPE_MISMATCH', '关联文档不属于当前项目', field='doc_id')
+                data['doc_id'] = document.id
+                data['doc_revision'] = document.data.get('revision', 0)
+        elif not row:
+            data.pop('doc_id', None)
+        raw_values = payload.get('values', {})
+        if not isinstance(raw_values, dict):
+            raise DramaError('INVALID_ARGUMENT', '字段值须按编号逐项填写', field='values')
+        values = dict(row.data.get('values') or {}) if row else {}
+        for field_def in fields:
+            code = field_def.data.get('code')
+            if code in raw_values:
+                values[code] = self._kb_check_value(db, project_id, kb.id, field_def,
+                                                    raw_values[code])
+        missing = self._kb_missing_required(fields, values)
+        data['values'] = values
+        data['missing'] = missing
+        if row:
+            self.db.change(row, data)
+        else:
+            row = self.db.add(db, KB_RESOURCE_KIND, data, 'active', parent=kb.id)
+            self.db.add(db, KB_STATE_KIND,
+                        {'episode_id': None, 'episode_no': None, 'values': values,
+                         'explicit': {code: entry for code, entry in values.items()
+                                      if entry.get('state') != 'empty'},
+                         'changes': sorted(values)}, 'active', parent=row.id)
+        return {**dump(row), 'missing': missing}
+
+    def kb_resource_detail(self, db, project_id, resource_id):
+        """资源详情：字段定义、填写情况、缺失必填、直接关系和状态数。已删仍可读并标出状态。"""
+        self.kb_ensure(db, project_id)
+        row = readable_kb_resource(db, db.get(Entity, resource_id), project_id)
+        category = db.get(Entity, row.data.get('category_id'))
+        fields = self._kb_fields(db, category.id) if category else []
+        relations = self.kb_relations(db, project_id, row.id) if row.status != 'deleted' else []
+        states = [item for item in self.db.list(db, KB_STATE_KIND, row.id)
+                  if item.status != 'deleted']
+        return {**dump(row), 'category': dump(category) if category else None,
+                'fields': [dump(field) for field in fields],
+                'missing': self._kb_missing_required(fields, row.data.get('values')),
+                'relations': relations, 'state_count': len(states)}
+
+    def save_kb_relation(self, db, project_id, payload):
+        """登记直接关系：名称、方向和说明；跨库本期明确拒绝。"""
+        kb = self.kb_ensure(db, project_id)
+        start_raw = db.get(Entity, _text(payload.get('from_id'), 'from_id', required=True))
+        end_raw = db.get(Entity, _text(payload.get('to_id'), 'to_id', required=True))
+        for raw in (start_raw, end_raw):
+            if raw is None or raw.kind != KB_RESOURCE_KIND or raw.status == 'deleted':
+                raise DramaError('NOT_FOUND', '资源不存在或已移除', 404)
+        if start_raw.parent != end_raw.parent:
+            raise DramaError('CROSS_LIBRARY_DISABLED', '本期只支持本知识库内的直接关系')
+        start = validate_kb_resource(db, start_raw, project_id)
+        end = validate_kb_resource(db, end_raw, project_id)
+        if start.id == end.id:
+            raise DramaError('INVALID_ARGUMENT', '关联须连接两个不同的资源')
+        label = _text(payload.get('label'), 'label', required=True)
+        description = _text(payload.get('description'), 'description', required=True)
+        data = {'from_id': start.id, 'to_id': end.id, 'label': label,
+                'description': description}
+        for extra in ('from_version', 'to_version', 'section'):
+            if payload.get(extra) is not None:
+                data[extra] = _text(payload.get(extra), extra)
+        relation = next((item for item in self.db.list(db, KB_RELATION_KIND, kb.id)
+                         if item.status != 'deleted'
+                         and (item.data['from_id'], item.data['to_id'], item.data['label'])
+                         == (start.id, end.id, label)), None)
+        if relation:
+            self._check_version(relation, payload)
+            self.db.change(relation, data)
+        else:
+            relation = self.db.add(db, KB_RELATION_KIND, data, 'active', parent=kb.id)
+        return dump(relation)
+
+    def kb_relations(self, db, project_id, resource_id):
+        """查一层直接关系：从任一端查到对方，只返回跳转入口。"""
+        kb = self.kb_ensure(db, project_id)
+        validate_kb_resource(db, db.get(Entity, resource_id), project_id)
+        result = []
+        for relation in self.db.list(db, KB_RELATION_KIND, kb.id):
+            if relation.status == 'deleted':
+                continue
+            link = relation.data
+            if resource_id not in (link.get('from_id'), link.get('to_id')):
+                continue
+            other_id = link['to_id'] if link['from_id'] == resource_id else link['from_id']
+            other = db.get(Entity, other_id)
+            if other is None or other.kind != KB_RESOURCE_KIND or other.status == 'deleted':
+                continue
+            result.append({**dump(relation), 'other_id': other.id,
+                           'other_name': other.data.get('name'),
+                           'direction': 'out' if link['from_id'] == resource_id else 'in'})
+        return result
+
+    def _kb_ordered_states(self, db, resource_id):
+        """按时间排序的状态：初始在前，随后按集号、创建时间。"""
+        states = [item for item in self.db.list(db, KB_STATE_KIND, resource_id)
+                  if item.status != 'deleted']
+        episodes = {}
+
+        def order_of(state):
+            episode_id = state.data.get('episode_id')
+            if not episode_id:
+                return (-1, 0, state.created, state.id)
+            episode = db.get(Entity, episode_id)
+            if episode is None:
+                return (10**9, 0, state.created, state.id)
+            episodes[state.id] = episode
+            return (0, episode.data.get('no') or 0, state.created, state.id)
+
+        ordered = sorted(states, key=order_of)
+        return ordered, episodes
+
+    def _kb_effective_before(self, db, resource_id, episode_no):
+        """某集号之前最近生效的完整值；没有时取初始。"""
+        ordered, _ = self._kb_ordered_states(db, resource_id)
+        effective = {}
+        for state in ordered:
+            number = self._kb_state_no(db, state)
+            if number is not None and number >= episode_no:
+                break
+            for code, entry in (state.data.get('values') or {}).items():
+                effective[code] = entry
+        return effective
+
+    @staticmethod
+    def _kb_state_no(db, state):
+        episode_id = state.data.get('episode_id')
+        if not episode_id:
+            return None
+        episode = db.get(Entity, episode_id)
+        return None if episode is None else episode.data.get('no')
+
+    def publish_kb_state(self, db, project_id, payload):
+        """发布某集结束状态：只交变化部分，平台从上一生效状态补齐并记变化项。"""
+        kb = self.kb_ensure(db, project_id)
+        resource = validate_kb_resource(db, db.get(
+            Entity, _text(payload.get('resource_id'), 'resource_id', required=True)),
+            project_id)
+        episode = self._row(db, _text(payload.get('episode_id'), 'episode_id',
+                                      required=True), 'drama_episode')
+        if episode.parent != project_id or episode.status == 'deleted':
+            raise DramaError('SCOPE_MISMATCH', '状态所属集不属于当前项目或已删除')
+        self._check_version(resource, payload)
+        category = db.get(Entity, resource.data.get('category_id'))
+        fields = self._kb_fields(db, category.id) if category else []
+        raw_values = payload.get('values', {})
+        if not isinstance(raw_values, dict):
+            raise DramaError('INVALID_ARGUMENT', '字段值须按编号逐项填写', field='values')
+        previous = self._kb_effective_before(db, resource.id, episode.data.get('no') or 0)
+        merged = dict(previous)
+        explicit = {}
+        for field_def in fields:
+            code = field_def.data.get('code')
+            if code in raw_values:
+                entry = self._kb_check_value(db, project_id, kb.id, field_def,
+                                             raw_values[code])
+                merged[code] = entry
+                if entry.get('state') != 'empty':
+                    explicit[code] = entry
+        ordered, _ = self._kb_ordered_states(db, resource.id)
+        old = next((item for item in ordered
+                    if item.data.get('episode_id') == episode.id), None)
+        before = (old.data.get('values') or {}) if old else previous
+        changes = sorted(code for code in set(merged) | set(before)
+                         if (merged.get(code) or {}).get('state') != (before.get(code) or {}).get('state')
+                         or (merged.get(code) or {}).get('value') != (before.get(code) or {}).get('value'))
+        data = {'episode_id': episode.id, 'episode_no': episode.data.get('no'),
+                'values': merged, 'explicit': explicit, 'changes': changes}
+        if old:
+            self.db.change(old, data)
+            state = old
+        else:
+            state = self.db.add(db, KB_STATE_KIND, data, 'active', parent=resource.id)
+        values = dict(resource.data.get('values') or {})
+        values.update(merged)
+        self.db.change(resource, {**resource.data, 'values': values,
+                                  'missing': self._kb_missing_required(fields, values)})
+        return {**dump(state), 'changes': changes,
+                'missing': self._kb_missing_required(fields, values)}
+
+    def kb_state_at(self, db, project_id, resource_id, episode_id, point='end'):
+        """查某集开场用上一个已生效状态，查结束取该节点完整状态。已删资源仍可追查。"""
+        self.kb_ensure(db, project_id)
+        resource = readable_kb_resource(db, db.get(Entity, resource_id), project_id)
+        episode = self._row(db, episode_id, 'drama_episode')
+        if episode.parent != project_id or episode.status == 'deleted':
+            raise DramaError('SCOPE_MISMATCH', '集不属于当前项目或已删除')
+        number = episode.data.get('no') or 0
+        if point == 'start':
+            values = self._kb_effective_before(db, resource.id, number)
+            return {'resource_id': resource.id, 'episode_id': episode.id,
+                    'point': 'start', 'values': values, 'state_id': None,
+                    'status': resource.status,
+                    'missing': self._kb_missing_required(
+                        self._kb_fields(db, resource.data.get('category_id')), values)}
+        ordered, _ = self._kb_ordered_states(db, resource.id)
+        state = next((item for item in ordered if item.data.get('episode_id') == episode.id),
+                     None)
+        values = (state.data.get('values') or {}) if state else self._kb_effective_before(
+            db, resource.id, number)
+        return {'resource_id': resource.id, 'episode_id': episode.id, 'point': 'end',
+                'values': values, 'state_id': state.id if state else None,
+                'status': resource.status,
+                'missing': self._kb_missing_required(
+                    self._kb_fields(db, resource.data.get('category_id')), values)}
+
+    def _kb_replay(self, db, project_id, kb_id, resource, fields, target_episode_id, explicit):
+        """按时间向后重算：返回各节点新值，不写库，供预览和确认共用。"""
+        ordered, _ = self._kb_ordered_states(db, resource.id)
+        rebuilt = []
+        running = {}
+        started = False
+        for state in ordered:
+            if not started:
+                if state.data.get('episode_id') == target_episode_id:
+                    started = True
+                    running.update(explicit)
+                else:
+                    running.update(state.data.get('values') or {})
+                    continue
+            else:
+                running.update(state.data.get('explicit') or {})
+            rebuilt.append((state, dict(running)))
+        if not started:
+            raise DramaError('NOT_FOUND', '目标历史节点不存在', 404)
+        return rebuilt
+
+    def kb_rewrite_preview(self, db, project_id, payload):
+        """历史改写先预览：显示受影响的后续状态、字段，不写库。"""
+        kb = self.kb_ensure(db, project_id)
+        resource = validate_kb_resource(db, db.get(
+            Entity, _text(payload.get('resource_id'), 'resource_id', required=True)),
+            project_id)
+        self._check_version(resource, payload)
+        episode_id = _text(payload.get('episode_id'), 'episode_id')
+        raw_values = payload.get('values', {})
+        if not isinstance(raw_values, dict):
+            raise DramaError('INVALID_ARGUMENT', '字段值须按编号逐项填写', field='values')
+        category = db.get(Entity, resource.data.get('category_id'))
+        fields = self._kb_fields(db, category.id) if category else []
+        explicit = {}
+        for field_def in fields:
+            code = field_def.data.get('code')
+            if code in raw_values:
+                entry = self._kb_check_value(db, project_id, kb.id, field_def,
+                                             raw_values[code])
+                if entry.get('state') != 'empty':
+                    explicit[code] = entry
+        rebuilt = self._kb_replay(db, project_id, kb.id, resource, fields, episode_id,
+                                  explicit)
+        affected = []
+        changed_fields = set()
+        for state, values in rebuilt:
+            before = state.data.get('values') or {}
+            fields_changed = sorted(code for code in set(values) | set(before)
+                                    if (values.get(code) or {}).get('state')
+                                    != (before.get(code) or {}).get('state')
+                                    or (values.get(code) or {}).get('value')
+                                    != (before.get(code) or {}).get('value'))
+            changed_fields.update(fields_changed)
+            affected.append({'state_id': state.id, 'episode_id': state.data.get('episode_id'),
+                             'episode_no': self._kb_state_no(db, state),
+                             'fields': fields_changed})
+        return {'resource_id': resource.id, 'episode_id': episode_id,
+                'affected_states': affected, 'fields': sorted(changed_fields)}
+
+    def kb_rewrite_apply(self, db, project_id, payload):
+        """确认历史改写：按预览口径向后重算，保留后续节点的明确登记值。"""
+        kb = self.kb_ensure(db, project_id)
+        resource = validate_kb_resource(db, db.get(
+            Entity, _text(payload.get('resource_id'), 'resource_id', required=True)),
+            project_id)
+        self._check_version(resource, payload)
+        episode_id = _text(payload.get('episode_id'), 'episode_id')
+        raw_values = payload.get('values', {})
+        if not isinstance(raw_values, dict):
+            raise DramaError('INVALID_ARGUMENT', '字段值须按编号逐项填写', field='values')
+        category = db.get(Entity, resource.data.get('category_id'))
+        fields = self._kb_fields(db, category.id) if category else []
+        explicit = {}
+        for field_def in fields:
+            code = field_def.data.get('code')
+            if code in raw_values:
+                entry = self._kb_check_value(db, project_id, kb.id, field_def,
+                                             raw_values[code])
+                if entry.get('state') != 'empty':
+                    explicit[code] = entry
+        rebuilt = self._kb_replay(db, project_id, kb.id, resource, fields, episode_id,
+                                  explicit)
+        affected = []
+        changed_fields = set()
+        for state, values in rebuilt:
+            before = state.data.get('values') or {}
+            fields_changed = sorted(code for code in set(values) | set(before)
+                                    if (values.get(code) or {}).get('state')
+                                    != (before.get(code) or {}).get('state')
+                                    or (values.get(code) or {}).get('value')
+                                    != (before.get(code) or {}).get('value'))
+            changed_fields.update(fields_changed)
+            is_target = state.data.get('episode_id') == episode_id
+            self.db.change(state, {**state.data, 'values': values,
+                                   'explicit': dict(explicit) if is_target
+                                   else (state.data.get('explicit') or {}),
+                                   'changes': fields_changed})
+            affected.append({'state_id': state.id, 'episode_id': state.data.get('episode_id'),
+                             'episode_no': self._kb_state_no(db, state),
+                             'fields': fields_changed})
+        latest = rebuilt[-1][1] if rebuilt else {}
+        self.db.change(resource, {**resource.data, 'values': latest,
+                                  'missing': self._kb_missing_required(fields, latest)})
+        return {'resource_id': resource.id, 'episode_id': episode_id,
+                'affected_states': affected, 'fields': sorted(changed_fields)}
+
+    def kb_search(self, db, project_id, params):
+        """搜索：编号精确定位，或关键词匹配名称、别名、简述、文字字段、标签、直接关联对象名、素材名及用途。"""
+        kb = self.kb_ensure(db, project_id)
+        params = params or {}
+        keyword = _text(params.get('keyword'), 'keyword')
+        category_id = _text(params.get('category_id'), 'category_id')
+        episode_id = _text(params.get('episode_id'), 'episode_id')
+        point = _text(params.get('point'), 'point') or 'end'
+        episode_from = params.get('episode_from')
+        episode_to = params.get('episode_to')
+        page = params.get('page') or 1
+        per_page = min(params.get('per_page') or 20, 100)
+        if category_id:
+            validate_kb_category(db, db.get(Entity, category_id), project_id)
+        at_values = {}
+        if episode_id:
+            episode = self._row(db, episode_id, 'drama_episode')
+            if episode.parent != project_id or episode.status == 'deleted':
+                raise DramaError('SCOPE_MISMATCH', '集不属于当前项目或已删除')
+        resources = [row for row in self.db.list(db, KB_RESOURCE_KIND, kb.id)
+                     if row.status != 'deleted'
+                     and (not category_id or row.data.get('category_id') == category_id)]
+        resources.sort(key=lambda row: (row.data.get('name') or '', row.created, row.id))
+        assets = {row.id: row for row in self.db.list(db, 'drama_asset', project_id)}
+        items = []
+        for resource in resources:
+            values = resource.data.get('values') or {}
+            if episode_id:
+                values = self.kb_state_at(
+                    db, project_id, resource.id, episode_id, point).get('values') or {}
+            hits = self._kb_match(db, kb.id, resource, values, assets, keyword)
+            if keyword and not hits:
+                continue
+            if (episode_from is not None or episode_to is not None) and not self._kb_in_range(
+                    db, resource, episode_from, episode_to):
+                continue
+            relations = self.kb_relations(db, project_id, resource.id)
+            materials = sum(1 for entry in values.values()
+                            if entry.get('state') == 'filled'
+                            and isinstance(entry.get('value'), dict)
+                            and entry['value'].get('asset_id'))
+            nodes = [{'episode_id': item.data.get('episode_id'),
+                      'episode_no': self._kb_state_no(db, item)}
+                     for item in self._kb_ordered_states(db, resource.id)[0]]
+            items.append({'id': resource.id, 'name': resource.data.get('name'),
+                          'category_id': resource.data.get('category_id'),
+                          'summary': resource.data.get('summary', ''),
+                          'missing': self._kb_missing_required(
+                              self._kb_fields(db, resource.data.get('category_id')), values),
+                          'materials': materials, 'nodes': nodes, 'relations': relations,
+                          'hits': hits or (['全部'] if not keyword else [])})
+        total = len(items)
+        page = max(page if isinstance(page, int) and not isinstance(page, bool) else 1, 1)
+        start = (page - 1) * per_page
+        return {'total': total, 'page': page, 'per_page': per_page,
+                'items': items[start:start + per_page]}
+
+    def _kb_match(self, db, kb_id, resource, values, assets, keyword):
+        if not keyword:
+            return []
+        hits = []
+        data = resource.data
+        if keyword in (data.get('name') or '') or any(keyword in item for item in
+                                                      data.get('aliases') or []):
+            hits.append('名称命中')
+        texts = [data.get('summary') or '']
+        for entry in values.values():
+            if entry.get('state') != 'filled':
+                continue
+            value = entry.get('value')
+            if isinstance(value, str):
+                texts.append(value)
+            elif isinstance(value, list):
+                texts.extend(item for item in value if isinstance(item, str))
+            elif isinstance(value, dict) and value.get('asset_id'):
+                asset = assets.get(value['asset_id'])
+                if asset is not None:
+                    texts.append(asset.data.get('name') or '')
+                    texts.append(value.get('purpose') or '')
+        if any(keyword in text for text in texts):
+            hits.append('文本命中')
+        for relation in self.db.list(db, KB_RELATION_KIND, kb_id):
+            if relation.status == 'deleted':
+                continue
+            link = relation.data
+            if resource.id not in (link.get('from_id'), link.get('to_id')):
+                continue
+            other = db.get(Entity, link['to_id'] if link['from_id'] == resource.id
+                           else link['from_id'])
+            if other is not None and other.status != 'deleted' \
+                    and keyword in (other.data.get('name') or ''):
+                hits.append('关系命中')
+                break
+        return hits
+
+    def _kb_in_range(self, db, resource, episode_from, episode_to):
+        """时间范围筛选：值向后沿用，只看首次落定是否不晚于上界。"""
+        first_no = None
+        for state in self._kb_ordered_states(db, resource.id)[0]:
+            number = self._kb_state_no(db, state)
+            if number is None:
+                continue
+            first_no = number if first_no is None else min(first_no, number)
+        if first_no is None:
+            return True
+        if episode_to is not None and first_no > episode_to:
+            return False
+        return True
+
+    def kb_batch(self, db, project_id, payload):
+        """批量一笔提交：有一个不行整批退回；批内可用临时编号引用同批新记录。"""
+        self.kb_ensure(db, project_id)
+        operations = payload.get('operations')
+        if not isinstance(operations, list) or not operations:
+            raise DramaError('INVALID_ARGUMENT', '批量须给出操作列表', field='operations')
+        mapping = {}
+
+        def resolve(value):
+            if isinstance(value, str) and value.startswith('tmp:'):
+                if value not in mapping:
+                    raise DramaError('INVALID_ARGUMENT', '临时编号在本批中不存在：' + value)
+                return mapping[value]
+            if isinstance(value, dict):
+                return {key: resolve(item) for key, item in value.items()}
+            if isinstance(value, list):
+                return [resolve(item) for item in value]
+            return value
+
+        def resolve_payload(item):
+            return {key: (resolve(value) if key.endswith('_id') or key in (
+                'values', 'options', 'aliases') else value)
+                    for key, value in item.items() if key not in ('op', 'temp_id')}
+
+        results = []
+        handlers = {'save_category': self.save_kb_category, 'save_field': self.save_kb_field,
+                    'save_resource': self.save_kb_resource, 'save_relation': self.save_kb_relation,
+                    'publish_state': self.publish_kb_state, 'delete': self.delete_kb_object}
+        for index, item in enumerate(operations):
+            if not isinstance(item, dict):
+                raise DramaError('INVALID_ARGUMENT', '第 %d 项操作须为对象' % (index + 1))
+            handler = handlers.get(item.get('op'))
+            if handler is None:
+                raise DramaError('INVALID_ARGUMENT', '不支持的批量操作：%s' % item.get('op'))
+            result = handler(db, project_id, resolve_payload(item))
+            temp_id = item.get('temp_id')
+            if temp_id:
+                if not isinstance(temp_id, str) or not temp_id.startswith('tmp:'):
+                    raise DramaError('INVALID_ARGUMENT', '临时编号须以 tmp: 开头')
+                mapping[temp_id] = result.get('id')
+            results.append(result)
+        return {'results': results, 'ids': mapping}
+
+    def kb_migrate_preview(self, db, project_id):
+        """迁移盘点：只读。清点存量资产档案、状态、关系、项目文档和素材，给出映射建议，不写库。"""
+        self._require_project(db, project_id)
+        kb = next((row for row in self.db.list(db, KB_KIND, project_id)
+                   if row.status != 'deleted'), None)
+        existing_codes = set()
+        if kb is not None:
+            for category in self.db.list(db, KB_CATEGORY_KIND, kb.id):
+                if category.status != 'deleted' and category.data.get('code'):
+                    existing_codes.add(category.data['code'])
+        profiles = []
+        for row in self.db.list(db, ASSET_PROFILE_KIND, project_id):
+            if row.status == 'deleted':
+                continue
+            states = asset_profile_states(db, row)
+            relations = sum(1 for item in self.db.list(db, 'drama_asset_relation', project_id)
+                            if item.status != 'deleted'
+                            and row.id in (item.data.get('from_id'), item.data.get('to_id')))
+            media = sum(len(state.get('images') or []) + len(state.get('audio') or [])
+                        for state in states)
+            suggested = {'场地': 'place', '人物': 'person', '道具': 'prop',
+                         '动物': 'animal', '概念资产': 'concept'}.get(
+                             row.data.get('type'), 'profile')
+            profiles.append({'profile_id': row.id, 'name': row.data.get('name'),
+                             'type': row.data.get('type'), 'abstract': row.data.get('abstract'),
+                             'states': len(states), 'relations': relations, 'media': media,
+                             'suggested_code': suggested,
+                             'code_taken': suggested in existing_codes})
+        documents = [row for row in self.db.list(db, 'drama_document', project_id)
+                     if row.status != 'deleted']
+        assets = [row for row in self.db.list(db, 'drama_asset', project_id)
+                  if row.status not in ('deleted', 'pending', 'merged')]
+        return {'project_id': project_id, 'has_kb': kb is not None,
+                'profiles': profiles,
+                'totals': {'profiles': len(profiles), 'documents': len(documents),
+                           'assets': len(assets)}}
+
     def list_assets(self, db, project_id):
         self._require_project(db, project_id)
         references = self._asset_references(db, project_id)
@@ -2835,6 +4780,9 @@ class DramaService:
             raise DramaError('INVALID_ARGUMENT', '参考图只支持单张主参考，不再接受参考列表',
                              field='ref_images', allowed_values=[])
         main_image = _image_no(payload.get('main_image'), required=False)
+        destination = {key: _text(payload.get(key), key)
+                       for key in ('profile_id', 'state_id', 'asset_purpose') if key in payload}
+        self.asset_state_destination(db, project_id, destination)
         data = {
             'type': _text(payload.get('type'), 'type', required=True),
             'name': _text(payload.get('name'), 'name', required=True),
@@ -2851,6 +4799,7 @@ class DramaService:
             'image_no': image_no,
             'depends_on': _depends_on(payload.get('depends_on'), image_no),
             'main_image': main_image,
+            **destination,
         }
         self._validate_asset(db, project_id, data)
         if image_no:
@@ -2858,6 +4807,8 @@ class DramaService:
         self._check_main_image(db, project_id, main_image, [], own_no=image_no)
         row = self.db.add(db, 'drama_asset', data,
                           status=payload.get('status') or 'active', parent=project_id)
+        if data.get('profile_id') and data.get('media_key'):
+            self.attach_profile_asset(db, {**data, 'project_id': project_id}, row)
         return dump(row)
 
     def update_asset(self, db, asset_id, payload):
@@ -2904,9 +4855,15 @@ class DramaService:
             raise DramaError('INVALID_ARGUMENT', '该素材只能上传图片文件')
         if kind not in ('声音',) and kind not in IMAGE_ASSET_TYPES:
             raise DramaError('INVALID_ARGUMENT', '该素材类型不支持替换文件')
+        previous = row.data.get('media_key') or ''
         data = {**row.data, 'media_key': obj['key'], 'checksum': obj['checksum'],
                 'media_id': '', 'input_name': name, 'mime': mime}
         self.db.change(row, data)
+        if data.get('profile_id'):
+            self.attach_profile_asset(db, {**data, 'project_id': row.parent}, row)
+        if mime.startswith('image/') and previous:
+            from .pipeline_images import flag_image_routes
+            flag_image_routes(self, db, row.parent, row, previous)
         return dump(row)
 
     def delete_asset(self, db, asset_id, payload=None):
@@ -2919,12 +4876,18 @@ class DramaService:
         roles = [x.data.get('name') for x in self.db.list(db, 'drama_role', row.parent)
                  if x.status != 'deleted'
                  and (asset_id in (x.data.get('ref_images') or []) or x.data.get('voice_id') == asset_id)]
-        if prompts or roles:
+        profiles = [profile.data['name'] for profile in self.db.list(db, ASSET_PROFILE_KIND, row.parent)
+                    if profile.status != 'deleted'
+                    and any(ref.get('asset_id') == asset_id for state in asset_profile_states(db, profile)
+                            for field in ('images', 'audio') for ref in state.get(field) or [])]
+        if prompts or roles or profiles:
             parts = []
             if prompts:
                 parts.append('已绑定的%d条提示词' % len(prompts))
             if roles:
                 parts.append('角色：' + '、'.join(name for name in roles if name))
+            if profiles:
+                parts.append('资产档案：' + '、'.join(profiles))
             raise DramaError('REFERENCED', '素材仍被' + '，'.join(parts) + '引用，请先解除引用再删除', 409)
         self.db.change(row, {**row.data}, 'deleted')
         return {'id': row.id, 'status': 'deleted'}
@@ -3479,12 +5442,20 @@ class DramaService:
             'model': _text(payload.get('model'), 'model'),
             'stages': stages,
             'shared_params': payload.get('shared_params') or {},
+            'max_segment_seconds': self._profile_segment_limit(payload.get('max_segment_seconds', 10)),
             'chunk_rule': payload.get('chunk_rule') or
                           {'1-5': 1, '6': 2, '7': 2, '8-10': 3},
             'notes': _text(payload.get('notes'), 'notes'),
             'revision': 1,
         }, status=payload.get('status') or 'active')
         return dump(row)
+
+    @staticmethod
+    def _profile_segment_limit(value):
+        if type(value) is not int or not 1 <= value <= 60:
+            raise DramaError('INVALID_ARGUMENT', '生成段上限须为 1～60 的整数秒',
+                             field='max_segment_seconds')
+        return value
 
     def update_workflow_profile(self, db, profile_id, payload):
         row = self._profile(db, profile_id)
@@ -3493,6 +5464,8 @@ class DramaService:
         for key in ('name', 'model', 'stages', 'shared_params', 'chunk_rule', 'notes'):
             if key in payload:
                 data[key] = payload[key]
+        if 'max_segment_seconds' in payload:
+            data['max_segment_seconds'] = self._profile_segment_limit(payload['max_segment_seconds'])
         if 'stages' in payload and not payload['stages']:
             raise DramaError('INVALID_ARGUMENT', '工作流档案至少需要一个阶段')
         data['revision'] = data.get('revision', 1) + 1

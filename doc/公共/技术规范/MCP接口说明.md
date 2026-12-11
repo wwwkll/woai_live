@@ -46,15 +46,15 @@ MCP 桥只暴露四个工具，工具内部用 `action` 区分具体操作。
 
 ## 3 skill 工具
 
-物理世界整理和生图也支持按适用阶段筛选技能。知识库可为两个环节配置「创作前必读」规则以及 Skill 的「适用阶段」。
+短剧 MCP 开工、技能清单和 DeepSeek Harness 派工共用 Skill 的适用阶段、项目题材和启用状态判断。适用阶段留空的 Skill 可用于各阶段。任务清单带名称、简短说明、适用阶段和编号，正文及附属文件按需读取。
 
 ### 3.1 动作
 
 | action | 作用 |
 | --- | --- |
 | 不传 | 不带 `skill_id` 返回技能清单（默认只含启用）；带 `skill_id` 返回主体、子技能和历史版本 |
-| `list` | 按阶段、题材分类、关键词、状态筛选技能清单，只返回名称、说明、适用阶段与关键词 |
-| `detail` | 读取某个技能全文 |
+| `list` | 按阶段、题材分类、关键词、状态筛选技能清单。带创作任务编号时，按任务的项目与阶段列出已启用技能 |
+| `detail` | 读取某个技能全文。指定阶段或带创作任务编号时，核对技能已启用并适用于该阶段 |
 | `upload` | 新建或更新技能；子技能用 `parent_skill_id` 指定父级，只支持一层 |
 | `versions` | 列出条目修订与组合迭代快照 |
 
@@ -63,6 +63,8 @@ MCP 桥只暴露四个工具，工具内部用 `action` 区分具体操作。
 `action`、`skill_id`、`knowledge_id`、`parent_skill_id`、`name`、`description`、`body`、`files`（每项 `name` + `content`）、`keywords`、`stage_scope`、`line`（`rule`／`suggestion`／`both`）、`skill_status`（`draft`／`enabled`／`disabled`）、`status`、`stage`、`category`、`tasks`、`scope_mode`（`general`／`categories`）、`categories`、`creation_task_id`、`project_id`。
 
 主文件按 `SKILL.md` 命名；主或子技能任意编辑都会让组合迭代加一并保存快照。
+
+按项目和阶段查清单时可传 `project_id` 与 `stage`。已有创作任务时可只传 `creation_task_id`，同时填写的项目或阶段须与任务一致。未绑定任务的清单可显式指定状态来维护草稿或停用技能。Harness 子 Agent 在任务清单里看到同一套简短说明，用资料编号读取本次采用的版本。
 
 ## 4 query_drama 工具
 
@@ -81,8 +83,13 @@ MCP 桥只暴露四个工具，工具内部用 `action` 区分具体操作。
 | `revision` | 读文档、提示词或知识条目的历史版本 |
 | `search` | 按关键词搜索 |
 | `grep` | 按关键词和条件按行搜索正文，返回命中行号和原文 |
+| `directory` | 知识中心目录：知识库、分类、字段定义和各分类资源数（仅 `kb` 资源） |
+| `state` | 知识中心按集开场或结束读完整状态（仅 `kb` 资源，`point=start/end`） |
+| `relations` | 知识中心一层直接关系与对方跳转入口（仅 `kb` 资源） |
 
 `get_workflow` 只需 `{"action":"get_workflow"}`。响应中的 `schema_version` 表示接口格式，`version` 表示工作流版本，`fingerprint` 识别实际生效的同一份配置。`entries` 给出开工条件及起始工序，`steps` 给出按依赖排列的工序，`chain` 给出连续制作顺序，`review` 给出审核方式。规则正文、项目资料和素材仍按现有工具权限读取，主 Agent 可按规则名称与输入定位所需资料。
+
+导演配置中的艺术创作包含初版规划、平台抽取启发模块、新版规划及艺术正文。采用剧本开工时核对艺术创作、正式导演和审核的规则。平台抽取在初版规划受理后执行，原艺术创作者接收实际抽中的模块并续作。正式导演和独立审核按工序输入取得最终规划、艺术正文及采用文档。
 
 `prepare_workflow` 传 `project_id`。从采用剧本开工时，传 `episode_id` 和 `script_document_id`。从采用导演稿进入物理世界整理时，传 `episode_id` 和 `director_document_id`。已有采用剧本出处时使用关联的剧本修订，存量导演稿缺出处时传 `script_document_id` 指定本集采用剧本。从原文开工时传原文 `document_id` 和起始行 `start`，可传结束行 `end`，缺省至原文末行。`revision` 用于核对所选起点采用的文档修订，缺省使用当前修订。
 
@@ -90,18 +97,18 @@ MCP 桥只暴露四个工具，工具内部用 `action` 区分具体操作。
 
 ### 4.2 资源
 
-`project`、`episode`、`document`、`document_revision`、`segment`、`prompt`、`prompt_revision`、`asset_request`、`role`、`asset`、`knowledge_item`、`knowledge_revision`、`reference_source`、`reference_episode`、`reference_doc`、`queue_job`、`edit_clip`、`generation_queue`、`reference_task`、`workflow_profile`、`image_workflow`、`audio_workflow`、`prompt_review`、`source_document`、`source_range`、`source_ref`、`adaptation_progress`、`creation_task`、`review_package`、`stage_review`、`sound_plan`、`sound_plan_versions`、`category_catalog`、`workflow_status`、`required_credentials`。
+`project`、`episode`、`document`、`document_revision`、`segment`、`prompt`、`prompt_revision`、`asset_request`、`role`、`asset`、`knowledge_item`、`knowledge_revision`、`reference_source`、`reference_episode`、`reference_doc`、`queue_job`、`edit_clip`、`generation_queue`、`reference_task`、`workflow_profile`、`image_workflow`、`audio_workflow`、`prompt_review`、`source_document`、`source_range`、`source_ref`、`adaptation_progress`、`creation_task`、`review_package`、`stage_review`、`sound_plan`、`sound_plan_versions`、`category_catalog`、`kb`、`workflow_status`、`required_credentials`。
 
 ### 4.3 参数
 
 | 用途 | 字段 |
 | --- | --- |
-| 定位 | `action`、`resource`、`project_id`、`episode_id`、`segment_id`、`prompt_id`、`document_id`、`request_id`、`role_id`、`asset_id`、`knowledge_id`、`job_id`、`id`、`review_id`、`ids`、`creation_task_id`、`bvid` |
+| 定位 | `action`、`resource`、`project_id`、`episode_id`、`segment_id`、`prompt_id`、`document_id`、`request_id`、`role_id`、`asset_id`、`knowledge_id`、`job_id`、`id`、`review_id`、`ids`、`creation_task_id`、`bvid`、`category_id`、`field_id`、`resource_id` |
 | 筛选 | `scope`、`status`、`type`、`slot`、`owner`、`stage`、`category`、`line`、`filters`、`include_deleted`、`summary`、`title_contains` |
-| 搜索 | `q`、`keywords`、`mode`、`regex`、`case_sensitive`、`context_lines`、`resources` |
-| 分页与版本 | `limit`、`offset`、`page`、`page_size`、`sort`、`revision`、`v` |
+| 搜索 | `q`、`keywords`、`keyword`、`mode`、`regex`、`case_sensitive`、`context_lines`、`resources` |
+| 分页与版本 | `limit`、`offset`、`page`、`page_size`、`per_page`、`sort`、`revision`、`v` |
 | 原文 | `start`、`end`、`source_ids`、`document_ids`、`source_document_ids`、`line_start`、`line_end`、`episode`、`episode_no` |
-| 其他 | `include_body`、`purpose`、`detail_options` |
+| 其他 | `include_body`、`purpose`、`detail_options`、`point`（`start` 开场 / `end` 结束） |
 
 `stage_review` 读单条时直接返回本轮问题、建议、未确认建议清单与统计，不需要再查建议库。
 
@@ -125,6 +132,7 @@ MCP 桥只暴露四个工具，工具内部用 `action` 区分具体操作。
 | 原文 | `create_source_document`、`update_source_document`、`apply_source_document`、`delete_source_document`、`save_source_ref`、`delete_source_ref` |
 | 创作任务 | `begin_creation_task`、`resume_creation_task`、`close_creation_task`、`attach_task_material` |
 | 知识库 | `create_knowledge_item`、`edit_knowledge_item`、`restore_knowledge_revision`、`delete_knowledge_item`、`bind_knowledge_item`、`unbind_knowledge_item` |
+| 知识中心 | `kb_save_category`、`kb_save_field`、`kb_save_resource`、`kb_save_relation`、`kb_publish_state`、`kb_rewrite_preview`、`kb_rewrite_apply`、`kb_delete`、`kb_delete_preview`、`kb_batch` |
 | 工作流 | `create_workflow_profile`、`update_workflow_profile`、`delete_workflow_profile`、`create_image_workflow`、`update_image_workflow`、`delete_image_workflow`、`create_audio_workflow`、`update_audio_workflow`、`delete_audio_workflow`、`set_run_mode` |
 | 参考与时间线 | `create_reference_summary`、`edit_reference_summary`、`edit_reference_episode`、`replace_timeline_clip` |
 
@@ -151,6 +159,7 @@ MCP 桥只暴露四个工具，工具内部用 `action` 区分具体操作。
 | 审核与生成 | `line`、`stage`、`review`、`wait`、`wait_seconds`、`prompt_ids`、`segment_ids`、`force` |
 | 素材需求 | `slot`、`type`、`cat1`、`need`、`desc`、`name`、`owner`、`gen_prompt`、`image_no`、`depends_on`、`gen_mode`、`main_image`、`negative_prompt` |
 | 素材与角色 | `kind`、`appearance`、`costume`、`voice_id`、`linked_avatar_id`、`tags`、`ref_images` |
+| 知识中心 | `category_id`、`field_id`、`resource_id`、`code`、`name`、`media`、`doc_link`、`doc_id`、`required`、`allow_unspecified`、`options`、`values`、`aliases`、`summary`、`from_id`、`to_id`、`label`、`description`、`operations`、`temp_id`、`point` |
 | 原文 | `body`、`mode`、`at_line`、`start`、`end`、`source_ids` |
 | 声音 | `clip`、`category`、`source`、`story_function`、`start_ms`、`end_ms`、`duration_ms`、`anchor`、`end_anchor`、`target_duration_ms`、`loop`、`trim`、`fade_in_ms`、`fade_out_ms`、`volume`、`speaker`、`performance`、`voice_ref`、`video_asset_id`、`tracks`、`clip_ids`、`time_basis` |
 | 规则与工作流 | `body`、`files`、`tasks`、`scope_mode`、`categories`、`review_stages`、`workflow`、`model_overrides` |
@@ -165,9 +174,7 @@ MCP 桥只暴露四个工具，工具内部用 `action` 区分具体操作。
 
 四阶段内容写入默认只保存、不提交审核。需要审核时显式传 `review=true`，或改用 `submit_stage_review`。
 
-`submit_stage_review` 默认立即返回审核编号和排队状态，不挂起；确需结论时传 `wait=true` 并按 `wait_seconds` 等待。建议线结果直接带本轮建议、未确认建议清单和统计。
-
-每个阶段的矩阵与回归额度用完后，返回 `rounds_exhausted=true`、`can_submit_review=false`，剩余问题只记录、不自动关闭。
+启用 v1.6.2 工作流时，`submit_stage_review` 返回当前 Harness 审核工作流，或返回 `review_request_id`。已有放行记录的同一稿件版本沿用原记录。存量稿交接在原 Harness 主对话由插件以 `stage=adopted_review`、`review_request_id`、`author_session_id` 接续。`author_session_id` 填该对话实际作者的子会话编号。独立审核一轮，返修后原作者自检放行。历史矩阵与回归审核仍可查询。
 
 ## 6 suggestion 工具
 
@@ -188,7 +195,13 @@ MCP 桥只暴露四个工具，工具内部用 `action` 区分具体操作。
 
 场次的 `image_route` 保存本场路线，生成段的 `shot_routes` 保存本段逐镜路线。正式生图需求可通过 `document_id` 指定同一份采用分镜。提交时对照制作交接中有实际编号且影响本镜的图片或生图需求，跨多次生成时按实际引用的中间图追溯输入。批量提交返回未尝试的 `deferred`，跳过项返回原因与可修正的编号。
 
+Harness 的备图工作流放行后返回对应批次的执行脚本、运行说明和需求清单。可先读清单；脚本提交时仍经过平台批次和采用版本检查。批次补料后使用更新后的交付。视频提示词按实际生成段给出必需镜帧或格位的等待原因，条件齐备的段独立推进。
+
 用 `save_asset_profile`、`save_asset_state`、`save_asset_relation` 写资产档案、状态及关联。读 `asset_profile` 详情会登记本次返回的资产和状态，随后可在 `used_documents` 用档案编号或清单序号声明；多个采用状态填同一对象的 `state_ids`。审核带上资产介绍、关联和声明的状态。用关键帧资源读取待处理图片意见时，返回帧本身及其实际引用图片的意见；处理参考图意见给 `process_keyframe_feedback` 一并传参考素材编号。
+
+机位由 `save_camera`、`invalidate_camera` 和 `save_camera_image`、`invalidate_camera_image` 维护。传 `project_id`、`profile_id` 和 `camera_id`。新机位传 `state_id`、`camera_position`、`view`、`direction`、`angle_group`。图片传 `asset_id`、`image_kind`，可附 `image_source` 和 `description`，作废传 `invalid_reason`。
+
+`voice_audio` 按 `project_id`、人物档案的 `profile_id` 返回原声和混响清单，传 `asset_id` 时返回对应音轨及下载入口。`render_voice_reverb` 传同样的项目、档案和原声 `asset_id`，可选 `state_id`。附 `preset` 选择 `light`、`medium` 或 `strong`，也可单独传大于 0 且不超过 0.8 的 `strength`。省略两者使用中等预设。新素材记录采用原声版本和参数。
 
 写一个阶段时依次完成：
 

@@ -239,17 +239,16 @@ def test_stage_review_api_failure_does_not_consume_attempt(client):
         'project_id': project['id'], 'episode_id': episode['id'], 'type': 'script',
         'title': '接口故障剧本', 'draft': '第一场。人物在城门口停下。'})
     stage = client.app.state.stage_reviews
+
+    class FailingReviewer:
+        def review(self, package):
+            raise RuntimeError('审核大模型 API 访问出现问题')
+
+    stage.reviewer = FailingReviewer()
     submitted = ok(client, 'POST', '/stage-reviews/submit', {
         'project_id': project['id'], 'episode_id': episode['id'],
         'stage': '写剧本', 'document_id': script['id']})
-    original = stage._run_calls
-    stage._run_calls = lambda *args, **kwargs: {
-        'bypass': 'model_error', 'counted': False,
-        'reasons': ['审核大模型 API 访问出现问题'], 'calls': []}
-    try:
-        stage.run(submitted['id'])
-    finally:
-        stage._run_calls = original
+    stage.run(submitted['id'])
     detail = ok(client, 'GET', '/stage-reviews/%s' % submitted['id'])
     assert detail['status'] == 'error' and detail['counted'] is False
     assert detail['error_code'] == 'model_error'
@@ -584,16 +583,27 @@ def test_workflow_status_required_credentials_and_prerequisites(client):
     assert prompt_blocked['error']['code'] == 'PREREQUISITE_MISSING'
 
 
-def test_begin_creation_task_storyboard_needs_only_director(client):
-    """转分镜只以导演设计为前置；没有剧本也能开始，缺导演设计才阻断。"""
+def release_physical_world(client, project, episode):
+    scope = {'project_id': project['id'], 'episode_id': episode['id']}
+    director = ok(client, 'POST', '/documents', {
+        **scope, 'type': 'director_design', 'title': '导演设计', 'draft': '观众先看到门。'})
+    world = ok(client, 'POST', '/documents', {
+        **scope, 'type': 'world', 'title': '物理世界整理', 'draft': '门的位置已核对。'})
+    checks = {f'9.{number}': {'result': 'passed', 'evidence': '核对采用稿'} for number in range(1, 17)}
+    checks['9.8.1'] = {'result': 'not_applicable', 'evidence': '无换装'}
+    result = mcp(client, 'write', {'action': 'save_physical_world_check', **scope,
+                                   'director_id': director['id'], 'world_id': world['id'],
+                                   'checks': checks})
+    assert result['data']['released']
+
+
+def test_begin_creation_task_storyboard_requires_physical_world_release(client):
     project, episode = project_episode(client)
     blocked = mcp(client, 'write', {
         'action': 'begin_creation_task', 'project_id': project['id'],
         'episode_id': episode['id'], 'stage': '转分镜'})
-    assert blocked.get('isError') and blocked['error']['code'] == 'PREREQUISITE_MISSING'
-    ok(client, 'POST', '/documents', {
-        'project_id': project['id'], 'episode_id': episode['id'],
-        'type': 'director_design', 'title': '导演设计', 'draft': '观众先看到门。'})
+    assert blocked.get('isError') and blocked['error']['code'] == 'PHYSICAL_WORLD_NOT_READY'
+    release_physical_world(client, project, episode)
     started = mcp(client, 'write', {
         'action': 'begin_creation_task', 'project_id': project['id'],
         'episode_id': episode['id'], 'stage': '转分镜'})

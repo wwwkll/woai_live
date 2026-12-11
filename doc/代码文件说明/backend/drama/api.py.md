@@ -1,8 +1,8 @@
-# api.py - 暴露短剧项目、文档、分镜、素材、知识库和时间线接口
+# api.py - 暴露短剧项目、文档、分镜、素材、知识库、知识中心和时间线接口
 
 代码路径：`backend/drama/api.py`。
-适用业务版本：v1.1；v1.6 增加文档归属（集内/项目全局）字段与接口。
-状态：已实现（项目、集、场、文档、分镜与排序、提示词、素材需求、角色、角色提升、素材、场景大类、知识库、工作流档案、生图工作流、集时间线、运行模式、文档归属、用户反馈问题库）。
+适用业务版本：v1.1；v1.6 增加文档归属（集内/项目全局）字段与接口；v1.6.2 增加项目知识中心 P0 路由。
+状态：已实现（项目、集、场、文档、分镜与排序、提示词、素材需求、角色、角色提升、素材、场景大类、知识库、工作流档案、生图工作流、集时间线、运行模式、文档归属、用户反馈问题库、知识中心目录与读写）。
 
 v1.3 新增 `GET/POST /image-workflows` 和 `PUT/DELETE /image-workflows/{id}`；生图提交和批量提交在队列路由中：`POST /asset-requests/{id}/generate`、`POST /asset-requests/generate-batch`。
 
@@ -29,6 +29,7 @@ v1.3 新增 `GET/POST /image-workflows` 和 `PUT/DELETE /image-workflows/{id}`�
 - 素材需求：`GET/POST /api/drama/segments/{id}/asset-requests`、`GET/POST /api/drama/projects/{id}/asset-requests`、`POST /api/drama/asset-requests/{id}/upload`、`POST /api/drama/asset-requests/{id}/link`、`POST /api/drama/asset-requests/{id}/link-prompt`、`PUT /api/drama/asset-requests/{id}`、`POST .../bind`、`POST .../apply`、`POST .../replace`、`POST .../cancel`；项目级 POST 用于不挂分镜段的需求，`upload` 接收一个 png/jpg/wav/mp3 文件，`link` 关联已有素材，`link-prompt` 把未响应需求链接到一条提示词槽位
 - 角色、素材、场景大类：`GET/POST /api/drama/projects/{id}/roles`、`PUT /api/drama/roles/{id}`、`POST /api/drama/roles/{id}/promote`、`GET/POST /api/drama/projects/{id}/assets`、`PUT/DELETE /api/drama/assets/{id}`、`POST/GET /api/drama/assets/{id}/file`、`GET /api/drama/assets/{id}/preview`、`GET/POST /api/drama/projects/{id}/scene-categories`、`PUT/DELETE /api/drama/scene-categories/{id}`；`POST /assets/{id}/file` 替换素材文件，图片类素材只收图片、声音素材只收音频，素材编号和引用不变；`preview` 返回最长边 512 像素的图片缩略图，声音直接返回原音频
 - 知识库：`GET/POST /api/drama/knowledge`、`PUT/DELETE /api/drama/knowledge/{id}`、`GET /api/drama/knowledge/{id}/revisions`、`POST /api/drama/knowledge/{id}/restore`、`GET /api/drama/knowledge/{id}/bindings`、`POST /api/drama/projects/{id}/bindings`、`DELETE /api/drama/projects/{id}/bindings/{knowledge_id}`
+- 知识中心（P0）：`GET /api/drama/projects/{id}/kb`（目录，自动建库）、`POST /api/drama/projects/{id}/kb/categories`、`PUT /api/drama/projects/{id}/kb/categories/{cid}`、`POST /api/drama/projects/{id}/kb/categories/{cid}/fields`、`PUT /api/drama/projects/{id}/kb/fields/{fid}`、`GET /api/drama/projects/{id}/kb/resources`（关键词/分类/分页）与 `POST .../search`、`POST /api/drama/projects/{id}/kb/resources`、`GET/PUT /api/drama/projects/{id}/kb/resources/{rid}`、`POST /api/drama/projects/{id}/kb/relations`、`GET /api/drama/projects/{id}/kb/resources/{rid}/relations`、`POST /api/drama/projects/{id}/kb/resources/{rid}/states`、`GET .../state`（`episode_id` 与 `point=start/end`）、`POST .../rewrite-preview` 与 `POST .../rewrite-apply`、`POST /api/drama/projects/{id}/kb/batch`、`POST .../delete-preview` 与 `POST .../delete`、`GET .../migrate-preview`；路径上的编号写入正文同名字段，路由层只透传
 - 工作流档案：`GET/POST /api/drama/workflow-profiles`、`PUT/DELETE /api/drama/workflow-profiles/{id}`
 - 集时间线：`GET /api/drama/episodes/{id}/timeline`、`POST /api/drama/episodes/{id}/timeline/clips/{segment_id}/replace`、`POST .../adopt`、`POST .../unadopt`
 - 运行模式：`GET/PUT /api/drama/mode`

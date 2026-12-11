@@ -1,19 +1,39 @@
 """FLUX 生图工作流展开、注入与 API 图编译的离线测试。"""
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from backend.drama.image_workflow import (IMAGE_ASPECT, IMAGE_MEGAPIXELS,
-                                          compile_image, expand_workflow, inject)
+                                          compile_image, expand_workflow, inject,
+                                          randomize_seeds)
 from backend.drama.audio_workflow import (compile_audio, extract_system_prompt,
                                           inject_audio)
+from backend.drama.queue import DramaQueue
 
 WORKFLOWS = {
     't2i': Path(r'c:\models\minimax\flux3_klein_base_bf16_t2i.json'),
     'i2i': Path(r'c:\models\minimax\flux3_klein_base_bf16_i2i.json'),
     'reference': Path(r'd:\ComfyUI-aki-v1.5\my_workflows\flux3_klein_reverse_shot.json'),
 }
+
+
+def test_image_seed_matches_for_segment_and_asset_requests_in_same_scene():
+    segment = SimpleNamespace(data={'scene_id': 'scene-a'})
+    frame_request = SimpleNamespace(id='frame', data={})
+    asset_request = SimpleNamespace(id='asset', data={'scene_id': 'scene-a'})
+    other_request = SimpleNamespace(id='other', data={'scene_id': 'scene-b'})
+
+    seed = DramaQueue._image_seed(frame_request, segment)
+    assert DramaQueue._image_seed(asset_request, None) == seed
+    assert DramaQueue._image_seed(other_request, None) != seed
+    graph = randomize_seeds({
+        '1': {'class_type': 'KSampler'},
+        '2': {'class_type': 'RandomNoise'},
+    }, seed=seed)
+    assert graph['1']['inputs']['seed'] == seed
+    assert graph['2']['inputs']['noise_seed'] == seed
 
 
 def fake_info(flat):
@@ -38,6 +58,22 @@ def load(name):
     if not WORKFLOWS[name].is_file():
         pytest.skip('本机没有生图工作流文件：%s' % WORKFLOWS[name])
     return json.loads(WORKFLOWS[name].read_text(encoding='utf-8-sig'))
+
+
+def test_explicit_reference_order_maps_every_image_to_a_connected_node():
+    workflow = {'nodes': [
+        {'id': 1, 'type': 'PrimitiveStringMultiline', 'title': 'Prompt',
+         'widgets_values': ['old']},
+        {'id': 2, 'type': 'LoadImage', 'widgets_values': ['old-a.png'],
+         'outputs': [{'links': [10]}]},
+        {'id': 3, 'type': 'LoadImage', 'widgets_values': ['old-b.png'],
+         'outputs': [{'links': [11]}]},
+    ]}
+    result = inject(workflow, 'new', reference_files={'3': 'first.png', '2': 'second.png'})
+    assert result['nodes'][1]['widgets_values'][0] == 'second.png'
+    assert result['nodes'][2]['widgets_values'][0] == 'first.png'
+    with pytest.raises(ValueError, match='99'):
+        inject(workflow, 'new', reference_files={'99': 'missing.png'})
 
 
 def test_synthetic_subgraph_pass_through():

@@ -1,0 +1,186 @@
+{
+  "version": "1.6.2",
+  "review": {
+    "provider": "deepseek_harness",
+    "rounds": 1,
+    "release": "author_self_check",
+    "reviewer_capacity": 3,
+    "concurrent_reviewers": 2
+  },
+  "director": {
+    "ideas": "director_ideas", "analysis": "director_analysis", "design": "director", "review": "director_review",
+    "batches": 4, "reasoning_effort": "off",
+    "artistic": {
+      "draw": "director_draw", "explore": "director_explore", "text": "director_artwork",
+      "library_path": "doc/版本/v1.6.2/提示词/导演/商业短剧跨领域艺术创作启发库_V0.2.md",
+      "library_version": "V0.2", "draw_count": 3
+    },
+    "document_delivery": ["ideas", "artistic_explore", "artistic_text", "analysis", "design", "release"]
+  },
+  "world": {
+    "organize": "world", "review": "world_review", "reasoning_effort": "off",
+    "document_delivery": ["world", "world_revision", "world_release"], "revision_batch_size": 12
+  },
+  "production": {
+    "script": {"step": "script", "review": "script_review", "batches": 4},
+    "storyboard": {"step": "storyboard", "review": "storyboard_review", "revision_batch_size": 6},
+    "image_plan": {"step": "image_plan"},
+    "image_prepare": {
+      "step": "image_prepare", "evidence_review": "image_evidence_review", "evidence_model_sections": ["1.3", "1.6", "1.7"],
+      "evidence_comparison_sections": ["2.4", "2.5", "3.2", "3.5", "3.6", "3.7", "3.8", "4.2"],
+      "review": "image_prompt_review", "model": "deepseek-flash"
+    },
+    "image_review": {"step": "image", "review": "image_review", "model": "deepseek-flash"},
+    "video_prompt": {"step": "video_prompt", "review": "video_review", "model": "deepseek-flash"}
+  },
+  "chain": ["script", "director", "world", "storyboard", "image_plan", "image_prepare", "image", "image_review", "keyframe_confirm", "video_prompt"],
+  "entries": {
+    "from_source": {"name": "从原文开工", "input": "source", "requires": ["选定原文版本和起始范围"], "start_at": "script", "satisfied": []},
+    "from_script": {"name": "从采用剧本开工", "input": "script", "requires": ["本集采用剧本及其版本"], "start_at": "director_ideas", "satisfied": ["script", "script_review"]},
+    "from_director": {"name": "从采用导演稿开工", "input": "director", "requires": ["本集采用导演稿及其版本", "导演稿对应的采用剧本"], "start_at": "world", "satisfied": ["script", "script_review", "director_ideas", "director_draw", "director_explore", "director_artwork", "director_analysis", "director", "director_review"]}
+  },
+  "steps": [
+    {
+      "id": "script", "name": "写剧本", "role": "创作", "unit": "原文行段", "after": [],
+      "inputs": ["选定原文版本和起始范围"], "outputs": ["分批剧本", "实际采用的原文行段", "结束状态与后续接续"],
+      "rules": ["小说正文转剧本"],
+      "instructions": "按完整原文行分批，同一编剧续写，登记实际处理到的原文行及剩余范围。"
+    },
+    {
+      "id": "script_review", "name": "剧本审核", "role": "审核", "unit": "适用条款和核查范围", "after": ["script"],
+      "inputs": ["分批合成的剧本及采用原文"], "outputs": ["逐条审核结论", "原作者自检后的采用剧本"],
+      "rules": ["小说正文转剧本审核"],
+      "instructions": "独立审核一轮，问题汇总后由原作者逐条处理并对最终稿自检。"
+    },
+    {
+      "id": "director_ideas", "name": "艺术创作第一轮", "role": "创作", "unit": "整集，由同一艺术创作者继续", "after": ["script_review"],
+      "inputs": ["完整采用剧本", "项目已有定型资料、制作条件及必要接续"], "outputs": ["初版艺术创作规划"],
+      "rules": ["商业短剧表演与摄影创作 V0.7.2"],
+      "instructions": "请先独立完成艺术创作规划，保存规划后暂停，暂不生成艺术创作正文。交独立 JSON artistic_creation_plan.v1。"
+    },
+    {
+      "id": "director_draw", "name": "启发模块抽取", "role": "平台执行", "unit": "每次导演工作流", "after": ["director_ideas"],
+      "inputs": ["初版艺术创作规划的受理回执", "商业短剧跨领域艺术创作启发库 V0.2"], "outputs": ["三个抽中模块的正文", "版本、随机种子、模块编号与抽取顺序"],
+      "instructions": "平台收到有效初版规划后按模块编号无放回抽取，将抽中模块完整正文交原艺术创作者，保留结果用于续作。"
+    },
+    {
+      "id": "director_explore", "name": "艺术创作第二轮", "role": "创作", "unit": "整集，由第一轮原作者接续", "after": ["director_draw"],
+      "inputs": ["初版艺术创作规划", "采用剧本及项目定型资料", "实际抽中的三个启发模块"], "outputs": ["新版艺术创作规划"],
+      "rules": ["商业短剧表演与摄影创作 V0.7.2"],
+      "instructions": "我为你准备了三个额外的艺术创作参考模块，请阅读这些资料，从中自由获取启发，重新观察整个剧本，探索第一轮规划中尚未想到的创意方向，创造新的艺术表达。\n\n本轮的主要任务是拓展创作空间、增加艺术增量，而不是进一步细化已有创意。保留第一轮的优秀成果，将新产生的有价值的创意整合进入规划，保存新版规划，再完成实际艺术创作正文。\n本次先交独立 JSON artistic_creation_plan.v1 新版，正文由下一项任务交付。"
+    },
+    {
+      "id": "director_artwork", "name": "艺术创作正文", "role": "创作", "unit": "整集，由原艺术创作者接续", "after": ["director_explore"],
+      "inputs": ["新版艺术创作规划", "采用剧本及项目定型资料", "原会话采用的启发模块"], "outputs": ["艺术创作正文", "因写作调整的最终规划（适用时）"],
+      "rules": ["商业短剧表演与摄影创作 V0.7.2"],
+      "instructions": "按新版规划交独立 JSON artistic_creation_text.v1，主方案和成熟备选的创作编号、位置和采用状态须对应。正文写实际采用的表演、摄影或声音成果。写作中确需调整规划时，同次交 {plan, text}，分别放完整的新规划和正文。"
+    },
+    {
+      "id": "director_analysis", "name": "导演分析稿", "role": "创作", "unit": "整集", "after": ["director_artwork"],
+      "inputs": ["采用剧本", "最终艺术创作规划", "艺术创作正文", "项目定型资料、物理世界记录及实际制作条件"], "outputs": ["导演分析稿v1"],
+      "rules": ["剧本转导演设计（2.5艺术整合版）"],
+      "instructions": "先交独立 JSON 导演分析稿v1。按采用剧本安排场段、采用决定和正式拍法落点，记录实际承接的创作编号与实质调整依据。分析稿保存后由同一导演续写正式稿。"
+    },
+    {
+      "id": "director", "name": "正式导演设计", "role": "创作", "unit": "整集", "after": ["director_analysis"],
+      "inputs": ["采用剧本", "已保存的导演分析稿及其确定修订", "最终艺术创作规划", "艺术创作正文", "已有档案及制作条件"],
+      "outputs": ["导演设计v1"],
+      "rules": ["剧本转导演设计（2.5艺术整合版）"],
+      "instructions": "交独立 JSON 导演设计v1，关联已保存的分析稿及修订，实际承接采用创作，补齐常规表演、摄影及场面状态。正式正文按逐段连续拍法和制作交接与未决事项交付。"
+    },
+    {
+      "id": "director_review", "name": "导演规则审核", "role": "审核", "unit": "适用条款和核查范围", "after": ["director"],
+      "inputs": ["正式导演设计", "关联导演分析稿的确定修订", "同版导演创作规则", "完整采用剧本", "可核对的采用原文范围", "最终艺术创作规划与正文", "项目定型资料与实际制作条件"],
+      "outputs": ["逐条审核结论", "原作者自检后的采用导演稿"],
+      "rules": ["导演设计规则审核（2.5艺术整合版）"],
+      "instructions": "按规则独立审核一轮并核对艺术承接。返修交原导演，按需要同步更新受影响的分析与正式稿，由原作者逐项自检。"
+    },
+    {
+      "id": "world", "name": "物理世界整理", "role": "创作", "unit": "场地、人物及其他资产条目", "after": ["director_review"],
+      "inputs": ["采用导演稿及制作交接", "剧本交接", "已有档案"],
+      "outputs": ["本集场地、人物、道具、动物和概念资产记录", "变化与待确认项"],
+      "rules": ["物理世界整理"],
+      "instructions": "逐条整理现有记录和新增需要，先交可供分镜使用的物理世界清单；后续图片依实际镜头需求补齐。"
+    },
+    {
+      "id": "world_review", "name": "物理世界记录审核", "role": "审核", "unit": "适用条款和资产范围", "after": ["world"],
+      "inputs": ["物理世界记录", "采用导演稿及剧情依据"], "outputs": ["逐条审核结论", "原作者自检后的物理世界记录"],
+      "rules": ["物理世界记录审核"],
+      "instructions": "审核实际采用的文字记录及其版本，标明缺项和影响范围。"
+    },
+    {
+      "id": "storyboard", "name": "转分镜", "role": "创作", "unit": "导演设计单元", "after": ["world_review"],
+      "inputs": ["采用导演稿", "已整理的物理世界记录"], "outputs": ["分镜稿", "镜头和图片需求", "制作交接"],
+      "rules": ["导演设计转分镜"],
+      "instructions": "按场、组、镜交付，定位每镜的机位、入画内容和需要的图片。"
+    },
+    {
+      "id": "storyboard_review", "name": "分镜稿最后检查", "role": "审核", "unit": "适用条款和核查范围", "after": ["storyboard"],
+      "inputs": ["分镜稿", "采用导演稿", "物理世界记录"], "outputs": ["逐条审核结论", "原作者自检后的采用分镜稿"],
+      "rules": ["分镜稿最后检查"],
+      "instructions": "独立审核一轮，原分镜作者返修并回读实际提交稿和受影响的相邻镜头。"
+    },
+    {
+      "id": "image_plan", "name": "本集素材规划", "role": "创作", "unit": "整集及场地机位", "after": ["storyboard_review"],
+      "inputs": ["采用分镜稿及图片需求", "物理世界记录", "已有素材", "用户给出的一致性要求"],
+      "outputs": ["本集素材规划表", "复用关系", "待生成素材", "生成段", "机位档案"],
+      "rules": ["生图规划判定", "场景分档"],
+      "instructions": "按实际分镜写入图片需求，回填场景档位、机位、复用来源与待生成素材。已有可用图直接登记采用版本。生成段按采用场号和镜号登记镜内覆盖，机位档案关联实际场地和状态。"
+    },
+    {
+      "id": "image_prepare", "name": "生图备图与摆位", "role": "创作", "unit": "场地、机位或镜头", "after": ["image_plan"],
+      "inputs": ["本集素材规划表", "场地档案及物理世界记录"],
+      "outputs": ["采用的参考图", "新建的白模或机位截图（适用时）", "空景底图或其他可复用素材（适用时）"],
+      "rules": ["主提示词", "白模建模"],
+      "instructions": "按规划备图，将新图连同来源和适用机位登记到相应记录，补建白模和摆位仅用于需要它的范围。"
+    },
+    {
+      "id": "image_evidence_review", "name": "白模与摆位审核", "role": "审核", "unit": "适用条款、场地模型或机位", "after": ["image_prepare"],
+      "inputs": ["需要核查的模型、摆位或机位截图", "场地档案", "采用分镜稿"], "outputs": ["逐条审核结论和版本证据"],
+      "rules": ["白模建模审核", "生图白模与摆位审核"],
+      "instructions": "适用时打开指定版本白模拍照检查，核对摆位与分镜；未使用白模或摆位的范围记为不适用。"
+    },
+    {
+      "id": "image_prompt", "name": "写生图提示词", "role": "创作", "unit": "镜头帧序或整张段级格图", "after": ["image_evidence_review"],
+      "inputs": ["采用分镜稿", "本集素材规划表", "实际图片及适用截图"],
+      "outputs": ["生图提示词", "图号绑定表", "生成前检查表", "路线记录"],
+      "rules": ["主提示词", "生图规划判定"],
+      "instructions": "按实际传入顺序绑定图片及版本，逐项核对路线、备图、角色、方位和参考图用途。"
+    },
+    {
+      "id": "image_prompt_review", "name": "生图提示词审核", "role": "审核", "unit": "适用条款和核查范围", "after": ["image_prompt"],
+      "inputs": ["生图提示词", "图号绑定表", "生成前检查表", "路线记录", "实际传入图组"],
+      "outputs": ["逐条审核结论", "原作者自检后的生图提示词"], "rules": ["生图提示词审核"],
+      "instructions": "出图前检查提示词与实际传入图组，缺图、版本冲突或检查缺项只暂停受影响范围。"
+    },
+    {
+      "id": "image", "name": "生图", "role": "创作", "unit": "镜头帧序或整张段级格图", "after": ["image_prompt_review"],
+      "inputs": ["已放行的生图提示词", "实际参考图版本"], "outputs": ["关键帧成品及其版本", "生成记录"],
+      "rules": ["主提示词"],
+      "instructions": "按规划生成或复用关键帧，将成品与实际镜头、素材和采用版本关联，并回填档案。"
+    },
+    {
+      "id": "image_review", "name": "生图成品审核", "role": "审核", "unit": "适用条款、单帧或跨镜范围", "after": ["image"],
+      "inputs": ["实际成品图", "生图提示词及参考图", "采用分镜稿和物理世界记录"],
+      "outputs": ["逐条审核结论", "原作者自检后的成品"], "rules": ["生图成品审核"],
+      "instructions": "独立审核一轮，包含单图和适用的跨镜检查。意见由原作者处理并对最终提交自检。"
+    },
+    {
+      "id": "keyframe_confirm", "name": "用户确认关键帧", "role": "用户确认", "unit": "具体成品版本", "after": ["image_review"],
+      "inputs": ["完成独立审核及原作者自检的关键帧成品"], "outputs": ["已确认的关键帧及版本"],
+      "instructions": "由用户在分镜台确认图片或提交意见，记录采用版本及适用的镜头和格位。"
+    },
+    {
+      "id": "video_prompt", "name": "写视频提示词", "role": "创作", "unit": "实际生成段", "after": ["keyframe_confirm"],
+      "inputs": ["采用分镜稿", "已确认的关键帧及版本", "适用的声音资料"], "outputs": ["视频提示词", "实际参考图和声音引用"],
+      "rules": ["短剧 H3 提示词与工作流"],
+      "instructions": "第一张参考图采用本段已确认的关键帧成品，定妆拼版从第二张起用于人物身份参考。"
+    },
+    {
+      "id": "video_review", "name": "视频提示词最后检查", "role": "审核", "unit": "适用条款和生成段范围", "after": ["video_prompt"],
+      "inputs": ["视频提示词", "实际采用的关键帧与制作资料"], "outputs": ["逐条审核结论", "原作者自检后的采用视频提示词"],
+      "rules": ["视频提示词最后检查"],
+      "instructions": "按采用提示词和实际成品版本独立审核一轮，返修后由原作者逐项自检放行。"
+    }
+  ]
+}

@@ -8,7 +8,7 @@ import hashlib
 from datetime import datetime, timedelta, timezone
 
 from ..database import Entity, dump, uid
-from .service import DramaError, alive, now_iso
+from .service import DramaError, DramaService, alive, now_iso
 
 TZ = timezone(timedelta(hours=8))
 SOURCE_KIND = 'drama_source_document'
@@ -656,10 +656,7 @@ class SourceService:
         if stage == '导演设计' and _stage_document(self.db, db, episode_id, 'script') is None:
             missing.append('script')
         if stage == '转分镜':
-            # 分镜创作只以导演设计为故事表达依据；剧本和原文不再要求先读。
-            if (_stage_document(self.db, db, episode_id, 'director_design') is None
-                    and not legacy):
-                missing.append('director_design')
+            DramaService(self.service).require_physical_world_release(db, episode_id)
         if stage == '写提示词':
             if _stage_document(self.db, db, episode_id, 'storyboard') is None:
                 if legacy and alive(self.db.list(db, 'drama_segment', episode_id)):
@@ -701,6 +698,8 @@ class SourceService:
 
     def resume_task(self, db, task_id):
         row = self._task(db, task_id)
+        if row.data.get('stage') == '转分镜':
+            DramaService(self.service).require_physical_world_release(db, row.parent)
         data = {**row.data, 'status': 'active', 'updated_at': now_iso()}
         if row.data.get('status') != 'active':
             self.db.change(row, data, 'active')
@@ -802,7 +801,7 @@ class SourceService:
         return [dump(row) for row in rows]
 
     def record_project_read(self, db, project_id, resource_type, resource_id, revision,
-                            ranges=None, purpose='read', text=None, title=None):
+                            ranges=None, purpose='read', text=None, title=None, asset_read=None):
         """没有创作任务时按项目记账，使开工前读过的资料也能进入参考清单。"""
         data = {
             'project_id': project_id, 'resource_type': resource_type,
@@ -812,6 +811,8 @@ class SourceService:
             'purpose': purpose, 'title': title or resource_type,
             'text': text or '', 'read_at': now_iso(), 'last_read_at': now_iso(),
         }
+        if asset_read is not None:
+            data['asset_reads'] = {asset_read['episode_id']: asset_read['state_ids']}
         # 实体编号上限 64 个字符：直接拼接项目、类型和资源编号会超长，改用摘要。
         key = hashlib.sha1(('%s|%s|%s' % (project_id, resource_type, resource_id))
                            .encode('utf-8')).hexdigest()[:40]
@@ -824,6 +825,8 @@ class SourceService:
                               for x in (row.data.get('ranges') or []) + data['ranges']])
         updated = {**row.data, 'ranges': merged, 'revision': revision or 0,
                    'last_read_at': now_iso()}
+        if asset_read is not None:
+            updated['asset_reads'] = {**(row.data.get('asset_reads') or {}), **data['asset_reads']}
         if text and not updated.get('text'):
             updated['text'] = text
         if title:
@@ -856,6 +859,7 @@ class SourceService:
                            'lines_read': len(covered),
                            'lines_total': total,
                            'full_read': bool(total) and len(covered) >= total,
+                           **({'asset_reads': data['asset_reads']} if 'asset_reads' in data else {}),
                            'read_at': data.get('read_at'),
                            'last_read_at': data.get('last_read_at')})
         return result

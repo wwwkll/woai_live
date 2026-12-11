@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import type { Api, Row } from './api'
 import SoundDesign from './SoundDesign.vue'
 import DramaEdit from './DramaEdit.vue'
@@ -324,8 +324,9 @@ const TYPE_LABELS: Record<string, string> = {
   decision: '决策', research: '调研',
 }
 const FLOW_TYPES = ['script', 'director_design', 'storyboard']
-const TASK_OPTIONS = ['写剧本', '导演设计', '转分镜', '写提示词', '剪辑', '字幕拆解']
 const STAGE_OPTIONS = ['写剧本', '导演设计', '转分镜', '写提示词']
+const WORK_STAGE_OPTIONS = ['写剧本', '导演设计', '物理世界整理', '转分镜', '生图', '写提示词']
+const TASK_OPTIONS = [...WORK_STAGE_OPTIONS, '剪辑', '字幕拆解']
 const LINE_OPTIONS = [
   { value: 'rule', label: '规则线' },
   { value: 'suggestion', label: '建议线' },
@@ -1256,10 +1257,249 @@ async function selectEpisode(id: string) {
   if (segments.value[0]) await selectSegment(segments.value[0])
 }
 
+type FrameReference = {
+  asset_id: string
+  media_key: string
+  name: string
+  purpose: string
+  newly_generated: boolean
+  used_in_video: boolean
+  replacement_asset_id?: string
+  feedback?: { status?: string; notes?: { id: string; text: string }[] }
+}
+
+type SegmentKeyframe = {
+  id: string
+  segment_id: string
+  shot: string
+  frame: number
+  status: string
+  current: boolean
+  changed_references: string[]
+  reference_images?: FrameReference[]
+  grid?: { rows: number; columns: number; cells: { row: number; column: number; shot: string; purpose: string }[] }
+  notes: { id: string; text: string }[]
+}
+const keyframes = ref<SegmentKeyframe[]>([])
+const keyframeNotes = ref<Record<string, string>>({})
+const timelineViewport = ref<HTMLElement | null>(null)
+const timelineZoom = ref(48)
+const timelineOffset = ref(0)
+const timelineScrollLimit = ref(0)
+const timelineVisibleWidth = ref(0)
+const timelineOverview = ref<HTMLElement | null>(null)
+let overviewDrag: { start: number; end: number; pointer: number; mode: 'move' | 'left' | 'right' } | null = null
+const timelineFrameId = ref('')
+const timelineReference = ref<{ frame: SegmentKeyframe; image: FrameReference } | null>(null)
+const timelineReferenceNote = ref('')
+const keyframeStatusLabels: Record<string, string> = {
+  pending: '待确认', changes_requested: '已提意见', in_progress: '处理中',
+  confirmed: '已确认', revised: '已改完',
+}
+const currentKeyframes = computed(() => keyframes.value.filter(
+  frame => frame.current && frame.segment_id === segment.value?.id,
+))
+const displayedKeyframes = computed(() => timelineFrameId.value
+  ? currentKeyframes.value.filter(frame => frame.id === timelineFrameId.value)
+  : currentKeyframes.value)
+const timelineSegments = computed(() => segments.value.map(row => {
+  const frames = keyframes.value.filter(frame => frame.current && frame.segment_id === row.id)
+  const grid = frames.find(frame => !frame.shot)
+  const coverage = field(row, 'shot_coverage') as { shot: string; start: number; end: number }[] | undefined
+  const routes = (field(row, 'shot_routes') || []) as { shot: string; frame_count: number }[]
+  const shots = coverage?.length ? coverage.map(item => ({ shot: item.shot, duration: item.end - item.start }))
+    : [{ shot: '', duration: Number(field(row, 'duration')) || 1 }]
+  return { row, grid, shots: shots.map(item => {
+    const ownFrames = item.shot ? frames.filter(frame => frame.shot === item.shot) : frames.filter(frame => frame.shot)
+    const shown = ownFrames.length ? ownFrames : grid ? [grid] : []
+    const expected = routes.find(route => route.shot === item.shot)?.frame_count || 1
+    const requiredFrames = new Set(projectRequests.value.filter(request =>
+      !['deleted', 'ignored'].includes(request.status) && field(request, 'shot') === item.shot &&
+      (field(request, 'segment_ids') || []).includes(row.id))
+      .map(request => Number(field(request, 'frame')) || 1))
+    const notes = shown.flatMap(frame => frame.notes)
+    const references = new Map<string, { frame: SegmentKeyframe; image: FrameReference }>()
+    for (const frame of shown) {
+      for (const image of frame.reference_images || []) references.set(image.asset_id + ':' + image.media_key, { frame, image })
+    }
+    const referenceIssues = [...references.values()].filter(({ frame, image }) =>
+      !frame.changed_references.includes(image.asset_id) &&
+      ['changes_requested', 'in_progress'].includes(image.feedback?.status || ''))
+    const hasIssue = referenceIssues.length > 0 ||
+      shown.some(frame => ['changes_requested', 'in_progress'].includes(frame.status))
+    const hasAll = requiredFrames.size ? [...requiredFrames].every(frame => ownFrames.some(own => own.frame === frame))
+      : ownFrames.length >= expected || (!ownFrames.length && Boolean(grid))
+    const status = hasIssue ? 'issue'
+      : hasAll && shown.every(frame => frame.status === 'confirmed') ? 'confirmed'
+        : shown.length ? 'pending' : 'missing'
+    return { ...item, width: Math.max(42, Math.round(item.duration * timelineZoom.value)),
+      frames: shown, references: [...references.values()], status, notes, referenceIssues }
+  }) }
+}))
+const currentTimelineShots = computed(() => timelineSegments.value.flatMap(item => item.shots))
+const timelineSummary = computed(() => {
+  const shots = currentTimelineShots.value
+  return {
+    confirmed: shots.filter(item => item.status === 'confirmed').length,
+    missing: shots.filter(item => item.status === 'missing').length,
+    pending: shots.filter(item => item.status === 'pending').length,
+    issues: shots.filter(item => item.status === 'issue').length,
+  }
+})
+function updateTimelineScroll() {
+  const viewport = timelineViewport.value
+  if (!viewport) return
+  timelineOffset.value = viewport.scrollLeft
+  timelineScrollLimit.value = Math.max(0, viewport.scrollWidth - viewport.clientWidth)
+  timelineVisibleWidth.value = viewport.clientWidth
+}
+const timelineOverviewRange = computed(() => {
+  const total = timelineScrollLimit.value + timelineVisibleWidth.value
+  return total ? {
+    start: timelineOffset.value / total,
+    end: (timelineOffset.value + timelineVisibleWidth.value) / total,
+  } : { start: 0, end: 1 }
+})
+function overviewPointer(event: PointerEvent) {
+  const bounds = timelineOverview.value?.getBoundingClientRect()
+  return bounds?.width ? (event.clientX - bounds.left) / bounds.width : 0
+}
+function startOverviewDrag(event: PointerEvent, mode: 'move' | 'left' | 'right') {
+  if (event.button !== 0) return
+  overviewDrag = { ...timelineOverviewRange.value, pointer: overviewPointer(event), mode }
+  timelineOverview.value?.setPointerCapture?.(event.pointerId)
+}
+async function dragOverview(event: PointerEvent) {
+  const drag = overviewDrag
+  const viewport = timelineViewport.value
+  if (!drag || !viewport?.clientWidth) return
+  const delta = overviewPointer(event) - drag.pointer
+  if (drag.mode === 'move') {
+    viewport.scrollLeft = (drag.start + delta) * viewport.scrollWidth
+    return
+  }
+  const minSpan = Math.min(1, viewport.clientWidth / currentTimelineShots.value.reduce(
+    (width, shot) => width + Math.max(42, Math.round(shot.duration * 132)), 0))
+  const start = drag.mode === 'left' ? Math.max(0, Math.min(drag.end - minSpan, drag.start + delta)) : drag.start
+  const end = drag.mode === 'right' ? Math.min(1, Math.max(drag.start + minSpan, drag.end + delta)) : drag.end
+  const targetWidth = viewport.clientWidth / (end - start)
+  let low = 6
+  let high = 132
+  while (high - low > 1) {
+    const zoom = Math.floor((low + high) / 2)
+    const width = currentTimelineShots.value.reduce((sum, shot) => sum + Math.max(42, Math.round(shot.duration * zoom)), 0)
+    if (width < targetWidth) low = zoom
+    else high = zoom
+  }
+  timelineZoom.value = high
+  await nextTick()
+  viewport.scrollLeft = (drag.mode === 'left' ? end * viewport.scrollWidth - viewport.clientWidth
+    : start * viewport.scrollWidth)
+  updateTimelineScroll()
+}
+function jumpOverview(event: PointerEvent) {
+  const view = timelineViewport.value
+  if (view && event.button === 0) view.scrollLeft = overviewPointer(event) * view.scrollWidth - view.clientWidth / 2
+}
+function nudgeOverview(event: KeyboardEvent) {
+  const view = timelineViewport.value
+  if (!view || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+  event.preventDefault()
+  if (event.key === 'Home') view.scrollLeft = 0
+  else if (event.key === 'End') view.scrollLeft = timelineScrollLimit.value
+  else view.scrollLeft += event.key === 'ArrowLeft' ? -64 : 64
+}
+async function resizeTimeline(zoom: number, anchor?: number) {
+  const viewport = timelineViewport.value
+  const before = timelineZoom.value
+  const x = anchor ?? (viewport?.clientWidth || 0) / 2
+  const position = (viewport?.scrollLeft || 0) + x
+  timelineZoom.value = Math.min(132, Math.max(6, zoom))
+  await nextTick()
+  if (viewport) viewport.scrollLeft = position * timelineZoom.value / before - x
+  updateTimelineScroll()
+}
+function wheelTimeline(event: WheelEvent) {
+  const viewport = timelineViewport.value
+  if (!viewport) return
+  if (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
+    viewport.scrollLeft += event.deltaX || event.deltaY
+    return
+  }
+  const cursor = event.clientX - viewport.getBoundingClientRect().left
+  void resizeTimeline(timelineZoom.value - Math.sign(event.deltaY) * 6, cursor)
+}
+function fitTimeline() {
+  const duration = segments.value.reduce((sum, row) => sum + (Number(field(row, 'duration')) || 1), 0)
+  if (timelineViewport.value && duration) void resizeTimeline(Math.floor(timelineViewport.value.clientWidth / duration), 0)
+}
+watch(timelineViewport, (viewport, _, onCleanup) => {
+  updateTimelineScroll()
+  if (!viewport || typeof ResizeObserver === 'undefined') return
+  const observer = new ResizeObserver(updateTimelineScroll)
+  observer.observe(viewport)
+  onCleanup(() => observer.disconnect())
+}, { flush: 'post' })
+watch(timelineSegments, () => updateTimelineScroll(), { flush: 'post' })
+
+function keyframeUrl(frame: SegmentKeyframe) {
+  return '/api/drama/segments/' + frame.segment_id + '/keyframes/' + frame.id + '/file'
+}
+function timelineReferenceUrl(frame: SegmentKeyframe, image: FrameReference) {
+  return keyframeUrl(frame) + '?reference_id=' + encodeURIComponent(image.asset_id)
+}
+async function inspectTimelineFrame(frame: SegmentKeyframe, image?: FrameReference) {
+  const row = segments.value.find(item => item.id === frame.segment_id)
+  if (!row) return
+  if (segment.value?.id !== row.id) await selectSegment(row)
+  timelineFrameId.value = image ? '' : frame.id
+  timelineReference.value = image ? { frame, image } : null
+  timelineReferenceNote.value = ''
+}
+async function inspectTimelineSegment(row: Row) {
+  await selectSegment(row)
+  const prompt = selectedPrompt.value || prompts.value[0]
+  if (prompt) await editPrompt(prompt)
+}
+async function reviewTimelineReference() {
+  const target = timelineReference.value
+  const note = timelineReferenceNote.value.trim()
+  if (!target || !note) return
+  const { frame, image } = target
+  const feedback = await call('/segments/' + frame.segment_id + '/keyframes/review', 'POST', {
+    keyframe_id: frame.id, reference_id: image.asset_id, status: 'changes_requested', note,
+  })
+  if (!feedback) return
+  keyframes.value = keyframes.value.map(item => ({ ...item, reference_images: item.reference_images?.map(reference =>
+    reference.asset_id === image.asset_id && reference.media_key === image.media_key
+      ? { ...reference, feedback } : reference) }))
+  if (timelineReference.value === target) {
+    timelineReference.value = { frame, image: { ...image, feedback } }
+    timelineReferenceNote.value = ''
+  }
+}
+async function reviewKeyframe(frame: SegmentKeyframe, status: string) {
+  const result = await call('/segments/' + frame.segment_id + '/keyframes/review', 'POST', {
+    keyframe_id: frame.id, status, note: keyframeNotes.value[frame.id]?.trim(),
+  })
+  if (!result) return
+  delete keyframeNotes.value[frame.id]
+  keyframes.value = keyframes.value.map(item => item.id === frame.id ? { ...item, ...result } : item)
+  if (status === 'confirmed' && segment.value?.id === frame.segment_id) {
+    prompts.value = await call('/segments/' + frame.segment_id + '/prompts') || []
+  }
+}
 async function selectSegment(row: Row) {
+  timelineFrameId.value = ''
+  timelineReference.value = null
   segment.value = row
   prompts.value = await call('/segments/' + row.id + '/prompts') || []
   requests.value = await call('/segments/' + row.id + '/asset-requests') || []
+  const owner = episodeId.value
+  if (owner) {
+    const frames = await call('/episodes/' + owner + '/keyframes') || []
+    if (owner === episodeId.value) keyframes.value = frames
+  }
 }
 
 async function refreshAll() {
@@ -1457,8 +1697,8 @@ async function openReview(stage: string, row: Row | null) {
   reviewPackage.value = null
   reviewError.value = ''
   reviewOpen.value = true
-  await loadScheduler()
-  await previewReview()
+  const preview = await previewReview()
+  if (preview?.provider !== 'deepseek_harness') await loadScheduler()
 }
 
 async function loadScheduler() {
@@ -1478,6 +1718,7 @@ async function previewReview() {
   try {
     const data = await props.api('/drama/stage-reviews/prepare', 'POST', base)
     reviewPackage.value = data?.data ?? data
+    return reviewPackage.value
   } catch (e) {
     reviewError.value = e instanceof Error ? e.message : String(e)
   }
@@ -1488,6 +1729,16 @@ async function submitReview() {
   reviewError.value = ''
   const base = { project_id: project.value!.id, episode_id: episodeId.value,
     stage: reviewStage.value, ...(reviewTargetPayload() || {}) }
+  if (reviewPackage.value.provider === 'deepseek_harness') {
+    try {
+      const reply = await props.api('/drama/stage-reviews/submit', 'POST', base)
+      reviewPackage.value = reply?.data ?? reply
+      notice.value = reviewPackage.value?.reason || ''
+    } catch (e) {
+      reviewError.value = e instanceof Error ? e.message : String(e)
+    }
+    return
+  }
   const lines = ['rule', 'suggestion']
   try {
     const results = await Promise.all(lines.map(async line => {
@@ -2131,7 +2382,8 @@ async function saveAsset() {
   const row = editingAsset.value
   if (!row) return
   if (assetEditNo.value.trim().length > 20) { error.value = '素材编号不能超过 20 个字符'; return }
-  if (!editingAssetIsAudio.value && assetEditNo.value.trim() === assetEditMainRef.value.trim()) {
+  if (!editingAssetIsAudio.value && assetEditMainRef.value.trim()
+      && assetEditNo.value.trim() === assetEditMainRef.value.trim()) {
     error.value = '主参考不能是本素材编号'; return
   }
   const result = await call('/assets/' + row.id, 'PUT', {
@@ -2282,7 +2534,8 @@ async function createAssetFull() {
   if (assetRequiresRole.value && !assetOwner.value.trim()) { error.value = '请选择所属角色'; return }
   const deps = assetType.value === '声音' ? [] : parseDepends(assetDepends.value)
   if (assetImageNo.value.trim().length > 20) { error.value = '素材编号不能超过 20 个字符'; return }
-  if (assetType.value !== '声音' && assetImageNo.value.trim() === assetMainRef.value.trim()) {
+  if (assetType.value !== '声音' && assetMainRef.value.trim()
+      && assetImageNo.value.trim() === assetMainRef.value.trim()) {
     error.value = '主参考不能是本素材编号'; return
   }
   const owner = assetType.value === '场景' ? '' : assetOwner.value.trim()
@@ -2949,25 +3202,153 @@ watch(ruleTypeFilter, () => {
         <div><h1>第{{ String(currentEpisode?.no || 0).padStart(2, '0') }}集 · {{ currentEpisode?.title }}</h1><p class="muted">{{ segments.length }} 个分镜段 · 每条提示词只生成一个视频</p></div>
         <div class="drama-actions"><span class="drama-tag">MiniMax 一采二采</span><button :disabled="busy" @click="openBatch('generate')">批量生成</button><button class="primary" :disabled="busy" @click="openBatch('second')">批量二采</button></div>
       </div>
-      <div class="readbox" style="margin-bottom:14px">每个提示词只生成一个视频。想要更多选择，就“加一段提示词”；没有重抽。批量生成只处理还没有视频的提示词；批量二采处理当前选中的镜头。</div>
-      <div class="drama-storyboard">
-        <section class="drama-panel seglist">
-          <h3>分镜段</h3>
-          <div v-for="s in segments" :key="s.id" class="seg" :class="{ active: segment?.id === s.id }" @click="selectSegment(s)">
-            <span style="min-width:0"><b>第{{ String(s.order ?? s.no).padStart(2, '0') }}段</b><small>{{ s.duration }} 秒</small><small class="drama-segment-intro">{{ field(s, 'intro') }}</small></span>
-            <span class="drama-tag">{{ s.status }}</span>
+      <section v-if="timelineSegments.length" class="drama-panel storyboard-timeline" aria-label="分镜台时间轴">
+        <div class="drama-cardhead">
+          <div class="drama-inline">
+            <b>分镜台时间轴</b>
+            <span class="muted">已确认 {{ timelineSummary.confirmed }} 镜 · 待生成 {{ timelineSummary.missing }} 镜 · 待确认 {{ timelineSummary.pending }} 镜 · 有意见 {{ timelineSummary.issues }} 镜</span>
           </div>
+          <div class="drama-actions">
+            <label>缩放 <input type="range" min="6" max="132" step="1" :value="timelineZoom"
+              @input="resizeTimeline(Number(($event.target as HTMLInputElement).value))"></label>
+            <button class="quiet" @click="fitTimeline">适屏</button>
+          </div>
+        </div>
+        <div class="storyboard-tracks">
+          <div class="storyboard-track-labels" aria-hidden="true">
+            <span>分镜段</span><span>镜头</span><span>参考图片</span><span>关键帧</span><span>备注</span>
+          </div>
+          <div ref="timelineViewport" class="storyboard-track-scroll" @scroll="updateTimelineScroll"
+            @wheel.prevent="wheelTimeline">
+            <div class="storyboard-track-content">
+              <div v-for="group in timelineSegments" :key="group.row.id" class="storyboard-track-group">
+                <button class="storyboard-track-segment" :class="{ active: segment?.id === group.row.id }"
+                  @click="inspectTimelineSegment(group.row)">
+                  第{{ group.row.order ?? group.row.no }}段 · {{ group.row.duration }} 秒
+                </button>
+                <div class="storyboard-track-row">
+                  <button v-for="shot in group.shots" :key="shot.shot" class="storyboard-track-shot"
+                    :class="shot.status" :style="{ width: shot.width + 'px' }" @click="selectSegment(group.row)">
+                    {{ shot.shot || '分镜段' }}
+                  </button>
+                </div>
+                <div class="storyboard-track-row">
+                  <div v-for="shot in group.shots" :key="shot.shot" class="storyboard-track-pictures"
+                    :style="{ width: shot.width + 'px' }">
+                    <button v-for="reference in shot.references" :key="reference.image.asset_id + ':' + reference.image.media_key"
+                      class="storyboard-picture" :title="reference.image.name + ' · ' + reference.image.purpose"
+                      @click="inspectTimelineFrame(reference.frame, reference.image)">
+                      <img :src="timelineReferenceUrl(reference.frame, reference.image)" :alt="reference.image.name" loading="lazy">
+                      <small v-if="reference.image.used_in_video">已用于视频生成</small>
+                      <small v-else-if="reference.image.newly_generated">新生成</small>
+                    </button>
+                  </div>
+                </div>
+                <div class="storyboard-track-row">
+                  <div v-for="(shot, shotIndex) in group.shots" :key="shot.shot" class="storyboard-track-pictures"
+                    :style="{ width: shot.width + 'px' }">
+                    <template v-for="frame in shot.frames" :key="frame.id">
+                      <button v-if="frame.shot || shotIndex === 0" class="storyboard-picture" :class="shot.status"
+                        :title="frame.shot ? frame.shot + ' 第' + frame.frame + '帧' : '分镜参考图'"
+                        @click="inspectTimelineFrame(frame)">
+                        <img :src="keyframeUrl(frame)" :alt="frame.shot || '分镜参考图'" loading="lazy">
+                      </button>
+                    </template>
+                  </div>
+                </div>
+                <div class="storyboard-track-row">
+                  <div v-for="shot in group.shots" :key="shot.shot" class="storyboard-track-notes"
+                    :style="{ width: shot.width + 'px' }">
+                    <button v-if="shot.referenceIssues[0]" class="quiet"
+                      @click="inspectTimelineFrame(shot.referenceIssues[0].frame, shot.referenceIssues[0].image)">
+                      参考图意见
+                    </button>
+                    <button v-else-if="shot.notes.length && shot.frames[0]" class="quiet"
+                      @click="inspectTimelineFrame(shot.frames.find(frame => frame.notes.length) || shot.frames[0])">
+                      {{ shot.notes.length }} 条意见
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div ref="timelineOverview" class="storyboard-overview" role="scrollbar" tabindex="0"
+          aria-label="时间轴位置" aria-orientation="horizontal" :aria-valuemin="0"
+          :aria-valuemax="timelineScrollLimit" :aria-valuenow="timelineOffset"
+          @keydown="nudgeOverview" @pointerdown.self="jumpOverview" @pointermove="dragOverview"
+          @pointerup="overviewDrag = null" @pointercancel="overviewDrag = null"
+          @lostpointercapture="overviewDrag = null">
+          <span v-for="group in timelineSegments" :key="group.row.id" class="storyboard-overview-segment"
+            :style="{ flexGrow: group.shots.reduce((sum, shot) => sum + shot.width, 0) }">
+            {{ group.row.order ?? group.row.no }}
+          </span>
+          <div class="storyboard-overview-window"
+            :style="{ left: timelineOverviewRange.start * 100 + '%', width: (timelineOverviewRange.end - timelineOverviewRange.start) * 100 + '%' }"
+            @pointerdown.stop="startOverviewDrag($event, 'move')">
+            <span class="storyboard-overview-edge left" title="拖动左边缘缩放"
+              @pointerdown.stop="startOverviewDrag($event, 'left')"></span>
+            <span class="storyboard-overview-edge right" title="拖动右边缘缩放"
+              @pointerdown.stop="startOverviewDrag($event, 'right')"></span>
+          </div>
+        </div>
+      </section>
+      <div class="drama-storyboard">
+        <details class="drama-panel seglist" :open="!segments.length">
+          <summary>新建分镜段</summary>
           <div class="drama-inline" style="margin-top:10px">
             <input v-model.number="segmentDuration" type="number" min="1" max="10" style="width:70px">
             <input v-model="segmentIntro" placeholder="分镜稿介绍">
             <button :disabled="busy" @click="createSegment">＋ 新建分镜段</button>
           </div>
-        </section>
+        </details>
         <section v-if="segment" class="drama-panel segdetail">
           <div class="drama-cardhead">
             <div><h2>第{{ String(segment.order ?? segment.no).padStart(2, '0') }}段 · {{ segment.duration }} 秒</h2><span class="muted">{{ selectedPrompt ? '当前选中：提示词 ' + field(selectedPrompt, 'pid') + '（' + (field(selectedPrompt, 'video_status') || '未生成') + '）' : '还没有选中提示词' }}</span></div>
             <div class="drama-actions"><button @click="(selectedPrompt || prompts[0]) && editPrompt(selectedPrompt || prompts[0])">查看引用素材</button><button class="primary" @click="promptCreateOpen=true">＋ 加一段提示词</button></div>
           </div>
+          <section v-if="timelineReference" class="drama-sub">
+            <div class="drama-inline">
+              <b>{{ timelineReference.image.name }}</b>
+              <span class="muted">{{ timelineReference.image.purpose }}</span>
+              <span v-if="timelineReference.image.used_in_video" class="drama-tag">已用于视频生成</span>
+              <span v-else-if="timelineReference.image.newly_generated" class="drama-tag">新生成</span>
+            </div>
+            <a :href="timelineReferenceUrl(timelineReference.frame, timelineReference.image)" target="_blank" rel="noopener">
+              <img :src="timelineReferenceUrl(timelineReference.frame, timelineReference.image)"
+                :alt="timelineReference.image.name" class="storyboard-reference-preview">
+            </a>
+            <a v-if="timelineReference.frame.changed_references.includes(timelineReference.image.asset_id)"
+              :href="assetFileUrl(timelineReference.image.replacement_asset_id || timelineReference.image.asset_id)"
+              target="_blank" rel="noopener">查看重出的参考图</a>
+            <p v-for="note in timelineReference.image.feedback?.notes || []" :key="note.id">{{ note.text }}</p>
+            <label>参考图意见 <textarea v-model="timelineReferenceNote" rows="2" /></label>
+            <div class="drama-actions"><button :disabled="busy || !timelineReferenceNote.trim()"
+              @click="reviewTimelineReference">提交意见</button></div>
+          </section>
+          <section v-if="displayedKeyframes.length" class="drama-sub">
+            <div class="drama-cardhead"><h4>关键帧</h4><button v-if="timelineFrameId" class="quiet"
+              @click="timelineFrameId = ''">查看全部关键帧</button></div>
+            <article v-for="frame in displayedKeyframes" :key="frame.id" class="readbox">
+              <div class="drama-inline">
+                <b>{{ frame.shot ? frame.shot + ' · 第 ' + frame.frame + ' 帧' : '分镜参考图' }}</b>
+                <span class="drama-tag">{{ keyframeStatusLabels[frame.status] }}</span>
+                <span v-if="frame.changed_references.length" class="drama-tag">参考图已重新生成</span>
+              </div>
+              <a :href="keyframeUrl(frame)" target="_blank" rel="noopener"><img :src="keyframeUrl(frame)" alt="关键帧" style="max-width:100%;max-height:360px"></a>
+              <ul v-if="frame.grid">
+                <li v-for="cell in frame.grid.cells" :key="cell.row + '-' + cell.column">
+                  第 {{ cell.row }} 行第 {{ cell.column }} 列 · {{ cell.shot }} · {{ cell.purpose }}
+                </li>
+              </ul>
+              <p v-for="note in frame.notes" :key="note.id">{{ note.text }}</p>
+              <label>图片意见 <textarea v-model="keyframeNotes[frame.id]" rows="2" /></label>
+              <div class="drama-actions">
+                <button :disabled="busy || !keyframeNotes[frame.id]?.trim()" @click="reviewKeyframe(frame, 'changes_requested')">提交意见</button>
+                <button :disabled="busy || frame.status === 'confirmed'" @click="reviewKeyframe(frame, 'confirmed')">确认图片</button>
+              </div>
+            </article>
+          </section>
           <div class="readbox" style="margin:10px 0"><b>分镜稿介绍</b><br>{{ field(segment, 'intro') || '还没有介绍' }}</div>
           <div class="readbox" style="margin-bottom:10px">
             <div class="drama-inline">
@@ -2989,6 +3370,7 @@ watch(ruleTypeFilter, () => {
                 <div class="drama-actions">
                   <span class="drama-tag">{{ field(p, 'video_status') || '未生成' }}</span>
                   <span v-if="reviewLabel(p)" class="drama-tag" :class="{ good: field(p, 'review_status') === 'passed' }">{{ reviewLabel(p) }}</span>
+                  <span v-if="field(p, 'keyframe_updated')" class="drama-tag">关键帧已更新，是否重新写视频提示词？</span>
                   <span v-if="field(p, 'rerun_suggested')" class="drama-tag">建议重跑：{{ field(p, 'rerun_reason') || '素材已更新' }}</span>
                   <button class="quiet" @click="editPrompt(p)">查看</button>
                   <button v-if="!field(p, 'selected')" @click="selectPrompt(p)">选这条</button>
@@ -3278,7 +3660,7 @@ watch(ruleTypeFilter, () => {
           </div>
           <div v-if="knowledgeType==='skill'" class="drama-inline">
             <strong>适用阶段</strong>
-            <label v-for="stage in STAGE_OPTIONS" :key="stage" class="check muted">
+            <label v-for="stage in WORK_STAGE_OPTIONS" :key="stage" class="check muted">
               <input type="checkbox" :value="stage" v-model="knowledgeStageScope"> {{ stage }}
             </label>
           </div>
@@ -3617,7 +3999,7 @@ watch(ruleTypeFilter, () => {
           <div class="drama-inline" style="flex-wrap:wrap">
             <label v-if="docScopeEdit === 'project'" class="check"><input type="checkbox" v-model="editingDoc.required_reading">项目必读资料</label>
             <span class="muted">适用阶段</span>
-            <label v-for="item in ['写剧本', '导演设计', '转分镜', '写提示词']" :key="item" class="check muted">
+            <label v-for="item in WORK_STAGE_OPTIONS" :key="item" class="check muted">
               <input type="checkbox" :value="item" v-model="editingDoc.applies_to"> {{ item }}
             </label>
             <label>从第<input v-model.number="editingDoc.episode_from" type="number" min="1" style="width:64px">集</label>
@@ -3705,7 +4087,7 @@ watch(ruleTypeFilter, () => {
         </div>
         <div v-if="knowledgeEditType==='skill'" class="drama-inline">
           <strong>适用阶段</strong>
-          <label v-for="stage in STAGE_OPTIONS" :key="stage" class="check muted">
+          <label v-for="stage in WORK_STAGE_OPTIONS" :key="stage" class="check muted">
             <input type="checkbox" :value="stage" v-model="knowledgeEdit.stage_scope"> {{ stage }}
           </label>
         </div>
@@ -4323,10 +4705,10 @@ watch(ruleTypeFilter, () => {
     <div v-if="reviewOpen" class="drama-modal">
       <div class="drama-modal-card wide">
         <header>
-          <div><small>阶段审核 · 一次性资料包</small><h2>{{ reviewStage }} · {{ reviewTarget?.title || field(reviewTarget, 'pid') || '' }}</h2></div>
+          <div><small>{{ reviewPackage?.provider === 'deepseek_harness' ? '阶段审核 · DeepSeek Harness' : '阶段审核' }}</small><h2>{{ reviewStage }} · {{ reviewTarget?.title || field(reviewTarget, 'pid') || '' }}</h2></div>
           <button @click="reviewOpen=false">✕</button>
         </header>
-        <div class="drama-inline">
+        <div v-if="reviewPackage?.provider !== 'deepseek_harness'" class="drama-inline">
           <label>检查阶段<select v-model="reviewStage" @change="previewReview">
             <option v-for="item in ['写剧本', '导演设计', '转分镜', '写提示词']" :key="item" :value="item">{{ item }}</option>
           </select></label>
@@ -4337,7 +4719,7 @@ watch(ruleTypeFilter, () => {
           <button @click="previewReview">重新组装</button>
           <span class="drama-tag">审核员不检索，资料一次发送</span>
         </div>
-        <div v-if="reviewScheduler" class="drama-inline">
+        <div v-if="reviewScheduler && reviewPackage?.provider !== 'deepseek_harness'" class="drama-inline">
           <span class="drama-tag">全局审核 在途 {{ reviewScheduler.active }} / {{ reviewScheduler.limit }}</span>
           <span class="drama-tag">排队 {{ reviewScheduler.queued_calls || 0 }}</span>
           <span v-if="reviewScheduler.overshoot_times" class="drama-tag">临时超出 {{ reviewScheduler.overshoot_times }} 次</span>
@@ -4399,14 +4781,21 @@ watch(ruleTypeFilter, () => {
             <small v-if="item.fix">建议：{{ item.fix }}</small>
           </article>
         </div>
-        <p v-if="reviewPackage?.status && !reviewPackage?.candidate" class="muted">
+        <div v-if="reviewPackage?.provider === 'deepseek_harness'">
+          <p>{{ reviewPackage.reason }}</p>
+          <p v-if="reviewPackage.status !== 'ready' && reviewPackage.review_request_id && !reviewPackage.run_id">
+            审核交接编号 <code>{{ reviewPackage.review_request_id }}</code>
+          </p>
+          <p v-if="reviewPackage.run_id">工作流编号 <code>{{ reviewPackage.run_id }}</code></p>
+        </div>
+        <p v-else-if="reviewPackage?.status && !reviewPackage?.candidate" class="muted">
           审核状态：{{ reviewTag(reviewPackage) }} · 第 {{ reviewPackage.attempt || 1 }} / 4 轮
           <span v-if="reviewPackage.calls?.length"> · {{ reviewPackage.calls.length }} 个分段调用</span>
           <span v-if="reviewPackage.reason"> · {{ reviewPackage.reason }}</span>
         </p>
         <footer>
           <button @click="reviewOpen=false">关闭</button>
-          <button class="primary" :disabled="busy || !reviewTarget" @click="submitReview">{{ reviewStage==='写提示词' ? '提交审核' : '提交两线审核' }}</button>
+          <button class="primary" :disabled="busy || !reviewTarget || !reviewPackage || reviewPackage.status === 'released'" @click="submitReview">{{ reviewPackage?.provider === 'deepseek_harness' || reviewStage === '写提示词' ? '提交审核' : '提交两线审核' }}</button>
         </footer>
       </div>
     </div>
@@ -4440,7 +4829,33 @@ watch(ruleTypeFilter, () => {
 .projectside button.active{background:#edf7f3;border-color:#c9e6dc}
 .projectside strong{display:block;font-size:13px;margin-bottom:3px}
 .projectside small{display:block;color:#889b9d;font-size:11px}
-.drama-storyboard{display:grid;grid-template-columns:300px 1fr;gap:16px;align-items:start}
+.drama-storyboard{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:start}
+.storyboard-timeline{padding:12px;margin-bottom:14px;min-width:0}
+.storyboard-tracks{display:grid;grid-template-columns:76px minmax(0,1fr);margin-top:10px}
+.storyboard-track-labels{display:grid;grid-template-rows:32px 32px 72px 72px 30px}
+.storyboard-track-labels span{display:flex;align-items:center;font-size:12px}
+.storyboard-track-scroll{overflow-x:auto;overscroll-behavior-x:contain}
+.storyboard-track-content{display:flex;width:max-content}
+.storyboard-track-group{border-right:1px solid var(--border,#d8dee6)}
+.storyboard-track-row{display:flex}
+.storyboard-track-segment,.storyboard-track-shot,.storyboard-track-notes{height:32px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.storyboard-track-segment{display:block;width:100%;text-align:left}
+.storyboard-track-segment.active,.storyboard-track-shot.confirmed{box-shadow:inset 0 -2px #20805e}
+.storyboard-track-shot.pending,.storyboard-track-shot.missing{box-shadow:inset 0 -2px #b8842f}
+.storyboard-track-shot.issue,.storyboard-picture.issue{box-shadow:inset 0 -2px #bc5351}
+.storyboard-track-pictures{height:72px;display:flex;gap:3px;align-items:center;padding:3px;box-sizing:border-box;border-bottom:1px solid var(--border,#d8dee6);overflow:hidden}
+.storyboard-picture{display:flex;flex:1 1 0;min-width:0;flex-direction:column;align-items:center;justify-content:center;padding:2px;height:64px;overflow:hidden}
+.storyboard-picture img{width:100%;min-height:0;max-height:100%;object-fit:contain}
+.storyboard-picture small{font-size:10px;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.storyboard-track-notes{height:30px;padding:2px;box-sizing:border-box}
+.storyboard-overview{position:relative;display:flex;height:26px;margin:6px 0 0 76px;background:var(--surface-2,#eef2f6);border:1px solid var(--border,#d8dee6);border-radius:4px;touch-action:none;user-select:none}
+.storyboard-overview-segment{flex-basis:0;min-width:0;overflow:hidden;pointer-events:none;border-right:1px solid var(--border,#d8dee6);font-size:11px;text-align:center}
+.storyboard-overview-window{position:absolute;top:0;bottom:0;box-sizing:border-box;border:1px solid #277363;background:#27736322;border-radius:3px;cursor:grab}
+.storyboard-overview-window:active{cursor:grabbing}
+.storyboard-overview-edge{position:absolute;inset-block:0;width:8px;cursor:ew-resize;background:#27736380}
+.storyboard-overview-edge.left{left:0}
+.storyboard-overview-edge.right{right:0}
+.storyboard-reference-preview{display:block;max-width:100%;max-height:360px}
 .seglist{padding:10px;max-height:720px;overflow:auto}
 .seg{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:10px 11px;border-radius:7px;cursor:pointer;border:1px solid transparent}
 .seg:hover{background:#f5faf8}

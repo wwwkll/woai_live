@@ -1,7 +1,7 @@
 """短剧 MCP 业务实现：skill、query_drama、write_drama 三个工具。
 
 由 backend/drama/mcp_stdio.py 转发到 /api/drama-mcp，不监听端口。
-查询和写入复用 DramaService；除整篇上传只读取本机 .md 外，MCP 不写文件、不执行脚本。
+查询和写入复用 DramaService；心声混响使用受管原声文件生成音轨。
 """
 import codecs
 import contextvars
@@ -18,13 +18,17 @@ from pathlib import Path
 from fastapi import APIRouter, Request
 
 from ..database import Database, Entity, dump
-from .service import (ASSET_UPLOAD_LIMIT, DOC_TYPE_ALIASES, DramaError, DramaService,
-                      GEN_MODE_LABELS, GEN_MODES, alive, doc_enabled, doc_scope,
+from .service import (ASSET_PROFILE_KIND, ASSET_UPLOAD_LIMIT, DOC_TYPE_ALIASES, DramaError, DramaService,
+                      GEN_MODE_LABELS, GEN_MODES, PROJECT_FORMAT_RESOLUTIONS, alive, doc_enabled, doc_scope,
                       document_scope_view, enabled_view, normalize_tasks,
-                      rule_enabled, skill_description)
+                      rule_enabled, skill_summary, validate_asset_profile, SEGMENT_MAX_SECONDS, WORK_STAGES)
 from .review import prompt_review as review_info, review_summary
+from .pipeline import load_pipeline
+from .pipeline_camera import maintain_camera, maintain_camera_image
+from .pipeline_runs import install_director_routes
+from .pipeline_world import revision as document_adoption
 from .source import SourceService
-from .sound import SoundService
+from .sound import SoundService, character_voice_tracks, render_character_reverb
 from .sound_prompt import SoundPromptService
 from . import rules as rule_scope
 
@@ -43,17 +47,19 @@ STAGE_CREDENTIAL_ACTIONS = {'upload_document', 'submit_stage_review'}
 STAGE_PURPOSES = {'edit': '修改', 'create': '新增'}
 CREATE_PURPOSE_STAGE = '写剧本'
 # 阶段硬规则：与工作流节点约束一致，写死后随开工下发，后续改为可配置。
-SEGMENT_MAX_SECONDS = 10
 SEGMENT_MIN_SECONDS = 1
 STAGE_HARD_RULES = {
     '转分镜': ('分镜段时长', '分辨率'),
     '写提示词': ('分镜段时长', '分辨率'),
+    '生图': ('分镜段时长', '分辨率'),
 }
 DEFAULT_ASPECT = {'横屏': '16:9', '竖屏': '9:16'}
-ASPECT_PIXELS = {'16:9': {'width': 1920, 'height': 1080},
-                 '9:16': {'width': 1080, 'height': 1920}}
+ASPECT_PIXELS = {DEFAULT_ASPECT[key]: {'width': width, 'height': height}
+                 for key, (width, height) in PROJECT_FORMAT_RESOLUTIONS.items()}
 STAGE_DOCUMENT_TYPE = {'写剧本': 'script', '导演设计': 'director_design',
                        '转分镜': 'storyboard'}
+STAGE_INPUT_DOCUMENT = {'物理世界整理': ('director_design', '导演设计稿'),
+                        '生图': ('storyboard', '分镜稿')}
 
 DOCUMENT_ACTIONS = {'edit_document', 'save_document', 'archive_document',
                     'restore_document_revision', 'sync_storyboard'}
@@ -434,12 +440,6 @@ def read_asset_media(file_path):
     return raw, mime, path.name
 
 
-def _skill_rows(database, db):
-    """skill 类型规则就是技能库，读取不再依赖后端文件目录。"""
-    return [row for row in alive(database.list(db, 'drama_knowledge_item'))
-            if row.data.get('kind') == 'rule' and row.data.get('type') == 'skill']
-
-
 def _skill_entries(row):
     body = row.data.get('body') or ''
     entries = [{'name': SKILL_MAIN, 'bytes': len(body.encode('utf-8')),
@@ -454,47 +454,27 @@ def _skill_entries(row):
     return entries
 
 
-def _skill_status(row):
-    return str(row.data.get('skill_status') or 'enabled')
-
-
 def skill_catalog(database, db, project=None, stage=None, keywords=None, status='enabled',
                   category=None):
-    by_id, by_name = rule_scope.project_maps(database, db)
     statuses = [status] if isinstance(status, str) else list(status or [])
     statuses = [item for item in statuses if item] or ['enabled']
     wanted = [str(item or '').strip() for item in (keywords or [])
               if str(item or '').strip()] if isinstance(keywords, list) else [
                   str(keywords or '').strip()] if keywords else []
     skills = []
-    for row in _skill_rows(database, db):
-        if _skill_status(row) not in statuses:
-            continue
-        if project is not None and not rule_scope.applies(row, project, by_id, by_name):
-            continue
-        scope = rule_scope.resolve_scope(row, by_id, by_name)
-        if category is not None:
-            key = rule_scope.category_key(category)
-            if (scope['mode'] != rule_scope.MODE_GENERAL
-                    and key not in scope['categories']):
-                continue
-        stage_scope = [item for item in row.data.get('stage_scope') or [] if item]
-        if stage and stage_scope and stage not in stage_scope:
-            continue
+    for row in rule_scope.visible_skill_rows(database, db, project=project, stage=stage,
+                                           category=category, statuses=statuses):
         terms = [str(row.data.get('title') or '')] + list(row.data.get('keywords') or [])
         text = '\n'.join(terms + [str(row.data.get('body') or '')])
         if wanted and not all(term.lower() in text.lower() for term in wanted):
             continue
         entries = _skill_entries(row)
-        skills.append({'skill_id': row.data.get('skill_id') or row.id,
-                       'name': row.data.get('title') or row.id,
-                       'description': skill_description(row.data.get('body')),
+        skills.append({**skill_summary(row),
                        'parent_skill_id': row.data.get('parent_skill_id') or '',
                        'group_iteration': row.data.get('group_iteration') or 1,
                        'keywords': list(row.data.get('keywords') or []),
-                       'stage_scope': stage_scope,
                        'line': row.data.get('line') or 'both',
-                       'status': _skill_status(row),
+                       'status': rule_scope.skill_status(row),
                        'main_file': SKILL_MAIN,
                        'files': [item['name'] for item in entries]})
     roots = {item['skill_id']: item for item in skills
@@ -512,13 +492,16 @@ def skill_catalog(database, db, project=None, stage=None, keywords=None, status=
             'digest': digest}
 
 
-def skill_detail(database, db, skill_id, project=None):
+def skill_detail(database, db, skill_id, project=None, *, stage=None):
     name = str(skill_id or '').strip()
     by_id, by_name = rule_scope.project_maps(database, db)
-    row = next((item for item in _skill_rows(database, db)
+    rows = rule_scope.skill_rows(database, db)
+    row = next((item for item in rows
                 if (item.data.get('skill_id') or item.id) == name), None)
     if row is None:
         raise DramaError('NOT_FOUND', '技能不存在', 404)
+    if stage and (rule_scope.skill_status(row) != 'enabled' or not rule_scope.skill_stage_matches(row, stage)):
+        raise DramaError('RULE_NOT_APPLICABLE', '该技能未启用或不适用于当前阶段', 403)
     scope = rule_scope.resolve_scope(row, by_id, by_name)
     if scope['mode'] != rule_scope.MODE_GENERAL:
         if project is None:
@@ -532,13 +515,13 @@ def skill_detail(database, db, skill_id, project=None):
                           for item in entries)
     digest = hashlib.sha256(content.encode('utf-8')).hexdigest()
     children = []
-    for item in _skill_rows(database, db):
+    for item in rows:
         if (item.data.get('parent_skill_id') or '') != name:
             continue
         children.append({'skill_id': item.data.get('skill_id') or item.id,
                          'name': item.data.get('title') or item.id,
                          'revision': item.data.get('revision') or 1,
-                         'status': _skill_status(item)})
+                         'status': rule_scope.skill_status(item)})
     versions = [{'v': item.get('v'), 'time': item.get('time'),
                  'revision': item.get('revision'), 'title': item.get('title'),
                  'reason': item.get('reason')}
@@ -553,16 +536,14 @@ def skill_detail(database, db, skill_id, project=None):
                           'items': item.data.get('items') or [],
                           'created_at': item.data.get('created_at')})
     snapshots.sort(key=lambda item: int(item.get('group_iteration') or 0))
-    return {'skill_id': name, 'name': row.data.get('title') or row.id,
-            'description': skill_description(row.data.get('body')),
+    return {**skill_summary(row),
             'parent_skill_id': row.data.get('parent_skill_id') or '',
             'children': children,
             'group_id': group_id,
             'group_iteration': row.data.get('group_iteration') or 1,
             'keywords': list(row.data.get('keywords') or []),
-            'stage_scope': list(row.data.get('stage_scope') or []),
             'line': row.data.get('line') or 'both',
-            'status': _skill_status(row),
+            'status': rule_scope.skill_status(row),
             'revision': row.data.get('revision') or 1,
             'versions': versions, 'snapshots': snapshots,
             'main_file': SKILL_MAIN, 'content': content, 'files': entries,
@@ -765,12 +746,15 @@ class DramaMcp:
         prompts = alive(self.db.list(db, 'drama_prompt', row.id))
         episode = db.get(Entity, row.parent) if row.parent else None
         return {'id': row.id, 'order': row.data.get('order'), 'no': row.data.get('no'),
-                'episode_id': row.parent,
+                'episode_id': row.parent, 'scene_id': row.data.get('scene_id'),
                 'episode_no': episode.data.get('no') if episode is not None else None,
                 'project_id': episode.parent if episode is not None else None,
                 'duration': row.data.get('duration'),
-                'max_seconds': SEGMENT_MAX_SECONDS,
+                'max_seconds': self.drama.segment_max_seconds(db, row.data.get('workflow_profile_id')),
                 'min_seconds': SEGMENT_MIN_SECONDS,
+                'shot_coverage': row.data.get('shot_coverage') or [],
+                'shot_routes': row.data.get('shot_routes') or [],
+                'continuity': row.data.get('continuity') or '',
                 'intro': row.data.get('intro'), 'status': row.status,
                 'prompts': len(prompts), 'selected_prompt_id': row.data.get('selected_prompt_id'),
                 'version': row.version}
@@ -855,6 +839,45 @@ class DramaMcp:
             if credential is not None:
                 payload = {**payload, 'project_id': credential.data.get('project_id') or ''}
                 project_id = payload['project_id']
+        if resource == 'white_model':
+            return self.drama.white_model_library(db, payload.get('scene_id'), project_id)
+        if resource == 'voice_audio':
+            tracks = character_voice_tracks(self.drama, db, self._project(db, project_id).id, payload.get('profile_id'))
+            selected = payload.get('asset_id')
+            if selected:
+                result = next((track for track in tracks if track['asset_id'] == selected), None)
+                if result is None:
+                    raise DramaError('NOT_FOUND', '该人物档案没有对应音轨', 404)
+                return result
+            return {'originals': [track for track in tracks if not track['source']],
+                    'reverb_tracks': [track for track in tracks if track['source']]}
+        if resource == 'asset_profile':
+            project = self._project(db, project_id)
+            episode = self._episode(db, payload['episode_id']) if payload.get('episode_id') else None
+            if episode and (episode.parent != project.id or episode.status == 'deleted'):
+                raise DramaError('SCOPE_MISMATCH', '集不属于当前项目或已删除')
+            if action == 'detail':
+                profile_id = payload.get('profile_id') or payload.get('id')
+                row = validate_asset_profile(db.get(Entity, profile_id) if profile_id else None, project.id)
+                detail = self.drama.asset_profile_detail(db, row, episode)
+                text = detail['description']
+                self.sources.record_project_read(
+                    db, project.id, 'asset_profile', row.id, row.version,
+                    [{'start': 1, 'end': len(text.split('\n'))}], text=text, title=detail['name'],
+                    asset_read={'episode_id': episode.id if episode else '',
+                                'state_ids': [item['id'] for item in detail['states']]})
+                return detail
+            scene_id = payload.get('scene_id')
+            return [{'id': row.id, 'name': row.data['name'], 'type': row.data['type'],
+                     'abstract': row.data['abstract'], 'version': row.version}
+                    for row in self.db.list(db, ASSET_PROFILE_KIND, project.id)
+                    if row.status == 'active' and (not scene_id or scene_id in (row.data.get('scene_ids') or []))
+                    and (not episode or not row.data.get('scene_ids')
+                         or any(scene.parent == episode.id for sid in row.data['scene_ids']
+                                if (scene := db.get(Entity, sid)) and scene.status != 'deleted'))]
+        if resource == 'keyframe':
+            return {'items': self.drama.list_keyframes(
+                db, payload.get('episode_id'), project_id, bool(payload.get('pending_only')))}
         if action == 'scopes':
             rows = self.db.list(db, 'drama_project')
             return {'projects': [self.project_summary(db, row) for row in rows]}
@@ -1134,13 +1157,18 @@ class DramaMcp:
             if target is None:
                 raise DramaError('NOT_FOUND', '历史版本不存在', 404)
             return {'document_id': row.id, **target}
+        if resource == 'scene':
+            episode = self._episode(db, payload.get('episode_id'))
+            if project_id and episode.parent != project_id:
+                raise DramaError('SCOPE_MISMATCH', '该集不属于当前项目')
+            return self.drama.list_scenes(db, episode.id)
         if resource == 'segment':
             if action == 'detail':
                 row = self._segment(db, payload.get('id') or payload.get('segment_id'))
                 if row.status == 'deleted':
                     raise DramaError('NOT_FOUND', '分镜段已删除', 404)
                 self.drama.segment_rows(db, row.parent)
-                return {**dump(row), 'max_seconds': SEGMENT_MAX_SECONDS,
+                return {**dump(row), 'max_seconds': self.drama.segment_max_seconds(db, row.data.get('workflow_profile_id')),
                         'min_seconds': SEGMENT_MIN_SECONDS,
                         'prompts': [self.prompt_summary(db, x)
                                     for x in alive(self.db.list(db, 'drama_prompt', row.id))]}
@@ -1374,6 +1402,26 @@ class DramaMcp:
             if target is None:
                 raise DramaError('NOT_FOUND', '历史版本不存在', 404)
             return {'knowledge_id': row.id, **target}
+        if resource == 'kb':
+            project = self._project(db, project_id)
+            if action == 'directory':
+                return self.drama.kb_directory(db, project.id)
+            if action == 'search':
+                return self.drama.kb_search(db, project.id, payload)
+            if action == 'detail':
+                resource_id = payload.get('resource_id') or payload.get('id')
+                return self.drama.kb_resource_detail(db, project.id, resource_id)
+            if action == 'state':
+                resource_id = payload.get('resource_id') or payload.get('id')
+                return self.drama.kb_state_at(db, project.id, resource_id,
+                                              payload.get('episode_id'),
+                                              payload.get('point') or 'end')
+            if action == 'relations':
+                resource_id = payload.get('resource_id') or payload.get('id')
+                return self.drama.kb_relations(db, project.id, resource_id)
+            raise DramaError('INVALID_ARGUMENT',
+                             '知识库查询动作只能是 directory、search、detail、state 或 relations',
+                             field='action')
         raise DramaError('UNSUPPORTED_RESOURCE', '当前版本未实现该资源：' + str(resource))
 
     def grep(self, db, payload):
@@ -1918,6 +1966,113 @@ class DramaMcp:
                 'review_attempt': review.get('attempt'),
                 'updated_at': review.get('updated_at') or ''}
 
+    def prepare_workflow(self, db, payload, definition):
+        """Resolve a chosen input against the configured entry points."""
+        project_id = payload.get('project_id')
+        episode_id = payload.get('episode_id')
+        script_id = payload.get('script_document_id')
+        director_id = payload.get('director_document_id')
+        source_id = payload.get('document_id')
+        start = payload.get('start')
+        expected_revision = payload.get('revision')
+        result = {'version': definition['version'], 'fingerprint': definition['fingerprint'],
+                  'project_id': project_id, 'episode_id': episode_id, 'start_at': None, 'missing': []}
+        if not project_id:
+            result['missing'].append('请选择短剧项目')
+        if not script_id and not director_id and not source_id:
+            result['missing'].append('请选择本集采用剧本、采用导演稿或原文')
+        if (script_id or director_id) and not episode_id:
+            result['missing'].append('请选择采用文档所属的集')
+        if source_id and start is None and not script_id and not director_id:
+            result['missing'].append('请选择原文起始行')
+        if result['missing']:
+            return result
+
+        project = self._project(db, project_id)
+        if project.status == 'deleted':
+            raise DramaError('NOT_FOUND', '项目不存在或已移除', 404)
+        if episode_id:
+            episode = self._episode(db, episode_id)
+            if episode.parent != project.id or episode.status == 'deleted':
+                raise DramaError('SCOPE_MISMATCH', '集不属于当前项目或已删除')
+
+        input_type = 'director' if director_id else 'script' if script_id else 'source'
+        entry = next((item for item in definition['entries'].values() if item['input'] == input_type), None)
+        if not entry:
+            raise DramaError('INVALID_ARGUMENT', '当前工作流未配置该开工方式')
+
+        if director_id:
+            row = self.drama._production_document(db, episode_id, director_id, 'director_design')
+            adopted = document_adoption(row)
+            linked = row.data.get('adopted_script') or {}
+            script_id = script_id or linked.get('document_id')
+            if not script_id:
+                result['missing'].append('请选择导演稿所用的本集采用剧本')
+                return result
+            script = self.drama._production_document(db, episode_id, script_id, 'script')
+            result['adopted_script'] = document_adoption(script)
+            if linked and linked != result['adopted_script']:
+                result['missing'].append('请选择与导演稿对应的采用剧本和修订')
+                return result
+        elif script_id:
+            row = self.drama._production_document(db, episode_id, script_id, 'script')
+            adopted = document_adoption(row)
+        else:
+            row = self.sources._source(db, source_id)
+            if row.parent != project.id:
+                raise DramaError('SCOPE_MISMATCH', '原文不属于当前项目')
+            count = self.sources.summary(row)['line_count']
+            end = payload.get('end', count)
+            if type(start) is not int or type(end) is not int or not 1 <= start <= end <= count:
+                raise DramaError('SOURCE_RANGE_INVALID', '原文范围必须在实际行数内', field='start',
+                                 extra={'total_lines': count})
+            adopted = {'document_id': row.id, 'revision': row.data.get('revision') or 1,
+                       'start': start, 'end': end}
+        if expected_revision is not None and expected_revision != adopted['revision']:
+            result['missing'].append('采用资料已更新，请重新选择版本')
+            return {**result, 'current_revision': adopted['revision']}
+        step = next(item for item in definition['steps'] if item['id'] == entry['start_at'])
+        titles = list(step['rules'])
+        if input_type == 'script' and definition['director'].get('artistic'):
+            director = definition['director']
+            artistic = director['artistic']
+            director_steps = {artistic['explore'], artistic['text'], director['analysis'], director['design'], director['review']}
+            titles.extend(title for item in definition['steps'] if item['id'] in director_steps
+                          for title in item['rules'])
+        if director_id and definition.get('world'):
+            review_id = definition['world']['review']
+            titles.extend(next(item['rules'] for item in definition['steps'] if item['id'] == review_id))
+        rules, missing_rules = self._workflow_entry_rules(db, project, list(dict.fromkeys(titles)))
+        return {**result, 'entry': entry['name'], 'start_at': step['id'], 'start_name': step['name'],
+                'adopted': adopted, 'rules': rules, 'missing': missing_rules}
+
+    def _workflow_entry_rules(self, db, project, titles):
+        if not titles:
+            return [], []
+        by_id, by_name = rule_scope.project_maps(self.db, db)
+        candidates = {title: [] for title in titles}
+        for row in alive(self.db.list(db, 'drama_knowledge_item')):
+            data = row.data
+            title = data.get('title')
+            if title not in candidates or data.get('kind') != 'rule' or not (data.get('body') or '').strip():
+                continue
+            is_skill = data.get('type') == 'skill'
+            enabled = rule_scope.skill_status(row) == 'enabled' if is_skill else rule_enabled(data)
+            if enabled and rule_scope.applies(row, project, by_id, by_name):
+                candidates[title].append(row)
+        resolved = []
+        missing = []
+        for title, rows in candidates.items():
+            if not rows:
+                missing.append(f'规则库缺少本项目可用的《{title}》')
+            elif len(rows) > 1:
+                missing.append(f'《{title}》有多条启用记录，需明确采用版本')
+            else:
+                row = rows[0]
+                resolved.append({'title': title, 'knowledge_id': row.id,
+                                 'revision': row.data.get('revision') or 1})
+        return resolved, missing
+
     def workflow_status(self, db, payload):
         """返回项目五层资料、素材与审核状态，供 Agent 判断下一步。"""
         project_id = str(payload.get('project_id') or '')
@@ -2096,11 +2251,10 @@ class DramaMcp:
         if purpose == 'edit' and not episode_id:
             raise DramaError('INVALID_ARGUMENT', '修改用途开工需要 episode_id',
                              field='episode_id', reason='不能为空', allowed_values=[])
-        stages = ('写剧本', '导演设计', '转分镜', '写提示词')
-        if stage not in stages:
-            raise DramaError('INVALID_ARGUMENT', '阶段只能是写剧本、导演设计、转分镜或写提示词',
+        if stage not in WORK_STAGES:
+            raise DramaError('INVALID_ARGUMENT', '阶段只能是' + '、'.join(WORK_STAGES),
                              field='stage', reason='阶段不在允许范围',
-                             allowed_values=list(stages))
+                             allowed_values=list(WORK_STAGES))
         if purpose == 'create' and stage != CREATE_PURPOSE_STAGE:
             raise DramaError('INVALID_ARGUMENT',
                              '新增用途只用于写剧本；改导演设计、分镜或提示词请用修改用途',
@@ -2129,6 +2283,56 @@ class DramaMcp:
             documents.append(row)
         local_docs = [row for row in documents
                       if scope_episode_id and (row.data.get('episode_id') or '') == scope_episode_id]
+        input_document = None
+        if stage in STAGE_INPUT_DOCUMENT:
+            doc_type, label = STAGE_INPUT_DOCUMENT[stage]
+            selected_id = payload.get('document_id')
+            candidates = [row for row in local_docs
+                          if row.data.get('type') == doc_type
+                          and (row.data.get('draft') or '').strip()
+                          and (not selected_id or row.id == selected_id)]
+            if not candidates:
+                raise DramaError('INVALID_ARGUMENT', f'请提供本集已定稿的{label}',
+                                 field='document_id')
+            if len(candidates) > 1:
+                raise DramaError('INVALID_ARGUMENT', f'本集有多份{label}，请指定采用的文档编号',
+                                 field='document_id',
+                                 allowed_values=[row.id for row in candidates])
+            input_document = candidates[0]
+        handoff = {}
+        if stage == '转分镜':
+            director, world = self.drama.require_physical_world_release(db, scope_episode_id)
+            handoff = {'director': self.document_summary(director),
+                       'physical_world': self.document_summary(world)}
+        elif stage == '生图' and input_document is not None:
+            self.drama.require_physical_world_release(db, scope_episode_id)
+            production = self.drama.production_handoff(input_document)
+            handoff = {'storyboard': self.document_summary(input_document),
+                       'production_handoff': production}
+        elif stage == '物理世界整理' and input_document is not None:
+            scripts = [row for row in local_docs if row.data.get('type') == 'script'
+                       and (row.data.get('draft') or '').strip()]
+            selected_script = payload.get('script_document_id')
+            if selected_script:
+                scripts = [row for row in scripts if row.id == selected_script]
+                if not scripts:
+                    raise DramaError('INVALID_ARGUMENT', '剧本不属于本集或没有可读正文')
+            if len(scripts) > 1:
+                raise DramaError('INVALID_ARGUMENT', '本集有多份剧本，请指定采用的剧本编号',
+                                 field='script_document_id', allowed_values=[row.id for row in scripts])
+            handoff = {'director': self.document_summary(input_document),
+                       'script': self.document_summary(scripts[0]) if scripts else None}
+            adoption = {'id': input_document.id,
+                        'revision': input_document.data.get('revision') or 1}
+            if episode.data.get('physical_world_started') != adoption:
+                self.db.change(episode, {**episode.data, 'physical_world_started': adoption,
+                                         'physical_world_check': None})
+        if stage == '写提示词' and scope_episode_id:
+            segment_id = payload.get('segment_id')
+            frames = self.drama.list_keyframes(db, scope_episode_id, project.id)
+            handoff['confirmed_keyframes'] = [frame for frame in frames
+                                              if frame['current'] and frame['status'] == 'confirmed'
+                                              and (not segment_id or frame['segment_id'] == segment_id)]
         global_docs = [row for row in documents if not row.data.get('episode_id')]
         order = {'script': 0, 'director_design': 1, 'storyboard': 2}
         ordered_docs = (
@@ -2176,12 +2380,32 @@ class DramaMcp:
             token, expires = issue_stage_credential(
                 self.service.db, db, project.id, scope_episode_id, stage, document_ids,
                 purpose)
-        hard_rules = self._hard_rules(project, stage)
+        profile_id = payload.get('workflow_profile_id')
+        if not profile_id and stage in ('生图', '写提示词'):
+            profiles = alive(self.db.list(db, 'drama_workflow_profile'))
+            if len(profiles) == 1:
+                profile_id = profiles[0].id
+        maximum = self.drama.segment_max_seconds(db, profile_id, required=True)
+        hard_rules = self._hard_rules(project, stage, maximum)
         reference_options = self.reference_options(db, project.id)
         workflow = self._stage_workflow(stage, token, scope_episode_id, target,
                                         len(reference_options),
                                         purpose=purpose, writable=writable,
-                                        hard_note=hard_rules['text'])
+                                        hard_note=hard_rules['text'],
+                                        input_document_id=input_document.id if input_document else '')
+        if stage == '物理世界整理' and handoff.get('script'):
+            workflow.insert(2, {'purpose': '读取采用剧本的结束状态与后续接续',
+                                'tool': 'query_drama', 'action': 'detail',
+                                'params': {'resource': 'document', 'document_id': handoff['script']['id'],
+                                           'include_body': True}})
+        if stage == '转分镜' and handoff.get('physical_world'):
+            workflow[:0] = [{'purpose': label, 'tool': 'query_drama', 'action': 'detail',
+                             'params': {'resource': 'document', 'document_id': handoff[key]['id'],
+                                        'include_body': True}}
+                            for key, label in (('director', '读取采用导演稿'),
+                                               ('physical_world', '读取已通过的物理世界整理结果'))]
+        for number, step in enumerate(workflow, start=1):
+            step['step'] = number
         segments = (len(self.drama.segment_rows(db, scope_episode_id))
                     if scope_episode_id else 0)
         return {
@@ -2194,7 +2418,9 @@ class DramaMcp:
             'stage': stage,
             'rules': rules,
             'required_reading': self._required_reading_note(rules),
-            'hard_rules': self._hard_rules(project, stage),
+            'hard_rules': hard_rules,
+            'production_handoff': handoff,
+            'workflow_profile_id': profile_id or '',
             'skills': skills,
             'documents': index,
             'reference_options': reference_options,
@@ -2204,7 +2430,8 @@ class DramaMcp:
                           'assets': len([row for row in self.db.list(db, 'drama_asset', project.id)
                                          if row.status != 'deleted'])},
             'workflow': workflow,
-            'next_action': self._next_action(purpose, hard_rules['text']),
+            'next_action': ('按 workflow 读取本集采用稿和所需资料，再登记本阶段产物。'
+                            if input_document else self._next_action(purpose, hard_rules['text'])),
         }
 
     @staticmethod
@@ -2218,7 +2445,7 @@ class DramaMcp:
                 'resolution': ASPECT_PIXELS.get(aspect, {}).copy()}
 
     @staticmethod
-    def _hard_rules(project, stage):
+    def _hard_rules(project, stage, maximum=SEGMENT_MAX_SECONDS):
         """本阶段不可协商的硬规则：分镜段时长上限与画面分辨率，写提示词阶段同时下发。"""
         wanted = STAGE_HARD_RULES.get(stage)
         if not wanted:
@@ -2231,10 +2458,10 @@ class DramaMcp:
             rules.append({
                 'key': 'segment_max_seconds',
                 'title': '分镜段最高时长',
-                'value': SEGMENT_MAX_SECONDS,
+                'value': maximum,
                 'unit': '秒',
                 'text': '每一段最长 %d 秒，最短 %d 秒，按整数秒；超过 %d 秒必须拆段。'
-                        % (SEGMENT_MAX_SECONDS, SEGMENT_MIN_SECONDS, SEGMENT_MAX_SECONDS),
+                        % (maximum, SEGMENT_MIN_SECONDS, maximum),
             })
         if '分辨率' in wanted:
             rules.append({
@@ -2272,13 +2499,36 @@ class DramaMcp:
         return head + ('硬规则：' + hard_text if hard_text else '')
 
     def _stage_workflow(self, stage, token, episode_id, target, option_count,
-                        purpose='edit', writable=None, hard_note=''):
+                        purpose='edit', writable=None, hard_note='', input_document_id=''):
         """开工随附的标准工作流：每一步用哪个工具、哪个动作、传什么参数，避免 Agent 自行猜测。"""
         skill_step = {
             'step': 1, 'purpose': '需要的技能正文',
             'tool': 'skill', 'action': 'detail',
             'params': {'skill_id': '<技能清单里的编号>'},
             'note': '技能清单只有名称和说明；需要方法时再读正文，不需要就跳过，读取不需要凭证。'}
+        if input_document_id:
+            steps = [
+                skill_step,
+                {'step': 2, 'purpose': '读取本集采用稿',
+                 'tool': 'query_drama', 'action': 'detail',
+                 'params': {'resource': 'document', 'document_id': input_document_id,
+                            'include_body': True}},
+                {'step': 3, 'purpose': '查本项目已有素材',
+                 'tool': 'query_drama', 'action': 'list',
+                 'params': {'resource': 'asset'},
+                 'note': '传开工返回的项目编号，按本集和镜头取相关资料。'},
+            ]
+            if stage == '物理世界整理':
+                return [*steps, {'step': 4, 'purpose': '整理并登记本集资产',
+                                 'note': '按本阶段规则检查并写回资产记录，以 save_physical_world_check 登记实际采用稿和逐项检查。全部通过后交转分镜。'}]
+            return [*steps,
+                    {'step': 4, 'purpose': '查本集已有的场和分镜段',
+                     'tool': 'query_drama', 'action': 'list',
+                     'params': {'resource': 'scene', 'episode_id': episode_id},
+                     'note': '再用 resource=segment 查询已有分镜段，按采用稿复用或补齐。'},
+                    {'step': 5, 'purpose': '按采用稿登记场、段和生图需求',
+                     'note': '使用 create_scene、create_segments 及已有更新动作，'
+                             '登记原镜号与镜内覆盖，再按镜头与帧序登记需求。已有场和段直接复用；用 publish_keyframe 交正式成品。'}]
         if purpose == 'create':
             new_episode = {
                 'step': 3, 'purpose': '给新集建剧本空壳',
@@ -2502,7 +2752,7 @@ class DramaMcp:
                              reason=first['reason'], extra={'errors': issues})
         self._require_stage_credential(db, 'upload_document', value, payload)
         self._require_reading(db, value, payload)
-        if value.get('document_id'):
+        if value.get('document_id') or value.get('prompt_id'):
             self._require_reference_declaration(db, value, payload)
         targets = [key for key in UPLOAD_TARGETS if value.get(key)]
         meta = read_text_file(value.get('file_path'))
@@ -2654,6 +2904,8 @@ class DramaMcp:
                              '请先开工取得阶段凭证，再上传正文或提交审核',
                              extra={'how': how})
         row = load_stage_credential(self.service.db, db, token)
+        if stage == '转分镜' and row is not None:
+            self.drama.require_physical_world_release(db, episode_id)
         if row is None:
             raise DramaError('STAGE_CREDENTIAL_REQUIRED', '阶段凭证不存在，请重新开工',
                              extra={'how': how})
@@ -2704,7 +2956,7 @@ class DramaMcp:
         options = []
         for row in self.sources.project_read_records(db, project_id):
             resource_type = row['resource_type']
-            if resource_type not in ('document', 'knowledge_item'):
+            if resource_type not in ('document', 'knowledge_item', 'asset_profile'):
                 continue
             target = db.get(Entity, row['resource_id'])
             if target is None or target.status in ('deleted', 'archived'):
@@ -2718,6 +2970,10 @@ class DramaMcp:
                         continue
                 item = {'kind': 'document', 'type': target.data.get('type') or '',
                         'episode_id': (target.data or {}).get('episode_id') or ''}
+            elif resource_type == 'asset_profile':
+                if target.kind != ASSET_PROFILE_KIND or target.status != 'active' or target.parent != project_id:
+                    continue
+                item = {'kind': 'asset', 'type': target.data['type'], 'episode_id': ''}
             else:
                 # 只列技能：技能可按编号声明，规则不进入可参考清单。
                 if (target.data or {}).get('type') != 'skill':
@@ -2733,6 +2989,7 @@ class DramaMcp:
                             'title': row['title'] or target.data.get('title') or '',
                             'kind': item['kind'], 'doc_type': item['type'],
                             'episode_no': episode_no,
+                            **({'asset_reads': row.get('asset_reads') or {}} if item['kind'] == 'asset' else {}),
                             'lines_read': row['lines_read'],
                             'lines_total': row['lines_total'],
                             'full_read': row['full_read']})
@@ -2768,8 +3025,10 @@ class DramaMcp:
             if isinstance(item, dict):
                 note = str(item.get('note') or item.get('usage') or '').strip()
                 key = item.get('id', item.get('document_id'))
+                state_ids = {'state_ids': item['state_ids']} if 'state_ids' in item else {}
             else:
                 note, key = '', item
+                state_ids = {}
             if isinstance(key, bool):
                 return key
             if isinstance(key, int) or (isinstance(key, str) and key.strip().isdigit()):
@@ -2787,7 +3046,7 @@ class DramaMcp:
                         field='used_documents',
                         extra={'allowed': self._document_options(
                             db, read_ids or legacy)})
-                return {'id': picked, 'note': note} if note else picked
+                return {'id': picked, 'note': note, **state_ids} if note or state_ids else picked
             text = str(key or '').strip()
             # 直接给编号时同样只接受可声明的资料：规则与技能编号混用时给出明确原因。
             picked = self._declarable_target(db, text)
@@ -2796,7 +3055,7 @@ class DramaMcp:
                     'INVALID_REFERENCE_DOCUMENT',
                     '这份资料不能作为参考文档声明：%s；可参考清单只列读过的技能和文档' % text,
                     field='used_documents', extra={'document_id': text})
-            return {'id': picked, 'note': note} if note else picked
+            return {'id': picked, 'note': note, **state_ids} if note or state_ids else picked
 
         for item in raw:
             resolved.append(pick_one(item))
@@ -2810,6 +3069,8 @@ class DramaMcp:
             return None
         if row.kind == 'drama_document':
             return row.id if row.status != 'deleted' else None
+        if row.kind == ASSET_PROFILE_KIND:
+            return row.id if row.status == 'active' else None
         if row.kind == 'drama_knowledge_item' and (row.data or {}).get('type') == 'skill':
             return row.id if row.status != 'deleted' else None
         return None
@@ -2831,6 +3092,11 @@ class DramaMcp:
         if 'used_documents' in value:
             return
         ordered = list(credential.data.get('document_ids') or [])
+        asset_ids = [item['id'] for item in self.reference_options(db, credential.data['project_id'])
+                     if item['kind'] == 'asset']
+        if value.get('prompt_id') and not asset_ids:
+            return
+        ordered = list(dict.fromkeys([*ordered, *asset_ids]))
         if not ordered:
             return
         raise DramaError('REFERENCE_DECLARATION_REQUIRED',
@@ -2925,6 +3191,49 @@ class DramaMcp:
             self._require_stage_credential(db, action, value, payload)
         self._resolve_used_documents(db, value, payload)
 
+        if action == 'save_asset_profile':
+            return self.drama.save_asset_profile(db, value.get('project_id'), value)
+        if action == 'save_asset_state':
+            return self.drama.save_asset_state(db, value.get('project_id'), value)
+        if action == 'save_asset_relation':
+            return self.drama.save_asset_relation(db, value.get('project_id'), value)
+        if action == 'kb_save_category':
+            return self.drama.save_kb_category(db, value.get('project_id'), value)
+        if action == 'kb_save_field':
+            return self.drama.save_kb_field(db, value.get('project_id'), value)
+        if action == 'kb_save_resource':
+            return self.drama.save_kb_resource(db, value.get('project_id'), value)
+        if action == 'kb_save_relation':
+            return self.drama.save_kb_relation(db, value.get('project_id'), value)
+        if action == 'kb_publish_state':
+            return self.drama.publish_kb_state(db, value.get('project_id'), value)
+        if action == 'kb_rewrite_preview':
+            return self.drama.kb_rewrite_preview(db, value.get('project_id'), value)
+        if action == 'kb_rewrite_apply':
+            return self.drama.kb_rewrite_apply(db, value.get('project_id'), value)
+        if action == 'kb_delete':
+            return self.drama.delete_kb_object(db, value.get('project_id'), value)
+        if action == 'kb_delete_preview':
+            return self.drama.kb_delete_preview(db, value.get('project_id'), value)
+        if action == 'kb_batch':
+            return self.drama.kb_batch(db, value.get('project_id'), value)
+        if action in ('save_camera', 'invalidate_camera'):
+            return maintain_camera(self.drama, db, value.get('project_id'), value, retire=action == 'invalidate_camera')
+        if action in ('save_camera_image', 'invalidate_camera_image'):
+            return maintain_camera_image(self.drama, db, value.get('project_id'), value, retire=action == 'invalidate_camera_image')
+        if action == 'render_voice_reverb':
+            return render_character_reverb(self.drama, db, self._project(db, value.get('project_id')).id, value)
+        if action == 'register_white_model':
+            return self.drama.register_white_model(db, value.get('scene_id'), value)
+        if action == 'register_white_model_capture':
+            return self.drama.register_white_model_capture(db, value.get('scene_id'), value)
+        if action == 'save_physical_world_check':
+            return self.drama.save_physical_world_check(db, value.get('episode_id'), value)
+        if action == 'publish_keyframe':
+            return self.drama.publish_keyframe(db, value.get('segment_id'), value)
+        if action == 'process_keyframe_feedback':
+            return self.drama.review_keyframe(
+                db, value.get('segment_id'), {**value, 'status': 'in_progress'})
         if action == 'create_project':
             return self._with_format(self.drama.create_project(db, value))
         if action == 'update_project':
@@ -2975,6 +3284,10 @@ class DramaMcp:
             return self.drama.archive_document(db, value.get('document_id'), {**payload, **value})
         if action == 'restore_document_revision':
             return self.drama.restore_document(db, value.get('document_id'), {**payload, **value})
+        if action == 'create_scene':
+            return self.drama.create_scene(db, value.get('episode_id'), value)
+        if action == 'update_scene':
+            return self.drama.update_scene(db, value.get('scene_id'), {**payload, **value})
         if action == 'create_segment':
             return self.drama.create_segment(db, value.get('episode_id'), value)
         if action == 'create_segments':
@@ -3864,6 +4177,7 @@ STAGE_BY_DOCUMENT = {'script': '写剧本', 'director_design': '导演设计',
 def create_router(service, queue=None, reference=None, reviews=None, stage_reviews=None,
                   issues=None, suggestions=None, diagnostics=None, feedback=None):
     api = APIRouter(prefix='/api/drama-mcp')
+    workflow_definition = load_pipeline().export()
     mcp = DramaMcp(service, queue, reference, reviews, stage_reviews, issues, suggestions,
                    feedback)
     # 未关闭状态集合以问题库定义为准，避免两处维护。
@@ -3881,19 +4195,28 @@ def create_router(service, queue=None, reference=None, reviews=None, stage_revie
             return internal_error('write/managed' if payload.get('action') in MANAGED_ACTIONS
                                   else 'write', exc)
 
+    install_director_routes(api, mcp, workflow_definition, failed)
+
     def _skill(payload):
         payload = payload or {}
         try:
             with service.db.transaction() as db:
-                project = None
+                action = payload.get('action') or ('detail' if payload.get('skill_id') else 'list')
                 project_id = payload.get('project_id')
-                if not project_id and payload.get('creation_task_id'):
-                    task = db.get(Entity, payload['creation_task_id'])
+                task_id = payload.get('creation_task_id')
+                stage = payload.get('stage')
+                if action in ('list', 'detail') and stage is not None and not isinstance(stage, str):
+                    raise DramaError('INVALID_ARGUMENT', '请填写技能适用的业务阶段', field='stage')
+                task_context = bool(task_id) and action in ('list', 'detail')
+                if task_context:
+                    stage = rule_scope.SKILL_STAGE_NAMES.get(stage, stage)
+                    task = mcp.sources.check_task_scope(db, task_id, project_id=project_id, stage=stage)
+                    project_id = task.data.get('project_id')
+                    stage = task.data.get('stage')
+                elif task_id and not project_id:
+                    task = db.get(Entity, task_id)
                     project_id = task.data.get('project_id') if task is not None else None
-                if project_id:
-                    project = mcp._project(db, project_id)
-                action = payload.get('action') or (
-                    'detail' if payload.get('skill_id') else 'list')
+                project = mcp._project(db, project_id) if project_id else None
                 if action == 'upload':
                     data = mcp.skill_upload(db, payload, project)
                     return {'ok': True, 'data': data}
@@ -3901,12 +4224,12 @@ def create_router(service, queue=None, reference=None, reviews=None, stage_revie
                     if not payload.get('skill_id'):
                         raise DramaError('INVALID_ARGUMENT', '技能详情需要 skill_id',
                                          field='skill_id')
-                    data = skill_detail(service.db, db, payload['skill_id'], project)
-                    if payload.get('creation_task_id'):
+                    data = skill_detail(service.db, db, payload['skill_id'], project, stage=stage)
+                    if task_context:
                         body = '\n'.join(entry.get('content') or ''
                                          for entry in data.get('files') or [])
                         mcp.sources.record_read(
-                            db, payload['creation_task_id'], 'skill', data.get('skill_id'),
+                            db, task_id, 'skill', data.get('skill_id'),
                             data.get('revision') or 1,
                             [{'start': 1, 'end': max(1, len(body.split('\n')))}],
                             'read', body, data.get('name') or data.get('skill_id'))
@@ -3923,11 +4246,11 @@ def create_router(service, queue=None, reference=None, reviews=None, stage_revie
                 if action != 'list':
                     raise DramaError('INVALID_ARGUMENT', '技能动作只能是 list、detail、upload 或 versions',
                                      field='action')
-                status = payload.get('status') or 'enabled'
+                status = 'enabled' if task_context else payload.get('status') or 'enabled'
                 if status == 'all':
                     status = ['draft', 'enabled', 'disabled']
                 return {'ok': True, 'data': skill_catalog(
-                    service.db, db, project, stage=payload.get('stage'),
+                    service.db, db, project, stage=stage,
                     keywords=payload.get('keywords'), status=status,
                     category=payload.get('category'))}
         except DramaError as exc:
@@ -3941,7 +4264,11 @@ def create_router(service, queue=None, reference=None, reviews=None, stage_revie
 
     def _query(payload):
         try:
+            if payload.get('action') == 'get_workflow':
+                return {'ok': True, 'data': workflow_definition}
             with service.db.transaction() as db:
+                if payload.get('action') == 'prepare_workflow':
+                    return {'ok': True, 'data': mcp.prepare_workflow(db, payload, workflow_definition)}
                 return {'ok': True, 'data': mcp.query(db, payload)}
         except DramaError as exc:
             return error_response(exc.code, exc.message, details=exc)

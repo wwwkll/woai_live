@@ -13,6 +13,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 from fastapi import APIRouter
@@ -22,8 +23,10 @@ from ..comfy_runtime import ComfyClient, ComfyResponseError, settings, safe_file
 from ..database import Entity
 from . import rules as rule_scope
 from .audio_workflow import compile_audio, inject_audio, load_audio_workflow
-from .service import (DramaError, DramaService, GEN_MODE_LABELS, alive,
+from .service import (DramaError, DramaService, GEN_MODE_LABELS, PROJECT_FORMAT_RESOLUTIONS, alive,
                       now_iso, ordered_segment_rows)
+from .pipeline_production import enforce_image_preflight, image_source_inputs
+from .pipeline_images import flag_image_routes, request_plan_fields, update_image_plan
 from .sound import GENERATABLE as SOUND_GENERATABLE
 from .sound import MAX_AUDIO_SECONDS
 from .sound import PLAN_KIND as SOUND_PLAN_KIND
@@ -34,7 +37,7 @@ from .workflow import (FIRST_PASS_MEGAPIXELS, WorkflowError, chunk_count, compil
 from .h3_audio import POLICY_KEY, short_reference
 from .image_workflow import (IMAGE_ASPECT, IMAGE_MEGAPIXELS, ImageWorkflowError,
                              compile_image, inject, load_workflow as load_image_file,
-                             randomize_seeds)
+                             h3_api_image, h3_image_node_types, randomize_seeds)
 
 ACTIVE = ('queued', 'preparing', 'submitting', 'running', 'unknown', 'collecting')
 TERMINAL = ('completed', 'partial', 'failed', 'oom', 'cancelled')
@@ -145,6 +148,7 @@ def _public(row):
         'prompt_id': data.get('prompt_id'), 'pid': data.get('pid'),
         'request_id': data.get('request_id'), 'image_no': data.get('image_no'),
         'gen_mode': data.get('gen_mode'), 'negative_prompt': data.get('negative_prompt'),
+        'seed': (data.get('params') or {}).get('seed'),
         'clip_id': data.get('clip_id'), 'category': data.get('category'),
         'clip_name': data.get('clip_name'),
         'target_duration_ms': data.get('target_duration_ms'),
@@ -245,6 +249,7 @@ class DramaQueue:
         self.defer_reason = None
         # 空闲时等待此事件；入队、取消、暂停等写操作主动唤醒，避免定时空转查库。
         self.wake = threading.Event()
+        self.image_result_hooks = set()
         self.active_hint = False
         # 活动任务的内存副本：任务运行期间定时只查ComfyUI，不再读取数据库。
         self.active_job = None
@@ -336,6 +341,10 @@ class DramaQueue:
     def wake_peers(self):
         if self.arbiter is not None:
             self.arbiter.wake_peers(self.name)
+
+    def notify_image_result(self):
+        for callback in tuple(self.image_result_hooks):
+            callback()
 
     def notify_change(self):
         """控制服务状态变化：下一轮完整刷新会话与队列，不依赖定时查库。"""
@@ -570,6 +579,30 @@ class DramaQueue:
             if episode is None:
                 raise DramaError('NOT_FOUND', '分镜段所属集不存在', 404)
             project = db.get(Entity, episode.parent) if episode else None
+            drama = DramaService(self.service)
+            if segment.data.get('shot_coverage'):
+                drama.validate_shot_sequence([item.data for item in drama.segment_rows(db, segment.parent)],
+                                             complete=True)
+            segment_max = drama.segment_max_seconds(db, segment.data.get('workflow_profile_id'))
+            if not 1 <= segment.data['duration'] <= segment_max:
+                raise DramaError('INVALID_ARGUMENT', '生成段时长超出当前工作流上限', field='duration')
+            slot_ids = set((prompt.data.get('slots') or {}).values())
+            frame_images = {}
+            for frame in segment.data.get('keyframes') or []:
+                image = frame['image']
+                if image['asset_id'] not in slot_ids:
+                    continue
+                if frame['current'] and frame['status'] == 'confirmed':
+                    frame_images[image['asset_id']] = {**image, 'grid': frame.get('grid')}
+                else:
+                    frame_images.setdefault(image['asset_id'], None)
+            if any(image is None for image in frame_images.values()):
+                raise DramaError('KEYFRAME_NOT_CONFIRMED', '视频引用了待确认或已换版的关键帧', 409)
+            for slot, asset_id in (prompt.data.get('slots') or {}).items():
+                if slot.startswith('ref_image_') and asset_id not in frame_images:
+                    asset = db.get(Entity, asset_id)
+                    if asset and asset.kind == 'drama_asset' and asset.data.get('media_key'):
+                        frame_images[asset_id] = {'asset_id': asset_id, 'media_key': asset.data['media_key']}
             job = self.service.db.add(db, 'drama_job', {
                 'project_id': project.id if project else '',
                 'episode_id': episode.id,
@@ -585,6 +618,9 @@ class DramaQueue:
                 'batch': bool(payload.get('batch')),
                 'duration': segment.data.get('duration'),
                 'prompt_text': prompt.data.get('prompt', ''),
+                'keyframe_images': frame_images,
+                'reference_slots': dict(prompt.data.get('slots') or {}),
+                'segment_max_seconds': segment_max,
                 'context_snapshot': _context_snapshot(self.service, db, project, episode),
                 'attempt': 0, 'oom': [], 'results': [], 'error': None,
                 'remote_prompt_id': None, 'template': None,
@@ -608,10 +644,11 @@ class DramaQueue:
             return _public(job)
 
     # ---------------------------------------------------------------- 生图任务
-    def image_workflow_row(self, db, gen_mode):
+    def image_workflow_row(self, db, gen_mode, workflow_id=None):
         rows = [row for row in self.service.db.list(db, 'drama_image_workflow')
                 if row.status != 'deleted'
-                and (row.data.get('gen_mode') or '') == gen_mode]
+                and (row.data.get('gen_mode') or '') == gen_mode
+                and (not workflow_id or row.id == workflow_id)]
         if not rows:
             raise WorkflowError('没有启用的生图工作流：' + GEN_MODE_LABELS.get(gen_mode, gen_mode))
         return rows[0]
@@ -659,7 +696,7 @@ class DramaQueue:
             raise DramaError('INVALID_ARGUMENT',
                              '文生图不使用主参考图；请改为图生图或参考生图',
                              field='main_image')
-        if gen_mode in ('image_to_image', 'reference_to_image'):
+        if gen_mode in ('image_to_image', 'reference_to_image') and not data.get('references'):
             if not main_image:
                 raise DramaError('IMAGE_REFERENCE_REQUIRED',
                                  '图生图和参考生图必须填写主参考图',
@@ -672,6 +709,76 @@ class DramaQueue:
         # 三种生图形式都使用素材需求里填写的负面提示；画布内对应的负面节点会被写入。
         negative = str(data.get('negative_prompt') or '').strip()
         return gen_mode, prompt, negative, reference
+
+    def _ordered_image_inputs(self, db, request, workflow, legacy):
+        project_id = request.data.get('project_id')
+        declared = request.data.get('references') or []
+        if not declared:
+            return ([{'asset_id': legacy.id, 'media_key': legacy.data.get('media_key'),
+                      'input_name': legacy.data.get('input_name'),
+                      'purpose': '主参考'}] if legacy else [])
+        nodes = (workflow.data.get('workflow') or {}).get('reference_node_ids')
+        is_h3_api = (workflow.data.get('workflow') or {}).get('format') == 'h3_api'
+        if is_h3_api:
+            nodes = [None] * len(declared)
+        elif (not isinstance(nodes, list) or len(nodes) != len(declared)
+                or len(set(map(str, nodes))) != len(declared)):
+            raise DramaError('IMAGE_REFERENCE_CAPACITY',
+                             '所选工作流未配置与本次参考图数量一致的输入位置', 409)
+        result = []
+        for node, item in zip(nodes, declared):
+            asset_id = item.get('asset_id')
+            if item.get('request_id'):
+                dependency = db.get(Entity, item['request_id'])
+                if (dependency is None or dependency.kind != 'drama_asset_request'
+                        or dependency.status in ('deleted', 'ignored')
+                        or dependency.data.get('project_id') != project_id):
+                    raise DramaError('DEPENDENCY_NOT_FOUND', '本项目中找不到提供参考图的需求', 409)
+                asset_id = dependency.data.get('resolved_asset_id') or dependency.data.get('asset_id')
+            asset = db.get(Entity, asset_id) if asset_id else None
+            if (asset is None or asset.kind != 'drama_asset' or asset.parent != project_id
+                    or asset.status != 'active' or not asset.data.get('media_key')
+                    or not (asset.data.get('mime') or '').startswith('image/')):
+                if item.get('request_id'):
+                    self._check_image_reference_cycle(db, request, dependency)
+                raise DramaError('IMAGE_REFERENCE_MISSING', f'缺少可用参考图：{item["purpose"]}', 409)
+            result.append({'asset_id': asset.id, 'media_key': asset.data['media_key'],
+                           'mime': asset.data.get('mime'),
+                           'input_name': asset.data.get('input_name'), 'node_id': str(node) if node is not None else '',
+                           'purpose': item['purpose'],
+                           'white_model_capture_id': item.get('white_model_capture_id') or ''})
+        return result
+
+    @staticmethod
+    def _check_image_reference_cycle(db, request, dependency):
+        project_id = request.data['project_id']
+        stack = [(dependency, (request.id,))]
+        seen = set()
+        while stack:
+            row, path = stack.pop()
+            if row.id in path:
+                cycle = [*path[path.index(row.id):], row.id]
+                raise DramaError('IMAGE_REFERENCE_CYCLE', '生图需求互相等待参考图：' + ' → '.join(cycle),
+                                 409, extra={'request_ids': cycle})
+            if row.id in seen:
+                continue
+            seen.add(row.id)
+            for ref in row.data.get('references') or []:
+                target = db.get(Entity, ref['request_id']) if ref.get('request_id') else None
+                if (target and target.kind == 'drama_asset_request'
+                        and target.data.get('project_id') == project_id
+                        and target.status not in ('deleted', 'ignored')):
+                    asset_id = target.data.get('resolved_asset_id') or target.data.get('asset_id')
+                    asset = db.get(Entity, asset_id) if asset_id else None
+                    if not asset or asset.status != 'active' or not asset.data.get('media_key'):
+                        stack.append((target, (*path, row.id)))
+
+    @staticmethod
+    def _image_seed(request, segment):
+        scene_id = request.data.get('scene_id') or (segment.data.get('scene_id') if segment else None)
+        # 稳定编号在重启和重跑后不变；旧需求没有场次时只在同一需求内复用。
+        key = f'scene:{scene_id}' if scene_id else f'request:{request.id}'
+        return int.from_bytes(hashlib.sha256(key.encode()).digest()[:8], 'big') >> 11
 
     def enqueue_image(self, request_id, payload=None):
         """把一条素材需求提交为生图任务；校验不过直接拒绝。"""
@@ -691,17 +798,36 @@ class DramaQueue:
                 raise DramaError('ALREADY_GENERATED', '该需求已有候选图片；需要重跑请传 rerun', 409)
             gen_mode, prompt, negative, reference = self._image_request_values(db, request)
             try:
-                self.image_workflow_row(db, gen_mode)
+                image_workflow = self.image_workflow_row(db, gen_mode, request.data.get('image_workflow_id'))
             except WorkflowError as exc:
                 raise DramaError('IMAGE_WORKFLOW_MISSING', str(exc), 409) from None
+            references = self._ordered_image_inputs(db, request, image_workflow, reference)
+            preflight = enforce_image_preflight(db, request.data, references)
+            segment_ids = request.data.get('segment_ids') or []
+            segment = db.get(Entity, segment_ids[0]) if segment_ids else None
+            drama = DramaService(self.service)
+            drama.asset_state_destination(db, request.data['project_id'], request.data)
+            source_references = image_source_inputs(db, references, request.data['project_id'])
+            adopted, white_model = drama.check_image_handoff(db, request.data, segment, references, source_references)
+            if preflight and sorted({item['id'] for item in white_model}) != preflight['white_model_captures']:
+                raise DramaError('CONFLICT', '实际接入的白模截图与审核放行的版本不一致', 409)
+            storyboard = db.get(Entity, adopted) if adopted else None
+            width, height = request.data.get('image_width'), request.data.get('image_height')
+            if (width is not None or height is not None) and any(
+                    type(value) is not int or not 1 <= value <= 16384 for value in (width, height)):
+                raise DramaError('INVALID_ARGUMENT', '生图宽高必须一起填写为正整数')
+            if width is None and (image_workflow.data.get('workflow') or {}).get('format') == 'h3_api':
+                if '全景母版' in (request.data.get('asset_purpose'), request.data.get('cat1')):
+                    width, height = 4096, 2048
+                elif request.data.get('shot') or request.data.get('frame') is not None:
+                    project = db.get(Entity, request.data['project_id'])
+                    width, height = PROJECT_FORMAT_RESOLUTIONS.get(project.data.get('format'), (1920, 1080))
             jobs = self.service.db.list(db, 'drama_job')
             if any(row.data.get('request_id') == request.id and row.status in ACTIVE
                    for row in jobs):
                 raise DramaError('DUPLICATE_JOB', '该素材需求已经在生成队列中', 409)
             if len([row for row in jobs if row.status in ACTIVE]) >= 100:
                 raise DramaError('QUEUE_FULL', '短剧生成队列已满', 409)
-            segment_ids = request.data.get('segment_ids') or []
-            segment = db.get(Entity, segment_ids[0]) if segment_ids else None
             job = self.service.db.add(db, 'drama_job', {
                 'project_id': request.data.get('project_id') or '',
                 'episode_id': request.data.get('episode_id') or '',
@@ -717,12 +843,22 @@ class DramaQueue:
                 'source_prompt': request.data.get('source_prompt') or '',
                 'main_image': request.data.get('main_image') or '',
                 'reference_asset_id': reference.id if reference else '',
+                'references': references,
+                'source_references': source_references,
+                'asset_destination': {key: request.data.get(key)
+                                      for key in ('project_id', 'profile_id', 'state_id', 'asset_purpose')},
+                'storyboard_id': adopted or '',
+                'storyboard_revision': (storyboard.data.get('revision') or 1) if storyboard is not None else None,
+                'white_model': white_model,
+                'image_workflow_id': image_workflow.id,
+                'image_workflow_version': image_workflow.version,
                 'duration': 0,
                 'batch': bool(payload.get('batch')),
                 'attempt': 0, 'oom': [], 'results': [], 'error': None,
                 'remote_prompt_id': None, 'template': None, 'graph': None,
                 'output_node': None,
-                'params': {'megapixels': IMAGE_MEGAPIXELS, 'aspect': IMAGE_ASPECT},
+                'params': {'megapixels': IMAGE_MEGAPIXELS, 'aspect': IMAGE_ASPECT,
+                           'seed': self._image_seed(request, segment), 'width': width, 'height': height},
             }, 'queued', parent=request.data.get('project_id') or '')
             self.service.db.change(request, {
                 **request.data, 'generation_status': 'queued',
@@ -740,6 +876,8 @@ class DramaQueue:
             self.service.db.event(db, 'drama.image.queued',
                                   {'job_id': job.id, 'request_id': request.id,
                                    'gen_mode': gen_mode}, task_id=job.id)
+            if request.data.get('pipeline_image_plan_id'):
+                update_image_plan(drama, db, request.data['pipeline_image_plan_id'], request_plan_fields(request), '生成中')
             self.active_hint = True
             self.wake.set()
             self.wake_peers()
@@ -759,21 +897,23 @@ class DramaQueue:
             elif project_id:
                 rows = [row for row in rows if row.data.get('project_id') == project_id]
             limit = max(1, min(int(limit or 100), 100))
-        submitted, skipped = [], []
-        for row in rows:
+        submitted, skipped, deferred = [], [], []
+        for index, row in enumerate(rows):
             if len(submitted) >= limit:
+                deferred = [item.id for item in rows[index:]]
                 break
             try:
                 submitted.append(self.enqueue_image(row.id, {'batch': True, 'rerun': rerun}))
             except DramaError as exc:
                 skipped.append({'request_id': row.id,
                                 'image_no': row.data.get('image_no') or '',
-                                'reason': exc.message})
+                                'reason': exc.message, 'code': exc.code,
+                                **exc.extra})
             except WorkflowError as exc:
                 skipped.append({'request_id': row.id,
                                 'image_no': row.data.get('image_no') or '',
                                 'reason': str(exc)})
-        return {'submitted': submitted, 'skipped': skipped,
+        return {'submitted': submitted, 'skipped': skipped, 'deferred': deferred,
                 'total': len(rows), 'accepted': len(submitted)}
 
     # ---------------------------------------------------------------- 声音任务
@@ -935,7 +1075,8 @@ class DramaQueue:
             order = [item for item in state.data['order'] if item != job.id]
             self.service.db.change(state, {**state.data, 'order': order})
             self.service.db.change(job, {**job.data, 'error': '用户取消'}, 'cancelled')
-            if job_kind(job.data) == 'image' and job.data.get('request_id'):
+            is_image = job_kind(job.data) == 'image' and job.data.get('request_id')
+            if is_image:
                 request = db.get(Entity, job.data['request_id'])
                 if request is not None:
                     self.service.db.change(request, {
@@ -960,6 +1101,8 @@ class DramaQueue:
             self.active_job = None
         self.wake.set()
         self.wake_peers()
+        if is_image:
+            self.notify_image_result()
         if remote_id:
             try:
                 self.remote.cancel(remote_id)
@@ -976,6 +1119,7 @@ class DramaQueue:
         self.paused = bool(paused)
         self.wake.set()
         self.wake_peers()
+        self.notify_image_result()
         return self.snapshot()
 
     def reorder(self, job_ids=None, version=None, order_types=None):
@@ -1090,6 +1234,21 @@ class DramaQueue:
         else:
             self.watch(job)
 
+    def _check_queued_image(self, db, request, job):
+        if request is None or request.status == 'deleted':
+            raise WorkflowError('素材需求已不存在')
+        references = job.get('references') or []
+        preflight = enforce_image_preflight(db, request.data, references)
+        if not preflight:
+            return
+        if job.get('prompt_text') != request.data.get('gen_prompt'):
+            raise WorkflowError('已审核的生成提示词与队列记录不一致，请重新提交')
+        segment = db.get(Entity, job['segment_id']) if job.get('segment_id') else None
+        _, captures = DramaService(self.service).check_image_handoff(
+            db, request.data, segment, references, job.get('source_references') or [])
+        if sorted({item['id'] for item in captures}) != preflight['white_model_captures']:
+            raise WorkflowError('入队后采用的白模截图已变化，请重新提交')
+
     def prepare_image(self, job):
         """准备生图画布：注入提示词/参考图，编译成 API 图并提交。"""
         if self.live_active():
@@ -1098,21 +1257,46 @@ class DramaQueue:
             with self.service.lock, self.service.db.transaction() as db:
                 request = db.get(Entity, job.get('request_id'))
                 project = db.get(Entity, job.get('project_id')) if job.get('project_id') else None
-                if request is None:
-                    raise WorkflowError('素材需求已不存在')
-                workflow_row = self.image_workflow_row(db, job.get('gen_mode') or '')
+                self._check_queued_image(db, request, job)
+                workflow_row = self.image_workflow_row(
+                    db, job.get('gen_mode') or '', job.get('image_workflow_id'))
+                if (job.get('image_workflow_version') is not None
+                        and workflow_row.version != job['image_workflow_version']):
+                    raise WorkflowError('生图工作流在入队后已更新，请按新版本重新提交')
                 meta = workflow_row.data.get('workflow') or {}
                 source_root = ((project.data.get('settings') or {}).get('import_source', '')
                                if project else '')
                 workflow, digest = load_image_file(meta, self.service.store, source_root)
                 overrides = dict(workflow_row.data.get('model_overrides') or {})
                 params = dict(job.get('params') or {})
+                if params.get('seed') is None:
+                    segment_id = job.get('segment_id')
+                    segment = db.get(Entity, segment_id) if segment_id else None
+                    params['seed'] = self._image_seed(request, segment)
                 megapixels = float(params.get('megapixels') or IMAGE_MEGAPIXELS)
                 aspect = params.get('aspect') or IMAGE_ASPECT
                 reference_name = ''
                 reference = db.get(Entity, job.get('reference_asset_id')) \
                     if job.get('reference_asset_id') else None
-                if reference is not None:
+                reference_files = {}
+                h3_filenames = []
+                is_h3_api = meta.get('format') == 'h3_api'
+                for item in job.get('references') or []:
+                    key = item.get('media_key')
+                    if not key:
+                        raise WorkflowError('参考素材没有可上传文件')
+                    suffix = Path(item.get('input_name') or '').suffix or '.png'
+                    name = hashlib.sha256(key.encode()).hexdigest()[:16] + suffix
+                    with self.service.store.get(key) as source:
+                        uploaded = self.remote.upload(source, name)
+                    filename = uploaded.split('/')[-1]
+                    if is_h3_api:
+                        h3_filenames.append(uploaded)
+                    elif item.get('node_id'):
+                        reference_files[item['node_id']] = filename
+                    else:
+                        reference_name = filename
+                if reference is not None and not job.get('references'):
                     key = reference.data.get('media_key') or ''
                     if not key:
                         raise WorkflowError('主参考素材没有可上传文件')
@@ -1121,13 +1305,29 @@ class DramaQueue:
                     name = (reference.data.get('checksum')
                             or hashlib.sha256(key.encode()).hexdigest())[:16] + suffix
                     with self.service.store.get(key) as source:
-                        reference_name = self.remote.upload(source, name).split('/')[-1]
-            injected = inject(workflow, job.get('prompt_text') or '',
+                        uploaded = self.remote.upload(source, name)
+                    if is_h3_api:
+                        h3_filenames.append(uploaded)
+                    else:
+                        reference_name = uploaded.split('/')[-1]
+            if is_h3_api:
+                info = {}
+                for kind in h3_image_node_types(workflow, bool(h3_filenames),
+                                                width=params.get('width'), height=params.get('height')):
+                    info.update(self.remote.request('GET', '/object_info/' + kind))
+                template = h3_api_image(workflow, info, job.get('prompt_text') or '', h3_filenames,
+                                        width=params.get('width'), height=params.get('height'),
+                                        overrides=overrides)
+            else:
+                info = self.remote.request('GET', '/object_info')
+                injected = inject(workflow, job.get('prompt_text') or '',
                               job.get('negative_prompt') or '', reference_name,
-                              megapixels=megapixels, aspect=aspect)
-            info = self.remote.request('GET', '/object_info')
-            template = compile_image(injected, info, overrides)
-            graph = randomize_seeds(template['graph'])
+                              megapixels=megapixels, aspect=aspect, reference_files=reference_files)
+                template = compile_image(injected, info, overrides)
+            for node_id, filename in reference_files.items():
+                if template['graph'].get(node_id, {}).get('inputs', {}).get('image') != filename:
+                    raise WorkflowError(f'参考图节点 {node_id} 未进入实际生图链路')
+            graph = randomize_seeds(template['graph'], seed=params['seed'])
             output = graph.get(template['output_node'])
             if output is not None:
                 output['inputs']['filename_prefix'] = self.image_output_prefix(job)
@@ -1142,10 +1342,10 @@ class DramaQueue:
                     return
                 self.defer_reason = None
                 request_row = db.get(Entity, job.get('request_id'))
-                if request_row is not None:
-                    self.service.db.change(request_row, {
-                        **request_row.data, 'generation_status': 'preparing',
-                        'generation_error': ''})
+                self._check_queued_image(db, request_row, job)
+                self.service.db.change(request_row, {
+                    **request_row.data, 'generation_status': 'preparing',
+                    'generation_error': ''})
                 self.service.db.change(row, {
                     **row.data, 'graph': graph, 'output_node': template['output_node'],
                     'workflow_checksum': digest, 'params': {
@@ -1154,6 +1354,8 @@ class DramaQueue:
                     'remote_prompt_id': str(uuid.uuid4()), 'submitted_at': time.time(),
                 }, 'submitting')
             self.submit(job['id'])
+        except DramaError as exc:
+            self.fail(job['id'], '准备失败：' + exc.message)
         except (WorkflowError, ImageWorkflowError, ValueError) as exc:
             self.fail(job['id'], '准备失败：' + str(exc))
         except httpx.HTTPError:
@@ -1189,6 +1391,7 @@ class DramaQueue:
                 return
             asset = db.get(Entity, request.data.get('asset_id')) \
                 if request.data.get('asset_id') else None
+            binding_error = ''
             if asset is not None:
                 previous = asset.data.get('media_key') or ''
                 self.service.db.change(asset, {
@@ -1199,11 +1402,20 @@ class DramaQueue:
                     'gen_mode': request.data.get('gen_mode') or '',
                     'previous_media_key': previous,
                 }, 'active')
+                if previous:
+                    flag_image_routes(DramaService(self.service), db, asset.parent, asset, previous, exclude=request.id)
+                destination = row.data.get('asset_destination') or {}
+                if destination.get('profile_id'):
+                    try:
+                        DramaService(self.service).attach_profile_asset(db, destination, asset, exclude=request.id)
+                    except DramaError as exc:
+                        binding_error = exc.message
             self.service.db.change(request, {
                 **request.data, 'generation_status': 'uploaded', 'generation_error': '',
                 'generated_at': now_iso(), 'generation_job_id': job['id'],
                 'candidate_asset_id': asset.id if asset is not None else '',
                 'candidate_media_key': stored['key'],
+                'asset_binding_error': binding_error,
             }, status='uploaded')
             self.service.db.change(row, {
                 **row.data, 'results': [{'asset_id': asset.id if asset else '',
@@ -1218,6 +1430,8 @@ class DramaQueue:
                 'order': [item for item in state.data['order'] if item != job['id']],
             })
         self.wake_peers()
+
+        self.notify_image_result()
 
     def image_output_prefix(self, job):
         return 'drama-image/%s/%s' % (
@@ -1428,7 +1642,13 @@ class DramaQueue:
                 profile = profile_for(segment, self.service.db.list(db, 'drama_workflow_profile'))
                 workflow, digest = load_workflow(segment, self.service.store, source_root, profile)
                 assets = {asset.id: asset for asset in self.service.db.list(db, 'drama_asset')}
-                refs = reference_inputs(prompt, assets)
+                planned_prompt = (SimpleNamespace(data={**prompt.data, 'slots': job['reference_slots']})
+                                  if 'reference_slots' in job else prompt)
+                refs = reference_inputs(planned_prompt, assets)
+                for ref in refs:
+                    frame = (job.get('keyframe_images') or {}).get(ref['asset_id'])
+                    if frame:
+                        ref['media_key'] = frame['media_key']
                 params = dict(job.get('params') or default_params(job['duration']))
                 if params.get('megapixels') is None:
                     params['megapixels'] = FIRST_PASS_MEGAPIXELS
@@ -1440,7 +1660,8 @@ class DramaQueue:
             template = compile_template(workflow, self.remote)
             refs = self.upload_refs(refs, assets,
                                     reference_seconds=(template.get(POLICY_KEY) or {}).get('reference_seconds'))
-            validate(template, job['prompt_text'], job['duration'], refs)
+            validate(template, job['prompt_text'], job['duration'], refs,
+                     max_seconds=job.get('segment_max_seconds', 10))
             with self.service.lock, self.service.db.transaction() as db:
                 row = db.get(Entity, job['id'])
                 if row is None or row.status != 'queued':
@@ -1481,12 +1702,13 @@ class DramaQueue:
         for ref in refs:
             asset = assets.get(ref['asset_id'])
             data = (asset.data if asset is not None else {}) or {}
-            key = data.get('media_key') or ''
+            key = ref.get('media_key') or data.get('media_key') or ''
             if not key:
                 raise WorkflowError('参考素材没有可上传的文件：'
                                     + (ref.get('name') or ref['asset_id']))
             suffix = Path(ref.get('input_name') or '').suffix or '.png'
-            name = (data.get('checksum') or hashlib.sha256(key.encode()).hexdigest())[:16] + suffix
+            checksum = data.get('checksum') if key == data.get('media_key') else None
+            name = (checksum or hashlib.sha256(key.encode()).hexdigest())[:16] + suffix
             with self.service.store.get(key) as source:
                 if reference_seconds is not None and ref['slot'].startswith('ref_audio_'):
                     name = name.rsplit('.', 1)[0] + '_h3ref05.wav'
@@ -1515,7 +1737,8 @@ class DramaQueue:
             else:
                 graph = render(job['template'], job['prompt_text'], job['duration'], job['refs'],
                                self.output_prefix(job), stage=job.get('stage') or 'pass1',
-                               latents=job.get('latents'), **(job['params'] or {}))
+                               latents=job.get('latents'),
+                               max_seconds=job.get('segment_max_seconds', 10), **(job['params'] or {}))
             result = self.remote.submit(graph, job['remote_prompt_id'])
             if result.get('prompt_id') != job['remote_prompt_id']:
                 raise ValueError('ComfyUI未返回预分配任务编号')
@@ -1750,7 +1973,8 @@ class DramaQueue:
             state = self.state(db)
             self.service.db.change(state, {**state.data,
                                            'order': [item for item in state.data['order'] if item != job_id]})
-            if job_kind(row.data) == 'image' and row.data.get('request_id'):
+            is_image = job_kind(row.data) == 'image' and row.data.get('request_id')
+            if is_image:
                 request = db.get(Entity, row.data['request_id'])
                 if request is not None:
                     self.service.db.change(request, {
@@ -1767,6 +1991,9 @@ class DramaQueue:
             if segment:
                 self.service.db.change(segment, {**segment.data, 'video_status': status})
         self.wake_peers()
+
+        if is_image:
+            self.notify_image_result()
 
     def output_prefix(self, job):
         return 'drama/%s/ep%02d/seg%02d/%s' % (

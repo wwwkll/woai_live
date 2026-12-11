@@ -1,0 +1,9 @@
+node_modules/
+.npm-cache/
+data/scenes/
+data/layouts/
+data/shots/
+data/tmp/
+data/chrome-profile/
+data/chrome-test*/
+data/chrome-*.txt

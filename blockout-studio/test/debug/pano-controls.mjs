@@ -1,0 +1,10 @@
+﻿import { renderPano } from "../../lib/raster.mjs";
+import { renderControls } from "../../lib/renderer.mjs";
+import { readDoc } from "../../lib/store.mjs";
+const doc = await readDoc("scene", "arch-fantasy");
+const cam = { id: "f-360", projection: "equirect", position: [0, 12, 26], width: 2048, height: 1024, yaw: Math.PI };
+const p = renderPano({ merged: doc, eye: cam.position, width: 2048, height: 1024, cubeSize: 512, yaw: cam.yaw });
+const fs = await import("node:fs/promises");
+await fs.writeFile("data/shots/pano-test.png", p.png);
+const c = await renderControls({ merged: doc, camera: cam, outDir: "data/shots", controls: ["depth", "lineart", "normal"], depthMode: "inverse" });
+console.log(JSON.stringify(c.files));

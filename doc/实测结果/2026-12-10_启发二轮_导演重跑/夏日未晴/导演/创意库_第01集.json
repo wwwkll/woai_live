@@ -1,0 +1,179 @@
+{
+  "schema": "artistic_creation_text.v1",
+  "project": {
+    "name": "夏日未晴",
+    "episode": "第01集",
+    "script_version": "0.6.4",
+    "scope": "原文L1-L101（场一树林至场三海岸末，止于“外套借我穿／才不要”，第02集自L105起承接，不扩写）"
+  },
+  "creations": [
+    {
+      "creation_id": "AC-001",
+      "location": {
+        "scene": "场一",
+        "start_anchor": "蝉鸣裹着燥热的风卷过林间",
+        "end_anchor": "你是谁？"
+      },
+      "domains": ["performance", "cinematography", "sound"],
+      "status": "primary",
+      "operation": ["addition", "development"],
+      "creation_text": "夏海靠树捧书低头看，书页白光映脸。蝉鸣裹燥热风底噪中，一道影子落上书页挡住一半字。夏海皱眉，视线先落在被挡的字上，再抬头。未晴站在跟前认真看他，栗红棕色长卷发垂肩。摄影先给书页白光与落影局部，再起至夏海抬头近景，最后落双人关系镜：夏海合了合书，未晴弯眼笑往前凑半步说“你就是夏海吗？”。夏海愣住回“你是谁？”，手仍护书。",
+      "artistic_core": "书→影→抬头的接收链；合书距离反差。",
+      "conditions_and_continuity": "书为普通读物非证据；影子遮挡与抬头顺序不可颠倒；结束保持夏海持书、未晴近前站位。"
+    },
+    {
+      "creation_id": "AC-002",
+      "location": {
+        "scene": "场一",
+        "start_anchor": "我可没空陪小孩子玩。",
+        "end_anchor": "……等等，她说的，难道是大海？"
+      },
+      "domains": ["performance", "cinematography", "sound"],
+      "status": "primary",
+      "operation": ["development", "reorganization"],
+      "creation_text": "夏海视线落回书页说“我可没空陪小孩子玩。”，语速平、不看人。未晴站直身子，清亮大声逐字加重说“我！喜欢！海！”，说罢张开手臂，眼含憧憬，句后停顿等接收。夏海一下僵住抬眼。内心声“哈？她在说什么啊……怎么突然讲这种话”压低迟滞播出时，画面留夏海僵住近景；未晴保持张臂憧憬同框。随后内心声“……等等，她说的，难道是大海？”转亮时，切未晴憧憬近景，不提前解释心意。",
+      "artistic_core": "误听—迟滞—醒悟的声身错位；张臂与僵住的同时关系。",
+      "conditions_and_continuity": "内心声仅观众可听，未晴听不到；张臂方位与AC-011共用，不另立新方位；结束保持未晴张臂、夏海抬眼。"
+    },
+    {
+      "creation_id": "AC-003",
+      "location": {
+        "scene": "场一",
+        "start_anchor": "那，去转转？",
+        "end_anchor": "蹦蹦跳跳地跟在他身后"
+      },
+      "domains": ["performance", "cinematography"],
+      "status": "primary",
+      "operation": ["development"],
+      "creation_text": "夏海犹豫片刻，合上书站起身，掸掸裤上土，朝一方向抬下巴说“那，去转转？”，随即转身先走。未晴眼睛一亮，蹦跳跟上。摄影用关系镜保留起身—掸土—指路—先走—跟随的完整空间链，不只切说话人；跟随距离由近转远再稳定。",
+      "artistic_core": "合书起身的决定落点；由静观转跟随。",
+      "conditions_and_continuity": "书合拢持于手；起身掸土需在说台词前完成；结束为夏海前、未晴后的行走队形，接场二步道。"
+    },
+    {
+      "creation_id": "AC-004",
+      "location": {
+        "scene": "场二",
+        "start_anchor": "是海的味道！越来越近了！",
+        "end_anchor": "走吧！海就在下面了！"
+      },
+      "domains": ["performance", "cinematography"],
+      "status": "primary",
+      "operation": ["development", "combination"],
+      "creation_text": "未晴跑前台阶蹦跳说“是海的味道！越来越近了！”。夏海捧书跟后说“慢点走，台阶滑。”话音未落，未晴踩空滑落矮坡裙蹭土。夏海心里一紧停步，探头向下看说“喂！没事吧？”。未晴坐坡上愣一下，随即笑着抬头说“没事！一点都不疼！”，拍手上灰。夏海把书夹腋下腾出手伸向坡下，未晴抓住借力爬回步道，拍裙上土说“走吧！海就在下面了！”，重新跑起，夏海跟上。摄影先立坡上下关系镜，再给伸手借力手部局部，最后回双人同行镜。",
+      "artistic_core": "高低差照顾链；书持法变化与拍土回归的连续性。",
+      "conditions_and_continuity": "书由捧持转夹腋下再恢复；滑落为踩空非跳跃；与AC-005同场同-blocking互补，不另设机位冲突；结束恢复步道行走队形。"
+    },
+    {
+      "creation_id": "AC-005",
+      "location": {
+        "scene": "场二",
+        "start_anchor": "慢点走，台阶滑。",
+        "end_anchor": "没事！一点都不疼！"
+      },
+      "domains": ["performance", "cinematography", "sound"],
+      "status": "primary",
+      "operation": ["development"],
+      "creation_text": "“慢点走，台阶滑”叮嘱尚未落地即被滑落声打断。夏海停步探头，呼吸一紧。未晴坐坡上先愣，随即笑眼抬头扬声说“没事！一点都不疼！”，以笑答安抚。内心声“真是的……一点都不让人省心”低声叠于笑答之后，形成吐槽与安抚对照。声音延续时画面先给未晴笑脸近景，再切夏海探头近景，不延长等待。",
+      "artistic_core": "提醒落空的说听错位；笑答与内心吐槽对照。",
+      "conditions_and_continuity": "与AC-004同一事件的声音层，不改变身体blocking；内心声仅观众可听；结束接伸手拉回。"
+    },
+    {
+      "creation_id": "AC-006",
+      "location": {
+        "scene": "场三",
+        "start_anchor": "海！真的是海！",
+        "end_anchor": "哪有人第一次见海就把自己泡进去的。"
+      },
+      "domains": ["performance", "cinematography", "sound"],
+      "status": "primary",
+      "operation": ["addition", "development"],
+      "creation_text": "海面铺展漫滩退潮声中，未晴欢呼“海！真的是海！”冲进浅水，裙摆漫水。脚下一绊整个人扑进水里，水花溅起。冒头时头发全贴脸，水顺下巴淌。夏海站岸边看，手中书忘了拿稳往上托一下。内心声“这丫头……真是个傻瓜。哪有人第一次见海就把自己泡进去的”嫌弃中带笑播出。摄影由冲水关系镜转扑水水花，再接冒头近景，不提前安排救援下水。",
+      "artistic_core": "冲—扑—冒头的水过程顶点；岸上托书对照观看。",
+      "conditions_and_continuity": "扑水为脚绊非跳水；夏海未下水，书不离手；结束保持未晴水中冒头、夏海岸边，与AC-009走回衔接。"
+    },
+    {
+      "creation_id": "AC-007",
+      "location": {
+        "scene": "场三",
+        "start_anchor": "原来有这么咸啊！",
+        "end_anchor": "才不要。"
+      },
+      "domains": ["performance", "cinematography", "sound"],
+      "status": "primary",
+      "operation": ["development", "reorganization"],
+      "creation_text": "未晴笑弯眼说“原来有这么咸啊！”。浑身湿透走回，拽拽黏身衣服，看向岸边夏海说“外套借我穿。”夏海抱书后撤半步答“才不要。”，语速干脆。两人距离保留一步以上，湿衣水滴可见。摄影以关系镜收束，不缓和不解决，明确待续。本集止于此，不写树荫休息与后半对白。",
+      "artistic_core": "尝咸天真对照湿衣现实；求助与拒绝后不解决的收口。",
+      "conditions_and_continuity": "湿衣未解决、外套未借出，直连第02集L105树荫承接；不剧透雨中山道；外套仍在夏海身上。"
+    },
+    {
+      "creation_id": "AC-008",
+      "location": {
+        "scene": "场二",
+        "start_anchor": "他转身往前走去",
+        "end_anchor": "夏海跟上她的脚步"
+      },
+      "domains": ["performance", "cinematography", "environment"],
+      "status": "primary",
+      "operation": ["addition", "development"],
+      "creation_text": "无对白跟随段：夏海转身先走，未晴蹦跳跟随转入步道。未晴步幅小而频、身体前倾前冲；夏海捧书步幅稳、视线半落书半顾路。距离由两步拉开至三步又缩回两步。摄影先立步道纵深与一侧山坡一侧渐亮蓝的方位，再跟拍脚步与跟随关系，不过度切脸；海风涌上、蝉鸣渐远作底噪，不另配乐盖步声。",
+      "artistic_core": "快慢步幅对照的跟随关系；纵深同框不碎切。",
+      "conditions_and_continuity": "与AC-010同段环境共用；不增加新对白；结束接“是海的味道”台词，队形为未晴前夏海后。"
+    },
+    {
+      "creation_id": "AC-009",
+      "location": {
+        "scene": "场三",
+        "start_anchor": "她脚下一绊，整个人扑进水里",
+        "end_anchor": "拽了拽黏在身上的衣服"
+      },
+      "domains": ["performance", "cinematography"],
+      "status": "primary",
+      "operation": ["addition", "development"],
+      "creation_text": "扑水后未晴双手撑水卸力，冒头甩头一次仍有湿发贴脸，水顺下巴淌。站起走回时步速变沉，裙摆贴腿。双手先后拽衣襟与裙侧，调整贴身布料，手指避开撕扯，只展平。摄影给湿发贴脸近景、拽衣手部局部、裙摆贴腿局部，不靠皱眉表现难受。",
+      "artistic_core": "湿衣重量与材质接触链；卸力与变沉。",
+      "conditions_and_continuity": "接AC-006冒头、连AC-012舔尝；衣物不更换不拧水；水戏安全与防滑边界待导演确认。"
+    },
+    {
+      "creation_id": "AC-010",
+      "location": {
+        "scene": "场二",
+        "start_anchor": "沿海的步道顺着地势延伸",
+        "end_anchor": "把蝉鸣吹到身后"
+      },
+      "domains": ["performance", "cinematography", "environment", "sound"],
+      "status": "primary",
+      "operation": ["addition", "development"],
+      "creation_text": "步道顺地势延伸，一侧山坡一侧渐亮蓝。海风从下涌上把蝉鸣吹到身后，台阶逐格向下。未晴边跑边吸气说“是海的味道！”，寻味前冲；夏海捧书续行不中断，衣角与书页被风带起。摄影保留两人与环境同框：风动衣角、海味先行、海面未露，不作转场空镜；海风与脚步声延续至滑落段。",
+      "artistic_core": "环境先行的同时活动；寻味与续行并行。",
+      "conditions_and_continuity": "海面本段不入画，只见渐亮蓝；与AC-008跟随段同-blocking；风效不遮对白。"
+    },
+    {
+      "creation_id": "AC-011",
+      "location": {
+        "scene": "场一",
+        "start_anchor": "我！喜欢！海！",
+        "end_anchor": "眼里全是对大海的憧憬"
+      },
+      "domains": ["performance", "cinematography", "sound"],
+      "status": "primary",
+      "operation": ["addition", "development"],
+      "creation_text": "未晴站直，清亮大声逐字加重说“我！／喜欢！／海！”，每词后极短停顿。说时双手由身侧抬起张开，在身前半臂处建立想象海的位置，目光随手望向远方。句后停顿两拍等待接收，眼含憧憬。摄影先给建立空间的手部与面部近景，再切夏海僵住接收。不另设海画面插图。",
+      "artistic_core": "重音停顿与手势空间；想象海方位的确立。",
+      "conditions_and_continuity": "与AC-002同锚互补，不改变对白字词；张臂方位后续可复用；无海实物入画。"
+    },
+    {
+      "creation_id": "AC-012",
+      "location": {
+        "scene": "场三",
+        "start_anchor": "未晴舔了舔嘴角的水",
+        "end_anchor": "笑得眼睛都弯起来"
+      },
+      "domains": ["performance", "cinematography", "sound"],
+      "status": "primary",
+      "operation": ["addition", "development"],
+      "creation_text": "未晴先舔嘴角水，停半拍，再低头尝一口，随后抬头笑弯眼说“原来有这么咸啊！”，说“咸”时重音上扬，目光转向岸边夏海邀请接收。夏海托书停看一拍，未接话。摄影给舔尝嘴角局部，再接转向邀请的未晴近景与夏海托书反应，不配海水空镜。",
+      "artistic_core": "舔尝展示—验证—邀请接收小机制。",
+      "conditions_and_continuity": "接AC-009走回、连AC-007借衣；尝水仅嘴角与一口，不多喝；结束保持笑眼转向。"
+    }
+  ]
+}

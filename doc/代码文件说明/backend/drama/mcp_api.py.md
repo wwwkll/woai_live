@@ -1,12 +1,16 @@
 # mcp_api.py - 实现短剧 MCP 的技能、查询、写入与建议工具
 
 代码路径：`backend/drama/mcp_api.py`。
-适用业务版本：v1.1；v1.6 增加文档归属查询与修改归属动作。
-状态：已实现（核心资源、提示词槽位与版本、软删除、生成队列、参考库、导出和文档归属）。
+适用业务版本：v1.1；v1.6 增加文档归属查询与修改归属动作；v1.6.2 增加项目知识中心 P0 查询与写入。
+状态：已实现（核心资源、提示词槽位与版本、软删除、生成队列、参考库、导出、文档归属、知识中心目录与读写）。
 
 ## 职责与需求依据
 
+短剧 MCP 提供场地机位与机位图片登记、修改及作废，保留历史和失效原因。人物档案原声可通过 `voice_audio` 查看文件、语气和场合；`render_voice_reverb` 处理已采用原声并保存独立音轨。原阶段审核提交交接给 DeepSeek Harness，采用版本已有回执时返回其状态。
+
 短剧 MCP 注册时加载 [v1.6.2 工作流配置](../../config/drama-pipeline.json.md)。`query_drama` 的 `get_workflow` 返回开工方式、工序、依赖、输入、交付和审核配置，供 DeepSeek Harness 与其他主 Agent 读取。取定义只读取内存结果，无需打开数据库事务。`prepare_workflow` 校验采用资料的归属、修订和范围，核对起始工序的适用规则并返回其修订号。缺资料、缺规则或规则匹配不唯一时列出具体缺项。接口在调用时读数据，不写业务记录。验证见 `tests/test_drama_pipeline.py`。
+
+采用剧本进入新版导演流程时，开工查询同时核对艺术创作、正式导演和独立审核所用的规则，返回对应条目与修订号。
 
 同一路由按启动时的工作流配置注册 [导演派工和回执](pipeline_runs.py.md)。Harness 对话开工后订阅事件并领取任务；角色、版本、审核和放行由工作流服务核对。通用 MCP 的工作流和资料查询保持独立入口。
 
@@ -19,8 +23,8 @@
 短剧 MCP 的业务实现，向本机 MCP 桥提供四个工具：
 
 - `skill`：从规则库读取当前项目题材分类适用的 `type=skill` 知识条目，返回技能主体和子文件；读取不签发凭证；分类技能必须携带 `project_id`；
-- `query_drama`：查询项目、集、文档、分镜、提示词、素材需求、角色、素材、知识条目和工作流档案；
-- `write_drama`：新建、保存、选中提示词、素材需求回填、知识绑定、工作流档案、运行模式和整篇 `.md`/`.txt` 上传；
+- `query_drama`：查询项目、集、文档、分镜、提示词、素材需求、角色、素材、知识条目、工作流档案和知识中心；
+- `write_drama`：新建、保存、选中提示词、素材需求回填、知识绑定、工作流档案、运行模式、知识中心目录与读写和整篇 `.md`/`.txt` 上传；
 - `suggestion`：审核建议线的查询、响应与确认，与缺陷问题库分开。
 
 除 `upload_document` 只读本机 `.md` 或 `.txt` 外，不接收文件、不写文件、不执行脚本，不修改直播 MCP 的工具面。
@@ -67,7 +71,7 @@ MCP 不能关闭问题、不能裁决合并；裁决入口只在后台 REST `/ap
 
 接入 [suggestions.py](suggestions.py.md) 的建议库，新增独立工具 `suggestion`（不由 `query_drama`/`write_drama` 承载，与“提交方式分开”一致）：`query` 按项目、集、阶段、状态、等级、目标对象与轮次过滤，返回按阶段和状态分组的建议、总数与放行统计；`respond` 由修改方采纳（adopt）或不采纳（reject，必须写理由）；`confirm` 由回归审核确认（confirmed）或退回修改（rejected）。建议库实例由 [main.py](../main.py.md) 注入，未启用时返回 `NOT_IMPLEMENTED`。建议与问题分开统计，`issues_query` 不会返回建议；P0 未确认时统计标记放行受阻。建议线提示词、建议回归与两轮矩阵已接入阶段审核；confirm 的调用方身份仍未做凭据校验，只记录 operator。
 
-`skill` 工具增加 `list`、`detail`、`upload`、`versions` 四个动作（不传 action 时保持旧行为）：清单支持阶段、题材分类、关键词与状态过滤，默认只返回 enabled，并返回 `roots`/`children` 父子摘要；列表同时返回从正文解析的 `description`（优先 front matter，其次第一段），详情返回父级、子技能、关键词、适用阶段、审核线、状态、条目历史版本与组合快照；`upload` 新建或更新技能，支持 `parent_skill_id`、`keywords`、`stage_scope`、`line`、`skill_status`，主或子任意编辑触发组合迭代；`versions` 返回条目修订与组合快照。技能编号不允许通过上传改名。Skill 保存时读取时机和方式固定为按需参考 + 摘要，不接受界面覆盖。
+`skill` 工具支持 `list`、`detail`、`upload`、`versions` 四个动作（不传 action 时保持旧行为）。开工和清单与 Harness 派工共用阶段、题材及启用状态判断，清单返回 `description` 和适用阶段。带创作任务编号时使用该任务的实际项目和阶段，列出适用的已启用技能，读取正文时同样核对。未绑定任务的清单支持关键词和状态筛选，默认只返回已启用条目，并提供父子摘要。详情返回正文、附属文件和版本信息。上传支持父级、关键词、适用阶段、审核线和状态，主或子技能编辑触发组合迭代。版本查询返回条目修订和组合快照。技能编号保持稳定，读取方式为按需参考和摘要。
 
 `write_drama` 的文档/提示词保存动作新增 `used_skills`：每项 `skill_id`、`group_iteration`、`revision`、`range`、`purpose`，保存后写入文档或提示词，供审核装配按采用清单取版本；旧客户端不传按未使用处理。2026-11-14 起保存时即校验 Skill 编号、启用状态、适用阶段和修订号，不合法返回 `INVALID_SKILL_REFERENCE`，不再静默丢弃或继续写入。`submit_stage_review` 支持 `line=rule|suggestion`，建议线不含写提示词，审核摘要返回 `suggestion_summary`、`matrix_ran`、`regression_only`、`released` 与两轮矩阵计数。矩阵最多两次，回归不通过不进入第二次矩阵，达上限后只跑回归。
 
@@ -276,3 +280,11 @@ MCP 不能关闭问题、不能裁决合并；裁决入口只在后台 REST `/ap
 - v1.6.1 的场次列表读出本场路线，分镜段列表和详情带逐镜路线，场次与分镜段更新复用现有写入入口。
 - 按项目读写资产档案、按集状态及关联。读详情登记返回的状态，开工的可参考清单与文档共用序号；上传时解析并保留带状态编号的参考声明。
 - 验证：`tests/test_drama_hard_rules.py` 覆盖项目比例像素、两阶段硬规则与文本落点、其余阶段为空、分镜段上下限字段、11 秒被拒 10 秒通过；`tests/test_stage_credential.py` 覆盖上传说明按可参考清单条数给范围。
+
+## v1.6.2 增量（项目知识中心 P0，MCP 查询与写入）
+
+依据 [项目知识中心技术方案](../../../版本/v1.6.2/需求说明/项目知识中心/技术方案/项目知识中心技术方案.md)第 3 章。
+
+- `query_drama` 新增资源 `kb`（只读，走 `self._project` 项目校验）：`directory`（知识库、分类、字段定义和各分类资源数）、`search`（关键词包含匹配与命中依据、分页，透传 `keyword/category_id/episode_id/point/page/per_page`）、`detail`（资源详情与缺失必填）、`state`（按集开场或结束读完整状态）、`relations`（一层直接关系与对方跳转入口）。未知动作报 `INVALID_ARGUMENT`。
+- `write_drama` 新增 10 个动作，逐个透传给服务同名方法，`project_id` 取法与 `save_asset_*` 一致：`kb_save_category`、`kb_save_field`、`kb_save_resource`、`kb_save_relation`、`kb_publish_state`、`kb_rewrite_preview`、`kb_rewrite_apply`、`kb_delete`、`kb_delete_preview`、`kb_batch`。凭证口径与资产档案三个动作一致（不要求阶段凭证）；跨库抛 `CROSS_LIBRARY_DISABLED`，原样透出。
+- 验证：`tests/test_drama_kb.py` 覆盖目录、读写、状态、改写、搜索、批量与删除；`tests/test_drama_mcp.py` 35 项无回归。

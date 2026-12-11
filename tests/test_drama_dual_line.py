@@ -270,6 +270,21 @@ def test_used_skills_and_segment_skill_selection(client):
     assert plan[1]['skills'] == []
 
 
+def test_multiple_matrix_rules_keep_their_sections_separate():
+    from backend.drama.stage_review import build_call_messages, call_plan, call_source_keys
+
+    first = {'id': 'rule-a', 'title': '人物审核', 'role': 'matrix', 'content': '查人物\n查站位',
+             'matrix_segments': [{'label': 'A', 'start_line': 1, 'end_line': 1},
+                                 {'label': 'B', 'start_line': 2, 'end_line': 2}]}
+    second = {'id': 'rule-b', 'title': '场地审核', 'role': 'matrix', 'content': '查场地',
+              'matrix_segments': [{'label': 'A', 'start_line': 1, 'end_line': 1}]}
+    plan = call_plan([first, second])
+    assert len({call['call_id'] for call in plan}) == 3
+    assert [call_source_keys(call) for call in plan] == [{'人物审核#1'}, {'人物审核#2'}, {'场地审核#1'}]
+    _, message = build_call_messages({}, plan[2])
+    assert '查场地' in message and '查人物' not in message and '查站位' not in message
+
+
 def test_stage_review_only_includes_referenced_skills(client):
     """没有被采用、没有读取记录、也没被分段配置的技能，不再默认装入审核。"""
     project, episode = _review_model(client)
@@ -611,10 +626,11 @@ def test_regression_caps_match_single_round(client):
         def __init__(self, **data):
             self.data = data
 
-    # 回归步骤计数：旧记录单对象记 1 次；新记录按步骤数组计长度。
+    # 回归步骤计数：旧记录单对象记 1 次；新记录不计技术错误或不可解析的步骤。
     assert stage._regression_count([Row(regression={'status': 'done'})]) == 1
     assert stage._regression_count([Row(regression=[{'status': 'done'},
-                                                    {'status': 'error'}])]) == 2
+                                                    {'status': 'error'},
+                                                    {'status': 'unparsed'}])]) == 1
     assert stage._regression_count([Row(regression_legacy=[{'call_id': 'call-1'}])]) == 1
     assert stage._regression_count([]) == 0
     # 位置推导：矩阵/回归按步骤表顺序消耗，额度不足的步骤即本次提交起点。

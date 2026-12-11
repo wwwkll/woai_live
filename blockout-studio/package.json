@@ -1,0 +1,24 @@
+﻿{
+    "name":  "blockout-studio",
+    "version":  "0.1.0",
+    "description":  "白模工作台：可存可改可复用的 3D 白模场景，支持网页编辑、MCP 编辑、多机位出图与画面描述",
+    "main":  "index.js",
+    "scripts":  {
+                    "test":  "node test/e2e.mjs",
+                    "mcp":  "node mcp-server.mjs",
+                    "seed":  "node -e \"import(\\\"./lib/seed.mjs\\\").then(m=\u003em.seedIfEmpty()).then(()=\u003econsole.log(\\\"seeded\\\"))\"",
+                    "test:mcp":  "node test/mcp-smoke.mjs",
+                    "start":  "node server.mjs"
+                },
+    "keywords":  [
+
+                 ],
+    "author":  "",
+    "license":  "ISC",
+    "type":  "module",
+    "dependencies":  {
+                         "puppeteer-core":  "^24.43.1",
+                         "three":  "^0.180.0"
+                     }
+}
+

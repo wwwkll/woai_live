@@ -1,7 +1,7 @@
 """开工下发的阶段硬规则：分镜段时长上限与画面分辨率。"""
 from test_core import client  # noqa: F401  pytest 复用隔离客户端
 from test_drama_mcp import upload_text
-from test_drama_v12 import _review_model
+from test_drama_v12 import _review_model, release_physical_world
 
 
 def _final_check_rule(client, title, stage):
@@ -54,6 +54,7 @@ def test_project_write_returns_aspect_and_resolution(client):
 def test_storyboard_stage_receives_hard_rules(client):
     project = _project(client)
     episode = _episode(client, project['id'])
+    release_physical_world(client, project, episode)
     prepared = _prepare(client, project['id'], episode['id'], '转分镜')
     rules = {item['key']: item for item in prepared['hard_rules']['rules']}
     assert rules['segment_max_seconds']['value'] == 10
@@ -63,8 +64,8 @@ def test_storyboard_stage_receives_hard_rules(client):
     assert '最长 10 秒' in prepared['hard_rules']['text']
     assert '1920×1080' in prepared['hard_rules']['text']
     assert '最长 10 秒' in prepared['next_action']
-    step4 = next(item for item in prepared['workflow'] if item['step'] == 4)
-    assert '最长 10 秒' in step4['note']
+    upload = next(item for item in prepared['workflow'] if item.get('action') == 'upload_document')
+    assert '最长 10 秒' in upload['note']
 
 
 def test_prompt_stage_receives_hard_rules(client):

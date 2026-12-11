@@ -75,6 +75,7 @@ function makeApi() {
     upVideos: [] as any[],
     hits: [] as any[],
     segments: [segment] as any[],
+    keyframes: [] as any[],
   }
   const api = vi.fn(async (path: string, method = 'GET', body?: any) => {
     calls.push({ path, method, body })
@@ -135,6 +136,10 @@ function makeApi() {
       return { data: { ...project, ...body } }
     }
     if (path === '/drama/episodes/e1/scenes' && method === 'GET') return { data: state.scenes }
+    if (path === '/drama/episodes/e1/keyframes' && method === 'GET') return { data: state.keyframes }
+    if (path === '/drama/segments/s1/keyframes/review' && method === 'POST') {
+      return { data: { status: body.status, notes: [{ id: 'feedback', text: body.note }] } }
+    }
     if (path === '/drama/episodes/e1/scenes' && method === 'POST') {
       const row = { id: 'sc2', no: 2, title: body.title, location: body.location, version: 1 }
       state.scenes = [...state.scenes, row]
@@ -245,17 +250,13 @@ function makeApi() {
     if (path === '/drama/segments/s1/generate' && method === 'POST') {
       return { data: { id: 'job-3', status: 'queued', segment_no: 1, pid: 'A' } }
     }
-    if (path === '/drama/episodes/e1/timeline' && method === 'GET') {
-      return { data: { episode: { id: 'e1', no: 1, title: '第01集' }, version: 1,
-        adopted: 1, missing: 0, clips: [{ segment_id: 's1', segment_no: 1, duration: 5,
-          dialogue: '你来了。', intro: '', prompt_id: 'pr1', prompt_pid: 'A', asset_id: 'a1',
-          stage: 'pass2', filename: 'one.mp4', in: 0, out: 5, adopted: true, available: true,
-          preview_url: '/api/drama/assets/a1/file', missing: '',
-          candidates: [{ asset_id: 'a1', stage: 'pass2', filename: 'one.mp4', available: true }] }] } }
+    if (path === '/drama/episodes/e1/edit-timeline' && method === 'GET') {
+      return { data: { initialized: true, revision: 1, title: '剪辑时间线',
+        tracks: [], items: [], notices: [] } }
     }
-    if (path === '/drama/episodes/e1/export' && method === 'POST') {
+    if (path === '/drama/episodes/e1/edit-export' && method === 'POST') {
       return { data: { episode_id: 'e1', target: body?.target || 'package', path: '/tmp/export.zip',
-        download: '/api/drama/exports/export.zip', clips: 2, missing: [], manifest: {} } }
+        download: '/api/drama/exports/export.zip', items: 2, missing: [], manifest: {} } }
     }
     if (path === '/drama/documents/d1' && method === 'PUT') {
       state.docs = state.docs.map(row => row.id === 'd1'
@@ -372,6 +373,49 @@ describe('DramaWorkspace 页面功能', () => {
       '/drama/episodes/e1/segments',
       '/drama/segments/s1/prompts',
     ]))
+  })
+
+  it('分镜台时间轴展示参考图版本并可针对参考图提意见', async () => {
+    const { wrapper, calls, state } = await mountPage()
+    state.segments = [{ ...segment, shot_coverage: [{ shot: 'S01', start: 0, end: 5 }] }]
+    state.keyframes = [{
+      id: 'f1', segment_id: 's1', shot: 'S01', frame: 1, status: 'pending', current: true,
+      changed_references: [], notes: [],
+      reference_images: [{ asset_id: 'a1', media_key: 'old-image', name: '定妆照',
+        purpose: '人物参考', used_in_video: true, newly_generated: true }],
+    }]
+    await openProject(wrapper)
+    await enterStoryboard(wrapper)
+    const timeline = wrapper.get('[aria-label="分镜台时间轴"]')
+    const scrollPort = timeline.get('.storyboard-track-scroll').element as HTMLElement
+    Object.defineProperties(scrollPort, { clientWidth: { value: 100 }, scrollWidth: { value: 240 } })
+    await timeline.get('.storyboard-track-scroll').trigger('scroll')
+    const overview = timeline.get('[role="scrollbar"]')
+    vi.spyOn(overview.element, 'getBoundingClientRect').mockReturnValue({ left: 0, width: 240 } as DOMRect)
+    const pointer = (target: Element, type: string, x: number) => target.dispatchEvent(
+      new MouseEvent(type, { clientX: x, button: 0, bubbles: true }),
+    )
+    pointer(overview.get('.storyboard-overview-window').element, 'pointerdown', 50)
+    pointer(overview.element, 'pointermove', 90)
+    pointer(overview.element, 'pointerup', 90)
+    expect(scrollPort.scrollLeft).toBeCloseTo(40)
+    await timeline.get('.storyboard-track-scroll').trigger('scroll')
+    pointer(overview.get('.storyboard-overview-edge.right').element, 'pointerdown', 140)
+    pointer(overview.element, 'pointermove', 110)
+    await flushPromises()
+    pointer(overview.element, 'pointerup', 110)
+    expect(Number((timeline.get('input[type=range]').element as HTMLInputElement).value)).toBeGreaterThan(48)
+    expect(timeline.text()).toContain('已用于视频生成')
+    await timeline.get('button[title="定妆照 · 人物参考"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.storyboard-reference-preview').attributes('src')).toContain('reference_id=a1')
+    const referenceEditor = wrapper.findAll('textarea').find(node => node.element.parentElement?.textContent?.includes('参考图意见'))
+    expect(referenceEditor).toBeTruthy()
+    await referenceEditor!.setValue('保留同一套定妆')
+    await click(wrapper, '提交意见')
+    expect(calls.find(call => call.path === '/drama/segments/s1/keyframes/review')?.body).toMatchObject({
+      keyframe_id: 'f1', reference_id: 'a1', note: '保留同一套定妆',
+    })
   })
 
   it('打开没有集的项目时清空上一个项目的分镜', async () => {
@@ -613,17 +657,17 @@ describe('DramaWorkspace 页面功能', () => {
 
   it('外部剪辑页导出剪映草稿并显示下载入口', async () => {
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const { wrapper, calls } = await mountPage()
     await openProject(wrapper)
     await switchView(wrapper, 'integration')
-    expect(calls.some(call => call.path === '/drama/episodes/e1/timeline')).toBe(true)
+    expect(calls.some(call => call.path === '/drama/episodes/e1/edit-timeline')).toBe(true)
     expect(wrapper.text()).toContain('剪辑时间线')
-    expect(wrapper.text()).toContain('已采用 1 / 1 段')
     await click(wrapper, '导出剪映草稿')
-    expect(calls.some(call => call.path === '/drama/episodes/e1/export'
+    expect(calls.some(call => call.path === '/drama/episodes/e1/edit-export'
       && call.method === 'POST' && call.body?.target === 'jianying')).toBe(true)
-    expect(wrapper.text()).toContain('片段 2 个；缺失 0 段')
-    await click(wrapper, '下载导出包')
+    expect(wrapper.text()).toContain('导出完成：2')
+    await click(wrapper, '下载')
     expect(open).toHaveBeenCalledWith('/api/drama/exports/export.zip', '_blank')
   })
 

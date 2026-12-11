@@ -9,11 +9,17 @@ import copy
 import hashlib
 import json
 import re
+import subprocess
+import tempfile
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from sqlalchemy import select
 
 from ..database import Entity, dump, uid
-from .service import DramaError, alive, now_iso
+from ..media import ffmpeg
+from .service import ASSET_UPLOAD_LIMIT, DramaError, alive, now_iso, validate_asset_profile
 
 TZ = timezone(timedelta(hours=8))
 PLAN_KIND = 'drama_sound_plan'
@@ -42,6 +48,81 @@ PLAN_STATUS = ('not_started', 'intent_draft', 'needs_timing', 'arranged', 'needs
 GENERATION_STATUS = ('not_connected', 'planned', 'needs_check', 'pending_generation',
                      'generated', 'adopted', 'failed')
 MAX_CLIPS = 500
+VOICE_REVERB_PRESETS = {'light': 0.2, 'medium': 0.4, 'strong': 0.6}
+
+
+def character_voice_tracks(drama, db, project_id, profile_id, *, lock=False):
+    query = select(Entity).where(Entity.id == profile_id)
+    profile = validate_asset_profile(db.scalar(query.with_for_update() if lock else query), project_id)
+    if profile.data['type'] != '人物':
+        raise DramaError('INVALID_ARGUMENT', '原声和心声混响须关联人物档案')
+    tracks = []
+    for state in profile.data.get('states', {}).values():
+        for ref in state.get('audio', []):
+            asset = db.get(Entity, ref['asset_id'])
+            if (asset and asset.kind == 'drama_asset' and asset.parent == project_id and asset.status == 'active'
+                    and ref['media_key'] == asset.data.get('media_key') and str(asset.data.get('mime')).startswith('audio/')):
+                tracks.append({**ref, 'state_id': state['id'], 'asset': dump(asset),
+                               'file_url': f'/api/drama/assets/{asset.id}/file',
+                               'source': asset.data.get('voice_reverb')})
+    return tracks
+
+
+def render_character_reverb(drama, db, project_id, payload):
+    profile_id = payload.get('profile_id')
+    source_id = payload.get('asset_id')
+    state_id = payload.get('state_id')
+    if not isinstance(source_id, str) or not source_id:
+        raise DramaError('INVALID_ARGUMENT', '请填写采用的本人原声素材编号')
+    source = db.scalar(select(Entity).where(Entity.id == source_id, Entity.parent == project_id).with_for_update())
+    tracks = character_voice_tracks(drama, db, project_id, profile_id, lock=True)
+    matching = [track for track in tracks if track['asset_id'] == source_id and not track['source']
+                and (not state_id or state_id == track['state_id'])]
+    states = {track['state_id'] for track in matching}
+    if not matching:
+        raise DramaError('NOT_FOUND', '该人物缺少可用的本人原声，请先补原声', 404)
+    if len(states) != 1:
+        raise DramaError('INVALID_ARGUMENT', '原声关联多个时间线节点，请指定采用状态')
+    track = matching[0]
+    if not source or source.status != 'active' or source.data.get('media_key') != track['media_key']:
+        raise DramaError('CONFLICT', '原声文件已更新，请重新选择采用版本', 409)
+    preset = payload.get('preset')
+    strength = payload.get('strength', VOICE_REVERB_PRESETS.get(preset or 'medium') if isinstance(preset, (str, type(None))) else None)
+    if ((preset is not None and (not isinstance(preset, str) or preset not in VOICE_REVERB_PRESETS))
+            or (preset is not None and 'strength' in payload) or type(strength) not in (int, float)
+            or not 0 < strength <= 0.8):
+        raise DramaError('INVALID_ARGUMENT', '请选择混响预设，或提供大于 0 且不超过 0.8 的强度')
+    source_format = {'audio/wav': 'wav', 'audio/mpeg': 'mp3'}.get(source.data['mime'])
+    if not source_format:
+        raise DramaError('INVALID_ARGUMENT', '混响原声须为 WAV 或 MP3')
+    with tempfile.NamedTemporaryFile(suffix='.wav', delete=False) as output:
+        path = Path(output.name)
+    try:
+        with drama.service.store.get(track['media_key']) as stream:
+            sample = stream.read(ASSET_UPLOAD_LIMIT + 1)
+        if not sample or len(sample) > ASSET_UPLOAD_LIMIT:
+            raise DramaError('INVALID_ARGUMENT', '原声为空或超出素材大小限制')
+        reverb = f'aecho=0.8:0.7:55|110|170:{strength:.9g}|{strength * .6:.9g}|{strength * .3:.9g}'
+        subprocess.run([ffmpeg(), '-nostdin', '-v', 'error', '-f', source_format, '-i', 'pipe:0', '-map', '0:a:0',
+                        '-af', reverb, '-c:a', 'pcm_s16le', '-y', str(path)], input=sample, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.PIPE, check=True, timeout=90)
+        with path.open('rb') as stream:
+            output = drama.service.store.put(stream, ASSET_UPLOAD_LIMIT)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise DramaError('AUDIO_PROCESSING_FAILED', '无法生成心声混响，请核对原声文件和大小', 409) from exc
+    finally:
+        path.unlink(missing_ok=True)
+    owner = source.data.get('owner') or ''
+    category = '配音' if owner in drama._role_names(db, project_id) else '其他声音'
+    result = drama.create_asset(db, project_id, {'type': '声音', 'name': f"{source.data['name']} · 心声混响",
+        'cat1': category, 'owner': owner if category == '配音' else '', 'desc': '以人物档案采用的本人原声生成混响音轨。',
+        'profile_id': profile_id, 'state_id': track['state_id'], 'asset_purpose': '心声混响',
+        'mime': 'audio/wav', 'media_key': output['key'], 'checksum': output['checksum'], 'input_name': 'voice-reverb.wav'})
+    row = db.get(Entity, result['id'])
+    drama.db.change(row, {**row.data, 'voice_reverb': {'asset_id': source.id, 'version': source.version,
+                    'media_key': track['media_key'], 'preset': preset or ('medium' if 'strength' not in payload else None),
+                    'strength': strength}})
+    return dump(row)
 
 
 def plan_id(episode_id):

@@ -213,6 +213,60 @@ def test_task_rules_and_delivery_check(client):
     assert written['resource'] == 'prompt'
 
 
+def test_prepare_physical_world_and_image_open_from_episode_documents(client):
+    project = ok(client, 'write', {'action': 'create_project', 'name': '生图开工测试'})
+    episode = ok(client, 'write', {'action': 'create_episode',
+                                   'project_id': project['id'], 'no': 1})
+    scope = {'project_id': project['id'], 'episode_id': episode['id']}
+    prepare = {'action': 'prepare', **scope, 'stage': '物理世界整理'}
+    assert call(client, 'query', prepare)['isError']
+    director = ok(client, 'write', {'action': 'create_document', **scope,
+                                    'scope': 'episode', 'type': 'director_design', 'title': '导演稿'})
+    director_id = director['id']
+    upload_text(client, '# 定稿', document_id=director_id,
+                expected_version=director['version'], expected_revision=director['revision'])
+    prepared = ok(client, 'query', prepare)
+    assert prepared['workflow'][1]['params']['document_id'] == director_id
+
+    prepare_storyboard = {'action': 'prepare', **scope, 'stage': '转分镜'}
+    assert call(client, 'query', prepare_storyboard)['isError']
+    world = ok(client, 'write', {'action': 'create_document', **scope,
+                                 'scope': 'episode', 'type': 'world', 'title': '物理世界记录'})
+    upload_text(client, '# 整理结果', document_id=world['id'],
+                expected_version=world['version'], expected_revision=world['revision'])
+    report = {'action': 'save_physical_world_check', **scope,
+              'director_id': director_id, 'world_id': world['id']}
+    check = {'result': 'passed', 'evidence': '已对照采用稿逐项核实'}
+    incomplete = ok(client, 'write', {**report, 'checks': {'9.15': check}})
+    assert not incomplete['released'] and '9.16' in incomplete['missing']
+    assert call(client, 'query', prepare_storyboard)['isError']
+    checks = {f'9.{number}': check for number in range(1, 17)}
+    checks['9.8.1'] = check
+    assert ok(client, 'write', {**report, 'checks': checks})['released']
+    handoff = ok(client, 'query', prepare_storyboard)['production_handoff']
+    assert handoff['director']['id'] == director_id and handoff['physical_world']['id'] == world['id']
+    storyboard = ok(client, 'write', {'action': 'create_document', **scope,
+                                      'scope': 'episode', 'type': 'storyboard', 'title': '分镜稿'})
+    invalid = upload_text(client, '# 定稿\n\n## 2.1 制作交接\n', document_id=storyboard['id'],
+                          expected_version=storyboard['version'], expected_revision=storyboard['revision'])
+    assert call(client, 'query', {'action': 'prepare', **scope, 'stage': '生图'})[
+        'error']['code'] == 'PRODUCTION_HANDOFF_MISSING'
+    upload_text(client, '# 定稿\n\n## 2.1 制作交接\n'
+                        '| 类别 | 事项或实际编号 | 状态 | 影响场/镜/组及受限步骤 | 下一步及验收证据 |\n'
+                        '| --- | --- | --- | --- | --- |\n', document_id=storyboard['id'],
+                expected_version=invalid['version'], expected_revision=invalid['revision'])
+    image = ok(client, 'query', {'action': 'prepare', **scope, 'stage': '生图'})
+    assert image['production_handoff']['production_handoff']['empty']
+    assert image['hard_rules']['rules'][0]['value'] == 10
+
+    scene = ok(client, 'write', {'action': 'create_scene', **scope, 'title': '教室'})
+    ok(client, 'write', {'action': 'create_segment', **scope, 'scene_id': scene['id']})
+    scenes = ok(client, 'query', {'action': 'list', 'resource': 'scene', **scope})
+    segments = ok(client, 'query', {'action': 'list', 'resource': 'segment', **scope})
+    assert [item['id'] for item in scenes] == [scene['id']]
+    assert segments[0]['scene_id'] == scene['id']
+
+
 def test_build_and_delete_actions_do_not_require_credentials(client):
     """建分镜段、建提示词和删除不受阶段凭证门控。"""
     project = ok(client, 'write', {'action': 'create_project', 'name': '删除免读规则剧'})
@@ -495,6 +549,72 @@ def test_tool_schema_matches_dispatch(client):
             'edit_prompt', 'restore_prompt_revision'} & set(actions) == set()
     assert 'file_path' in WRITE_SCHEMA['properties']
     assert 'batch_generation' not in actions and 'second_pass' not in actions
+
+
+def test_asset_profile_states_and_declared_review_material(client):
+    from backend.drama.stage_review import build_call_messages
+    from test_drama_api_full import base, ok as api_ok, png_bytes, upload
+
+    project, episode, scene, _, _ = base(client)
+    scope = {'project_id': project['id'], 'episode_id': episode['id']}
+    following = api_ok(client, 'POST', f"/projects/{project['id']}/episodes",
+                       {'no': 2, 'title': '第二集'})
+    profile = ok(client, 'write', {'action': 'save_asset_profile', 'project_id': project['id'],
+                                  'type': '场地', 'name': '仓库', 'description': '入口在南面',
+                                  'scene_ids': [scene['id']]})
+    concept = ok(client, 'write', {'action': 'save_asset_profile', 'project_id': project['id'],
+                                  'type': '概念资产', 'name': '园区', 'description': '两栋楼共用入口'})
+    ok(client, 'write', {'action': 'save_asset_relation', 'project_id': project['id'],
+                         'from_id': profile['id'], 'to_id': concept['id'], 'label': '属于',
+                         'description': '是园区的仓库'})
+    image = api_ok(client, 'POST', f"/projects/{project['id']}/assets",
+                   {'type': '场景', 'name': '仓库底图', 'cat1': '场景图', 'desc': '完好的门'})
+    assert upload(client, f"/assets/{image['id']}/file", png_bytes()).status_code == 200
+    initial = ok(client, 'write', {'action': 'save_asset_state', 'project_id': project['id'],
+                                   'profile_id': profile['id'], 'description': '门完好',
+                                   'images': [{'asset_id': image['id'], 'purpose': '入口参照'}]})
+    model = ok(client, 'write', {'action': 'register_white_model', 'scene_id': scene['id'],
+                                 'model_id': 'warehouse', 'model_version': 'v1', 'scene_state': '门撞坏',
+                                 'model': {'objects': []}, 'approved_scope': ['入口'], 'evidence': '已检查入口'})
+    changed = ok(client, 'write', {'action': 'save_asset_state', **scope,
+                                   'profile_id': profile['id'], 'description': '门撞坏',
+                                   'white_models': [{'scene_id': scene['id'], 'model_id': model['id']}]})
+    archive_image = api_ok(client, 'POST', f"/projects/{project['id']}/assets", {
+        'type': '场景', 'name': '车撞门后入口', 'cat1': '场景图', 'desc': '损坏状态图',
+        'profile_id': profile['id'], 'state_id': changed['id'], 'asset_purpose': '片尾入口',
+    })
+    assert upload(client, f"/assets/{archive_image['id']}/file", png_bytes()).status_code == 200
+    invalid = call(client, 'write', {'action': 'save_asset_state', **scope, 'profile_id': concept['id'],
+                                     'description': '园区', 'images': initial['images']})
+    assert invalid['error']['code'] == 'INVALID_ARGUMENT'
+
+    query = {'resource': 'asset_profile', **scope}
+    assert ok(client, 'query', {**query, 'action': 'list', 'scene_id': scene['id']})[0]['id'] == profile['id']
+    assert _prepare_for(client, project['id'], episode['id'], '写剧本')['reference_options'] == []
+    detail = ok(client, 'query', {**query, 'action': 'detail', 'profile_id': profile['id']})
+    assert detail['adopted_state']['id'] == initial['id']
+    assert detail['relations'][0]['other_name'] == '园区'
+    assert ok(client, 'query', {**query, 'action': 'detail', 'profile_id': profile['id'],
+                                'episode_id': following['id']})['adopted_state']['id'] == changed['id']
+    prepared = _prepare_for(client, project['id'], episode['id'], '写剧本')
+    option = next(item for item in prepared['reference_options'] if item['id'] == profile['id'])
+    assert option['kind'] == 'asset' and changed['id'] in option['asset_reads'][episode['id']]
+    script = ok(client, 'write', {'action': 'create_document', **scope,
+                                  'type': 'script', 'title': '本集剧本'})
+    upload_text(client, '片尾，车撞坏仓库的门。', document_id=script['id'],
+                expected_version=script['version'], expected_revision=script['revision'],
+                credential=prepared['credential'],
+                used_documents=[{'id': option['index'], 'state_ids': [changed['id']], 'note': '片尾状态'}])
+    reviews = client.app.state.stage_reviews
+    with client.service.db.transaction() as db:
+        package = reviews.build(db, {**scope, 'stage': '写剧本', 'document_id': script['id']})['package']
+    filtered = reviews._filter_package(package, {'creation_reads': False})
+    declared = next(item for item in filtered['reads'] if item.get('resource_id') == profile['id'])
+    assert declared['note'] == '片尾状态'
+    assert [state['id'] for state in declared['states']] == [changed['id']]
+    assert declared['states'][0]['images'][0]['asset_id'] == archive_image['id']
+    assert declared['states'][0]['white_models'][0]['model_id'] == model['id']
+    assert '门撞坏' in build_call_messages(filtered, {})[1]
 
 
 def test_write_schema_accepts_single_segment_fields(client):
@@ -1030,6 +1150,18 @@ def test_document_write_accepts_id_and_line_operations(client):
         'content': '第一行\n第二行'})
     assert rejected_sync['error']['code'] == 'ACTION_DISABLED'
 
+    scope = {'project_id': project['id'], 'episode_id': episode['id']}
+    director = ok(client, 'write', {'action': 'create_document', **scope, 'type': 'director_design',
+                                    'title': '导演稿'})
+    upload_text(client, '# 导演稿', document_id=director['id'], expected_version=director['version'],
+                expected_revision=director['revision'])
+    world = ok(client, 'write', {'action': 'create_document', **scope, 'type': 'world', 'title': '整理结果'})
+    upload_text(client, '# 整理结果', document_id=world['id'], expected_version=world['version'],
+                expected_revision=world['revision'])
+    checks = {f'9.{index}': {'result': 'passed', 'evidence': '已核对'} for index in range(1, 17)}
+    checks['9.8.1'] = {'result': 'not_applicable', 'evidence': '本集无换装'}
+    ok(client, 'write', {'action': 'save_physical_world_check', **scope,
+                         'director_id': director['id'], 'world_id': world['id'], 'checks': checks})
     replaced = upload_text(client, '第一行\n第二行', document_id=document['id'],
                            expected_version=document['version'],
                            expected_revision=document['revision'], rules_token=token)

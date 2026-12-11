@@ -179,11 +179,11 @@ def apply_stage(graph, stage, output_prefix, latents=None):
 
 
 def render(template, prompt_text, duration, refs, output_prefix, megapixels=None,
-           n_tiles=None, scale=None, stage='full', latents=None):
+           n_tiles=None, scale=None, stage='full', latents=None, max_seconds=10):
     """生成 API 图；refine_seams 始终保留，不做关闭尝试。"""
     duration = int(duration)
-    if not 1 <= duration <= 10:
-        raise WorkflowError('单段时长必须在1～10秒')
+    if not 1 <= duration <= max_seconds:
+        raise WorkflowError(f'单段时长必须在1～{max_seconds}秒')
     if not prompt_text.strip():
         raise WorkflowError('提示词为空')
     graph = copy.deepcopy(template['graph'])
@@ -240,10 +240,10 @@ def render(template, prompt_text, duration, refs, output_prefix, megapixels=None
     return graph
 
 
-def validate(template, prompt_text, duration, refs):
+def validate(template, prompt_text, duration, refs, max_seconds=10):
     """提交前静态检查；失败不写队列。"""
-    if int(duration) != duration or not 1 <= duration <= 10:
-        raise WorkflowError('时长必须是1～10秒整数')
+    if int(duration) != duration or not 1 <= duration <= max_seconds:
+        raise WorkflowError(f'时长必须是1～{max_seconds}秒整数')
     if not prompt_text.strip():
         raise WorkflowError('提示词为空')
     node = template['graph'].get(template['input_node'], {})
