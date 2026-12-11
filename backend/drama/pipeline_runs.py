@@ -572,26 +572,63 @@ class DirectorRuns:
                 if row.status != 'deleted' and isinstance(row.data.get('no'), int)]
         return sorted(rows, key=lambda row: row.data['no'])
 
-    def _serial_adopted_scripts(self, db, project):
-        """已采用的剧本：采用评审已放行的轮次，按集号返回最新一条。"""
-        found = {}
+    def _serial_milestones(self, db, project):
+        """已完成的剧本：采用评审已放行，或生产轮已放行；按集号返回最新一条。"""
+        buckets = {}
         for row in self.database.list(db, RUN_KIND, project.id):
             data = row.data or {}
-            if (row.status != 'released' or data.get('production_stage') != 'adopted_review'
-                    or (data.get('inputs') or {}).get('review_stage') != '写剧本'):
+            if row.status != 'released':
+                continue
+            if data.get('production_stage') == 'adopted_review':
+                if (data.get('inputs') or {}).get('review_stage') != '写剧本':
+                    continue
+            elif data.get('production_stage') != 'script':
                 continue
             episode = db.get(Entity, (data.get('request') or {}).get('episode_id'))
             if episode is None or episode.status == 'deleted':
                 continue
             no = episode.data.get('no')
             if isinstance(no, int):
-                found[no] = row
-        return found
+                buckets.setdefault(no, []).append(row)
+        return {no: max(rows, key=lambda item: (item.created, item.id))
+                for no, rows in buckets.items()}
+
+    def _serial_script_origin(self, db, row):
+        """下一集的来源与作者：生产轮用自带来源，采用轮读采用稿的出处。"""
+        data = row.data or {}
+        if data.get('production_stage') == 'script':
+            adopted = data.get('adopted') or {}
+            if not adopted.get('document_id'):
+                return None, None
+            return adopted, (data.get('agents') or {}).get('production')
+        adopted = data.get('adopted') or {}
+        script = db.get(Entity, adopted.get('document_id')) if adopted.get('document_id') else None
+        if script is None or script.status == 'deleted':
+            return None, None
+        source = materials.adopted_source(script)
+        if not source:
+            return None, None
+        return source, (data.get('agents') or {}).get('production')
+
+    def _serial_script_identity(self, db, row):
+        """本集采用剧本的编号与修订：生产轮用发布产物，采用轮用采用稿当前版本。"""
+        data = row.data or {}
+        if data.get('production_stage') == 'script':
+            published = (data.get('documents') or {}).get('script') or {}
+            script = db.get(Entity, published.get('id')) if published.get('id') else None
+            if script is None or script.status == 'deleted':
+                return None, None
+            return script.id, script.data.get('revision') or 1
+        adopted = data.get('adopted') or {}
+        script = db.get(Entity, adopted.get('document_id')) if adopted.get('document_id') else None
+        if script is None or script.status == 'deleted':
+            return None, None
+        return script.id, script.data.get('revision') or 1
 
     def _serial_catch_up(self, db, project, plan):
         """按当前进度补齐该开的轮次：下一集剧本、未覆盖的下游。返回新建轮次摘要。"""
         data = plan.data
-        adopted = self._serial_adopted_scripts(db, project)
+        adopted = self._serial_milestones(db, project)
         if not adopted:
             return []
         latest = max(adopted)
@@ -609,7 +646,7 @@ class DirectorRuns:
                     started.append(result)
         if latest >= data['script_target'] and all(
                 no > data['downstream_target'] or no in (data.get('skipped_downstream') or [])
-                or self._serial_director_exists(db, project, adopted[no], no)
+                or self._serial_downstream_covered(db, project, adopted[no])
                 for no in adopted):
             self.database.change(plan, {**plan.data, 'current_episode': latest}, 'done')
         return started
@@ -623,9 +660,14 @@ class DirectorRuns:
                 return True
         return False
 
-    def _serial_director_exists(self, db, project, adopted_row, no):
-        adopted = (adopted_row.data.get('adopted') or {})
-        script_id = adopted.get('document_id')
+    def _serial_downstream_covered(self, db, project, adopted_row):
+        """该集导演已起轮或剧本已不可用时，不再重复覆盖。"""
+        identity = self._serial_script_identity(db, adopted_row)
+        if identity is None:
+            return True
+        return self._serial_director_exists(db, project, identity[0])
+
+    def _serial_director_exists(self, db, project, script_id):
         for row in self.database.list(db, RUN_KIND, project.id):
             data = row.data or {}
             request = data.get('request') or {}
@@ -639,9 +681,7 @@ class DirectorRuns:
     def _serial_start_script(self, db, project, plan, adopted_row, next_no):
         """用同一写手开下一集剧本：沿用来源与下一段起点，缺出处时暂停计划并报缺。"""
         data = plan.data
-        adopted = adopted_row.data.get('adopted') or {}
-        script = db.get(Entity, adopted.get('document_id'))
-        source = materials.adopted_source(script)
+        source, author = self._serial_script_origin(db, adopted_row)
         if not source:
             self.database.change(plan, {**data,
                 'reason': '第%s集剧本无原文出处，无法自动开下一集；请补充后重新设置连写目标' % (next_no - 1)}, 'paused')
@@ -660,7 +700,6 @@ class DirectorRuns:
             return None
         request = {'project_id': project.id, 'episode_id': episode.id, 'stage': 'script',
                    'source_document_id': source['document_id'], 'start': start}
-        author = (adopted_row.data.get('agents') or {}).get('production')
         try:
             view = self._start_production(db, run_id, data['conversation'], request, author=author)
         except DramaError as error:
@@ -676,14 +715,12 @@ class DirectorRuns:
     def _serial_start_director(self, db, project, plan, adopted_row, no):
         """该集剧本采用后按正常流程进导演：目标集内未起轮即起一轮。"""
         data = plan.data
-        adopted = adopted_row.data.get('adopted') or {}
-        script = db.get(Entity, adopted.get('document_id'))
-        if script is None or script.status == 'deleted':
+        identity = self._serial_script_identity(db, adopted_row)
+        if identity is None:
             return None
-        script_id = script.id
-        if self._serial_director_exists(db, project, adopted_row, no):
+        script_id, revision = identity
+        if self._serial_director_exists(db, project, script_id):
             return None
-        revision = script.data.get('revision') or 1
         run_id = f'drama-pipeline-{uuid5(NAMESPACE_URL, "%s:serial-director-%s-%s-%s" % (data["conversation"], project.id, no, revision)).hex}'
         request = {'project_id': project.id,
                    'episode_id': (adopted_row.data.get('request') or {}).get('episode_id'),
@@ -700,11 +737,16 @@ class DirectorRuns:
         return {'kind': 'director', 'episode_no': no, 'run_id': run_id}
 
     def _maybe_continue_serial(self, db, row, data, status):
-        """轮次放行后的连写衔接：采用评审放行写剧本即按计划续下一集与下游。失败只暂停计划，不影响本次交稿。"""
+        """轮次放行后的连写衔接：剧本生产放行或采用评审放行写剧本，即按计划续下一集与下游。失败只暂停计划，不影响本次交稿。"""
         try:
-            if status != 'released' or data.get('production_stage') != 'adopted_review':
+            if status != 'released':
                 return
-            if (data.get('inputs') or {}).get('review_stage') != '写剧本':
+            stage = data.get('production_stage')
+            if stage == 'script':
+                pass
+            elif stage == 'adopted_review' and (data.get('inputs') or {}).get('review_stage') == '写剧本':
+                pass
+            else:
                 return
             plan = self.serial_plan(db, row.parent)
             if plan is None or plan.status != 'active':

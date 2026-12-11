@@ -1,6 +1,7 @@
 """多集连写：定目标、同一写手自动开下一集、到集进下游、有问题暂停。"""
+from backend.database import Entity
 from backend.drama.pipeline import load_pipeline
-from backend.drama.pipeline_runs import RUN_KIND
+from backend.drama.pipeline_runs import RUN_KIND, SERIAL_PLAN_KIND
 from test_core import client  # noqa: F401
 from test_drama_v12 import _rule, ok
 
@@ -313,3 +314,38 @@ def test_serial_plan_retarget_continues_from_breakpoint(client):
             if (row.data.get('production_stage') == 'script'
                 and (row.data.get('request') or {}).get('episode_id') == episodes[2].id)], \
         [row.id for row in runs]
+
+
+def test_production_release_triggers_serial_chain(client):
+    """生产轮放行写剧本同样触发串链：不用走采用评审也自动开下一集与导演。"""
+    _register_rules(client)
+    project, episode, source, script_id = _review_model(client)
+    runs = client.app.state.stage_reviews.harness_reviews
+    with client.service.db.transaction() as db:
+        client.service.db.add(db, RUN_KIND, {
+            'production_stage': 'script', 'conversation': 'cov-chain',
+            'request': {'project_id': project['id'], 'episode_id': episode['id']},
+            'adopted': {'document_id': source['id'], 'revision': 1, 'start': 1, 'end': 2},
+            'agents': {'production': 'chain-author'},
+            'documents': {'script': {'id': script_id, 'revision': 1}},
+            'tasks': []}, 'released', parent=project['id'], id='drama-pipeline-chain-s1')
+        client.service.db.add(db, SERIAL_PLAN_KIND, {
+            'script_target': 2, 'downstream_target': 1, 'conversation': 'cov-chain',
+            'reason': '', 'skipped_downstream': []}, 'active', parent=project['id'],
+            id='drama-serial-%s' % project['id'])
+        row = db.get(Entity, 'drama-pipeline-chain-s1')
+        runs._maybe_continue_serial(db, row, row.data, 'released')
+    with client.service.db.transaction() as db:
+        rows = list(client.service.db.list(db, RUN_KIND, project['id']))
+        episodes = {row.data['no']: row for row in client.service.db.list(db, 'drama_episode', project['id'])
+                    if row.status != 'deleted'}
+        plan = runs.serial_plan(db, project['id'])
+    assert plan.status == 'active' and plan.data['current_episode'] == 1, plan.data
+    assert 2 in episodes, sorted(episodes)
+    scripts = [row for row in rows
+               if (row.data.get('production_stage') == 'script'
+                   and (row.data.get('request') or {}).get('episode_id') == episodes[2].id)]
+    assert len(scripts) == 1 and scripts[0].status == 'running', [row.id for row in rows]
+    directors = [row for row in rows
+                 if (row.data.get('request') or {}).get('script_document_id') == script_id]
+    assert len(directors) == 1 and directors[0].status == 'running', [row.id for row in rows]
