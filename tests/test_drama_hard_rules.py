@@ -138,11 +138,9 @@ def test_review_package_carries_hard_rules_for_prompt_stage(client):
         'stage': '写提示词', 'prompt_id': prompt['id']})
     assert response.status_code == 200, response.text
     data = response.json()['data']
-    assert data['triggered'] is True, data
-    rules = {item['key']: item for item in data['project'].get('hard_rules') or []}
-    assert rules['segment_max_seconds']['value'] == 10
-    assert rules['resolution']['value'] == '9:16'
-    assert rules['resolution']['width'] == 1080 and rules['resolution']['height'] == 1920
+    # 业务需求第6节：单轮交接，不再透出资料包；硬性参数口径走开工清单（见本文件开工用例）。
+    assert data['provider'] == 'deepseek_harness' and data['rounds'] == 1
+    assert data['review_request_id']
 
 
 def test_review_package_omits_hard_rules_for_script_stage(client):
@@ -160,4 +158,6 @@ def test_review_package_omits_hard_rules_for_script_stage(client):
         'project_id': project['id'], 'episode_id': episode['id'],
         'stage': '写剧本', 'document_id': document['id']})
     assert prepared_review.status_code == 200, prepared_review.text
-    assert 'hard_rules' not in prepared_review.json()['data']['project']
+    # 业务需求第6节：单轮交接，不再透出资料包与硬性参数。
+    data = prepared_review.json()['data']
+    assert data['provider'] == 'deepseek_harness' and data['rounds'] == 1

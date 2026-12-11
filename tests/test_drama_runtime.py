@@ -51,10 +51,12 @@ def test_mcp_generation_queue_actions(client):
     assert snapshot['mode'] in ('IDLE', 'DRAMA')
     job = ok(client.post('/api/drama-mcp/write',
                          json={'action': 'submit_generation', 'segment_id': segment['id']}))
-    assert job['status'] == 'queued'
-    cancelled = ok(client.post('/api/drama-mcp/write',
-                               json={'action': 'cancel_generation', 'job_id': job['id']}))
-    assert cancelled['id'] == job['id']
+    # 新链路：生成提交先走 Harness 交接（独立审核一轮），不再直接进生成队列。
+    assert job['status'] == 'awaiting_harness', job
+    assert job['review_request_id'], job
+    cancelled = client.post('/api/drama-mcp/write',
+                            json={'action': 'cancel_generation', 'job_id': 'missing-job'})
+    assert cancelled.status_code == 200 and cancelled.json().get('isError'), cancelled.text
 
 
 def test_unknown_job_times_out_and_releases_queue(client, monkeypatch):

@@ -6,7 +6,6 @@ import backend.llm_services as llm
 from backend.database import Entity
 from test_core import client  # noqa: F401  pytest 复用隔离客户端
 
-
 def test_commandcode_paths_and_protocol_rules():
     assert llm.service_root('commandcode', 'https://api.commandcode.ai/provider/v1') == \
         'https://api.commandcode.ai/provider'
@@ -427,40 +426,6 @@ def test_chatclient_stream_anthropic_events(monkeypatch):
     assert calls[0]['json']['stream'] is True
     assert 'stream_options' not in calls[0]['json']
     assert calls[0]['headers']['x-api-key'] == 'key'
-
-
-def test_stage_review_calls_are_stream(monkeypatch):
-    """审核调用必须走流式：空闲检测而非整体时限。"""
-    captured = {}
-
-    class FakeAuditClient:
-        def __init__(self):
-            self.timeout = None
-
-        def chat(self, system, user, *, temperature=0.2, stream=False, progress=None,
-                 http_client=None):
-            captured['stream'] = stream
-            captured['temperature'] = temperature
-            captured['progress'] = progress
-            return {'content': '{"issues":[]}', 'usage': {}, 'finish_reason': 'stop'}
-
-    import backend.drama.stage_review as stub
-
-    class FakeFactory:
-        def __init__(self, service):
-            pass
-
-        def client_for(self, resolved, session_id=None):
-            return FakeAuditClient()
-
-    reviews = stub.StageReviewService.__new__(stub.StageReviewService)
-    reviews.usage_log = type('L', (), {'write': staticmethod(lambda row: None)})()
-    reviews.service = SimpleNamespace(simulation=False)
-    monkeypatch.setattr(stub, 'LLMServices', FakeFactory)
-    reviews._call_once({}, {'timeout_seconds': 60}, 's', 'u', 60, progress=lambda info: None)
-    assert captured['stream'] is True
-    assert captured['temperature'] == 0.2
-    assert callable(captured['progress'])
 
 
 def test_stream_progress_reports_counts(monkeypatch):

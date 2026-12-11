@@ -288,3 +288,11 @@ MCP 不能关闭问题、不能裁决合并；裁决入口只在后台 REST `/ap
 - `query_drama` 新增资源 `kb`（只读，走 `self._project` 项目校验）：`directory`（知识库、分类、字段定义和各分类资源数）、`search`（关键词包含匹配与命中依据、分页，透传 `keyword/category_id/episode_id/point/page/per_page`）、`detail`（资源详情与缺失必填）、`state`（按集开场或结束读完整状态）、`relations`（一层直接关系与对方跳转入口）。未知动作报 `INVALID_ARGUMENT`。
 - `write_drama` 新增 10 个动作，逐个透传给服务同名方法，`project_id` 取法与 `save_asset_*` 一致：`kb_save_category`、`kb_save_field`、`kb_save_resource`、`kb_save_relation`、`kb_publish_state`、`kb_rewrite_preview`、`kb_rewrite_apply`、`kb_delete`、`kb_delete_preview`、`kb_batch`。凭证口径与资产档案三个动作一致（不要求阶段凭证）；跨库抛 `CROSS_LIBRARY_DISABLED`，原样透出。
 - 验证：`tests/test_drama_kb.py` 覆盖目录、读写、状态、改写、搜索、批量与删除；`tests/test_drama_mcp.py` 35 项无回归。
+
+## v1.6.2 增量（多集连写）
+
+依据 [多集连写技术方案](../../../版本/v1.6.2/需求说明/多集连写/技术方案/多集连写技术方案.md)。
+
+- `write_drama` 新增 `set_serial_plan`：登记或调整连写目标（剧本到第几集、下游到第几集，`stop` 停掉），不要求阶段凭证。
+- `workflow_status` 返回 `serial`（目标、当前集、状态与暂停原因），供 Agent 判断下一步。
+- 验证：`tests/test_drama_serial.py` 覆盖目标登记、校验、停用、自动开下一集（同一写手、起点衔接）与自动进导演。

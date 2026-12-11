@@ -131,6 +131,7 @@ MCP 桥只暴露四个工具，工具内部用 `action` 区分具体操作。
 | 声音 | `save_sound_plan`、`create_sound_clip`、`update_sound_clip`、`delete_sound_clip`、`commit_sound_plan`、`preview_sound_generation`、`generate_sound_prompt`、`submit_sound_generation`、`submit_sound_generations`、`apply_sound_candidate`、`cancel_sound_generation` |
 | 原文 | `create_source_document`、`update_source_document`、`apply_source_document`、`delete_source_document`、`save_source_ref`、`delete_source_ref` |
 | 创作任务 | `begin_creation_task`、`resume_creation_task`、`close_creation_task`、`attach_task_material` |
+| 多集连写 | `set_serial_plan` |
 | 知识库 | `create_knowledge_item`、`edit_knowledge_item`、`restore_knowledge_revision`、`delete_knowledge_item`、`bind_knowledge_item`、`unbind_knowledge_item` |
 | 知识中心 | `kb_save_category`、`kb_save_field`、`kb_save_resource`、`kb_save_relation`、`kb_publish_state`、`kb_rewrite_preview`、`kb_rewrite_apply`、`kb_delete`、`kb_delete_preview`、`kb_batch` |
 | 工作流 | `create_workflow_profile`、`update_workflow_profile`、`delete_workflow_profile`、`create_image_workflow`、`update_image_workflow`、`delete_image_workflow`、`create_audio_workflow`、`update_audio_workflow`、`delete_audio_workflow`、`set_run_mode` |
@@ -159,6 +160,7 @@ MCP 桥只暴露四个工具，工具内部用 `action` 区分具体操作。
 | 审核与生成 | `line`、`stage`、`review`、`wait`、`wait_seconds`、`prompt_ids`、`segment_ids`、`force` |
 | 素材需求 | `slot`、`type`、`cat1`、`need`、`desc`、`name`、`owner`、`gen_prompt`、`image_no`、`depends_on`、`gen_mode`、`main_image`、`negative_prompt` |
 | 素材与角色 | `kind`、`appearance`、`costume`、`voice_id`、`linked_avatar_id`、`tags`、`ref_images` |
+| 多集连写 | `script_target`、`downstream_target`、`stop` |
 | 知识中心 | `category_id`、`field_id`、`resource_id`、`code`、`name`、`media`、`doc_link`、`doc_id`、`required`、`allow_unspecified`、`options`、`values`、`aliases`、`summary`、`from_id`、`to_id`、`label`、`description`、`operations`、`temp_id`、`point` |
 | 原文 | `body`、`mode`、`at_line`、`start`、`end`、`source_ids` |
 | 声音 | `clip`、`category`、`source`、`story_function`、`start_ms`、`end_ms`、`duration_ms`、`anchor`、`end_anchor`、`target_duration_ms`、`loop`、`trim`、`fade_in_ms`、`fade_out_ms`、`volume`、`speaker`、`performance`、`voice_ref`、`video_asset_id`、`tracks`、`clip_ids`、`time_basis` |

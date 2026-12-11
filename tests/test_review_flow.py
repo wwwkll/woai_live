@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
-"""审核流程配置（review_flow）与节点资料过滤的验收测试。
+"""审核流程节点资料配置（review_flow）的验收测试。
 
-覆盖：默认配置解析出 7 条可用线与 14 个可用节点、写提示词建议线禁用；
-自定义矩阵/回归次数与顺序；配置非法时启动失败；节点资料开关过滤；
+覆盖：默认解析出 7 条可用线与 14 个可用节点、写提示词建议线禁用；
+配置非法时启动失败；节点资料开关过滤；节点局部配置与默认值合并；
 参考文档清单（声明制）的写入校验与审核装入；父子技能展开。
 """
+
 import pytest
 
 from backend.drama.review_flow import (DEFAULT_FLOW, ReviewFlow, default_node,
@@ -19,11 +20,6 @@ def test_default_flow_parses_14_usable_nodes():
     assert len(lines) == 7
     assert not flow.line_enabled('写提示词', 'suggestion')
     for stage, line in lines:
-        steps = flow.steps(stage, line)
-        assert steps, (stage, line)
-        kinds = {(step['type'], step['matrix_round']) for step in steps}
-        matrix_total = sum(1 for step in steps if step['type'] == 'matrix')
-        assert matrix_total == 1
         for kind in ('matrix', 'regression'):
             node = flow.node(stage, line, kind)
             assert node['candidate'] is True
@@ -32,55 +28,37 @@ def test_default_flow_parses_14_usable_nodes():
             assert node['merge_requests'] == (line == 'rule' and kind == 'regression')
 
 
-def test_default_flow_step_order_matches_confirmed_sequence():
-    """默认跨提交顺序：所有可用阶段/线都是一次矩阵、一次回归。"""
-    steps = DEFAULT_FLOW.steps('写剧本', 'rule')
-    assert [step['type'] for step in steps] == ['matrix', 'regression']
-    assert [step['matrix_round'] for step in steps] == [1, 0]
-    prompt_steps = DEFAULT_FLOW.steps('写提示词', 'rule')
-    assert [step['type'] for step in prompt_steps] == ['matrix', 'regression']
-
-
-def test_custom_flow_matrix_and_regression_counts():
-    flow = ReviewFlow({
-        'version': 2,
-        'stages': {'写剧本': {'rule': {'rounds': [
-            [{'type': 'matrix', 'round': 1}],
-            [{'type': 'matrix', 'round': 2}],
-            [{'type': 'matrix', 'round': 3}],
-            [{'type': 'regression', 'when': 'open_items'}],
-        ]}}},
-    }, '测试自定义')
-    assert flow.matrix_limit('写剧本') == 3
-    assert flow.regression_limit('写剧本', 'rule') == 1
-    assert [step['type'] for step in flow.steps('写剧本', 'rule')] == [
-        'matrix', 'matrix', 'matrix', 'regression']
-    assert flow.version == 2 and flow.policy_hash
-
-
-def test_custom_flow_regression_first_order():
-    flow = ReviewFlow({
-        'stages': {'写剧本': {'rule': {'rounds': [
-            [{'type': 'regression', 'when': 'open_items'}],
-            [{'type': 'matrix', 'round': 1}],
-        ]}}},
-    }, '测试先回归')
-    assert [step['type'] for step in flow.steps('写剧本', 'rule')] == [
-        'regression', 'matrix']
+def test_default_node_matrix_regression_defaults():
+    matrix = default_node('写剧本', 'rule', 'matrix')
+    regression = default_node('写剧本', 'rule', 'regression')
+    assert matrix['rules'] == 'segment' and regression['rules'] == 'full'
+    assert matrix['previous_round_issues'] is True
+    assert regression['previous_round_issues'] is False
+    suggestion = default_node('写剧本', 'suggestion', 'matrix')
+    assert suggestion['issues'] == 'none' and suggestion['suggestions'] == 'all'
 
 
 def test_invalid_config_reports_stage_line_and_field():
     with pytest.raises(ValueError, match='未知阶段'):
-        ReviewFlow({'stages': {'配音': {}}}, 'x')
+        ReviewFlow({'nodes': {'配音': {}}}, 'x')
     with pytest.raises(ValueError, match='写提示词'):
-        ReviewFlow({'stages': {'写提示词': {'suggestion': {}}}}, 'x')
-    with pytest.raises(ValueError, match='type'):
-        ReviewFlow({'stages': {'写剧本': {'rule': {'rounds': [
-            [{'type': 'cleanup'}]]}}}}, 'x')
-    with pytest.raises(ValueError, match='必须是非负整数'):
-        ReviewFlow({'stages': {'写剧本': {'rule': {
-            'rounds': [[{'type': 'matrix', 'round': 1}]],
-            'thresholds': {'1': {'P0': -1}}}}}}, 'x')
+        ReviewFlow({'nodes': {'写提示词': {'suggestion': {}}}}, 'x')
+    with pytest.raises(ValueError, match='未知顶层字段'):
+        ReviewFlow({'typo': 1}, 'x')
+    with pytest.raises(ValueError, match='未知顶层字段'):
+        ReviewFlow({'stages': {}}, 'x')
+    with pytest.raises(ValueError, match='version'):
+        ReviewFlow({'version': '4'}, 'x')
+    with pytest.raises(ValueError, match='nodes 必须是对象'):
+        ReviewFlow({'nodes': 'x'}, 'x')
+    with pytest.raises(ValueError, match='nodes.写剧本 必须是对象'):
+        ReviewFlow({'nodes': {'写剧本': []}}, 'x')
+    with pytest.raises(ValueError, match='未知审核线'):
+        ReviewFlow({'nodes': {'写剧本': {'other': {}}}}, 'x')
+    with pytest.raises(ValueError, match='必须是对象'):
+        ReviewFlow({'nodes': {'写剧本': {'rule': 'x'}}}, 'x')
+    with pytest.raises(ValueError, match='必须是对象'):
+        ReviewFlow({'nodes': {'写剧本': {'rule': {'matrix': 'x'}}}}, 'x')
     with pytest.raises(ValueError, match='upstream'):
         ReviewFlow({'nodes': {'写剧本': {'rule': {'matrix': {
             'upstream': ['script']}}}}}, 'x')
@@ -90,8 +68,6 @@ def test_invalid_config_reports_stage_line_and_field():
     with pytest.raises(ValueError, match='未知字段'):
         ReviewFlow({'nodes': {'写剧本': {'rule': {'matrix': {
             'whatever': True}}}}}, 'x')
-    with pytest.raises(ValueError, match=' rounds'):
-        ReviewFlow({'stages': {'写剧本': {'rule': {'rounds': []}}}}, 'x')
 
 
 def test_partial_node_config_merges_nested_defaults():
@@ -101,56 +77,39 @@ def test_partial_node_config_merges_nested_defaults():
     assert node['project_docs']['enabled'] is False
     assert node['project_docs']['required_reading'] is True
     assert node['project_docs']['scopes'] == ['project']
-    manifest = flow.manifest('写剧本', 'rule')
-    assert manifest['steps'][0]['project_docs']['required_reading'] is True
+    skills = flow.node('写剧本', 'rule', 'regression')
+    assert skills['skills']['mode'] == 'referenced'
+    assert skills['skills']['trim'] == 'flexible_first'
 
 
-def test_unknown_fields_and_threshold_gaps_rejected():
-    with pytest.raises(ValueError, match='未知顶层字段'):
-        ReviewFlow({'typo': 1}, 'x')
-    with pytest.raises(ValueError, match='未知字段'):
-        ReviewFlow({'stages': {'写剧本': {'rule': {'typo': 1}}}}, 'x')
-    with pytest.raises(ValueError, match='未知字段'):
-        ReviewFlow({'stages': {'写剧本': {'rule': {'rounds': [
-            [{'type': 'matrix', 'typo': 1}]]}}}}, 'x')
-    with pytest.raises(ValueError, match='没有可用阈值'):
-        ReviewFlow({'stages': {'写剧本': {'rule': {
-            'rounds': [[{'type': 'matrix', 'round': 1}]],
-            'thresholds': {'2': {'P0': 0, 'P1': 0, 'P2': 3}}}}}}, 'x')
+def test_unimplemented_skill_options_rejected():
     with pytest.raises(ValueError, match='未实现'):
         ReviewFlow({'nodes': {'写剧本': {'rule': {'matrix': {
             'skills': {'mode': 'all_stage'}}}}}}, 'x')
+    with pytest.raises(ValueError, match='未实现'):
+        ReviewFlow({'nodes': {'写剧本': {'rule': {'matrix': {
+            'skills': {'revision': 'referenced_first'}}}}}}, 'x')
+    with pytest.raises(ValueError, match='skills.mode'):
+        ReviewFlow({'nodes': {'写剧本': {'rule': {'matrix': {
+            'skills': {'mode': 'whatever'}}}}}}, 'x')
+    with pytest.raises(ValueError, match='project_docs.scopes'):
+        ReviewFlow({'nodes': {'写剧本': {'rule': {'matrix': {
+            'project_docs': {'scopes': ['other']}}}}}}, 'x')
 
 
-def test_skipped_regression_consumes_flow_step():
-    from types import SimpleNamespace
-    from backend.drama.stage_review import StageReviewService
-    # 用自定义两轮配置验证：默认已改为一次矩阵、一次回归，但自定义配置仍要能正确推进。
-    steps = ReviewFlow({'stages': {'写剧本': {'rule': {'rounds': [
-        [{'type': 'matrix', 'round': 1}],
-        [{'type': 'regression', 'when': 'open_items', 'on_fail': 'block'},
-         {'type': 'matrix', 'round': 2}],
-        [{'type': 'regression', 'when': 'open_items'}]]}}}}, 'x').steps('写剧本', 'rule')
-    rows = [SimpleNamespace(data={'counted': True, 'matrix_ran': True}),
-            SimpleNamespace(data={'counted': True, 'matrix_ran': True,
-                                  'flow_steps': [{'type': 'regression',
-                                                  'status': 'skipped'}]})]
-    matrix_count, regression_count = StageReviewService._flow_counts(rows)
-    assert (matrix_count, regression_count) == (2, 1)
-    # 两次矩阵都已消费、回归已跳过，下一次应进入末轮回归，而不是回到第二次矩阵前。
-    assert StageReviewService._flow_position(steps, matrix_count, regression_count) == 3
-
-
-def test_missing_stage_uses_defaults_with_warning():
-    flow = ReviewFlow({'stages': {}}, 'x')
-    assert flow.matrix_limit('导演设计') == 1
+def test_empty_nodes_uses_all_defaults():
+    flow = ReviewFlow({}, 'x')
     assert flow.node('导演设计', 'rule', 'regression')['rules'] == 'full'
+    assert flow.node('写剧本', 'rule', 'matrix')['upstream'] == ['source', 'handover']
+    assert flow.node('转分镜', 'rule', 'matrix')['upstream'] == ['director_design', 'handover']
 
 
-def test_policy_hash_changes_with_thresholds():
+def test_policy_hash_changes_with_nodes():
     base = ReviewFlow({}, 'a')
-    changed = ReviewFlow({'stages': {'写剧本': {'rule': {'thresholds': {
-        '1': {'P0': 0, 'P1': 1, 'P2': 3}}}}}}, 'b')
+    same = ReviewFlow({}, 'b')
+    assert base.policy_hash == same.policy_hash
+    changed = ReviewFlow({'nodes': {'写剧本': {'rule': {'matrix': {
+        'project_docs': {'enabled': False}}}}}}, 'c')
     assert base.policy_hash != changed.policy_hash
 
 
@@ -285,18 +244,24 @@ def test_storyboard_upstream_defaults_to_director_and_follows_config(client):
                    'tasks': ['最后检查'], 'review_stages': ['转分镜'],
                    'scope': ['通用'], 'body': '核对分镜。'})
     ok(client, 'POST', '/documents', {
-        'project_id': project['id'], 'episode_id': first['id'],
+        'project_id': project['id'], 'scope': 'episode', 'episode_id': first['id'],
         'type': 'script', 'title': '第01集剧本', 'draft': '第一场。'})
     ok(client, 'POST', '/documents', {
-        'project_id': project['id'], 'episode_id': first['id'],
+        'project_id': project['id'], 'scope': 'episode', 'episode_id': first['id'],
         'type': 'director_design', 'title': '导演设计', 'draft': '观众先看到门。'})
     storyboard = ok(client, 'POST', '/documents', {
-        'project_id': project['id'], 'episode_id': first['id'],
+        'project_id': project['id'], 'scope': 'episode', 'episode_id': first['id'],
         'type': 'storyboard', 'title': '分镜稿', 'draft': '第一段。'})
     payload = {'project_id': project['id'], 'episode_id': first['id'],
                'stage': '转分镜', 'document_id': storyboard['id']}
     preview = ok(client, 'POST', '/stage-reviews/prepare', payload)
-    titles = {item.get('title') for item in preview['upstream']
+    # 业务需求第6节：单轮，不再返回多轮矩阵回归包。
+    assert preview['provider'] == 'deepseek_harness' and preview['rounds'] == 1
+    assert preview['review_request_id']
+    # 上游默认口径与节点覆盖在组包层保留：用共用组包入口验证。
+    with client.service.db.transaction() as db:
+        built = client.app.state.stage_reviews.build(db, payload)['package']
+    titles = {item.get('title') for item in built['upstream']
               if item['kind'] == 'document'}
     assert titles == {'导演设计'}
 
@@ -305,7 +270,10 @@ def test_storyboard_upstream_defaults_to_director_and_follows_config(client):
         'matrix': {'upstream': ['script', 'director_design', 'handover']},
         'regression': {'upstream': ['script', 'director_design', 'handover']}}}}}, 'x')
     preview = ok(client, 'POST', '/stage-reviews/prepare', payload)
-    titles = {item.get('title') for item in preview['upstream']
+    assert preview['provider'] == 'deepseek_harness' and preview['rounds'] == 1
+    with client.service.db.transaction() as db:
+        built = client.app.state.stage_reviews.build(db, payload)['package']
+    titles = {item.get('title') for item in built['upstream']
               if item['kind'] == 'document'}
     assert titles == {'第01集剧本', '导演设计'}
 
@@ -369,7 +337,7 @@ def test_declared_reference_docs_flow_into_review(client):
         'draft': '别处。'})
     resp = client.post('/api/drama/documents', json={
         'project_id': project['id'], 'episode_id': episode['id'],
-        'type': 'script', 'title': '第1集剧本二', 'draft': '第一场。',
+        'type': 'script', 'title': '第1集剧本', 'draft': '第一场。',
         'used_documents': [foreign['id']]})
     assert resp.status_code == 409, resp.text
     # 合法声明：同项目、同集与项目全局都允许。
@@ -392,8 +360,15 @@ def test_declared_reference_docs_flow_into_review(client):
     preview = ok(client, 'POST', '/stage-reviews/prepare', {
         'project_id': project['id'], 'episode_id': episode['id'],
         'stage': '写剧本', 'document_id': doc['id']})
-    assert preview['triggered'] is True, preview
-    declared = [item for item in preview['reads'] if item.get('declared')]
+    # 业务需求第6节：单轮交接，不再透出资料包。
+    assert preview['provider'] == 'deepseek_harness' and preview['rounds'] == 1
+    assert preview['review_request_id']
+    # 声明的文档进组包 reads 区：在组包层验证。
+    with client.service.db.transaction() as db:
+        package = client.app.state.stage_reviews.build(db, {
+            'project_id': project['id'], 'episode_id': episode['id'],
+            'stage': '写剧本', 'document_id': doc['id']})['package']
+    declared = [item for item in package['reads'] if item.get('declared')]
     assert [item['resource_id'] for item in declared] == [setting['id']]
     assert any('世界观设定正文' in item['content'] for item in declared)
 
@@ -413,12 +388,17 @@ def test_declared_reference_docs_blocked_without_declaration(client):
                    'line': 'rule', 'timing': '创作前必读',
                    'tasks': ['最后检查'], 'review_stages': ['写剧本'],
                    'scope': ['通用'], 'body': '规则正文。'})
-    # Agent 没有读过任何项目文档，也没有声明参考文档：reads 区应为空。
+    # Agent 没有读过任何项目文档，也没有声明参考文档：组包 reads 区应为空。
     preview = ok(client, 'POST', '/stage-reviews/prepare', {
         'project_id': project['id'], 'episode_id': episode['id'],
         'stage': '写剧本', 'document_id': doc['id']})
-    assert preview['triggered'] is True, preview
-    assert preview['reads'] == [], preview['reads']
+    # 业务需求第6节：单轮交接，不再透出资料包。
+    assert preview['provider'] == 'deepseek_harness' and preview['rounds'] == 1
+    with client.service.db.transaction() as db:
+        package = client.app.state.stage_reviews.build(db, {
+            'project_id': project['id'], 'episode_id': episode['id'],
+            'stage': '写剧本', 'document_id': doc['id']})['package']
+    assert package['reads'] == [], package['reads']
 
 
 def test_children_expanded_for_parent_skill(client):
@@ -437,7 +417,7 @@ def test_children_expanded_for_parent_skill(client):
         'body': '子技能正文。'})
     doc = ok(client, 'POST', '/documents', {
         'project_id': project['id'], 'episode_id': episode['id'],
-        'type': 'script', 'title': '第1集剧本', 'draft': '第一场。',
+        'type': 'script', 'title': '第01集剧本', 'draft': '第一场。',
         'used_skills': [{'skill_id': 'sk-parent'}]})
     _rule(client, {'kind': 'rule', 'title': '写剧本检查', 'type': '其他规则',
                    'line': 'rule', 'timing': '创作前必读',
@@ -446,84 +426,22 @@ def test_children_expanded_for_parent_skill(client):
     preview = ok(client, 'POST', '/stage-reviews/prepare', {
         'project_id': project['id'], 'episode_id': episode['id'],
         'stage': '写剧本', 'document_id': doc['id']})
-    assert preview['triggered'] is True, preview
-    skill_ids = [item.get('skill_id') for item in preview['required']
+    # 业务需求第6节：单轮交接，不再透出资料包。
+    assert preview['provider'] == 'deepseek_harness' and preview['rounds'] == 1
+    # 父子技能展开在组包层保留：在组包层验证。
+    with client.service.db.transaction() as db:
+        package = client.app.state.stage_reviews.build(db, {
+            'project_id': project['id'], 'episode_id': episode['id'],
+            'stage': '写剧本', 'document_id': doc['id']})['package']
+    skill_ids = [item.get('skill_id') for item in package['required']
                  if item.get('kind') == 'skill']
     assert 'sk-parent' in skill_ids and 'sk-child' in skill_ids
-
-
-def test_custom_flow_run_calls_executes_new_sequence(client):
-    """自定义流程：三次矩阵一回归；提交按新序列执行。"""
-    stage = client.app.state.stage_reviews
-    original = stage.flow
-    stage.flow = ReviewFlow({
-        'stages': {'写剧本': {'rule': {'rounds': [
-            [{'type': 'matrix', 'round': 1}],
-            [{'type': 'matrix', 'round': 2}],
-            [{'type': 'matrix', 'round': 3}],
-            [{'type': 'regression', 'when': 'open_items'}],
-        ]}}},
-    }, '测试')
-    original_open = stage._open_issues
-    original_call = stage._call_once
-    try:
-        stage._open_issues = lambda package: []
-        # 矩阵替身：返回一条 P2 问题（阈值内），验证步骤推进与计数。
-        stage._call_once = lambda resolved, params, system, user, timeout, **kwargs: {
-            'content': '{"issues": [{"severity": "P2", "type": "其他问题", '
-                       '"segment": "场一", "location": "x", "problem": "占位问题", '
-                       '"fix": "无"}]}',
-            'usage': {'total_tokens': 1}, 'finish_reason': 'stop'}
-        result = stage._run_calls({'stage': '写剧本'}, [], [], {}, {}, line='rule')
-        # 第 1 次提交只跑矩阵1：矩阵通过但未放行，未进入后续矩阵。
-        assert result['matrix_ran'] is True and result['released'] is False
-        assert result['matrix_round_no'] == 1
-        assert result['round_passed'] is True
-        assert [step['type'] for step in result['flow_steps']] == ['matrix']
-        # 矩阵额度已用尽（3 次矩阵 + 回归已消耗）→ 最终放行。
-        result = stage._run_calls({'stage': '写剧本'}, [], [], {}, {}, line='rule',
-                                  matrix_count=3, regression_count=1)
-        assert result['rounds_exhausted'] is True and result['released'] is True
-    finally:
-        stage.flow = original
-        stage._open_issues = original_open
-        stage._call_once = original_call
-
-
-def test_regression_fail_blocks_same_round_matrix(client):
-    """自定义两轮配置下，回归不通过会跳过同轮矩阵；默认已是单轮，不再走这条路径。"""
-    stage = client.app.state.stage_reviews
-    original_flow = stage.flow
-    original_open = stage._open_issues
-    original_regression = stage._run_regression
-    try:
-        stage.flow = ReviewFlow({'stages': {'写剧本': {'rule': {'rounds': [
-            [{'type': 'matrix', 'round': 1}],
-            [{'type': 'regression', 'when': 'open_items', 'on_fail': 'block'},
-             {'type': 'matrix', 'round': 2}],
-            [{'type': 'regression', 'when': 'open_items'}]]}}}}, 'x')
-        stage._open_issues = lambda package: [
-            {'code': 'ISS-000001', 'severity': 'P1', 'problem': '未修',
-             'location': '场一'}]
-        stage._run_regression = lambda *args, **kwargs: {'status': 'done',
-                                                        'rulings': []}
-        result = stage._run_calls({'stage': '写剧本'}, [], [], {}, {},
-                                  line='rule', matrix_count=1)
-        assert result['regression_only'] is True
-        assert result['matrix_ran'] is False and result['released'] is False
-        assert [step['type'] for step in result['flow_steps']] == ['regression']
-    finally:
-        stage.flow = original_flow
-        stage._open_issues = original_open
-        stage._run_regression = original_regression
 
 
 def test_load_review_flow_uses_file_when_present():
     flow = load_review_flow({})
     assert flow.version == 4
-    assert flow.matrix_limit('写剧本') == 1
-    assert flow.matrix_limit('导演设计') == 2
-    assert [step['type'] for step in flow.steps('导演设计', 'rule')] == [
-        'matrix', 'matrix', 'regression']
-    assert [step['type'] for step in flow.steps('写提示词', 'rule')] == ['matrix']
+    assert flow.policy_hash
     assert not flow.line_enabled('写提示词', 'suggestion')
+    upstream = flow.node('转分镜', 'rule', 'matrix')['upstream']
+    assert upstream == ['director_design', 'handover']

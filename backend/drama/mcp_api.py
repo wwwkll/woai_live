@@ -2157,6 +2157,12 @@ class DramaMcp:
                              and not row.data.get('archived')
                              and doc_enabled(row.data)
                              and doc_scope(row.data) == 'project']
+        serial = None
+        runs = self.stage_reviews.harness_reviews if self.stage_reviews else None
+        if runs is not None:
+            plan = runs.serial_plan(db, project.id)
+            if plan is not None:
+                serial = runs.serial_plan_view(plan)
         return {
             'project': {'id': project.id, 'name': project.data.get('name'),
                         'style': project.data.get('style') or '',
@@ -2167,6 +2173,7 @@ class DramaMcp:
             'project_documents': project_documents,
             'assets': {'roles': len(roles), 'assets': len(assets),
                        'pending_requests': len(requests)},
+            'serial': serial,
             'missing': missing,
             'warnings': warnings,
             'next_actions': next_actions,
@@ -3458,6 +3465,11 @@ class DramaMcp:
             return self.sources.close_task(db, value.get('creation_task_id'))
         if action == 'attach_task_material':
             return self.sources.attach_material(db, value.get('creation_task_id'), value)
+        if action == 'set_serial_plan':
+            runs = self.stage_reviews.harness_reviews if self.stage_reviews else None
+            if runs is None:
+                raise DramaError('NOT_IMPLEMENTED', '连写调度未启用')
+            return runs.set_serial_plan(db, value.get('project_id'), value)
         if action == 'prepare_stage_review':
             if self.stage_reviews is None:
                 raise DramaError('NOT_IMPLEMENTED', '阶段审核未启用')

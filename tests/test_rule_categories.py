@@ -280,7 +280,9 @@ def test_tc_cat_09_rules_follow_current_category(client):
     assert art['credential'] == comedy['credential']
 
 
-def test_tc_cat_10_frozen_review_and_attempts(client):
+def test_tc_cat_10_review_uses_current_category_on_new_chain(client):
+    """分类跟随当前项目：新链路下组包按提交时的当前分类取规则（业务需求第4节交接后以当前分类为准，
+    TC-CAT-10 原“提交冻结/attempt 计数”口径已随老本地审核链路下掉）。"""
     project_row = project(client, '冻结项目', '喜剧')
     episode = ok(client, 'POST', '/projects/%s/episodes' % project_row['id'],
                  {'title': '第01集', 'no': 1})
@@ -290,34 +292,22 @@ def test_tc_cat_10_frozen_review_and_attempts(client):
     script = ok(client, 'POST', '/documents', {
         'project_id': project_row['id'], 'episode_id': episode['id'],
         'type': 'script', 'title': '剧本', 'draft': '第一场。'})
-    review_model(client)
-    app = client.app
-    app.state.stage_reviews.reviewer = Reviewer()
-    first = ok(client, 'POST', '/stage-reviews/submit', {
-        'project_id': project_row['id'], 'episode_id': episode['id'],
-        'stage': '写剧本', 'document_id': script['id']})
-    assert first['status'] == 'queued'
+    with client.service.db.transaction() as db:
+        before = client.app.state.stage_reviews.build(db, {
+            'project_id': project_row['id'], 'episode_id': episode['id'],
+            'stage': '写剧本', 'document_id': script['id']})['package']
+    assert any(item.get('id') == comedy['id'] for item in before['required']
+               if item.get('kind') == 'rule')
     ok(client, 'PUT', '/projects/' + project_row['id'], {'style': '文艺'})
     art = rule(client, '文艺必读', 'categories', ['文艺'],
                tasks=['写剧本', '最后检查'])
-    app.state.stage_reviews.run(first['id'])
-    detail = ok(client, 'GET', '/stage-reviews/%s' % first['id'])
-    assert detail['status'] == 'passed'
-    package = ok(client, 'POST', '/stage-reviews/prepare', {
-        'project_id': project_row['id'], 'episode_id': episode['id'],
-        'stage': '写剧本', 'document_id': script['id']})
-    # 旧审核按提交时的喜剧包完成，新准备改用文艺分类。
-    assert any(item['id'] == comedy['id'] for item in detail['package_preview']['required'])
-    titles = [item['title'] for item in package['required'] if item['kind'] == 'rule']
+    with client.service.db.transaction() as db:
+        after = client.app.state.stage_reviews.build(db, {
+            'project_id': project_row['id'], 'episode_id': episode['id'],
+            'stage': '写剧本', 'document_id': script['id']})['package']
+    titles = [item['title'] for item in after['required'] if item.get('kind') == 'rule']
     assert '文艺必读' in titles and '喜剧必读' not in titles
-    edited = ok(client, 'PUT', '/documents/%s' % script['id'], {
-        'revision': 1, 'content': '第一场改写。'})
-    second = ok(client, 'POST', '/stage-reviews/submit', {
-        'project_id': project_row['id'], 'episode_id': episode['id'],
-        'stage': '写剧本', 'document_id': script['id']})
-    assert second['attempt'] == 2
-    assert art['id'] not in [item['id'] for item in detail['package_preview']['required']]
-    assert edited['revision'] == 2
+    assert art['id'] in [item.get('id') for item in after['required']]
 
 
 def test_tc_cat_11_legacy_write_and_restore_converted(client):

@@ -28,6 +28,7 @@ from .service import ASSET_PROFILE_KIND, DramaError, alive, doc_scope
 RUN_KIND = 'drama_pipeline_run'
 ACTIVE_TASKS = {'ready', 'running'}
 REVIEW_REQUEST_KIND = 'drama_harness_review_request'
+SERIAL_PLAN_KIND = 'drama_serial_plan'
 REVIEW_TARGET_TYPES = {'写剧本': 'script', '导演设计': 'director_design', '转分镜': 'storyboard', '写提示词': 'prompt'}
 ACTIVE_IMAGE_JOBS = {'queued', 'preparing', 'submitting', 'running', 'unknown', 'collecting'}
 MAX_RESULT_BYTES = 512 * 1024
@@ -450,69 +451,266 @@ class DirectorRuns:
                 return self._start_production(db, run_id, conversation, request)
             if not request['script_document_id']:
                 raise DramaError('INVALID_ARGUMENT', '导演工作流需要选定本集采用剧本')
-            starting = self.mcp.prepare_workflow(db, request, self.definition)
-            if starting['missing']:
-                return {'status': 'waiting', 'missing': starting['missing']}
-            script = self.mcp.drama._production_document(db, request['episode_id'], request['script_document_id'], 'script')
-            steps = {item['id']: item for item in self.definition['steps']}
-            config = self.definition['director']
-            selected = {key: steps[config[key]] for key in ('ideas', 'analysis', 'design', 'review')}
-            artistic = config.get('artistic')
-            if artistic:
-                selected.update(artistic_explore=steps[artistic['explore']], artistic_text=steps[artistic['text']])
-            project = self.mcp._project(db, request['project_id'])
-            if artistic:
-                resolved = starting['rules']
-            else:
-                titles = list(dict.fromkeys(title for step in selected.values() for title in step['rules']))
-                resolved, missing = self.mcp._workflow_entry_rules(db, project, titles)
-                if missing:
-                    return {'status': 'waiting', 'missing': missing}
-            frozen = {rule['title']: {**rule, 'body': db.get(Entity, rule['knowledge_id']).data['body']}
-                      for rule in resolved}
-            episode = self.mcp._episode(db, request['episode_id'])
-            world = []
-            for asset in alive(self.database.list(db, ASSET_PROFILE_KIND, project.id)):
-                if asset.status == 'active':
-                    detail = self.mcp.drama.asset_profile_detail(db, asset, episode)
-                    fields = ('id', 'version', 'name', 'type', 'description', 'adopted_state')
-                    world.append({key: detail.get(key) for key in (*fields, 'relations') if artistic or key in fields})
-            data = {'conversation': conversation, 'request': request, 'adopted': starting['adopted'],
-                    'fingerprint': self.definition['fingerprint'], 'script': script.data['draft'],
-                    'world': world, 'project': {'name': project.data.get('name'), 'format': project.data.get('format')},
-                    'rules': frozen, 'steps': selected, 'policy': self.definition['review'],
-                    'reasoning_effort': config['reasoning_effort'],
-                    'document_delivery': config['document_delivery'],
-                    'clauses': review_clauses([frozen[title] for title in selected['review']['rules']]),
-                    'ranges': [] if artistic else script_ranges(script.data['draft'], config['batches']), 'tasks': [],
-                    'agents': {role: str(uuid4()) for role in ('creative', 'director')}}
-            data['source_adopted'] = materials.adopted_source(script)
-            if artistic:
-                try:
-                    library_hash, _ = director_work.inspiration_library(artistic)
-                except DramaError as error:
-                    return {'status': 'waiting', 'missing': [error.message]}
-                data['artistic'] = {'settings': artistic, 'library_hash': library_hash}
-                data['project'].update({key: project.data.get(key) for key in ('intro', 'style', 'image_style', 'target_duration')})
-                data['production_context'] = {'assets': [
-                    {key: item[key] for key in ('id', 'name', 'type', 'version') if key in item}
-                    for item in asset_inputs(self.mcp.drama, db, project.id)],
-                    'episode': {'id': episode.id, 'number': episode.data.get('no'), 'title': episode.data.get('title')},
-                    'sound_plan': self.mcp.sound.get_plan(db, episode.id)}
-                if data['source_adopted']:
-                    adoption = data['source_adopted']
-                    source = db.get(Entity, adoption['document_id'])
-                    if source and source.parent == project.id:
-                        try:
-                            excerpt = self.mcp.sources.read_range(db, adoption['document_id'], adoption['start'],
-                                                                  adoption['end'], adoption['revision'])
-                            if not excerpt['truncated']:
-                                data['source_excerpt'] = excerpt
-                        except DramaError:
-                            pass
-            self._enqueue(data, 'ideas', 'creative', [None] if artistic else data['ranges'])
-            row = self.database.add(db, RUN_KIND, data, status='running', parent=project.id, id=run_id)
-            return self._view(row)
+            return self._start_director_run(db, run_id, conversation, request)
+
+    def _start_director_run(self, db, run_id, conversation, request):
+        """从采用剧本起导演管线：开工检查通过后建轮并派首批任务。"""
+        starting = self.mcp.prepare_workflow(db, request, self.definition)
+        if starting['missing']:
+            return {'status': 'waiting', 'missing': starting['missing']}
+        script = self.mcp.drama._production_document(db, request['episode_id'], request['script_document_id'], 'script')
+        steps = {item['id']: item for item in self.definition['steps']}
+        config = self.definition['director']
+        selected = {key: steps[config[key]] for key in ('ideas', 'analysis', 'design', 'review')}
+        artistic = config.get('artistic')
+        if artistic:
+            selected.update(artistic_explore=steps[artistic['explore']], artistic_text=steps[artistic['text']])
+        project = self.mcp._project(db, request['project_id'])
+        if artistic:
+            resolved = starting['rules']
+        else:
+            titles = list(dict.fromkeys(title for step in selected.values() for title in step['rules']))
+            resolved, missing = self.mcp._workflow_entry_rules(db, project, titles)
+            if missing:
+                return {'status': 'waiting', 'missing': missing}
+        frozen = {rule['title']: {**rule, 'body': db.get(Entity, rule['knowledge_id']).data['body']}
+                  for rule in resolved}
+        episode = self.mcp._episode(db, request['episode_id'])
+        world = []
+        for asset in alive(self.database.list(db, ASSET_PROFILE_KIND, project.id)):
+            if asset.status == 'active':
+                detail = self.mcp.drama.asset_profile_detail(db, asset, episode)
+                fields = ('id', 'version', 'name', 'type', 'description', 'adopted_state')
+                world.append({key: detail.get(key) for key in (*fields, 'relations') if artistic or key in fields})
+        data = {'conversation': conversation, 'request': request, 'adopted': starting['adopted'],
+                'fingerprint': self.definition['fingerprint'], 'script': script.data['draft'],
+                'world': world, 'project': {'name': project.data.get('name'), 'format': project.data.get('format')},
+                'rules': frozen, 'steps': selected, 'policy': self.definition['review'],
+                'reasoning_effort': config['reasoning_effort'],
+                'document_delivery': config['document_delivery'],
+                'clauses': review_clauses([frozen[title] for title in selected['review']['rules']]),
+                'ranges': [] if artistic else script_ranges(script.data['draft'], config['batches']), 'tasks': [],
+                'agents': {role: str(uuid4()) for role in ('creative', 'director')}}
+        data['source_adopted'] = materials.adopted_source(script)
+        if artistic:
+            try:
+                library_hash, _ = director_work.inspiration_library(artistic)
+            except DramaError as error:
+                return {'status': 'waiting', 'missing': [error.message]}
+            data['artistic'] = {'settings': artistic, 'library_hash': library_hash}
+            data['project'].update({key: project.data.get(key) for key in ('intro', 'style', 'image_style', 'target_duration')})
+            data['production_context'] = {'assets': [
+                {key: item[key] for key in ('id', 'name', 'type', 'version') if key in item}
+                for item in asset_inputs(self.mcp.drama, db, project.id)],
+                'episode': {'id': episode.id, 'number': episode.data.get('no'), 'title': episode.data.get('title')},
+                'sound_plan': self.mcp.sound.get_plan(db, episode.id)}
+            if data['source_adopted']:
+                adoption = data['source_adopted']
+                source = db.get(Entity, adoption['document_id'])
+                if source and source.parent == project.id:
+                    try:
+                        excerpt = self.mcp.sources.read_range(db, adoption['document_id'], adoption['start'],
+                                                              adoption['end'], adoption['revision'])
+                        if not excerpt['truncated']:
+                            data['source_excerpt'] = excerpt
+                    except DramaError:
+                        pass
+        self._enqueue(data, 'ideas', 'creative', [None] if artistic else data['ranges'])
+        row = self.database.add(db, RUN_KIND, data, status='running', parent=project.id, id=run_id)
+        return self._view(row)
+
+    def serial_plan_id(self, project_id):
+        return 'drama-serial-%s' % project_id
+
+    def serial_plan(self, db, project_id):
+        return db.get(Entity, self.serial_plan_id(project_id))
+
+    def serial_plan_view(self, row):
+        data = row.data
+        return {'project_id': row.parent, 'script_target': data.get('script_target'),
+                'downstream_target': data.get('downstream_target'),
+                'status': row.status, 'current_episode': data.get('current_episode'),
+                'reason': data.get('reason', '')}
+
+    def set_serial_plan(self, db, project_id, payload):
+        """登记或调整多集连写目标：剧本写到第几集、下游做到第几集；stop 停掉。"""
+        project = self.mcp._project(db, project_id)
+        conversation = str(payload.get('conversation') or '').strip()
+        if not conversation or len(conversation) > 128:
+            raise DramaError('INVALID_ARGUMENT', '请在 Harness 对话中设置连写目标')
+        if payload.get('stop'):
+            row = self.serial_plan(db, project.id)
+            if row is not None:
+                self.database.change(row, {**row.data, 'reason': '用户叫停'}, 'done')
+            return {'serial': self.serial_plan_view(row) if row is not None else None, 'started': []}
+        try:
+            script_target = int(payload.get('script_target') or 0)
+            downstream_target = int(payload.get('downstream_target') or 0)
+        except (TypeError, ValueError):
+            raise DramaError('INVALID_ARGUMENT', '请给出剧本写到第几集（数字）')
+        if script_target < 1:
+            raise DramaError('INVALID_ARGUMENT', '请给出剧本写到第几集')
+        if downstream_target < 0 or downstream_target > script_target:
+            raise DramaError('INVALID_ARGUMENT', '下游集数不能超过剧本集数')
+        row = self.serial_plan(db, project.id)
+        data = {'script_target': script_target, 'downstream_target': downstream_target,
+                'conversation': conversation, 'reason': ''}
+        if row is None:
+            row = self.database.add(db, SERIAL_PLAN_KIND, data, status='active',
+                                    parent=project.id, id=self.serial_plan_id(project.id))
+        else:
+            self.database.change(row, {**row.data, **data}, 'active')
+        started = self._serial_catch_up(db, project, row)
+        return {'serial': self.serial_plan_view(row), 'started': started}
+
+    def _serial_episodes(self, db, project_id):
+        rows = [row for row in self.database.list(db, 'drama_episode', project_id)
+                if row.status != 'deleted' and isinstance(row.data.get('no'), int)]
+        return sorted(rows, key=lambda row: row.data['no'])
+
+    def _serial_adopted_scripts(self, db, project):
+        """已采用的剧本：采用评审已放行的轮次，按集号返回最新一条。"""
+        found = {}
+        for row in self.database.list(db, RUN_KIND, project.id):
+            data = row.data or {}
+            if (row.status != 'released' or data.get('production_stage') != 'adopted_review'
+                    or (data.get('inputs') or {}).get('review_stage') != '写剧本'):
+                continue
+            episode = db.get(Entity, (data.get('request') or {}).get('episode_id'))
+            if episode is None or episode.status == 'deleted':
+                continue
+            no = episode.data.get('no')
+            if isinstance(no, int):
+                found[no] = row
+        return found
+
+    def _serial_catch_up(self, db, project, plan):
+        """按当前进度补齐该开的轮次：下一集剧本、未覆盖的下游。返回新建轮次摘要。"""
+        data = plan.data
+        adopted = self._serial_adopted_scripts(db, project)
+        if not adopted:
+            return []
+        latest = max(adopted)
+        self.database.change(plan, {**data, 'current_episode': latest,
+                                    'conversation': data.get('conversation')}, 'active')
+        started = []
+        if latest < data['script_target']:
+            result = self._serial_start_script(db, project, plan, adopted[latest], latest + 1)
+            if result:
+                started.append(result)
+        for no in sorted(adopted):
+            if no <= data['downstream_target']:
+                result = self._serial_start_director(db, project, plan, adopted[no], no)
+                if result:
+                    started.append(result)
+        if latest >= data['script_target'] and all(
+                no > data['downstream_target'] or self._serial_director_exists(db, project, adopted[no], no)
+                for no in adopted):
+            self.database.change(plan, {**plan.data, 'current_episode': latest}, 'done')
+        return started
+
+    def _serial_script_run_exists(self, db, project_id, episode_id):
+        for row in self.database.list(db, RUN_KIND, project_id):
+            data = row.data or {}
+            if (data.get('production_stage') == 'script'
+                    and (data.get('request') or {}).get('episode_id') == episode_id
+                    and row.status in ('running', 'paused', 'released')):
+                return True
+        return False
+
+    def _serial_director_exists(self, db, project, adopted_row, no):
+        adopted = (adopted_row.data.get('adopted') or {})
+        script_id = adopted.get('document_id')
+        for row in self.database.list(db, RUN_KIND, project.id):
+            data = row.data or {}
+            request = data.get('request') or {}
+            if (data.get('production_stage') not in ('adopted_review',)
+                    and 'script_document_id' in request
+                    and request.get('script_document_id') == script_id
+                    and row.status in ('running', 'paused', 'released')):
+                return True
+        return False
+
+    def _serial_start_script(self, db, project, plan, adopted_row, next_no):
+        """用同一写手开下一集剧本：沿用来源与下一段起点，缺出处时暂停计划并报缺。"""
+        data = plan.data
+        adopted = adopted_row.data.get('adopted') or {}
+        script = db.get(Entity, adopted.get('document_id'))
+        source = materials.adopted_source(script)
+        if not source:
+            self.database.change(plan, {**data,
+                'reason': '第%s集剧本无原文出处，无法自动开下一集；请补充后重新设置连写目标' % (next_no - 1)}, 'paused')
+            return None
+        episodes = {row.data['no']: row for row in self._serial_episodes(db, project.id)}
+        episode = episodes.get(next_no)
+        if episode is None:
+            episode = self.database.add(db, 'drama_episode', {'no': next_no, 'title': '第%02d集' % next_no},
+                                        'active', parent=project.id)
+        if self._serial_script_run_exists(db, project.id, episode.id):
+            return None
+        start = int(source['end']) + 1
+        request_id = 'serial-script-%s-%s-%s-%s' % (project.id, next_no, source['revision'], start)
+        run_id = f'drama-pipeline-{uuid5(NAMESPACE_URL, "%s:%s" % (data["conversation"], request_id)).hex}'
+        if db.get(Entity, run_id) is not None:
+            return None
+        request = {'project_id': project.id, 'episode_id': episode.id, 'stage': 'script',
+                   'source_document_id': source['document_id'], 'start': start}
+        author = (adopted_row.data.get('agents') or {}).get('production')
+        try:
+            view = self._start_production(db, run_id, data['conversation'], request, author=author)
+        except DramaError as error:
+            self.database.change(plan, {**plan.data, 'reason': '第%s集开工失败：%s' % (next_no, error.message)},
+                                 'paused')
+            return None
+        if isinstance(view, dict) and view.get('status') == 'waiting':
+            self.database.change(plan, {**plan.data,
+                'reason': '第%s集开工缺料：%s' % (next_no, '；'.join(view.get('missing') or []))}, 'paused')
+            return None
+        return {'kind': 'script', 'episode_no': next_no, 'run_id': run_id}
+
+    def _serial_start_director(self, db, project, plan, adopted_row, no):
+        """该集剧本采用后按正常流程进导演：目标集内未起轮即起一轮。"""
+        data = plan.data
+        adopted = adopted_row.data.get('adopted') or {}
+        script = db.get(Entity, adopted.get('document_id'))
+        if script is None or script.status == 'deleted':
+            return None
+        script_id = script.id
+        if self._serial_director_exists(db, project, adopted_row, no):
+            return None
+        revision = script.data.get('revision') or 1
+        run_id = f'drama-pipeline-{uuid5(NAMESPACE_URL, "%s:serial-director-%s-%s-%s" % (data["conversation"], project.id, no, revision)).hex}'
+        request = {'project_id': project.id,
+                   'episode_id': (adopted_row.data.get('request') or {}).get('episode_id'),
+                   'script_document_id': script_id, 'revision': revision}
+        existing = db.get(Entity, run_id)
+        if existing is not None:
+            return None
+        try:
+            self._start_director_run(db, run_id, data['conversation'], request)
+        except DramaError as error:
+            self.database.change(plan, {**plan.data, 'reason': '第%s集导演开工失败：%s' % (no, error.message)},
+                                 'paused')
+            return None
+        return {'kind': 'director', 'episode_no': no, 'run_id': run_id}
+
+    def _maybe_continue_serial(self, db, row, data, status):
+        """轮次放行后的连写衔接：采用评审放行写剧本即按计划续下一集与下游。失败只暂停计划，不影响本次交稿。"""
+        try:
+            if status != 'released' or data.get('production_stage') != 'adopted_review':
+                return
+            if (data.get('inputs') or {}).get('review_stage') != '写剧本':
+                return
+            plan = self.serial_plan(db, row.parent)
+            if plan is None or plan.status != 'active':
+                return
+            self.database.change(plan, {**plan.data, 'conversation': data.get('conversation')}, 'active')
+            self._serial_catch_up(db, self.mcp._project(db, row.parent), plan)
+        except Exception as error:
+            plan = self.serial_plan(db, row.parent)
+            if plan is not None and plan.status == 'active':
+                reason = getattr(error, 'message', str(error)) or '自动续写失败'
+                self.database.change(plan, {**plan.data, 'reason': '连写暂停：%s' % reason}, 'paused')
 
     def review_target(self, db, payload):
         stage = payload.get('stage')
@@ -539,7 +737,22 @@ class DirectorRuns:
             and document.get('revision') == target.data.get('revision')
             for document in (run.data.get('documents') or {}).values()) else None)
 
+    def _target_scope(self, db, payload):
+        """只传稿件编号时反推所属集（兼容旧调用：凭证只带项目时按稿件找集）。"""
+        if payload.get('document_id'):
+            row = self.mcp.drama._row(db, payload['document_id'], 'drama_document')
+            episode_id = row.data.get('episode_id') or row.parent
+            return {'episode_id': episode_id}
+        if payload.get('prompt_id'):
+            prompt = self.mcp.drama._row(db, payload['prompt_id'], 'drama_prompt')
+            segment = self.mcp.drama._row(db, prompt.parent, 'drama_segment')
+            return {'episode_id': segment.parent}
+        return {}
+
     def handoff_review(self, db, payload, *, submit=False):
+        payload = dict(payload)
+        if not payload.get('episode_id'):
+            payload.update(self._target_scope(db, payload))
         target, project_id, episode_id = self.review_target(db, payload)
         result = {'provider': 'deepseek_harness', 'stage': payload['stage'], 'rounds': 1,
                   'project_id': project_id, 'episode_id': episode_id, 'target_id': target.id,
@@ -1477,6 +1690,7 @@ class DirectorRuns:
             status = self._advance(db, row, data, task['phase'])
             self.database.change(row, data, status=status)
             self._review_queue(db)
+            self._maybe_continue_serial(db, row, data, status)
         with self.lock:
             self._notify(run_id)
         return receipt
