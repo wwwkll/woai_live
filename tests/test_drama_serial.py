@@ -52,20 +52,25 @@ def _mcp(client, path, payload):
     return response.json()
 
 
-def _adopt_first_script(client, project, episode, script_id, conversation='cov-serial'):
-    _rule(client, {'kind': 'rule', 'title': '写剧本检查', 'type': '其他规则',
-                   'line': 'rule', 'timing': '创作前必读',
-                   'tasks': ['最后检查'], 'review_stages': ['写剧本'],
-                   'scope': ['通用'], 'body': '规则正文。'})
-    preview = ok(client, 'POST', '/stage-reviews/prepare', {
-        'project_id': project['id'], 'episode_id': episode['id'],
-        'stage': '写剧本', 'document_id': script_id})
+def _make_script(client, project, episode_id, source, start, end, no):
+    with client.service.db.transaction() as db:
+        script = client.service.db.add(db, 'drama_document', {
+            'project_id': project['id'], 'episode_id': episode_id, 'scope': 'episode',
+            'type': 'script', 'title': '第%02d集剧本' % no, 'draft': '第一场。', 'revision': 1,
+            'adopted_source': {'document_id': source['id'], 'revision': 1,
+                                'start': start, 'end': end},
+        }, 'draft', parent=episode_id)
+        return script.id
+
+
+def _adopt_flow(client, project, episode_id, script_id, conversation='cov-serial',
+                author='serial-author'):
     submitted = ok(client, 'POST', '/stage-reviews/submit', {
-        'project_id': project['id'], 'episode_id': episode['id'],
+        'project_id': project['id'], 'episode_id': episode_id,
         'stage': '写剧本', 'document_id': script_id})
     run = _mcp(client, '/director-run/start', {
         'stage': 'adopted_review', 'review_request_id': submitted['review_request_id'],
-        'author_session_id': 'serial-author', 'conversation': conversation})['data']
+        'author_session_id': author, 'conversation': conversation})['data']
     assert run['status'] == 'running', run
 
     def active():
@@ -77,11 +82,17 @@ def _adopt_first_script(client, project, episode, script_id, conversation='cov-s
     packet = _mcp(client, '/director-run/%s/claim' % run['run_id'],
                   {'conversation': conversation, 'task_id': review_task['task_id']})['data']
     clause = packet.get('clause') or {}
-    _mcp(client, '/director-run/%s/submit' % run['run_id'], {
+    verdict = {'clause': clause.get('number', clause.get('id')), 'verdict': 'issues',
+               'issues': [{'location': '第一场', 'evidence': '对白', 'change': '改一句'}],
+               'reason': '有一处对白要改。'}
+    first = _mcp(client, '/director-run/%s/submit' % run['run_id'], {
         'conversation': conversation, 'task_id': packet['task_id'], 'agent': packet['agent'],
-        'result': {'clause': clause.get('number', clause.get('id')), 'verdict': 'issues',
-                   'issues': [{'location': '第一场', 'evidence': '对白', 'change': '改一句'}],
-                   'reason': '有一处对白要改。'}})
+        'result': verdict})['data']
+    # 同一交稿重交返回同一回执，不重复推进。
+    again = _mcp(client, '/director-run/%s/submit' % run['run_id'], {
+        'conversation': conversation, 'task_id': packet['task_id'], 'agent': packet['agent'],
+        'result': verdict})['data']
+    assert again['receipt_id'] == first['receipt_id'], (first, again)
     release_tasks = active()
     assert release_tasks, release_tasks
     release = _mcp(client, '/director-run/%s/claim' % run['run_id'],
@@ -98,6 +109,17 @@ def _adopt_first_script(client, project, episode, script_id, conversation='cov-s
                 {'conversation': conversation})['data']
     assert done['status'] == 'released', done
     return done
+
+
+def _adopt_first_script(client, project, episode, script_id, conversation='cov-serial'):
+    _rule(client, {'kind': 'rule', 'title': '写剧本检查', 'type': '其他规则',
+                   'line': 'rule', 'timing': '创作前必读',
+                   'tasks': ['最后检查'], 'review_stages': ['写剧本'],
+                   'scope': ['通用'], 'body': '规则正文。'})
+    ok(client, 'POST', '/stage-reviews/prepare', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'stage': '写剧本', 'document_id': script_id})
+    return _adopt_flow(client, project, episode['id'], script_id, conversation)
 
 
 def test_serial_plan_writes_next_episode_and_downstream(client):
@@ -180,3 +202,114 @@ def test_serial_plan_validation_and_stop(client):
         'action': 'set_serial_plan', 'project_id': project['id'],
         'conversation': 'cov-serial', 'stop': True})['data']
     assert stopped['serial']['status'] == 'done', stopped
+
+
+def _serial_runs(client, project):
+    with client.service.db.transaction() as db:
+        return list(client.service.db.list(db, RUN_KIND, project['id']))
+
+
+def test_serial_plan_chains_three_episodes_to_done(client):
+    _register_rules(client)
+    _rule(client, {'kind': 'rule', 'title': '写剧本检查', 'type': '其他规则',
+                   'line': 'rule', 'timing': '创作前必读',
+                   'tasks': ['最后检查'], 'review_stages': ['写剧本'],
+                   'scope': ['通用'], 'body': '规则正文。'})
+    project = ok(client, 'POST', '/projects', {'name': '连写三集'})
+    source = ok(client, 'POST', '/projects/%s/source-documents' % project['id'], {
+        'title': '原文', 'body': '\n'.join('第%d行' % index for index in range(1, 9))})
+    episode = ok(client, 'POST', '/projects/%s/episodes' % project['id'],
+                 {'no': 1, 'title': '第01集'})
+    script_id = _make_script(client, project, episode['id'], source, 1, 2, 1)
+    plan = _mcp(client, '/write', {
+        'action': 'set_serial_plan', 'project_id': project['id'],
+        'script_target': 3, 'downstream_target': 1, 'conversation': 'cov-chain'})['data']
+    assert plan['serial']['status'] == 'active', plan
+    _adopt_flow(client, project, episode['id'], script_id, 'cov-chain')
+    with client.service.db.transaction() as db:
+        episodes = {row.data['no']: row for row in client.service.db.list(db, 'drama_episode', project['id'])
+                    if row.status != 'deleted'}
+    assert sorted(episodes) == [1, 2], sorted(episodes)
+    second = _make_script(client, project, episodes[2].id, source, 3, 4, 2)
+    _adopt_flow(client, project, episodes[2].id, second, 'cov-chain')
+    with client.service.db.transaction() as db:
+        episodes = {row.data['no']: row for row in client.service.db.list(db, 'drama_episode', project['id'])
+                    if row.status != 'deleted'}
+    assert sorted(episodes) == [1, 2, 3], sorted(episodes)
+    third = _make_script(client, project, episodes[3].id, source, 5, 6, 3)
+    _adopt_flow(client, project, episodes[3].id, third, 'cov-chain')
+    # 到目标后计划结束，不再建第 4 集；下游只到第 1 集，第 2、3 集不进导演。
+    runs = _serial_runs(client, project)
+    directors = [row for row in runs
+                 if (row.data.get('request') or {}).get('script_document_id')]
+    assert len(directors) == 1, [row.id for row in runs]
+    status = _mcp(client, '/query', {'action': 'workflow_status', 'resource': 'workflow_status',
+                                     'project_id': project['id']})['data']
+    assert status['serial']['status'] == 'done', status['serial']
+    assert status['serial']['current_episode'] == 3, status['serial']
+    with client.service.db.transaction() as db:
+        episodes = {row.data['no']: row for row in client.service.db.list(db, 'drama_episode', project['id'])
+                    if row.status != 'deleted'}
+    assert sorted(episodes) == [1, 2, 3], sorted(episodes)
+
+
+def test_serial_plan_pauses_without_source_and_retarget_continues(client):
+    _register_rules(client)
+    _rule(client, {'kind': 'rule', 'title': '写剧本检查', 'type': '其他规则',
+                   'line': 'rule', 'timing': '创作前必读',
+                   'tasks': ['最后检查'], 'review_stages': ['写剧本'],
+                   'scope': ['通用'], 'body': '规则正文。'})
+    project = ok(client, 'POST', '/projects', {'name': '连写断料'})
+    source = ok(client, 'POST', '/projects/%s/source-documents' % project['id'], {
+        'title': '原文', 'body': '第一行\n第二行'})
+    episode = ok(client, 'POST', '/projects/%s/episodes' % project['id'],
+                 {'no': 1, 'title': '第01集'})
+    with client.service.db.transaction() as db:
+        script = client.service.db.add(db, 'drama_document', {
+            'project_id': project['id'], 'episode_id': episode['id'], 'scope': 'episode',
+            'type': 'script', 'title': '第01集剧本', 'draft': '第一场。', 'revision': 1,
+        }, 'draft', parent=episode['id'])
+        script_id = script.id
+    _mcp(client, '/write', {
+        'action': 'set_serial_plan', 'project_id': project['id'],
+        'script_target': 2, 'conversation': 'cov-pause'})
+    _adopt_flow(client, project, episode['id'], script_id, 'cov-pause')
+    status = _mcp(client, '/query', {'action': 'workflow_status', 'resource': 'workflow_status',
+                                     'project_id': project['id']})['data']
+    assert status['serial']['status'] == 'paused', status['serial']
+    assert '出处' in status['serial']['reason'], status['serial']
+
+
+def test_serial_plan_retarget_continues_from_breakpoint(client):
+    _register_rules(client)
+    _rule(client, {'kind': 'rule', 'title': '写剧本检查', 'type': '其他规则',
+                   'line': 'rule', 'timing': '创作前必读',
+                   'tasks': ['最后检查'], 'review_stages': ['写剧本'],
+                   'scope': ['通用'], 'body': '规则正文。'})
+    project = ok(client, 'POST', '/projects', {'name': '连写改目标'})
+    source = ok(client, 'POST', '/projects/%s/source-documents' % project['id'], {
+        'title': '原文', 'body': '\n'.join('第%d行' % index for index in range(1, 7))})
+    episode = ok(client, 'POST', '/projects/%s/episodes' % project['id'],
+                 {'no': 1, 'title': '第01集'})
+    script_id = _make_script(client, project, episode['id'], source, 1, 2, 1)
+    _mcp(client, '/write', {
+        'action': 'set_serial_plan', 'project_id': project['id'],
+        'script_target': 1, 'conversation': 'cov-retarget'})
+    _adopt_flow(client, project, episode['id'], script_id, 'cov-retarget')
+    status = _mcp(client, '/query', {'action': 'workflow_status', 'resource': 'workflow_status',
+                                     'project_id': project['id']})['data']
+    assert status['serial']['status'] == 'done', status['serial']
+    # 改目标即时生效：目标放宽后按当前进度补齐，第 2 集自动建集开工。
+    plan = _mcp(client, '/write', {
+        'action': 'set_serial_plan', 'project_id': project['id'],
+        'script_target': 2, 'conversation': 'cov-retarget'})['data']
+    assert plan['serial']['status'] == 'active', plan
+    with client.service.db.transaction() as db:
+        episodes = {row.data['no']: row for row in client.service.db.list(db, 'drama_episode', project['id'])
+                    if row.status != 'deleted'}
+        runs = list(client.service.db.list(db, RUN_KIND, project['id']))
+    assert 2 in episodes, sorted(episodes)
+    assert [row for row in runs
+            if (row.data.get('production_stage') == 'script'
+                and (row.data.get('request') or {}).get('episode_id') == episodes[2].id)], \
+        [row.id for row in runs]
