@@ -594,13 +594,21 @@ class DirectorRuns:
                 for no, rows in buckets.items()}
 
     def _serial_script_origin(self, db, row):
-        """下一集的来源与作者：生产轮用自带来源，采用轮读采用稿的出处。"""
+        """下一集的来源与作者：生产轮用发布产物记的实际消费断点，采用轮读采用稿的出处。"""
         data = row.data or {}
         if data.get('production_stage') == 'script':
             adopted = data.get('adopted') or {}
             if not adopted.get('document_id'):
                 return None, None
-            return adopted, (data.get('agents') or {}).get('production')
+            published = (data.get('documents') or {}).get('script') or {}
+            script = db.get(Entity, published.get('id')) if published.get('id') else None
+            if script is None or script.status == 'deleted':
+                return None, None
+            source = dict(adopted)
+            nxt = script.data.get('source_next_start')
+            if isinstance(nxt, int) and nxt > 0:
+                source['end'] = nxt - 1
+            return source, (data.get('agents') or {}).get('production')
         adopted = data.get('adopted') or {}
         script = db.get(Entity, adopted.get('document_id')) if adopted.get('document_id') else None
         if script is None or script.status == 'deleted':
@@ -694,7 +702,8 @@ class DirectorRuns:
         if self._serial_script_run_exists(db, project.id, episode.id):
             return None
         start = int(source['end']) + 1
-        request_id = 'serial-script-%s-%s-%s-%s' % (project.id, next_no, source['revision'], start)
+        request_id = 'serial-script-%s-%s-%s-%s-%s' % (
+            project.id, next_no, source['document_id'], source['revision'], start)
         run_id = f'drama-pipeline-{uuid5(NAMESPACE_URL, "%s:%s" % (data["conversation"], request_id)).hex}'
         if db.get(Entity, run_id) is not None:
             return None
@@ -721,7 +730,7 @@ class DirectorRuns:
         script_id, revision = identity
         if self._serial_director_exists(db, project, script_id):
             return None
-        run_id = f'drama-pipeline-{uuid5(NAMESPACE_URL, "%s:serial-director-%s-%s-%s" % (data["conversation"], project.id, no, revision)).hex}'
+        run_id = f'drama-pipeline-{uuid5(NAMESPACE_URL, "%s:serial-director-%s-%s-%s-%s" % (data["conversation"], project.id, no, script_id, revision)).hex}'
         request = {'project_id': project.id,
                    'episode_id': (adopted_row.data.get('request') or {}).get('episode_id'),
                    'script_document_id': script_id, 'revision': revision}

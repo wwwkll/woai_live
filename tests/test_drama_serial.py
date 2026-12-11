@@ -349,3 +349,54 @@ def test_production_release_triggers_serial_chain(client):
     directors = [row for row in rows
                  if (row.data.get('request') or {}).get('script_document_id') == script_id]
     assert len(directors) == 1 and directors[0].status == 'running', [row.id for row in rows]
+
+
+def test_serial_uses_published_breakpoint_and_per_script_director_id(client):
+    """串链起点以发布产物记的实际消费断点为准；不同剧本稿各起各的导演轮，不共用轮号。"""
+    _register_rules(client)
+    _rule(client, {'kind': 'rule', 'title': '写剧本检查', 'type': '其他规则',
+                   'line': 'rule', 'timing': '创作前必读',
+                   'tasks': ['最后检查'], 'review_stages': ['写剧本'],
+                   'scope': ['通用'], 'body': '规则正文。'})
+    project = ok(client, 'POST', '/projects', {'name': '连写断点'})
+    source = ok(client, 'POST', '/projects/%s/source-documents' % project['id'], {
+        'title': '原文', 'body': '\n'.join('第%d行' % index for index in range(1, 111))})
+    episode = ok(client, 'POST', '/projects/%s/episodes' % project['id'],
+                 {'no': 1, 'title': '第01集'})
+    with client.service.db.transaction() as db:
+        old = client.service.db.add(db, 'drama_document', {
+            'project_id': project['id'], 'episode_id': episode['id'], 'scope': 'episode',
+            'type': 'script', 'title': '旧稿', 'draft': '第一场。', 'revision': 1}, 'draft', parent=episode['id'])
+        new = client.service.db.add(db, 'drama_document', {
+            'project_id': project['id'], 'episode_id': episode['id'], 'scope': 'episode',
+            'type': 'script', 'title': '第01集剧本', 'draft': '第一场。', 'revision': 1,
+            'adopted_source': {'document_id': source['id'], 'revision': 1, 'start': 5, 'end': 102},
+            'source_next_start': 103}, 'draft', parent=episode['id'])
+        client.service.db.add(db, RUN_KIND, {
+            'request': {'script_document_id': old.id}, 'tasks': []}, 'released',
+            parent=project['id'], id='drama-pipeline-old-director')
+        client.service.db.add(db, RUN_KIND, {
+            'production_stage': 'script', 'conversation': 'cov-break',
+            'request': {'project_id': project['id'], 'episode_id': episode['id']},
+            'adopted': {'document_id': source['id'], 'revision': 1, 'start': 5, 'end': 334},
+            'agents': {'production': 'chain-author'},
+            'documents': {'script': {'id': new.id, 'revision': 1}},
+            'tasks': []}, 'released', parent=project['id'], id='drama-pipeline-chain-s1')
+    plan = _mcp(client, '/write', {
+        'action': 'set_serial_plan', 'project_id': project['id'],
+        'script_target': 2, 'downstream_target': 1,
+        'conversation': 'cov-break'})['data']
+    assert plan['serial']['status'] == 'active', plan
+    with client.service.db.transaction() as db:
+        rows = list(client.service.db.list(db, RUN_KIND, project['id']))
+        episodes = {row.data['no']: row for row in client.service.db.list(db, 'drama_episode', project['id'])
+                    if row.status != 'deleted'}
+    assert 2 in episodes, sorted(episodes)
+    scripts = [row for row in rows
+               if (row.data.get('production_stage') == 'script'
+                   and (row.data.get('request') or {}).get('episode_id') == episodes[2].id)]
+    assert len(scripts) == 1 and scripts[0].status == 'running', [row.id for row in rows]
+    assert scripts[0].data['request']['start'] == 103, scripts[0].data['request']
+    directors = [row for row in rows
+                 if (row.data.get('request') or {}).get('script_document_id') == new.id]
+    assert len(directors) == 1 and directors[0].status == 'running', [row.id for row in rows]
