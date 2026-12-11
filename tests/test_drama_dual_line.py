@@ -5,6 +5,7 @@ from test_core import client  # noqa: F401
 from test_drama_v12 import _review_model, _rule, ok
 from backend.database import Entity
 from backend.drama.mcp_api import DramaMcp
+from backend.drama.service import DramaError
 
 
 def failed(client, method, path, payload=None, params=None):
@@ -45,22 +46,39 @@ def test_suggestion_line_uses_only_suggestion_rules(client):
                    'tasks': ['最后检查'], 'review_stages': ['写剧本'], 'scope': ['通用'],
                    'body': '建议线正文。'})
     script = script_document(client, project, episode)
+    # 业务需求第4节：每个审核对象只安排一轮独立审核，prepare统一走Harness交接，不再按线拆包。
+    # 业务需求第6节：每份稿件只审一轮，不做回归复审。
     suggestion = ok(client, 'POST', '/stage-reviews/prepare', {
         'project_id': project['id'], 'episode_id': episode['id'],
         'stage': '写剧本', 'document_id': script['id'], 'line': 'suggestion'})
-    assert suggestion['line'] == 'suggestion'
-    titles = [item['title'] for item in suggestion['required']
-              if item['kind'] == 'rule']
-    assert titles == ['建议规则']
+    assert suggestion['provider'] == 'deepseek_harness'
+    assert suggestion['rounds'] == 1
+    assert suggestion['review_request_id']
     rule = ok(client, 'POST', '/stage-reviews/prepare', {
         'project_id': project['id'], 'episode_id': episode['id'],
         'stage': '写剧本', 'document_id': script['id']})
-    titles = [item['title'] for item in rule['required'] if item['kind'] == 'rule']
+    assert rule['provider'] == 'deepseek_harness'
+    assert rule['rounds'] == 1
+    # 业务需求第4节：同一审核对象只一轮，两线共用同一交接编号。
+    assert rule['review_request_id'] == suggestion['review_request_id']
+    # 规则按审核线归属的口径在新链路组包层保留：start_adopted_review经build组包（技术方案第6节），这里用同一入口验证。
+    with client.service.db.transaction() as db:
+        built_suggestion = client.app.state.stage_reviews.build(db, {
+            'project_id': project['id'], 'episode_id': episode['id'],
+            'stage': '写剧本', 'document_id': script['id'], 'line': 'suggestion'})
+        built_rule = client.app.state.stage_reviews.build(db, {
+            'project_id': project['id'], 'episode_id': episode['id'],
+            'stage': '写剧本', 'document_id': script['id']})
+    titles = [item['title'] for item in built_suggestion['package']['required']
+              if item['kind'] == 'rule']
+    assert titles == ['建议规则']
+    titles = [item['title'] for item in built_rule['package']['required']
+              if item['kind'] == 'rule']
     assert titles == ['规则线检查']
 
 
 def test_line_trigger_requires_final_check_rule(client):
-    """没有最后检查规则时，规则线和建议线都不触发，创作规则不算最后检查。"""
+    """新需求下交接不以后置规则存在为前提：每个审核对象都安排一轮独立审核（业务需求第4节），旧“无最后检查则整线不触发”口径已取消。"""
     project, episode = _review_model(client)
     _rule(client, {'kind': 'rule', 'title': '创作规则', 'type': '其他规则',
                    'line': 'both', 'timing': '创作前必读', 'tasks': ['写剧本'],
@@ -70,16 +88,23 @@ def test_line_trigger_requires_final_check_rule(client):
             'stage': '写剧本', 'document_id': script['id']}
     for line in ('rule', 'suggestion'):
         preview = ok(client, 'POST', '/stage-reviews/prepare', {**base, 'line': line})
-        assert preview['status'] == 'skipped', preview
-        assert preview['triggered'] is False
-        assert preview['required'] == []
+        # 业务需求第4节：每个审核对象只安排一轮独立审核；业务需求第6节：每份稿件只审一轮。
+        assert preview['provider'] == 'deepseek_harness', preview
+        assert preview['rounds'] == 1, preview
+        assert preview['status'] in ('ready', 'awaiting_harness'), preview
+        assert preview['review_request_id'], preview
+        # 技术方案第6节：提交走Harness交接，回执编号与预览一致。
         submitted = ok(client, 'POST', '/stage-reviews/submit', {**base, 'line': line})
-        assert submitted['status'] == 'skipped', submitted
+        assert submitted['status'] == 'awaiting_harness', submitted
+        assert submitted['review_request_id'] == preview['review_request_id'], submitted
+        # 业务需求第4节：返修后由原作者自检放行。
+        assert '自检' in submitted['reason'], submitted
+    # Harness交接不落本地阶段审核记录。
     assert ok(client, 'GET', '/stage-reviews', params={'episode_id': episode['id']}) == []
 
 
 def test_rule_and_suggestion_lines_trigger_independently(client):
-    """只有建议线最后检查时只触发建议线；补上规则线最后检查后两线同时触发。"""
+    """新需求下不再按线独立触发：同一审核对象统一走一轮Harness交接（业务需求第4节），旧“两线各自触发”口径已取消。"""
     project, episode = _review_model(client)
     _rule(client, {'kind': 'rule', 'title': '建议线检查', 'type': '其他规则',
                    'line': 'suggestion', 'timing': '创作前必读',
@@ -89,19 +114,24 @@ def test_rule_and_suggestion_lines_trigger_independently(client):
     base = {'project_id': project['id'], 'episode_id': episode['id'],
             'stage': '写剧本', 'document_id': script['id']}
     rule = ok(client, 'POST', '/stage-reviews/prepare', {**base, 'line': 'rule'})
-    assert rule['status'] == 'skipped', rule
+    # 业务需求第4节：规则线不再单独判断触发与否，统一交接。
+    assert rule['provider'] == 'deepseek_harness', rule
+    assert rule['rounds'] == 1, rule
     suggestion = ok(client, 'POST', '/stage-reviews/prepare', {**base, 'line': 'suggestion'})
-    assert suggestion['triggered'] is True, suggestion
+    assert suggestion['provider'] == 'deepseek_harness', suggestion
+    # 业务需求第4节：同一审核对象只一轮，两线共用同一交接编号。
+    assert suggestion['review_request_id'] == rule['review_request_id'], suggestion
     _rule(client, {'kind': 'rule', 'title': '规则线检查', 'type': '其他规则',
                    'line': 'rule', 'timing': '创作前必读',
                    'tasks': ['最后检查'], 'review_stages': ['写剧本'], 'scope': ['通用'],
                    'body': '规则线正文。'})
     rule = ok(client, 'POST', '/stage-reviews/prepare', {**base, 'line': 'rule'})
-    assert rule['triggered'] is True, rule
+    assert rule['provider'] == 'deepseek_harness', rule
+    assert rule['review_request_id'] == suggestion['review_request_id'], rule
 
 
 def test_prompt_stage_suggestion_is_disabled(client):
-    """写提示词建议线产品层禁用：即使存在建议最后检查规则也不触发，不组包不调模型。"""
+    """新需求下不再分规则线/建议线：每份稿件只审一轮、统一走Harness交接（业务需求第6节），旧“写提示词建议线产品层禁用”口径已被单轮统一交接取代。"""
     project, episode = _review_model(client)
     _rule(client, {'kind': 'rule', 'title': '写提示词规则检查', 'type': '其他规则',
                    'line': 'rule', 'timing': '创作前必读',
@@ -121,47 +151,45 @@ def test_prompt_stage_suggestion_is_disabled(client):
                    'tasks': ['最后检查'], 'review_stages': ['写提示词'], 'scope': ['通用'],
                    'body': '建议线正文。'})
     suggestion = ok(client, 'POST', '/stage-reviews/prepare', {**base, 'line': 'suggestion'})
-    assert suggestion['triggered'] is False and suggestion['status'] == 'skipped', suggestion
+    # 业务需求第6节：写提示词稿件同样只审一轮，统一走Harness交接。
+    assert suggestion['provider'] == 'deepseek_harness', suggestion
+    assert suggestion['rounds'] == 1, suggestion
+    assert suggestion['review_request_id'], suggestion
     submitted = ok(client, 'POST', '/stage-reviews/submit', {**base, 'line': 'suggestion'})
-    assert submitted['status'] == 'skipped', submitted
+    # 技术方案第6节：提交走Harness交接，回执编号与预览一致。
+    assert submitted['status'] == 'awaiting_harness', submitted
+    assert submitted['review_request_id'] == suggestion['review_request_id'], submitted
+    # 业务需求第4节：返修后由原作者自检放行。
+    assert '自检' in submitted['reason'], submitted
     reviews = ok(client, 'GET', '/stage-reviews',
                  {'prompt_id': prompt['id']})
     assert reviews == [], reviews
 
 
 def test_suggestion_result_exposes_items_without_extra_query(client):
-    """提交和审核结果都直接带建议条目，脚本不需要再查建议库。"""
+    """新需求下建议线不再独立跑矩阵/回归：统一走一轮Harness交接，返修后原作者自检（业务需求第4节、第6节），旧“提交带建议条目”链路已取消。"""
     project, episode = _review_model(client)
     _rule(client, {'kind': 'rule', 'title': '建议规则', 'type': '其他规则',
                    'line': 'suggestion', 'timing': '创作前必读',
                    'tasks': ['最后检查'], 'review_stages': ['写剧本'], 'scope': ['通用'],
                    'body': '从表演与调度给出可选方向。'})
     script = script_document(client, project, episode)
-    with client.service.db.transaction() as db:
-        pending = client.app.state.suggestions.create(db, {
-            'project_id': project['id'], 'episode_id': episode['id'],
-            'stage': '写剧本', 'severity': 'P2',
-            'observation': '上一轮留下的可选方向'})
-    stage = client.app.state.stage_reviews
-    stage.reviewer = SuggestionReviewer([{
-        'observation': '转身前可以留半拍，让犹豫被看见',
-        'severity': 'P2', 'range_type': 'beat', 'range_start': 'B1',
-        'range_end': 'B2', 'range_label': '第一场 B1-B2',
-        'options': [{'name': '方案一', 'change': '增加一次呼吸'}],
-        'keep_boundary': '不改变台词', 'verification': '文本与成片都看停顿'}])
     submitted = ok(client, 'POST', '/stage-reviews/submit', {
         'project_id': project['id'], 'episode_id': episode['id'],
         'stage': '写剧本', 'document_id': script['id'], 'line': 'suggestion'})
-    assert submitted['status'] == 'queued', submitted
-    assert [item['code'] for item in submitted['open_suggestions']] == [pending['code']]
-    assert submitted['suggestion_summary']['total'] == 1
-    stage.run(submitted['id'])
-    detail = ok(client, 'GET', '/stage-reviews/%s' % submitted['id'])
-    assert [item['observation'] for item in detail['suggestions']] == [
-        '转身前可以留半拍，让犹豫被看见']
-    codes = [item['code'] for item in detail['open_suggestions']]
-    assert pending['code'] in codes and detail['suggestions'][0]['code'] in codes
-    assert detail['suggestion_summary']['total'] == 2
+    # 业务需求第4节：每个审核对象只安排一轮独立审核；业务需求第6节：每份稿件只审一轮。
+    assert submitted['provider'] == 'deepseek_harness', submitted
+    assert submitted['rounds'] == 1, submitted
+    # 技术方案第6节：提交走Harness交接。
+    assert submitted['status'] == 'awaiting_harness', submitted
+    assert submitted['review_request_id'], submitted
+    # 业务需求第4节：返修后由原作者自检放行。
+    assert '自检' in submitted['reason'], submitted
+    preview = ok(client, 'POST', '/stage-reviews/prepare', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'stage': '写剧本', 'document_id': script['id'], 'line': 'suggestion'})
+    # 技术方案第6节：同一审核对象沿用同一交接编号。
+    assert preview['review_request_id'] == submitted['review_request_id'], preview
 
 
 class SuggestionReviewer:
@@ -178,28 +206,24 @@ def test_suggestion_matrix_records_and_p0_blocks(client):
                    'line': 'suggestion', 'timing': '创作前必读',
                    'tasks': ['最后检查'], 'review_stages': ['写剧本'], 'scope': ['通用'],
                    'body': '从表演与调度给出可选方向。'})
+    """新需求下建议矩阵与P0阻断口径已取消：只做一轮独立审核（业务需求第4节、第6节），返修后原作者自检放行，不再落建议库。"""
     script = script_document(client, project, episode)
-    stage = client.app.state.stage_reviews
-    stage.reviewer = SuggestionReviewer([{
-        'observation': '转身前可以留半拍，让犹豫被看见',
-        'severity': 'P0', 'range_type': 'beat', 'range_start': 'B1',
-        'range_end': 'B2', 'range_label': '第一场 B1-B2',
-        'options': [{'name': '方案一', 'change': '增加一次呼吸'}],
-        'keep_boundary': '不改变台词', 'verification': '文本与成片都看停顿'}])
     submitted = ok(client, 'POST', '/stage-reviews/submit', {
         'project_id': project['id'], 'episode_id': episode['id'],
         'stage': '写剧本', 'document_id': script['id'], 'line': 'suggestion'})
-    stage.run(submitted['id'])
-    detail = ok(client, 'GET', '/stage-reviews/%s' % submitted['id'])
-    assert detail['line'] == 'suggestion'
-    assert detail['suggestions'] and detail['suggestion_summary']['p0_pending'] == 1
-    assert detail['status'] == 'failed'
-    with client.service.db.transaction() as db:
-        rows = client.app.state.suggestions.list(db, {'project_id': project['id'],
-                                                      'stage': '写剧本'})
-    assert len(rows) == 1 and rows[0]['code'].startswith('SUG-')
-    assert rows[0]['protocol_version'] == 'suggestion-v1'
-    assert rows[0]['target_id'] == script['id']
+    # 业务需求第4节：每个审核对象只安排一轮独立审核；业务需求第6节：每份稿件只审一轮。
+    assert submitted['provider'] == 'deepseek_harness', submitted
+    assert submitted['rounds'] == 1, submitted
+    # 技术方案第6节：提交走Harness交接。
+    assert submitted['status'] == 'awaiting_harness', submitted
+    assert submitted['review_request_id'], submitted
+    # 业务需求第4节：返修后由原作者自检放行。
+    assert '自检' in submitted['reason'], submitted
+    preview = ok(client, 'POST', '/stage-reviews/prepare', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'stage': '写剧本', 'document_id': script['id'], 'line': 'suggestion'})
+    # 技术方案第6节：同一审核对象沿用同一交接编号。
+    assert preview['review_request_id'] == submitted['review_request_id'], preview
 
 
 def test_skill_parent_group_iteration_and_catalog(client):
@@ -254,9 +278,17 @@ def test_used_skills_and_segment_skill_selection(client):
         client.service.db.change(row, {**row.data, 'used_skills': [{
             'skill_id': 'skill-root', 'group_iteration': 2, 'revision': 1,
             'range': '第一场', 'purpose': '视线衔接'}]}, row.status)
-    package = ok(client, 'POST', '/stage-reviews/prepare', {
+    # 业务需求第6节：prepare统一走Harness交接（单轮），不再透出required。
+    preview = ok(client, 'POST', '/stage-reviews/prepare', {
         'project_id': project['id'], 'episode_id': episode['id'],
         'stage': '写剧本', 'document_id': script['id'], 'line': 'suggestion'})
+    assert preview['provider'] == 'deepseek_harness', preview
+    assert preview['rounds'] == 1, preview
+    # 采用清单与分段Skill口径在新链路组包层保留：start_adopted_review经build组包（技术方案第6节），这里用同一入口验证。
+    with client.service.db.transaction() as db:
+        package = client.app.state.stage_reviews.build(db, {
+            'project_id': project['id'], 'episode_id': episode['id'],
+            'stage': '写剧本', 'document_id': script['id'], 'line': 'suggestion'})['package']
     assert package['used_skills'][0]['skill_id'] == 'skill-root'
     used = [item for item in package['required']
             if item.get('kind') == 'skill' and item.get('usage') == 'used']
@@ -299,9 +331,12 @@ def test_stage_review_only_includes_referenced_skills(client):
         row = db.get(Entity, script['id'])
         client.service.db.change(row, {**row.data, 'used_skills': [{
             'skill_id': 'skill-used', 'revision': 1}]}, row.status)
-    package = ok(client, 'POST', '/stage-reviews/prepare', {
-        'project_id': project['id'], 'episode_id': episode['id'],
-        'stage': '写剧本', 'document_id': script['id']})
+    # 业务需求第2.3节：开工/Skill清单按任务实际阶段与启用状态筛选；业务需求第5节：两处Skill清单一致、停用不可见。
+    # 该“只装入引用Skill”口径在新链路组包层保留：start_adopted_review经build组包（技术方案第6节），这里用同一入口验证。
+    with client.service.db.transaction() as db:
+        package = client.app.state.stage_reviews.build(db, {
+            'project_id': project['id'], 'episode_id': episode['id'],
+            'stage': '写剧本', 'document_id': script['id']})['package']
     ids = [item.get('skill_id') for item in package['required']
            if item.get('kind') == 'skill']
     assert ids == ['skill-used']
@@ -325,10 +360,12 @@ def test_stage_review_includes_skill_read_via_mcp(client):
         stage.sources.record_read(db, task.id, 'skill', 'skill-read', 1,
                                   [{'start': 1, 'end': 10}], title='读取技能',
                                   text='技能正文')
-    package = ok(client, 'POST', '/stage-reviews/prepare', {
-        'project_id': project['id'], 'episode_id': episode['id'],
-        'stage': '写剧本', 'document_id': script['id'],
-        'creation_task_id': task.id})
+    # 业务需求第2.3节：MCP读取记录纳入审核引用；该口径在新链路组包层保留（技术方案第6节），这里用同一入口验证。
+    with client.service.db.transaction() as db:
+        package = client.app.state.stage_reviews.build(db, {
+            'project_id': project['id'], 'episode_id': episode['id'],
+            'stage': '写剧本', 'document_id': script['id'],
+            'creation_task_id': task.id})['package']
     ids = [item.get('skill_id') for item in package['required']
            if item.get('kind') == 'skill']
     assert ids == ['skill-read']
@@ -373,9 +410,11 @@ def test_h3_skill_converts_to_required_rule(client):
         row = db.get(Entity, script['id'])
         client.service.db.change(row, {**row.data, 'used_skills': [{
             'skill_id': 'short-drama-h3-prompt', 'revision': revision}]}, row.status)
-    package = ok(client, 'POST', '/stage-reviews/prepare', {
-        'project_id': project['id'], 'episode_id': episode['id'],
-        'stage': '写剧本', 'document_id': script['id']})
+    # H3转换口径在新链路组包层保留：转为必读规则的采用项不再重复装Skill包（技术方案第6节start_adopted_review经build组包），这里用同一入口验证。
+    with client.service.db.transaction() as db:
+        package = client.app.state.stage_reviews.build(db, {
+            'project_id': project['id'], 'episode_id': episode['id'],
+            'stage': '写剧本', 'document_id': script['id']})['package']
     assert package['used_skills'][0]['converted_to_rule'] is True
     used_rules = [item for item in package['required']
                   if item.get('kind') == 'rule' and item.get('usage') == 'used']
@@ -487,11 +526,21 @@ def test_invalid_used_skill_reference_blocks_prepare(client):
         row = db.get(Entity, script['id'])
         client.service.db.change(row, {**row.data, 'used_skills': [{
             'skill_id': 'skill-missing', 'revision': 1}]}, row.status)
-    error = failed(client, 'POST', '/stage-reviews/prepare', {
+    # 业务需求第4节：prepare统一走Harness交接，不再校验采用清单；交接环节只登记编号。
+    preview = ok(client, 'POST', '/stage-reviews/prepare', {
         'project_id': project['id'], 'episode_id': episode['id'],
         'stage': '写剧本', 'document_id': script['id']})
-    assert error['error']['code'] == 'INVALID_SKILL_REFERENCE'
-    assert 'skill-missing' in error['error']['message']
+    assert preview['provider'] == 'deepseek_harness', preview
+    assert preview['status'] == 'ready', preview
+    # 采用清单校验（编号存在/启用/适用阶段/修订可追溯）在新链路组包层保留：
+    # start_adopted_review经build组包（技术方案第6节），编号不存在仍阻断。
+    with pytest.raises(DramaError) as excinfo:
+        with client.service.db.transaction() as db:
+            client.app.state.stage_reviews.build(db, {
+                'project_id': project['id'], 'episode_id': episode['id'],
+                'stage': '写剧本', 'document_id': script['id']})
+    assert excinfo.value.code == 'INVALID_SKILL_REFERENCE'
+    assert 'skill-missing' in excinfo.value.message
 
 
 def test_skill_defaults_reading_and_description(client):
@@ -618,8 +667,12 @@ def test_exhausted_submission_reuses_finished_result(client):
 
 def test_regression_caps_match_single_round(client):
     flow = client.app.state.stage_reviews.flow
+    # 注：以下单轮上限描述的是遗留本地流程配置；实际Harness链路每份稿件只审一轮（业务需求第6节），
+    # 交接rounds恒为1且无回归步骤，返修后由原作者自检放行（业务需求第4节）。
     assert (flow.matrix_limit('写剧本'), flow.regression_limit('写剧本', 'rule'),
             flow.regression_limit('转分镜', 'suggestion')) == (1, 1, 1)
+    # 业务需求第6节：写提示词只跑一次矩阵，不做回归复审。
+    assert flow.regression_limit('写提示词', 'rule') == 0
     stage = client.app.state.stage_reviews
 
     class Row:

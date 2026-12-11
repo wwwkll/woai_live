@@ -191,13 +191,36 @@ def test_required_project_docs_skip_episode_scope(client):
     preview = ok(client, 'POST', '/stage-reviews/prepare', {
         'project_id': project['id'], 'episode_id': first['id'],
         'stage': '写剧本', 'document_id': script['id']})
-    required_docs = [item for item in preview['required']
+    # 业务需求第6节：每份稿件只审一轮，不做回归复审 → 单轮断言。
+    assert preview['rounds'] == 1
+    # 技术方案第6节：存量稿件提交审核返回 Harness 交接编号。
+    assert preview['provider'] == 'deepseek_harness'
+    assert preview['review_request_id']
+    assert preview['target_id'] == script['id']
+    assert preview['status'] in ('ready', 'awaiting_harness', 'waiting', 'released')
+    # 业务需求第4节：每个审核对象只一轮独立审核，返修后原作者自检放行。
+    assert '独立审核一轮' in preview['reason'] and '自检' in preview['reason']
+    # 技术方案第6节：同稿重交沿用同一交接（幂等）。
+    again = ok(client, 'POST', '/stage-reviews/prepare', {
+        'project_id': project['id'], 'episode_id': first['id'],
+        'stage': '写剧本', 'document_id': script['id']})
+    assert again['review_request_id'] == preview['review_request_id']
+    # 业务需求第4节：提交走交接。
+    submitted = ok(client, 'POST', '/stage-reviews/submit', {
+        'project_id': project['id'], 'episode_id': first['id'],
+        'stage': '写剧本', 'document_id': script['id']})
+    assert submitted['status'] == 'awaiting_harness'
+    assert submitted['review_request_id'] == preview['review_request_id']
+    # 文档归属口径（集内/项目全局过滤）在新链路的组包层保留：prepare 不再透出
+    # required，这里用 start_adopted_review 共用的组包入口验证，避免丢需求。
+    with client.service.db.transaction() as db:
+        built = client.app.state.stage_reviews.build(db, {
+            'project_id': project['id'], 'episode_id': first['id'],
+            'stage': '写剧本', 'document_id': script['id']})
+    required_docs = [item for item in built['package']['required']
                      if item['kind'] == 'document' and item.get('role') == 'required']
     assert [item['id'] for item in required_docs] == [project_doc['id']]
     assert all(item.get('scope') == 'project' for item in required_docs)
-    assert preview['flow']['current_round_steps'] == [
-        {'type': 'matrix', 'round': 0, 'matrix_round': 1}]
-    assert len(preview['flow']['later_round_steps']) == 1
 
 
 def test_create_document_returns_all_validation_errors(client):
@@ -232,7 +255,17 @@ def test_legacy_episode_document_counts_as_project_required(client):
     preview = ok(client, 'POST', '/stage-reviews/prepare', {
         'project_id': project['id'], 'episode_id': first['id'],
         'stage': '写剧本', 'document_id': script['id']})
-    required_ids = [item['id'] for item in preview['required']
+    # 业务需求第6节：单轮，不再返回多轮矩阵回归包。
+    assert preview['rounds'] == 1
+    # 技术方案第6节：存量稿件提交审核返回 Harness 交接编号。
+    assert preview['provider'] == 'deepseek_harness'
+    assert preview['review_request_id']
+    # 旧文档默认口径（无 scope 按项目全局）在新链路组包层保留：用共用组包入口验证。
+    with client.service.db.transaction() as db:
+        built = client.app.state.stage_reviews.build(db, {
+            'project_id': project['id'], 'episode_id': first['id'],
+            'stage': '写剧本', 'document_id': script['id']})
+    required_ids = [item['id'] for item in built['package']['required']
                     if item['kind'] == 'document' and item.get('role') == 'required']
     # 旧文档没有 scope，按项目全局；即使 parent 还挂在集下，也应进入项目必读。
     assert legacy_id in required_ids
@@ -276,7 +309,75 @@ def test_node_config_includes_optional_and_episode_docs(client):
     preview = ok(client, 'POST', '/stage-reviews/prepare', {
         'project_id': project['id'], 'episode_id': first['id'],
         'stage': '写剧本', 'document_id': script['id']})
-    required_ids = {item['id'] for item in preview['required']
+    # 业务需求第6节：节点资料放宽也不恢复多轮，仍走单轮交接。
+    assert preview['rounds'] == 1
+    # 技术方案第6节：交接编号与单轮状态。
+    assert preview['provider'] == 'deepseek_harness'
+    assert preview['review_request_id']
+    assert preview['status'] in ('ready', 'awaiting_harness', 'waiting', 'released')
+    # 节点配置（可选+集内文档可进资料区）在组包层保留：用共用组包入口验证。
+    with client.service.db.transaction() as db:
+        built = client.app.state.stage_reviews.build(db, {
+            'project_id': project['id'], 'episode_id': first['id'],
+            'stage': '写剧本', 'document_id': script['id']})
+    required_ids = {item['id'] for item in built['package']['required']
                     if item['kind'] == 'document' and item.get('role') == 'required'}
     assert {optional['id'], episode_doc['id']} <= required_ids
     assert required_ids == {optional['id'], episode_doc['id']}
+
+
+def test_required_docs_reach_harness_review_task(client):
+    project, first = _review_model(client)
+    _rule(client, {'kind': 'rule', 'title': '规则线检查', 'type': '其他规则',
+                   'line': 'rule', 'timing': '创作前必读',
+                   'tasks': ['最后检查'], 'review_stages': ['写剧本'],
+                   'scope': ['通用'], 'body': '规则线正文。'})
+    doc = ok(client, 'POST', '/documents', {
+        'project_id': project['id'], 'scope': 'project', 'type': 'setting',
+        'title': '必读设定', 'draft': '必读正文。', 'required_reading': True,
+        'applies_to': ['写剧本']})
+    script = ok(client, 'POST', '/documents', {
+        'project_id': project['id'], 'scope': 'episode', 'episode_id': first['id'],
+        'type': 'script', 'title': '第01集剧本', 'draft': '第一场。'})
+    # 业务需求第2节：首次派给责任人时交付适用规则和必读资料；审核员按任务指定版本查看实际证据。
+    from backend.drama.pipeline import load_pipeline
+    definition = load_pipeline().export()
+    step = next(item for item in definition['steps']
+                if item['id'] == definition['production']['script']['review'])
+    with client.service.db.transaction() as db:
+        existing = {row.data.get('title') for row in client.service.db.list(db, 'drama_knowledge_item')}
+        for title in dict.fromkeys(step['rules']):
+            if title not in existing:
+                existing.add(title)
+                client.service.db.add(db, 'drama_knowledge_item',
+                                      {'kind': 'rule', 'title': title,
+                                       'body': '## 1 全局说明\n\n### 1.6 基础正确性\n查事实。'})
+    preview = ok(client, 'POST', '/stage-reviews/prepare', {
+        'project_id': project['id'], 'episode_id': first['id'],
+        'stage': '写剧本', 'document_id': script['id']})
+    assert preview['status'] == 'ready'
+    submitted = ok(client, 'POST', '/stage-reviews/submit', {
+        'project_id': project['id'], 'episode_id': first['id'],
+        'stage': '写剧本', 'document_id': script['id']})
+    assert submitted['status'] == 'awaiting_harness'
+    assert submitted['review_request_id'] == preview['review_request_id']
+    def mcp(path, payload):
+        response = client.post('/api/drama-mcp' + path, json=payload)
+        assert response.status_code == 200, (path, response.text)
+        return response.json()
+
+    run = mcp('/director-run/start', {
+        'stage': 'adopted_review', 'review_request_id': submitted['review_request_id'],
+        'author_session_id': 'author-1', 'conversation': 'cov-required'})['data']
+    assert run['status'] == 'running', run
+    view = mcp('/director-run/%s/snapshot' % run['run_id'],
+               {'conversation': 'cov-required'})['data']
+    assert view['active'], view
+    packet = mcp('/director-run/%s/claim' % run['run_id'], {
+        'conversation': 'cov-required', 'task_id': view['active'][0]['task_id']})['data']
+    material_id = 'document:required:%s' % doc['id']
+    assert material_id in [item['id'] for item in packet['materials']], packet['materials']
+    got = mcp('/director-run/%s/material' % run['run_id'], {
+        'conversation': 'cov-required', 'task_id': packet['task_id'],
+        'agent': packet['agent'], 'material_id': material_id})['data']
+    assert got['content'] == '必读正文。', got

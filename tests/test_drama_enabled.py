@@ -63,14 +63,25 @@ def test_disable_setting_document_exits_mcp_and_review(client):
                                         'project_id': project['id']})
     assert status['project_documents'] == []
 
-    # 审核必读不再装入
+    # 审核必读不再装入（组包层口径保留：停用文档退出资料包）
     script = ok(client, 'POST', '/documents', {
         'project_id': project['id'], 'scope': 'episode', 'episode_id': first['id'],
         'type': 'script', 'title': '第01集剧本', 'draft': '第一场。'})
     preview = ok(client, 'POST', '/stage-reviews/prepare', {
         'project_id': project['id'], 'episode_id': first['id'],
         'stage': '写剧本', 'document_id': script['id']})
-    required_docs = [item for item in preview['required']
+    # 业务需求第6节：停用也不恢复多轮，仍走单轮交接。
+    assert preview['rounds'] == 1
+    # 技术方案第6节：交接编号与 Harness 提供方。
+    assert preview['provider'] == 'deepseek_harness'
+    assert preview['review_request_id']
+    # 业务需求第4节：独立审核一轮，返修原作者自检（交接理由带自检口径）。
+    assert '独立审核一轮' in preview['reason'] and '自检' in preview['reason']
+    with client.service.db.transaction() as db:
+        built = client.app.state.stage_reviews.build(db, {
+            'project_id': project['id'], 'episode_id': first['id'],
+            'stage': '写剧本', 'document_id': script['id']})
+    required_docs = [item for item in built['package']['required']
                      if item['kind'] == 'document' and item.get('role') == 'required']
     assert required_docs == []
 
@@ -81,7 +92,14 @@ def test_disable_setting_document_exits_mcp_and_review(client):
     preview = ok(client, 'POST', '/stage-reviews/prepare', {
         'project_id': project['id'], 'episode_id': first['id'],
         'stage': '写剧本', 'document_id': script['id']})
-    required_docs = [item for item in preview['required']
+    # 业务需求第6节：启用恢复后仍是单轮交接，不回退多轮矩阵。
+    assert preview['rounds'] == 1
+    assert preview['provider'] == 'deepseek_harness'
+    with client.service.db.transaction() as db:
+        built = client.app.state.stage_reviews.build(db, {
+            'project_id': project['id'], 'episode_id': first['id'],
+            'stage': '写剧本', 'document_id': script['id']})
+    required_docs = [item for item in built['package']['required']
                      if item['kind'] == 'document' and item.get('role') == 'required']
     assert [item['id'] for item in required_docs] == [doc['id']]
 

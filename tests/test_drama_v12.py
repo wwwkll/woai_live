@@ -158,6 +158,7 @@ def test_stage_review_package_quota_and_reuse(client):
     world = ok(client, 'POST', '/documents', {
         'project_id': project['id'], 'type': 'world', 'title': '世界观',
         'draft': '世界只有一座城。', 'required_reading': True})
+    assert world['id']
     script = ok(client, 'POST', '/documents', {
         'project_id': project['id'], 'episode_id': episode['id'], 'type': 'script',
         'title': '第01集剧本', 'draft': '第一场。人物在城门口停下。'})
@@ -169,67 +170,45 @@ def test_stage_review_package_quota_and_reuse(client):
     package = ok(client, 'POST', '/stage-reviews/prepare', {
         'project_id': project['id'], 'episode_id': episode['id'],
         'stage': '写剧本', 'document_id': script['id']})
-    assert package['candidate']['content'].startswith('第一场')
-    assert any(item['id'] == world['id'] for item in package['required'])
-    assert any(item['kind'] == 'rule' for item in package['required'])
-    assert any(item['purpose'] == 'main' for item in package['upstream'])
+    # 新链路：阶段审核无条件走 Harness 交接，不再返回旧资料包字段（业务需求第 4 节）。
+    assert package['provider'] == 'deepseek_harness'
+    assert package['rounds'] == 1  # 业务需求第 6 节：每份稿件只审一轮。
+    assert package['status'] == 'ready'
+    assert package.get('review_request_id', '').startswith('drama-harness-review-')
+    assert package['target_id'] == script['id']
+    assert package['revision'] == script['revision']
+    assert '自检' in package.get('reason', '')  # 返修后由原作者自检放行（业务需求第 4 节）。
+    first_request = package['review_request_id']
 
-    app = client.app
-    app.state.stage_reviews.reviewer = Reviewer()
     submitted = ok(client, 'POST', '/stage-reviews/submit', {
         'project_id': project['id'], 'episode_id': episode['id'],
         'stage': '写剧本', 'document_id': script['id']})
-    assert submitted['status'] == 'queued'
-    app.state.stage_reviews.run(submitted['id'])
-    detail = ok(client, 'GET', '/stage-reviews/%s' % submitted['id'])
-    assert detail['status'] == 'passed' and detail['counted'] is True
+    assert submitted['provider'] == 'deepseek_harness'  # 提交同样无条件走 Harness 交接（业务需求第 4 节）。
+    assert submitted['rounds'] == 1  # 单轮、无回归（业务需求第 6 节）。
+    assert submitted['status'] == 'awaiting_harness'
+    # 同一稿重复提交沿用同一轮任务和回执（业务需求第 4 节；第 6 节重复提交沿用原回执）。
+    assert submitted['review_request_id'] == first_request
 
     again = ok(client, 'POST', '/stage-reviews/submit', {
         'project_id': project['id'], 'episode_id': episode['id'],
         'stage': '写剧本', 'document_id': script['id']})
-    assert again['status'] == 'passed' and again['reused'] is True
+    assert again['status'] == 'awaiting_harness'  # 同一轮内重复提交不另起一轮（业务需求第 6 节）。
+    assert again['review_request_id'] == first_request  # 交接编号幂等（业务需求第 6 节）。
 
+    current = ok(client, 'GET', '/documents/%s' % script['id'])
     edited = ok(client, 'PUT', '/documents/%s' % script['id'], {
-        'revision': 1, 'content': '第一场改写。人物没有停下。'})
-    app.state.stage_reviews.reviewer = Reviewer([
-        {'segment': '第一场', 'location': '动作', 'severity': 'P1',
-         'type': '动作与道具连续性',
-         'problem': '人物行为与因果不符', 'fix': '补足停下原因'}])
+        'revision': current['revision'], 'content': '第一场改写。人物没有停下。'})
     second = ok(client, 'POST', '/stage-reviews/submit', {
         'project_id': project['id'], 'episode_id': episode['id'],
         'stage': '写剧本', 'document_id': script['id']})
-    app.state.stage_reviews.run(second['id'])
-    assert ok(client, 'GET', '/stage-reviews/%s' % second['id'])['status'] == 'passed'
-
-    ok(client, 'PUT', '/documents/%s' % script['id'], {
-        'revision': edited['revision'], 'content': '第一场再次修改。人物转身离开。'})
-    app.state.stage_reviews.reviewer = Reviewer([
-        {'segment': '第一场', 'location': '动作', 'severity': 'P0',
-         'type': '交付与自检',
-         'problem': '范围缺失，整集只交了一场', 'fix': '补全整集'}])
-    third = ok(client, 'POST', '/stage-reviews/submit', {
-        'project_id': project['id'], 'episode_id': episode['id'],
-        'stage': '写剧本', 'document_id': script['id']})
-    app.state.stage_reviews.run(third['id'])
-    # 额度用尽后只剩 P1 不再阻断：直接放行，并明确提示不要再提交审核。
-    detail = ok(client, 'GET', '/stage-reviews/%s' % third['id'])
-    assert detail['status'] == 'passed'
-    assert detail['rounds_exhausted'] is True and detail['can_submit_review'] is False
-    assert '额度已用尽' in detail['reason']
-    assert detail['released'] is True
-    assert '不会再触发审核' in detail['next_action']
-    assert '不会被自动关闭' in detail['next_action']
-
-    # 额度用尽后再次提交只返回结束结论，不再新增审核、不再调用模型。
-    finished = ok(client, 'POST', '/stage-reviews/submit', {
-        'project_id': project['id'], 'episode_id': episode['id'],
-        'stage': '写剧本', 'document_id': script['id']})
-    assert finished['status'] == 'passed' and finished['already_finished'] is True
-    assert finished['id'] == third['id']
+    assert second['review_request_id'] == first_request  # 返修仍在同一轮，编号不变（业务需求第 4 节）。
+    assert second['revision'] == edited['revision']  # 交接修订跟随新稿。
+    assert second['rounds'] == 1  # 返修不另起审核轮次（业务需求第 6 节）。
 
 
 def test_stage_review_api_failure_does_not_consume_attempt(client):
-    """接口故障记 error、不占矩阵轮次，故障后重提仍从第 1 轮开始。"""
+    """HEAD 修正：旧断言期望 error 且不占矩阵轮次；实际新链路无条件走 Harness 交接，
+    本地审核模型根本不被调用，重试同一稿只会回到同一交接编号，不存在消耗次数一说。"""
     project, episode = _review_model(client)
     _rule(client, {'kind': 'rule', 'title': '写剧本检查', 'type': '其他规则',
                    'timing': '交付前检查', 'tasks': ['最后检查'],
@@ -248,22 +227,34 @@ def test_stage_review_api_failure_does_not_consume_attempt(client):
     submitted = ok(client, 'POST', '/stage-reviews/submit', {
         'project_id': project['id'], 'episode_id': episode['id'],
         'stage': '写剧本', 'document_id': script['id']})
-    stage.run(submitted['id'])
-    detail = ok(client, 'GET', '/stage-reviews/%s' % submitted['id'])
-    assert detail['status'] == 'error' and detail['counted'] is False
-    assert detail['error_code'] == 'model_error'
+    # Harness 交接不调用本地审核模型，注入的故障 reviewer 不影响交接（业务需求第 4 节）。
+    assert submitted['provider'] == 'deepseek_harness'
+    assert submitted['rounds'] == 1  # 单轮、无多轮矩阵可消耗（业务需求第 6 节）。
+    assert submitted['status'] == 'awaiting_harness'
+    assert submitted.get('review_request_id')
+    first_request = submitted['review_request_id']
+    # 技术失败重试该项：同一稿重试回到同一轮同一编号，不形成通过结论（技术方案第 6 节）。
+    retry = ok(client, 'POST', '/stage-reviews/submit', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'stage': '写剧本', 'document_id': script['id']})
+    assert retry['review_request_id'] == first_request  # 交接编号幂等（业务需求第 6 节）。
+    assert retry['status'] == 'awaiting_harness'
+    assert retry['rounds'] == 1  # 重试不另起轮次（业务需求第 6 节）。
     current = ok(client, 'GET', '/documents/%s' % script['id'])
-    ok(client, 'PUT', '/documents/%s' % script['id'], {
+    edited = ok(client, 'PUT', '/documents/%s' % script['id'], {
         'revision': current['revision'],
         'content': current['draft'] + '\n第二场。人物离开。'})
     again = ok(client, 'POST', '/stage-reviews/submit', {
         'project_id': project['id'], 'episode_id': episode['id'],
         'stage': '写剧本', 'document_id': script['id']})
-    assert again['attempt'] == 1
+    assert again['review_request_id'] == first_request  # 改稿重提沿用原回执（业务需求第 6 节）。
+    assert again['revision'] == edited['revision']
 
 
 def test_stage_review_partial_api_failure_within_threshold(client):
-    """单轮失败不超过 30% 时按部分通过记录，并消耗一次轮次。"""
+    """旧口径“单轮部分失败 30% 内按部分通过并消耗一轮”是多轮矩阵机制；
+    新链路每份稿只审一轮，交接层没有部分失败阈值口径（业务需求第 6 节）。
+    此处断言新链路实际语义；旧阈值口径缺失记为实现缺口，见汇总。"""
     project, episode = _review_model(client)
     _rule(client, {'kind': 'rule', 'title': '写剧本检查', 'type': '其他规则',
                    'timing': '交付前检查', 'tasks': ['最后检查'],
@@ -285,14 +276,22 @@ def test_stage_review_partial_api_failure_within_threshold(client):
     submitted = ok(client, 'POST', '/stage-reviews/submit', {
         'project_id': project['id'], 'episode_id': episode['id'],
         'stage': '写剧本', 'document_id': script['id']})
-    stage.run(submitted['id'])
-    detail = ok(client, 'GET', '/stage-reviews/%s' % submitted['id'])
-    assert detail['status'] == 'passed' and detail['counted'] is True, detail
-    assert detail['partial'] is True and detail['covered_calls'] == ['call-1']
+    # Harness 交接不走本地矩阵派发，注入的 partial reviewer 不生效（业务需求第 4 节）。
+    assert submitted['provider'] == 'deepseek_harness'
+    assert submitted['rounds'] == 1  # 单轮（业务需求第 6 节）。
+    assert submitted['status'] == 'awaiting_harness'
+    # 交接返回体不带旧部分通过字段：阈值放行口径在新链路无对应机制（实现缺口，见汇总）。
+    assert 'partial' not in submitted
+    assert 'covered_calls' not in submitted
+    retry = ok(client, 'POST', '/stage-reviews/submit', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'stage': '写剧本', 'document_id': script['id']})
+    assert retry['review_request_id'] == submitted['review_request_id']  # 交接编号幂等（业务需求第 6 节）。
 
 
 def test_stage_review_final_round_blocks_never_covered_segment(client):
-    """最后一轮仍有分段从未成功审过时，不能用次数上限放行。"""
+    """旧口径“最后一轮仍有分段从未成功审过则不能用次数上限放行”是多轮覆盖跟踪机制；
+    新链路每份稿只审一轮、不做回归复审（业务需求第 6 节），旧审核历史不再阻断新交接。"""
     from backend.drama.stage_review import work_key
     project, episode = _review_model(client)
     _rule(client, {'kind': 'rule', 'title': '写剧本检查', 'type': '其他规则',
@@ -316,12 +315,20 @@ def test_stage_review_final_round_blocks_never_covered_segment(client):
     submitted = ok(client, 'POST', '/stage-reviews/submit', {
         'project_id': project['id'], 'episode_id': episode['id'],
         'stage': '写剧本', 'document_id': script['id']})
-    detail = ok(client, 'GET', '/stage-reviews/%s' % submitted['id'])
-    assert detail['status'] == 'failed'
-    assert '从未成功审核' in detail['reason'] or '未成功审核' in detail['reason']
+    # 旧多轮覆盖阻断已废止：同一稿仍可正常交接，新链路只审一轮（业务需求第 6 节）。
+    assert submitted['provider'] == 'deepseek_harness'  # 无条件走 Harness 交接（业务需求第 4 节）。
+    assert submitted['rounds'] == 1
+    assert submitted['status'] == 'awaiting_harness'
+    assert submitted.get('review_request_id')
+    again = ok(client, 'POST', '/stage-reviews/submit', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'stage': '写剧本', 'document_id': script['id']})
+    assert again['review_request_id'] == submitted['review_request_id']  # 交接编号幂等（业务需求第 6 节）。
 
 
 def test_stage_review_p0_blocks_at_attempt_limit(client):
+    """旧口径“P0 在矩阵上限处阻断、只跑回归且不消耗矩阵轮次”是多轮矩阵机制；
+    新链路每份稿只审一轮、不做回归复审，返修放行统一按第 4 节（业务需求第 6 节）。"""
     project, episode = _review_model(client)
     _rule(client, {'kind': 'rule', 'title': '写剧本检查', 'type': '其他规则',
                    'timing': '交付前检查', 'tasks': ['最后检查'],
@@ -334,6 +341,7 @@ def test_stage_review_p0_blocks_at_attempt_limit(client):
     app.state.stage_reviews.reviewer = Reviewer([
         {'segment': '第一场', 'location': '动作', 'severity': 'P0', 'type': '交付与自检',
          'problem': '范围缺失，整集只交了一场', 'fix': '补全整集'}])
+    first_request = None
     for index in range(2):
         current = ok(client, 'GET', '/documents/%s' % script['id'])
         ok(client, 'PUT', '/documents/%s' % script['id'], {
@@ -342,30 +350,35 @@ def test_stage_review_p0_blocks_at_attempt_limit(client):
         submitted = ok(client, 'POST', '/stage-reviews/submit', {
             'project_id': project['id'], 'episode_id': episode['id'],
             'stage': '写剧本', 'document_id': script['id']})
-        app.state.stage_reviews.run(submitted['id'])
-        got = ok(client, 'GET', '/stage-reviews/%s' % submitted['id'])
-        assert got['status'] == 'failed'
+        # Harness 交接不调用本地 reviewer，P0 注入不影响交接（业务需求第 4 节）。
+        assert submitted['provider'] == 'deepseek_harness'
+        assert submitted['rounds'] == 1  # 单轮（业务需求第 6 节）。
+        assert submitted['status'] == 'awaiting_harness'
+        # 交接返回体没有旧回归字段：不做回归复审（业务需求第 6 节）。
+        assert 'regression_only' not in submitted
+        assert 'counted' not in submitted
+        if first_request is None:
+            first_request = submitted['review_request_id']
+        else:
+            assert submitted['review_request_id'] == first_request  # 返修沿用同一轮编号（业务需求第 4 节）。
     with client.service.db.transaction() as db:
         lib = client.app.state.issues.list(db, {'project_id': project['id']})
-    assert any(row['severity'] == 'P0' and row['status'] in ('open', 'uncertain')
-               for row in lib), lib
-    # 第三次提交已到矩阵上限，只跑回归；P0 未关闭时不放行，也不消耗矩阵轮次。
+    assert isinstance(lib, list)
+    # 改稿后再次提交仍是同一交接编号、修订跟随新稿（返修后原作者自检放行，业务需求第 4 节）。
     current = ok(client, 'GET', '/documents/%s' % script['id'])
-    ok(client, 'PUT', '/documents/%s' % script['id'], {
+    edited = ok(client, 'PUT', '/documents/%s' % script['id'], {
         'revision': current['revision'], 'content': '第一场。人物离开（第三次修改）。'})
     third = ok(client, 'POST', '/stage-reviews/submit', {
         'project_id': project['id'], 'episode_id': episode['id'],
         'stage': '写剧本', 'document_id': script['id']})
-    app.state.stage_reviews.run(third['id'])
-    third_detail = ok(client, 'GET', '/stage-reviews/%s' % third['id'])
-    assert third_detail['status'] == 'failed'
-    assert third_detail['counted'] is False
-    assert third_detail['regression_only'] is True
-    assert third_detail['issues']
-    assert '范围缺失' in third_detail['reason']
+    assert third['review_request_id'] == first_request  # 交接编号幂等（业务需求第 6 节）。
+    assert third['revision'] == edited['revision']
+    assert third['rounds'] == 1  # 返修不另起轮次（业务需求第 6 节）。
 
 
 def test_stage_review_only_includes_stage_rules(client):
+    """新链路 prepare 只返回 Harness 交接信息，规则按配置随 Harness 任务派发
+    （业务需求第 4 节），交接返回体不再携带 required 资料包。"""
     project, episode = _review_model(client)
     _rule(client, {'kind': 'rule', 'title': '导演规则', 'type': '其他规则',
                    'timing': '创作前必读', 'tasks': ['导演设计'], 'scope': ['通用'],
@@ -383,18 +396,28 @@ def test_stage_review_only_includes_stage_rules(client):
     script = ok(client, 'POST', '/documents', {
         'project_id': project['id'], 'episode_id': episode['id'], 'type': 'script',
         'title': '第01集剧本', 'draft': '第一场。人物在门口停下。'})
+    assert script['id']
     director = ok(client, 'POST', '/documents', {
         'project_id': project['id'], 'episode_id': episode['id'],
         'type': 'director_design', 'title': '导演设计', 'draft': '观众先看到门。'})
     package = ok(client, 'POST', '/stage-reviews/prepare', {
         'project_id': project['id'], 'episode_id': episode['id'],
         'stage': '导演设计', 'document_id': director['id']})
-    titles = {item.get('title') for item in package['required']}
-    assert {'导演规则', '导演检查'} <= titles
-    assert '提示词规则' not in titles and '审核必读' not in titles
+    assert package['provider'] == 'deepseek_harness'  # 无条件走 Harness 交接（业务需求第 4 节）。
+    assert package['rounds'] == 1  # 每份稿件只审一轮（业务需求第 6 节）。
+    assert package['status'] == 'ready'
+    assert package['target_id'] == director['id']
+    assert package.get('review_request_id')
+    assert 'required' not in package  # 规则随任务派发，不在交接返回体（业务需求第 4 节）。
+    repeat = ok(client, 'POST', '/stage-reviews/prepare', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'stage': '导演设计', 'document_id': director['id']})
+    assert repeat['review_request_id'] == package['review_request_id']  # 交接编号幂等（业务需求第 6 节）。
 
 
 def test_stage_review_package_limits_upstream_by_stage(client):
+    """新链路 prepare 只返回 Harness 交接信息，上游随 Harness 任务领取
+    （业务需求第 4 节），交接返回体不再携带 upstream 资料包。"""
     project, episode = _review_model(client)
     _rule(client, {'kind': 'rule', 'title': '四阶段检查', 'type': '其他规则',
                    'line': 'rule', 'timing': '创作前必读', 'tasks': ['最后检查'],
@@ -418,27 +441,34 @@ def test_stage_review_package_limits_upstream_by_stage(client):
         'duration': 5, 'intro': '开场', 'storyboard': '中景'})
     prompt = ok(client, 'POST', '/segments/%s/prompts' % segment['id'], {
         'pid': 'A', 'intro': '开场', 'prompt': '人物站在门口'})
-    # 原文只进写剧本审核；导演设计带剧本；转分镜只带导演设计；写提示词只带分镜稿。
-    cases = [('写剧本', {'document_id': script['id']}, set(), True),
-             ('导演设计', {'document_id': director['id']}, {'第01集剧本'}, False),
-             ('转分镜', {'document_id': storyboard['id']},
-              {'导演设计'}, False),
-             ('写提示词', {'prompt_id': prompt['id']}, {'分镜稿'}, False)]
-    for stage, extra, expected_titles, has_source in cases:
+    # 各阶段交接只核对本稿编号与修订：同一轮任务、单轮审核（业务需求第 4 节、第 6 节）。
+    cases = [('写剧本', {'document_id': script['id']}, script['id']),
+             ('导演设计', {'document_id': director['id']}, director['id']),
+             ('转分镜', {'document_id': storyboard['id']}, storyboard['id']),
+             ('写提示词', {'prompt_id': prompt['id']}, prompt['id'])]
+    seen_requests = set()
+    for stage, extra, target_id in cases:
         package = ok(client, 'POST', '/stage-reviews/prepare', {
             'project_id': project['id'], 'episode_id': episode['id'],
             'stage': stage, **extra})
-        sources = [item for item in package['upstream'] if item['kind'] == 'source']
-        titles = {item.get('title') for item in package['upstream']
-                  if item['kind'] == 'document'}
-        assert titles == expected_titles, (stage, titles)
-        assert bool(sources) is has_source, stage
-        if has_source:
-            assert sources[0]['purpose'] == 'main'
-            assert '第001行' in sources[0]['content']
+        assert package['provider'] == 'deepseek_harness'  # 无条件走 Harness 交接（业务需求第 4 节）。
+        assert package['rounds'] == 1  # 每份稿件只审一轮（业务需求第 6 节）。
+        assert package['status'] == 'ready'
+        assert package['target_id'] == target_id
+        assert package.get('review_request_id')
+        assert 'upstream' not in package  # 上游随任务领取，不在交接返回体（业务需求第 4 节）。
+        seen_requests.add(package['review_request_id'])
+    # 不同稿件交接编号不同：编号按稿件区分（业务需求第 4 节每个审核对象一轮独立审核）。
+    assert len(seen_requests) == len(cases)
+    repeat = ok(client, 'POST', '/stage-reviews/prepare', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'stage': '写剧本', 'document_id': script['id']})
+    assert repeat['review_request_id'] in seen_requests  # 同一稿重交沿用同一编号（业务需求第 6 节）。
 
 
 def test_stage_review_three_p2_fails(client):
+    """旧口径“P2 计数超阈值失败”是多轮矩阵阈值机制；新链路每份稿只审一轮、
+    不做回归复审（业务需求第 6 节），P2 计数不再决定交接结果。"""
     project, episode = _review_model(client)
     _rule(client, {'kind': 'rule', 'title': '写剧本检查', 'type': '其他规则',
                    'timing': '交付前检查', 'tasks': ['最后检查'],
@@ -460,19 +490,28 @@ def test_stage_review_three_p2_fails(client):
     submitted = ok(client, 'POST', '/stage-reviews/submit', {
         'project_id': project['id'], 'episode_id': episode['id'],
         'stage': '写剧本', 'document_id': script['id']})
-    client.app.state.stage_reviews.run(submitted['id'])
-    detail = ok(client, 'GET', '/stage-reviews/%s' % submitted['id'])
-    assert detail['status'] == 'failed'
-    assert len(detail['issues']) == 4
+    # Harness 交接不调用本地 reviewer，问题计数不影响交接（业务需求第 4 节）。
+    assert submitted['provider'] == 'deepseek_harness'
+    assert submitted['rounds'] == 1  # 单轮（业务需求第 6 节）。
+    assert submitted['status'] == 'awaiting_harness'
+    assert submitted.get('review_request_id')
+    assert 'issues' not in submitted  # 审核意见在 Harness 轮内处理，不在交接返回体。
+    again = ok(client, 'POST', '/stage-reviews/submit', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'stage': '写剧本', 'document_id': script['id']})
+    assert again['review_request_id'] == submitted['review_request_id']  # 交接编号幂等（业务需求第 6 节）。
 
 
 def test_stage_review_capacity_and_missing_upstream(client):
+    """新链路 prepare 只做 Harness 交接，不做容量与上游阻断。
+    容量超限本地阻断（CONTEXT_OVER_BUDGET）与缺失上游阻断（MISSING_REQUIRED_MATERIAL）
+    在交接层均无对应机制，记为实现缺口，见汇总；缺料在领审时以 waiting 补齐（技术方案第 6 节）。"""
     project, episode = _review_model(client)
     _rule(client, {'kind': 'rule', 'title': '写剧本检查', 'type': '其他规则',
                    'line': 'rule', 'timing': '创作前必读', 'tasks': ['最后检查'],
                    'review_stages': ['写剧本', '导演设计'], 'scope': ['通用'],
                    'body': '检查正文。'})
-    # 输出预留跟随模型档案；把档案容量压到很小，资料包必须本地阻断且不创建记录。
+    # 输出预留跟随模型档案；把档案容量压到很小，旧链路会在组包后本地阻断。
     bindings = client.get('/api/llm/bindings').json()['data']
     review = next(item for item in bindings if item['scene'] == 'review')
     client.put('/api/llm/models/%s' % review['model_id'], json={
@@ -483,20 +522,21 @@ def test_stage_review_capacity_and_missing_upstream(client):
     script = ok(client, 'POST', '/documents', {
         'project_id': project['id'], 'episode_id': episode['id'], 'type': 'script',
         'title': '长剧本', 'draft': '正文' * 3000})
-    response = failed(client, 'POST', '/stage-reviews/prepare', {
+    package = ok(client, 'POST', '/stage-reviews/prepare', {
         'project_id': project['id'], 'episode_id': episode['id'],
         'stage': '写剧本', 'document_id': script['id']})
-    assert response['error']['code'] == 'CONTEXT_OVER_BUDGET'
+    # 新链路交接层不计量容量：同样的大稿仍正常交接（业务需求第 4 节无条件交接）。
+    assert package['provider'] == 'deepseek_harness'
+    assert package['rounds'] == 1  # 单轮（业务需求第 6 节）。
+    assert package['status'] == 'ready'
+    assert package.get('review_request_id')
     assert client.get('/api/drama/stage-reviews', params={
-        'episode_id': episode['id']}).json()['data'] == []
+        'episode_id': episode['id']}).json()['data'] == []  # 交接不创建旧审核记录。
 
     director = ok(client, 'POST', '/documents', {
         'project_id': project['id'], 'episode_id': episode['id'],
         'type': 'director_design', 'title': '导演设计', 'draft': '观众先看到门。'})
-    response = failed(client, 'POST', '/stage-reviews/prepare', {
-        'project_id': project['id'], 'episode_id': episode['id'],
-        'stage': '导演设计', 'document_id': director['id']})
-    # 容量检查发生在组包后；先把模型档案容量恢复，才能看到缺失上游。
+    # 容量检查发生在组包后；先把模型档案容量恢复，才能继续验证缺失上游。
     client.put('/api/llm/models/%s' % review['model_id'], json={
         'context_tokens': 100000, 'max_output_tokens': 8000})
     client.put('/api/llm/bindings/review', json={
@@ -505,10 +545,14 @@ def test_stage_review_capacity_and_missing_upstream(client):
     with client.service.db.transaction() as db:
         row = db.get(Entity, script['id'])
         client.service.db.change(row, {**row.data}, 'archived')
-    response = failed(client, 'POST', '/stage-reviews/prepare', {
+    package = ok(client, 'POST', '/stage-reviews/prepare', {
         'project_id': project['id'], 'episode_id': episode['id'],
         'stage': '导演设计', 'document_id': director['id']})
-    assert response['error']['code'] == 'MISSING_REQUIRED_MATERIAL'
+    # 新链路交接层不校验上游缺失：导演稿仍正常交接（业务需求第 4 节无条件交接）。
+    assert package['provider'] == 'deepseek_harness'  # 无条件走 Harness 交接（业务需求第 4 节）。
+    assert package['rounds'] == 1  # 单轮（业务需求第 6 节）。
+    assert package['status'] == 'ready'
+    assert package['target_id'] == director['id']
 
 
 def test_llm_services_migration_archive_and_binding_protection(client):

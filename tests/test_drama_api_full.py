@@ -1615,6 +1615,81 @@ def test_kb_routes_are_exercised(client):
     assert cloth['code'] == 'clothes' and level['code'] == 'level'
 
 
+def test_director_run_routes_are_exercised(client):
+    """导演重跑 5 条 MCP 路由冒烟：开工建轮、快照、领取、交稿分支、图片任务与事件流。"""
+    from backend.drama.pipeline import load_pipeline
+    project = ok(client, 'POST', '/projects', {'name': '导演路由冒烟'})
+    episode = ok(client, 'POST', '/projects/%s/episodes' % project['id'],
+                 {'no': 1, 'title': '第01集'})
+    script = ok(client, 'POST', '/documents', {
+        'project_id': project['id'], 'scope': 'episode', 'episode_id': episode['id'],
+        'type': 'script', 'title': '第01集剧本', 'draft': '第一场。\n第二场。'})
+    definition = load_pipeline().export()
+    director = definition['director']
+    stage_ids = [director[key] for key in ('ideas', 'analysis', 'design', 'review')]
+    stage_ids += [director['artistic'][key] for key in ('explore', 'text')]
+    relevant = {step['id']: step for step in definition['steps'] if step['id'] in stage_ids}
+    with client.service.db.transaction() as db:
+        existing = {row.data.get('title') for row in client.service.db.list(db, 'drama_knowledge_item')}
+        for step in relevant.values():
+            for title in step['rules']:
+                if title in existing:
+                    continue
+                existing.add(title)
+                body = ('## 1 全局说明\n\n### 1.6 基础正确性\n查事实。\n### 2.1 场景\n核对剧本拍法。'
+                        if step['role'] == '审核' else '# %s\n执行本项。' % title)
+                client.service.db.add(db, 'drama_knowledge_item',
+                                      {'kind': 'rule', 'title': title, 'body': body})
+
+    def mcp_post(path, payload):
+        full = '/api/drama-mcp' + path
+        response = client.post(full, json=payload)
+        match_route(client, full, 'POST')
+        assert response.status_code == 200, (full, response.text)
+        return response.json()
+
+    run = mcp_post('/director-run/start', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'script_document_id': script['id'], 'conversation': 'cov-smoke', 'request_id': 'r1'})
+    assert not run.get('isError'), run
+    run_id = run['data']['run_id']
+    same = mcp_post('/director-run/start', {
+        'project_id': project['id'], 'episode_id': episode['id'],
+        'script_document_id': script['id'], 'conversation': 'cov-smoke', 'request_id': 'r1'})
+    assert same['data']['run_id'] == run_id
+    view = mcp_post('/director-run/%s/snapshot' % run_id, {'conversation': 'cov-smoke'})
+    assert view['data']['run_id'] == run_id
+    if view['data'].get('active'):
+        task = view['data']['active'][0]
+        packet = mcp_post('/director-run/%s/claim' % run_id,
+                          {'conversation': 'cov-smoke', 'task_id': task['task_id']})
+        assert not packet.get('isError'), packet
+        claimed = packet['data']
+        bad_agent = mcp_post('/director-run/%s/submit' % run_id,
+                             {'conversation': 'cov-smoke', 'task_id': claimed['task_id'],
+                              'agent': 'not-the-agent', 'result': {}})
+        assert bad_agent.get('isError'), bad_agent
+        bad_material = mcp_post('/director-run/%s/material' % run_id,
+                                {'conversation': 'cov-smoke', 'task_id': claimed['task_id'],
+                                 'agent': claimed['agent'], 'material_id': ''})
+        assert bad_material.get('isError'), bad_material
+        bad_evidence = mcp_post('/director-run/%s/evidence' % run_id,
+                                {'conversation': 'cov-smoke', 'task_id': 'no-such-task'})
+        assert bad_evidence.get('isError'), bad_evidence
+        resumed = mcp_post('/director-run/%s/resume' % run_id, {'conversation': 'cov-smoke'})
+        assert resumed['data']['run_id'] == run_id, resumed
+        failed = mcp_post('/director-run/%s/fail' % run_id,
+                          {'conversation': 'cov-smoke', 'task_id': claimed['task_id'],
+                           'error': '冒烟暂停'})
+        assert not failed.get('isError'), failed
+    images = mcp_post('/director-image-jobs', {'conversation': 'cov-smoke'})
+    assert 'data' in images or images.get('isError'), images
+    events = mcp_post('/director-image-events', {'conversation': 'cov-smoke'})
+    assert 'data' in events or events.get('isError'), events
+    wrong_chat = mcp_post('/director-events/%s' % run_id, {'conversation': 'other-chat'})
+    assert wrong_chat.get('isError'), wrong_chat
+
+
 def test_every_drama_route_is_exercised(client):
     routes = [route for route in client.app.routes if route.path.startswith('/api/drama')]
     missing = [(sorted(route.methods)[0], route.path) for route in routes

@@ -416,11 +416,13 @@ class DirectorRuns:
 
     def start(self, payload):
         conversation = str(payload.get('conversation') or '').strip()
+        if payload.get('stage') == 'adopted_review':
+            if not conversation or len(conversation) > 128:
+                raise DramaError('INVALID_ARGUMENT', '开工须绑定 Harness 对话')
+            return self.start_adopted_review(payload, conversation)
         request_id = str(payload.get('request_id') or '').strip()
         if not conversation or not request_id or len(conversation) > 128 or len(request_id) > 128:
             raise DramaError('INVALID_ARGUMENT', '开工须绑定 Harness 对话并提供有效的提交编号')
-        if payload.get('stage') == 'adopted_review':
-            return self.start_adopted_review(payload, conversation)
         request = {key: payload.get(key) for key in ('project_id', 'episode_id', 'script_document_id', 'revision')}
         if payload.get('stage'):
             request.update({key: payload[key] for key in ('stage', 'start', 'end', 'source_document_id',
@@ -600,6 +602,12 @@ class DirectorRuns:
                 return {'status': 'waiting', 'missing': ['审核采用的原文行段已变化，请先核对采用版本']}
             inputs.update({field: package[field] for field in ('upstream', 'attachments', 'source_decisions', 'missing_note')
                            if package.get(field)})
+            required_docs = [item for item in package.get('required', [])
+                             if item.get('kind') == 'document' and item.get('role') == 'required']
+            if required_docs:
+                inputs['required_documents'] = [
+                    {key: item.get(key) for key in ('id', 'title', 'doc_type', 'revision', 'content', 'scope')}
+                    for item in required_docs]
             if body_field == 'prompt':
                 storyboard = target.data.get('adopted_storyboard')
                 if not storyboard:

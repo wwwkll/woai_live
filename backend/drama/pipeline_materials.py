@@ -66,6 +66,13 @@ def catalog(data, task, packet, refs, *, include_project_assets=False):
         if isinstance(body, str) and body:
             key = f'document:{name}'
             result[key] = {'id': key, 'kind': '文稿', 'name': title, 'content': body}
+    for item in inputs.get('required_documents', []):
+        if not isinstance(item.get('content'), str) or not item['content']:
+            continue
+        key = 'document:required:%s' % item['id']
+        result[key] = {'id': key, 'kind': '文稿', 'name': '%s（必读）' % (item.get('title') or key),
+                       'revision': item.get('revision'), 'doc_type': item.get('doc_type'),
+                       'scope': item.get('scope'), 'content': item['content']}
     if inputs.get('scene_profiles'):
         key = 'document:scene_profiles'
         result[key] = {'id': key, 'kind': '文稿', 'name': '场地档案',
