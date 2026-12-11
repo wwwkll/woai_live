@@ -1160,6 +1160,41 @@ class DramaService:
         return [{**dump(x), **document_scope_view(x.data), **enabled_view(x.data)}
                 for x in rows]
 
+    @staticmethod
+    def _adopted_source_value(db, value, project_id):
+        """校验 MCP 声明的采用出处：原文编号、修订与行段必须真实可用。"""
+        if not isinstance(value, dict):
+            raise DramaError('INVALID_ARGUMENT', '采用出处须写明原文编号、修订与起止行',
+                             field='adopted_source')
+        try:
+            document_id = _text(value.get('document_id'), 'document_id', required=True)
+            revision = _int(value.get('revision'), 'revision', minimum=1)
+            start = _int(value.get('start'), 'start', minimum=1)
+            end = _int(value.get('end'), 'end', minimum=1)
+        except DramaError as exc:
+            raise DramaError(exc.code, exc.message, field='adopted_source',
+                             reason=exc.reason, allowed_values=exc.allowed_values,
+                             status=exc.status)
+        if end < start:
+            raise DramaError('INVALID_ARGUMENT', '采用出处结束行不能小于起始行',
+                             field='adopted_source')
+        row = db.get(Entity, document_id)
+        if row is None or row.kind != 'drama_source_document' or row.status == 'deleted':
+            raise DramaError('NOT_FOUND', '采用出处指向的原文不存在',
+                             field='adopted_source', status=404)
+        if row.data.get('project_id') != project_id or row.parent != project_id:
+            raise DramaError('SCOPE_MISMATCH', '采用出处须是本项目的原文',
+                             field='adopted_source')
+        if row.data.get('revision', 1) != revision:
+            raise DramaError('CONFLICT', '原文已有新修订，请按最新修订声明出处',
+                             field='adopted_source', status=409)
+        total = row.data.get('line_count') or 0
+        if total and end > total:
+            raise DramaError('INVALID_ARGUMENT', '采用出处超出原文实际行数',
+                             field='adopted_source')
+        return {'document_id': document_id, 'revision': revision,
+                'start': start, 'end': end}
+
     def create_document(self, db, payload):
         project_id = _text(payload.get('project_id'), 'project_id', required=True)
         self._require_project(db, project_id)
@@ -1216,6 +1251,16 @@ class DramaService:
                                       reason=exc.reason,
                                       allowed_values=exc.allowed_values,
                                       status=exc.status))
+        adopted_source = None
+        if 'adopted_source' in payload and payload.get('adopted_source') is not None:
+            try:
+                adopted_source = self._adopted_source_value(
+                    db, payload.get('adopted_source'), project_id)
+            except DramaError as exc:
+                issues.append(error_issue(exc.code, exc.message, field=exc.field,
+                                          reason=exc.reason,
+                                          allowed_values=exc.allowed_values,
+                                          status=exc.status))
         raise_issues(issues)
         row = self.db.add(db, 'drama_document', {
             'project_id': project_id,
@@ -1239,6 +1284,7 @@ class DramaService:
                 payload.get('used_documents'), documents_value),
             'used_asset_states': declared_asset_states(db, payload.get('used_documents'),
                                                       documents_value, episode_id),
+            **({'adopted_source': adopted_source} if adopted_source is not None else {}),
         }, status='draft', parent=episode_id or project_id)
         return {**dump(row), **document_scope_view(row.data), **enabled_view(row.data)}
 
@@ -1458,6 +1504,9 @@ class DramaService:
         data['revision'] = data.get('revision', 0) + 1
         if snapshot is not None:
             data['segment_snapshot'] = snapshot
+        if 'adopted_source' in payload and payload.get('adopted_source') is not None:
+            data['adopted_source'] = self._adopted_source_value(
+                db, payload.get('adopted_source'), data.get('project_id') or '')
         self.db.change(row, data)
         return dump(row)
 
@@ -1498,6 +1547,9 @@ class DramaService:
         data['revision'] = data.get('revision', 0) + 1
         if snapshot is not None:
             data['segment_snapshot'] = snapshot
+        if 'adopted_source' in payload and payload.get('adopted_source') is not None:
+            data['adopted_source'] = self._adopted_source_value(
+                db, payload.get('adopted_source'), data.get('project_id') or '')
         self.db.change(row, data)
         return dump(row)
 

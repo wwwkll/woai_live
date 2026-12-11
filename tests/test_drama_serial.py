@@ -135,6 +135,33 @@ def test_serial_plan_writes_next_episode_and_downstream(client):
     assert status['serial']['script_target'] == 2
 
 
+def test_document_declares_adopted_source(client):
+    """MCP 建稿/传稿可声明采用出处，平台核对后存入，供连写自动续集。"""
+    project = ok(client, 'POST', '/projects', {'name': '出处声明剧'})
+    source = ok(client, 'POST', '/projects/%s/source-documents' % project['id'], {
+        'title': '原文', 'body': '第一行\n第二行\n第三行\n第四行'})
+    episode = ok(client, 'POST', '/projects/%s/episodes' % project['id'],
+                 {'no': 1, 'title': '第01集'})
+    base = {'project_id': project['id'], 'scope': 'episode', 'episode_id': episode['id'],
+            'type': 'script', 'title': '第01集剧本'}
+    doc = ok(client, 'POST', '/documents', {
+        **base, 'adopted_source': {'document_id': source['id'], 'revision': 1,
+                                   'start': 1, 'end': 2}})
+    assert doc['adopted_source'] == {'document_id': source['id'], 'revision': 1,
+                                     'start': 1, 'end': 2}, doc
+    bad = client.post('/api/drama/documents', json={
+        **base, 'adopted_source': {'document_id': source['id'], 'revision': 1,
+                                   'start': 3, 'end': 2}})
+    assert bad.status_code == 400, bad.text
+    assert bad.json()['error']['code'] == 'INVALID_ARGUMENT'
+    assert bad.json()['error']['field'] == 'adopted_source'
+    written = ok(client, 'POST', '/documents/%s/save' % doc['id'], {
+        'version': doc['version'], 'draft': '第一场改。',
+        'adopted_source': {'document_id': source['id'], 'revision': 1,
+                           'start': 1, 'end': 4}})
+    assert written['adopted_source']['end'] == 4, written
+
+
 def test_serial_plan_validation_and_stop(client):
     project = ok(client, 'POST', '/projects', {'name': '连写校验'})
     bad = client.post('/api/drama-mcp/write', json={

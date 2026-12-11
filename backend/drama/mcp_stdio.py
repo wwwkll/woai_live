@@ -391,6 +391,8 @@ WRITE_SCHEMA = {
         'used_documents': {'type': 'array', 'items': {'anyOf': [
             {'type': 'string'}, {'type': 'integer'}, {'type': 'object'}]},
                            'description': '参考资料声明，可传同项目资料编号、清单序号，或对象 id、note。资产采用指定状态时，同一对象传 state_ids'},
+        'adopted_source': {'type': 'object',
+                           'description': '采用出处声明：MCP 建稿/传稿时写明用了哪份原文（document_id）、修订（revision）与行段（start/end）；平台核对原文归属、修订与行数，存入稿件供连写自动续集'},
         'stage': {'type': 'string', 'enum': ['写剧本', '导演设计', '转分镜', '写提示词']},
         'ranges': {'type': 'array', 'items': {'type': 'object'},
                    'description': '原文来源范围；每项 start、end，均为 1 基闭区间'},

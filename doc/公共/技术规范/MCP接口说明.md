@@ -154,7 +154,7 @@ MCP 桥只暴露四个工具，工具内部用 `action` 区分具体操作。
 | 定位 | `action`、`project_id`、`episode_id`、`segment_id`、`prompt_id`、`pid`、`document_id`、`id`、`request_id`、`role_id`、`asset_id`、`knowledge_id`、`job_id`、`profile_id`、`workflow_id`、`audio_workflow_id`、`clip_id`、`track_id`、`creation_task_id` |
 | 凭证 | `credential`（上传正文和提交审核时放顶层） |
 | 版本保护 | `version`、`expected_version`、`revision`、`expected_revision` |
-| 文档 | `scope`、`enabled`、`draft`、`file_path`、`segment_snapshot`、`used_skills`、`used_documents`、`ranges`、`purpose`、`allow_legacy_upstream` |
+| 文档 | `scope`、`enabled`、`draft`、`file_path`、`segment_snapshot`、`used_skills`、`used_documents`、`adopted_source`、`ranges`、`purpose`、`allow_legacy_upstream` |
 | 分镜段 | `segments`、`no`、`duration`、`intro`、`storyboard`、`dialogue`、`refs`、`position`、`ordered_ids`、`to_index` |
 | 提示词 | `prompts`、`slots`、`prompt` |
 | 审核与生成 | `line`、`stage`、`review`、`wait`、`wait_seconds`、`prompt_ids`、`segment_ids`、`force` |
@@ -169,6 +169,8 @@ MCP 桥只暴露四个工具，工具内部用 `action` 区分具体操作。
 | 用户反馈 | `feedback_id`、`user_report`、`agent_findings`、`snapshots`、`affected_segments`、`next_actions`、`progress`、`unresolved`、`resolved`、`solution`、`resolution` |
 
 `used_documents` 每项可传序号、资料编号，或 `{"id": 序号或编号, "note": "借鉴了什么"}`；说明随稿子保存，提交审核时连同资料正文交给审核员。
+
+`adopted_source` 写明本稿用了哪份原文、哪一版、哪几行（原文编号、修订、起止行）；平台核对原文归属本项目、修订一致、行号在原文实际行数内，存入稿件，供多集连写自动续集。写错按字段级错误拒绝。
 
 用户反馈库与审核问题库分开：`feedback_query` 传 `feedback_id`（也接受 `issue_id`、`code`、`id`）读一条，不传则按 `project_id`、`episode_id`、`status`、`category`、`severity` 列列表；`feedback_create` 必填 `title` 和 `user_report`；`feedback_update` 按编号改状态与处理内容，编号不变。
 
@@ -211,8 +213,8 @@ Harness 的备图工作流放行后返回对应批次的执行脚本、运行说
 2. `query_drama` 取 `prepare`，传项目、用途、阶段（修改用途还要传集），一次拿到凭证、必读规则全文、技能清单、文档索引、可参考清单和其他集同阶段文档编号；
 3. 用 `skill` 的 `detail` 按需读技能正文，不需要凭证；
 4. 按编号读完必读规则，按需读其他文档正文，都不需要凭证；读过的资料进入可参考清单；
-5. 用 `create_document` 或 `create_prompts` 登记空壳；
-6. 本地写完，用 `upload_document` 整篇上传，带凭证；参考资料从可参考清单选序号，可附一句借鉴说明；
+5. 用 `create_document` 或 `create_prompts` 登记空壳；建稿时如果已经知道用了哪份原文、哪几行，可一并声明原文出处，平台会核对原文归属、修订和行号；
+6. 本地写完，用 `upload_document` 整篇上传，带凭证；上传时也可以声明或修改原文出处；参考资料从可参考清单选序号，可附一句借鉴说明；
 7. 用 `submit_stage_review` 提交审核，带同一凭证；
 8. 用 `query_drama` 的 `stage_review`、`issues_query`、`suggestion` 取回问题与建议；
 9. 修改后回到第 6 步，仍用同一凭证，直到阶段放行。

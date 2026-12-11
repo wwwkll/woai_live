@@ -36,7 +36,7 @@ v1.3 工具 schema 增加生图形式、负面提示词、基准提示词、批�
 
 新增第四个工具 `suggestion`，schema 只接受 `query`、`respond`、`confirm` 三个动作：`query` 可按项目、集、阶段、状态、等级、目标对象与轮次过滤，或传 `code` 读详情与事件；`respond` 用 `decision=adopt|reject`，不采纳必须写 `note`；`confirm` 用 `result=confirmed|rejected`。`stage` 枚举只含写剧本、导演设计、转分镜，不声明写提示词。工具说明写明 P0 未确认不得放行、建议不进入问题库统计。桥接新增 `POST /api/drama-mcp/suggestion` 分派；schema 与业务处理分支由 `tests/test_drama_suggestions.py` 校验。
 
-`skill` schema 增加 `action=list|detail|upload|versions`、`parent_skill_id`、`name`、`description`、`body`、`files`、`keywords`、`stage_scope`、`line`、`skill_status`、`status`、`stage`、`category`、`knowledge_id` 等字段，工具说明同步父子技能、组合迭代与按状态/阶段/关键词过滤。技能读取流程写明：先按阶段 list 只看名称和描述，选中后 detail 读全文，再把编号、修订和组合迭代写入采用清单。`write_drama` schema 增加 `line`（阶段审核线）与 `used_skills`（文档/提示词采用清单）。
+`skill` schema 增加 `action=list|detail|upload|versions`、`parent_skill_id`、`name`、`description`、`body`、`files`、`keywords`、`stage_scope`、`line`、`skill_status`、`status`、`stage`、`category`、`knowledge_id` 等字段，工具说明同步父子技能、组合迭代与按状态/阶段/关键词过滤。技能读取流程写明：先按阶段 list 只看名称和描述，选中后 detail 读全文，再把编号、修订和组合迭代写入采用清单。`write_drama` schema 增加 `line`（阶段审核线）、`used_skills`（文档/提示词采用清单）与 `adopted_source`（文档原文出处声明：原文编号、修订、起止行，由服务端校验后存入）。
 
 ## 2026-11-10 增量（上传参数返回约定）
 
