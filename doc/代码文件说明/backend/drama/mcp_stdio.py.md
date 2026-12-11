@@ -189,3 +189,9 @@ python -m backend.drama.mcp_stdio [--config 配置路径]
 - `QUERY_SCHEMA`：`resource` 枚举增加 `kb`，`action` 增加 `directory/state/relations`（`detail/search` 已有）；新增 `keyword`、`category_id`、`resource_id`、`point`（`start/end`）、`per_page` 字段（`project_id/episode_id/page/id` 已有，复用）。
 - `WRITE_SCHEMA`：动作枚举增加 10 个知识中心动作（`kb_save_category`、`kb_save_field`、`kb_save_resource`、`kb_save_relation`、`kb_publish_state`、`kb_rewrite_preview`、`kb_rewrite_apply`、`kb_delete`、`kb_delete_preview`、`kb_batch`）；新增与服务入参同名的 `category_id`、`field_id`、`resource_id`、`code`、`media`、`doc_link`、`doc_id`、`required`、`allow_unspecified`、`options`、`values`、`operations`、`aliases`、`summary`、`point` 字段（`from_id/to_id/label/description/kind/name/type/order/version/id/episode_id` 已有，复用）。
 - 校验见 `tests/test_drama_kb.py`；`tests/test_drama_mcp.py` 35 项无回归。
+
+## v1.6.2 增量（运行主控台）
+
+- `WRITE_SCHEMA`：动作枚举增加 `abandon_run`、`rerun_stage`；新增 `run_id`（被叫停轮次编号）、`episode_no`（按集号指定集）、`adopted_revision`（重跑指定旧版修订）、`downstream`（等新版或继续旧版，二选一）、`preview_only`（只预览影响不执行）字段（`reason`、`stage`、`project_id`、`conversation` 按需复用）。
+- `QUERY_SCHEMA`：新增 `conversation` 字段，`workflow_status` 按对话过滤运行一览。
+- 校验见 `tests/test_drama_console.py`；`tests/test_drama_mcp.py` 的 schema 与分派一致性用例同步覆盖新动作。

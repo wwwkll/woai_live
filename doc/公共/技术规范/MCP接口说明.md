@@ -125,6 +125,7 @@ MCP 桥只暴露四个工具，工具内部用 `action` 区分具体操作。
 | 角色与素材 | `create_role`、`edit_role`、`create_asset`、`edit_asset`、`replace_asset_file` |
 | 素材需求 | `create_asset_request`、`link_asset_request`、`update_asset_request`、`cancel_asset_request`、`delete_asset_request`、`bind_asset_to_request`、`apply_asset_request`、`replace_asset_request` |
 | 审核 | `prepare_stage_review`、`submit_stage_review` |
+| 运行主控台 | `abandon_run`、`rerun_stage` |
 | 问题库 | `issues_query`、`issue_submit`、`issue_batch_submit`、`issue_merge_request` |
 | 用户反馈 | `feedback_query`、`feedback_create`、`feedback_update` |
 | 生成 | `submit_generation`、`generate_prompt`、`submit_prompt_review`、`submit_prompt_reviews`、`submit_generations`、`submit_image_generations`、`regenerate_image`、`cancel_generation`、`pause_generation`、`submit_refine`、`submit_workflow`、`compile_workflow`、`validate_workflow`、`export_episode`、`fetch_reference` |
@@ -161,6 +162,7 @@ MCP 桥只暴露四个工具，工具内部用 `action` 区分具体操作。
 | 素材需求 | `slot`、`type`、`cat1`、`need`、`desc`、`name`、`owner`、`gen_prompt`、`image_no`、`depends_on`、`gen_mode`、`main_image`、`negative_prompt` |
 | 素材与角色 | `kind`、`appearance`、`costume`、`voice_id`、`linked_avatar_id`、`tags`、`ref_images` |
 | 多集连写 | `script_target`、`downstream_target`、`stop` |
+| 运行主控台 | `run_id`、`episode_no`、`adopted_revision`、`downstream`、`reason`、`preview_only`、`conversation` |
 | 知识中心 | `category_id`、`field_id`、`resource_id`、`code`、`name`、`media`、`doc_link`、`doc_id`、`required`、`allow_unspecified`、`options`、`values`、`aliases`、`summary`、`from_id`、`to_id`、`label`、`description`、`operations`、`temp_id`、`point` |
 | 原文 | `body`、`mode`、`at_line`、`start`、`end`、`source_ids` |
 | 声音 | `clip`、`category`、`source`、`story_function`、`start_ms`、`end_ms`、`duration_ms`、`anchor`、`end_anchor`、`target_duration_ms`、`loop`、`trim`、`fade_in_ms`、`fade_out_ms`、`volume`、`speaker`、`performance`、`voice_ref`、`video_asset_id`、`tracks`、`clip_ids`、`time_basis` |
@@ -179,6 +181,8 @@ MCP 桥只暴露四个工具，工具内部用 `action` 区分具体操作。
 四阶段内容写入默认只保存、不提交审核。需要审核时显式传 `review=true`，或改用 `submit_stage_review`。
 
 启用 v1.6.2 工作流时，`submit_stage_review` 返回当前 Harness 审核工作流，或返回 `review_request_id`。已有放行记录的同一稿件版本沿用原记录。存量稿交接在原 Harness 主对话由插件以 `stage=adopted_review`、`review_request_id`、`author_session_id` 接续。`author_session_id` 填该对话实际作者的子会话编号。独立审核一轮，返修后原作者自检放行。历史矩阵与回归审核仍可查询。
+
+运行主控台：`workflow_status` 传对话返回本对话的轮次总览（集号、阶段、状态、当前任务、采用稿与修订、是否过时、等谁、留链与废弃记录）。`abandon_run` 叫停整轮，`preview_only` 先看影响（牵连的下游轮次、连写计划是否跳过），确认后执行并留痕；`rerun_stage` 按集号与阶段重跑，下游二选一必填（等新版暂停下游，继续旧版钉死旧修订），缺料不建轮只报缺。轮次任务路由要求对话一致，跨对话调用明确拒绝。
 
 ## 6 suggestion 工具
 

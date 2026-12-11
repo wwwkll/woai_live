@@ -2158,11 +2158,14 @@ class DramaMcp:
                              and doc_enabled(row.data)
                              and doc_scope(row.data) == 'project']
         serial = None
+        console_runs = []
         runs = self.stage_reviews.harness_reviews if self.stage_reviews else None
         if runs is not None:
             plan = runs.serial_plan(db, project.id)
             if plan is not None:
                 serial = runs.serial_plan_view(plan)
+            console_runs = runs.console_overview(
+                db, project.id, str(payload.get('conversation') or '').strip() or None)
         return {
             'project': {'id': project.id, 'name': project.data.get('name'),
                         'style': project.data.get('style') or '',
@@ -2173,7 +2176,7 @@ class DramaMcp:
             'project_documents': project_documents,
             'assets': {'roles': len(roles), 'assets': len(assets),
                        'pending_requests': len(requests)},
-            'serial': serial,
+            'serial': serial, 'runs': console_runs,
             'missing': missing,
             'warnings': warnings,
             'next_actions': next_actions,
@@ -3470,6 +3473,16 @@ class DramaMcp:
             if runs is None:
                 raise DramaError('NOT_IMPLEMENTED', '连写调度未启用')
             return runs.set_serial_plan(db, value.get('project_id'), value)
+        if action == 'abandon_run':
+            runs = self.stage_reviews.harness_reviews if self.stage_reviews else None
+            if runs is None:
+                raise DramaError('NOT_IMPLEMENTED', '运行主控台未启用')
+            return runs.abandon_run(db, value.get('project_id'), value)
+        if action == 'rerun_stage':
+            runs = self.stage_reviews.harness_reviews if self.stage_reviews else None
+            if runs is None:
+                raise DramaError('NOT_IMPLEMENTED', '运行主控台未启用')
+            return runs.rerun_stage(db, value.get('project_id'), value)
         if action == 'prepare_stage_review':
             if self.stage_reviews is None:
                 raise DramaError('NOT_IMPLEMENTED', '阶段审核未启用')

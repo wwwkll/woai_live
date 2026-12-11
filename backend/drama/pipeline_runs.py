@@ -7,6 +7,7 @@ import hashlib
 import json
 import re
 import threading
+import time
 from collections import Counter, defaultdict
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
@@ -530,7 +531,8 @@ class DirectorRuns:
         return {'project_id': row.parent, 'script_target': data.get('script_target'),
                 'downstream_target': data.get('downstream_target'),
                 'status': row.status, 'current_episode': data.get('current_episode'),
-                'reason': data.get('reason', '')}
+                'reason': data.get('reason', ''),
+                'skipped_downstream': list(data.get('skipped_downstream') or [])}
 
     def set_serial_plan(self, db, project_id, payload):
         """登记或调整多集连写目标：剧本写到第几集、下游做到第几集；stop 停掉。"""
@@ -554,7 +556,9 @@ class DirectorRuns:
             raise DramaError('INVALID_ARGUMENT', '下游集数不能超过剧本集数')
         row = self.serial_plan(db, project.id)
         data = {'script_target': script_target, 'downstream_target': downstream_target,
-                'conversation': conversation, 'reason': ''}
+                'conversation': conversation, 'reason': '',
+                'skipped_downstream': list((row.data.get('skipped_downstream') or [])
+                                           if row is not None else [])}
         if row is None:
             row = self.database.add(db, SERIAL_PLAN_KIND, data, status='active',
                                     parent=project.id, id=self.serial_plan_id(project.id))
@@ -599,12 +603,13 @@ class DirectorRuns:
             if result:
                 started.append(result)
         for no in sorted(adopted):
-            if no <= data['downstream_target']:
+            if no <= data['downstream_target'] and no not in (data.get('skipped_downstream') or []):
                 result = self._serial_start_director(db, project, plan, adopted[no], no)
                 if result:
                     started.append(result)
         if latest >= data['script_target'] and all(
-                no > data['downstream_target'] or self._serial_director_exists(db, project, adopted[no], no)
+                no > data['downstream_target'] or no in (data.get('skipped_downstream') or [])
+                or self._serial_director_exists(db, project, adopted[no], no)
                 for no in adopted):
             self.database.change(plan, {**plan.data, 'current_episode': latest}, 'done')
         return started
@@ -711,6 +716,374 @@ class DirectorRuns:
             if plan is not None and plan.status == 'active':
                 reason = getattr(error, 'message', str(error)) or '自动续写失败'
                 self.database.change(plan, {**plan.data, 'reason': '连写暂停：%s' % reason}, 'paused')
+
+    # ------------------------------------------------------------ 运行主控台
+    CONSOLE_STAGE_NAMES = {'写剧本': 'script', '导演设计': 'director', '转分镜': 'storyboard', '写提示词': 'video_prompt',
+                           'script': 'script', 'director': 'director', 'storyboard': 'storyboard',
+                           'video_prompt': 'video_prompt'}
+    CONSOLE_STAGE_ORDER = {'script': 0, 'director': 1, 'storyboard': 2, 'video_prompt': 3}
+    CONSOLE_STAGE_LABELS = {'script': '写剧本', 'director': '导演设计', 'storyboard': '转分镜', 'video_prompt': '写提示词'}
+    CONSOLE_STATUS_LABELS = {'running': '进行中', 'paused': '暂停', 'released': '已放行', 'abandoned': '已废弃'}
+
+    class _ConsoleWaiting(Exception):
+        """主控台缺料：不建轮，只报缺什么。"""
+
+        def __init__(self, missing):
+            super().__init__('；'.join(missing))
+            self.missing = list(missing)
+
+    @classmethod
+    def _console_stage_of(cls, data):
+        """轮次归属的四个正向阶段；生图、世界整理等其他阶段返回 None，不参与主控台排序与联动。"""
+        data = data or {}
+        stage = data.get('production_stage')
+        if stage in cls.CONSOLE_STAGE_ORDER:
+            return stage
+        if stage == 'adopted_review':
+            return cls.CONSOLE_STAGE_NAMES.get((data.get('inputs') or {}).get('review_stage'))
+        if stage is None and 'world_review' not in (data.get('steps') or {}):
+            return 'director'
+        return None
+
+    def _console_runs(self, db, project_id, conversation=None):
+        rows = []
+        for row in self.database.list(db, RUN_KIND, project_id):
+            if row.status == 'deleted':
+                continue
+            if conversation and (row.data.get('conversation') or '') != conversation:
+                continue
+            rows.append(row)
+        return rows
+
+    @staticmethod
+    def _console_task_summary(data):
+        for task in (data or {}).get('tasks') or []:
+            if task.get('state') in ACTIVE_TASKS:
+                return {'phase': task.get('phase'), 'agent': task.get('agent')}
+        return None
+
+    @staticmethod
+    def _console_adopted(data):
+        adopted = (data or {}).get('adopted')
+        if isinstance(adopted, dict) and adopted.get('document_id'):
+            return adopted.get('document_id'), adopted.get('revision') or 0
+        return None, None
+
+    def _console_latest_adopted_revision(self, db, project_id, document_id):
+        """该稿件最新采用修订：已放行采用评审里的最大修订；没有则返回 None。"""
+        latest = None
+        for row in self.database.list(db, RUN_KIND, project_id):
+            data = row.data or {}
+            if row.status != 'released' or data.get('production_stage') != 'adopted_review':
+                continue
+            adopted = data.get('adopted') or {}
+            if adopted.get('document_id') == document_id:
+                revision = adopted.get('revision') or 0
+                latest = revision if latest is None else max(latest, revision)
+        return latest
+
+    def _console_episode_no(self, db, row):
+        episode = db.get(Entity, ((row.data or {}).get('request') or {}).get('episode_id'))
+        if episode is None or episode.kind != 'drama_episode':
+            return None
+        return episode.data.get('no')
+
+    def _console_wait_text(self, db, row):
+        data = row.data or {}
+        waiting = data.get('waiting_on') or {}
+        if not waiting:
+            return None
+        target = db.get(Entity, waiting.get('run_id')) if waiting.get('run_id') else None
+        state = '（已暂停）' if target is not None and target.status == 'paused' else ''
+        return '等第%s集%s%s' % (waiting.get('episode_no'), waiting.get('stage_label') or '上游', state)
+
+    def console_overview(self, db, project_id, conversation=None):
+        """运行一览：本项目本对话的全部轮次，含状态、当前任务、缺料、采用稿版本与过时标注。"""
+        project = self.mcp._project(db, project_id)
+        items = []
+        for row in self._console_runs(db, project.id, conversation):
+            data = row.data or {}
+            stage = self._console_stage_of(data)
+            episode_no = self._console_episode_no(db, row)
+            status = row.status
+            display = self.CONSOLE_STATUS_LABELS.get(status, status)
+            active = self._console_task_summary(data)
+            adopted_id, adopted_rev = self._console_adopted(data)
+            stale = False
+            if adopted_id:
+                latest = self._console_latest_adopted_revision(db, project.id, adopted_id)
+                stale = latest is not None and adopted_rev < latest
+            wait_text = self._console_wait_text(db, row)
+            if status == 'running' and active is None:
+                display = '等待'
+                wait_text = wait_text or '等任务派发'
+            abandoned = data.get('abandoned') or {}
+            items.append({'run_id': row.id, 'episode_no': episode_no,
+                          'stage': self.CONSOLE_STAGE_LABELS.get(stage, data.get('production_stage') or ''),
+                          'status': display, 'raw_status': status,
+                          'current_task': active, 'adopted_document_id': adopted_id,
+                          'adopted_revision': adopted_rev if adopted_id else None,
+                          'stale': stale, 'waiting_on': wait_text,
+                          'supersedes': (data.get('supersedes') or {}).get('run_id'),
+                          'superseded_by': (data.get('superseded_by') or {}).get('run_id'),
+                          'abandoned': {'by': abandoned.get('by'), 'at': abandoned.get('at'),
+                                        'reason': abandoned.get('reason')} if abandoned else None,
+                          'conversation': data.get('conversation')})
+        items.sort(key=lambda item: (item['episode_no'] if isinstance(item['episode_no'], int) else 10 ** 9,
+                                     item['run_id']))
+        return items
+
+    def _console_resolve_episode(self, db, project, payload):
+        if payload.get('episode_id'):
+            episode = self.mcp._episode(db, payload['episode_id'])
+            if episode.parent != project.id:
+                raise DramaError('SCOPE_MISMATCH', '本集不属于指定项目')
+            return episode
+        try:
+            no = int(payload.get('episode_no') or 0)
+        except (TypeError, ValueError):
+            no = 0
+        if no < 1:
+            raise DramaError('INVALID_ARGUMENT', '请指定要操作的集号')
+        for row in self.database.list(db, 'drama_episode', project.id):
+            if row.status != 'deleted' and row.data.get('no') == no:
+                return row
+        raise DramaError('NOT_FOUND', '第%s集不存在' % no, 404)
+
+    def _console_downstream(self, db, project, conversation, episode_id, stage):
+        """同集更靠后阶段、还在跑的轮次：重跑或废弃时需要联动的对象。"""
+        order = self.CONSOLE_STAGE_ORDER[stage]
+        found = []
+        for row in self._console_runs(db, project.id, conversation):
+            if row.status not in ('running', 'paused'):
+                continue
+            if (row.data.get('request') or {}).get('episode_id') != episode_id:
+                continue
+            other = self._console_stage_of(row.data)
+            if other is None or self.CONSOLE_STAGE_ORDER[other] <= order:
+                continue
+            found.append(row)
+        return found
+
+    def _console_impact(self, db, project, conversation, row, stage, episode_no):
+        downstream = [{'run_id': item.id, 'episode_no': episode_no,
+                       'stage': self.CONSOLE_STAGE_LABELS.get(self._console_stage_of(item.data), ''),
+                       'status': self.CONSOLE_STATUS_LABELS.get(item.status, item.status)}
+                      for item in self._console_downstream(
+                          db, project, conversation, (row.data.get('request') or {}).get('episode_id'), stage)]
+        effect = None
+        plan = self.serial_plan(db, project.id)
+        if (plan is not None and plan.status == 'active' and stage == 'director'
+                and isinstance(episode_no, int) and episode_no <= int(plan.data.get('downstream_target') or 0)):
+            effect = '第%s集下游在连写计划内，废弃后计划将跳过自动重建' % episode_no
+        return {'downstream_runs': downstream, 'serial_plan_effect': effect}
+
+    @staticmethod
+    def _console_conversation(payload):
+        conversation = str(payload.get('conversation') or '').strip()
+        if not conversation or len(conversation) > 128:
+            raise DramaError('INVALID_ARGUMENT', '主控台操作须绑定 Harness 对话')
+        return conversation
+
+    def abandon_run(self, db, project_id, payload):
+        """叫停整轮：预览先给影响，确认后废弃留痕；连写覆盖的下游记跳过，不再自动重建。"""
+        project = self.mcp._project(db, project_id)
+        conversation = self._console_conversation(payload)
+        run_id = str(payload.get('run_id') or '').strip()
+        if not run_id:
+            raise DramaError('INVALID_ARGUMENT', '请指定要叫停的轮次')
+        row = db.get(Entity, run_id)
+        if row is None or row.kind != RUN_KIND or row.parent != project.id or row.status == 'deleted':
+            raise DramaError('NOT_FOUND', '轮次不存在', 404)
+        if (row.data.get('conversation') or '') != conversation:
+            raise DramaError('NOT_FOUND', '该轮次不属于当前 Harness 对话', 404)
+        if row.status == 'released':
+            raise DramaError('INVALID_ARGUMENT', '已放行的轮次不能叫停，只能重跑')
+        stage = self._console_stage_of(row.data)
+        episode_no = self._console_episode_no(db, row)
+        impact = self._console_impact(db, project, conversation, row, stage, episode_no) if stage else {
+            'downstream_runs': [], 'serial_plan_effect': None}
+        if row.status == 'abandoned':
+            return {'run_id': row.id, 'status': 'abandoned', 'impact': impact,
+                    'abandoned': row.data.get('abandoned')}
+        if payload.get('preview_only'):
+            return {'run_id': row.id, 'status': row.status, 'impact': impact, 'preview': True}
+        reason = str(payload.get('reason') or '').strip()
+        if not reason:
+            raise DramaError('INVALID_ARGUMENT', '请说明叫停原因，用于留痕')
+        data = deepcopy(row.data)
+        data['abandoned'] = {'by': conversation, 'at': int(time.time()), 'reason': reason}
+        self.database.change(row, data, 'abandoned')
+        skipped = None
+        plan = self.serial_plan(db, project.id)
+        if (plan is not None and plan.status == 'active' and stage == 'director'
+                and isinstance(episode_no, int) and episode_no <= int(plan.data.get('downstream_target') or 0)):
+            skipped = sorted(set((plan.data.get('skipped_downstream') or []) + [episode_no]))
+            self.database.change(plan, {**plan.data, 'skipped_downstream': skipped})
+        return {'run_id': row.id, 'status': 'abandoned', 'impact': impact,
+                'abandoned': data['abandoned'], 'skipped_downstream': skipped}
+
+    def _console_superseded(self, db, project, conversation, episode_id, stage):
+        """重跑基准：同集同阶段最新已放行的轮次；剧本以采用评审为准。"""
+        candidates = []
+        for row in self._console_runs(db, project.id, conversation):
+            if row.status != 'released':
+                continue
+            if (row.data.get('request') or {}).get('episode_id') != episode_id:
+                continue
+            if stage == 'script':
+                if (row.data.get('production_stage') == 'adopted_review'
+                        and (row.data.get('inputs') or {}).get('review_stage') == '写剧本'):
+                    candidates.append(row)
+            elif self._console_stage_of(row.data) == stage and row.data.get('production_stage') != 'adopted_review':
+                candidates.append(row)
+        candidates.sort(key=lambda row: (row.created, row.id))
+        if candidates:
+            return candidates[-1]
+        for row in self._console_runs(db, project.id, conversation):
+            if row.status not in ('running', 'paused'):
+                continue
+            if (row.data.get('request') or {}).get('episode_id') != episode_id:
+                continue
+            if self._console_stage_of(row.data) == stage:
+                raise DramaError('INVALID_ARGUMENT', '该轮还在跑，请先叫停再重跑')
+        raise DramaError('NOT_FOUND', '该集该阶段还没有可重跑的轮次', 404)
+
+    def _console_latest_adopted_script(self, db, project, conversation, episode_id):
+        """该集最新采用剧本：同对话已放行采用评审指向的剧本稿。"""
+        best = None
+        for row in self._console_runs(db, project.id, conversation):
+            data = row.data or {}
+            if (row.status != 'released' or data.get('production_stage') != 'adopted_review'
+                    or (data.get('inputs') or {}).get('review_stage') != '写剧本'):
+                continue
+            if (data.get('request') or {}).get('episode_id') != episode_id:
+                continue
+            adopted = data.get('adopted') or {}
+            script = db.get(Entity, adopted.get('document_id')) if adopted.get('document_id') else None
+            if script is None or script.status == 'deleted':
+                continue
+            if best is None or script.data.get('revision', 0) > best.data.get('revision', 0):
+                best = script
+        return best
+
+    def rerun_stage(self, db, project_id, payload):
+        """从指定集与阶段重跑：新编号、与被替代轮次留链；下游必须二选一；缺料不建轮。"""
+        project = self.mcp._project(db, project_id)
+        conversation = self._console_conversation(payload)
+        raw_stage = str(payload.get('stage') or '').strip()
+        stage = self.CONSOLE_STAGE_NAMES.get(raw_stage)
+        if stage is None:
+            raise DramaError('INVALID_ARGUMENT', '重跑只支持写剧本、导演设计、转分镜、写提示词')
+        downstream = payload.get('downstream')
+        if downstream not in ('wait_new', 'keep_old'):
+            raise DramaError('INVALID_ARGUMENT', '请明确下游怎么办：等新版还是继续旧版')
+        reason = str(payload.get('reason') or '').strip()
+        if not reason:
+            raise DramaError('INVALID_ARGUMENT', '请说明重跑原因，用于留链')
+        episode = self._console_resolve_episode(db, project, payload)
+        episode_no = episode.data.get('no')
+        base = self._console_superseded(db, project, conversation, episode.id, stage)
+        try:
+            request = self._console_rerun_request(db, project, episode, stage, base, payload)
+        except self._ConsoleWaiting as waiting:
+            return {'episode_no': episode_no, 'stage': stage, 'status': 'waiting',
+                    'missing': waiting.missing}
+        run_id = f'drama-pipeline-{uuid5(NAMESPACE_URL, "rerun:%s:%s:%s" % (conversation, base.id, digest(request))).hex}'
+        existing = db.get(Entity, run_id)
+        downstream_rows = self._console_downstream(db, project, conversation, episode.id, stage)
+        impact = self._console_impact(db, project, conversation, base, stage, episode_no)
+        if payload.get('preview_only'):
+            return {'run_id': run_id, 'episode_no': episode_no, 'stage': stage, 'impact': impact,
+                    'preview': True, 'exists': existing is not None}
+        if existing is not None:
+            return {**self._view(existing), 'note': '沿用已重跑的轮次'}
+        if stage == 'director':
+            view = self._start_director_run(db, run_id, conversation, request)
+        else:
+            view = self._start_production(db, run_id, conversation, request)
+        if isinstance(view, dict) and view.get('status') == 'waiting':
+            return {'run_id': run_id, 'episode_no': episode_no, 'stage': stage,
+                    'status': 'waiting', 'missing': view.get('missing') or []}
+        data = deepcopy(db.get(Entity, run_id).data)
+        data['supersedes'] = {'run_id': base.id, 'reason': reason, 'at': int(time.time()), 'by': conversation}
+        self.database.change(db.get(Entity, run_id), data)
+        base_data = deepcopy(base.data)
+        base_data['superseded_by'] = {'run_id': run_id, 'reason': reason,
+                                      'at': int(time.time()), 'by': conversation}
+        self.database.change(base, base_data)
+        handled = []
+        for item in downstream_rows:
+            item_data = deepcopy(item.data)
+            if downstream == 'wait_new':
+                item_data['waiting_on'] = {'run_id': run_id, 'episode_no': episode_no,
+                                           'stage': stage,
+                                           'stage_label': self.CONSOLE_STAGE_LABELS[stage]}
+                self.database.change(item, item_data, 'paused')
+            else:
+                adopted_id, adopted_rev = self._console_adopted(item_data)
+                item_data['pinned_to'] = {'document_id': adopted_id, 'revision': adopted_rev,
+                                          'note': '钉死旧修订，等新版请重跑本阶段'}
+                self.database.change(item, item_data)
+            handled.append({'run_id': item.id,
+                            'stage': self.CONSOLE_STAGE_LABELS.get(self._console_stage_of(item.data), ''),
+                            'action': 'paused_wait_new' if downstream == 'wait_new' else 'pinned_keep_old'})
+        plan_note = self._console_rerun_plan(db, project, conversation, stage, episode_no, reason)
+        return {'run_id': run_id, 'episode_no': episode_no, 'stage': stage,
+                'supersedes': base.id, 'downstream': handled, 'impact': impact, 'plan': plan_note}
+
+    def _console_rerun_request(self, db, project, episode, stage, base, payload):
+        override = payload.get('adopted_revision')
+        if override is not None:
+            try:
+                override = int(override)
+            except (TypeError, ValueError):
+                raise DramaError('INVALID_ARGUMENT', '采用修订须是数字')
+            if override < 1:
+                raise DramaError('INVALID_ARGUMENT', '采用修订须是数字')
+        if stage == 'script':
+            script = self._console_latest_adopted_script(
+                db, project, (base.data.get('conversation') or ''), episode.id)
+            if script is None:
+                raise self._ConsoleWaiting(['该集没有可用的采用剧本'])
+            source = materials.adopted_source(script)
+            if not source:
+                raise self._ConsoleWaiting(['采用剧本无原文出处，重跑前请先补充'])
+            source_doc = db.get(Entity, source['document_id'])
+            if source_doc is None or source_doc.status == 'deleted':
+                raise self._ConsoleWaiting(['原文已移除，重跑前请先补料'])
+            revision = override if override is not None else (source_doc.data.get('revision') or 1)
+            request = {'project_id': project.id, 'episode_id': episode.id, 'stage': 'script',
+                       'source_document_id': source['document_id'], 'start': source['start']}
+            if source.get('end'):
+                request['end'] = source['end']
+            if override is not None:
+                request['revision'] = revision
+            return request
+        if stage == 'director':
+            script = self._console_latest_adopted_script(
+                db, project, (base.data.get('conversation') or ''), episode.id)
+            if script is None:
+                raise self._ConsoleWaiting(['该集没有可用的采用剧本'])
+            revision = override if override is not None else (script.data.get('revision') or 1)
+            return {'project_id': project.id, 'episode_id': episode.id,
+                    'script_document_id': script.id, 'revision': revision}
+        if stage in ('storyboard', 'video_prompt'):
+            if override is not None:
+                raise DramaError('INVALID_ARGUMENT', '该阶段采用稿自动取最新，暂不支持指定旧版')
+            return dict((base.data.get('request') or {}))
+        raise DramaError('INVALID_ARGUMENT', '重跑只支持写剧本、导演设计、转分镜、写提示词')
+
+    def _console_rerun_plan(self, db, project, conversation, stage, episode_no, reason):
+        """剧本重跑导致集号倒退时暂停连写计划，等用户确认方向；其他情况不动计划。"""
+        plan = self.serial_plan(db, project.id)
+        if plan is None or plan.status != 'active' or stage != 'script':
+            return None
+        if not isinstance(episode_no, int) or episode_no > int(plan.data.get('current_episode') or 0):
+            return None
+        note = '第%s集剧本重跑导致集号倒退，计划暂停：%s；请确认继续按原计划走还是改目标' % (episode_no, reason)
+        self.database.change(plan, {**plan.data, 'reason': note}, 'paused')
+        return note
 
     def review_target(self, db, payload):
         stage = payload.get('stage')
@@ -1698,6 +2071,8 @@ class DirectorRuns:
     def fail(self, run_id, conversation, payload):
         with self.lock, self.database.transaction() as db:
             row = self._run(db, run_id, conversation, write=True)
+            if row.status == 'abandoned':
+                raise DramaError('CONFLICT', '该轮已废弃，只能重跑', 409)
             task = self._task(row.data, payload.get('task_id'))
             if row.status == 'running' and task['state'] == 'running':
                 data = deepcopy(row.data)
@@ -1712,6 +2087,8 @@ class DirectorRuns:
     def resume(self, run_id, conversation):
         with self.lock, self.database.transaction() as db:
             row = self._run(db, run_id, conversation, write=True)
+            if row.status == 'abandoned':
+                raise DramaError('CONFLICT', '该轮已废弃，只能重跑', 409)
             while next_id := row.data.get('continued_in'):
                 row = self._run(db, next_id, conversation, write=True)
             data = deepcopy(row.data)
