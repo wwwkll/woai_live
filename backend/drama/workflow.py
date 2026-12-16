@@ -21,7 +21,7 @@ class WorkflowError(ValueError):
 
 # 引用槽位键；ref_image_size 这类同前缀的控件参数不是槽位，不能一并清空。
 SLOT_KEY = re.compile(r'^ref_(image|audio|video)_\d+$')
-# 一采像素档位按业务需求固定 0.4 百万像素；画布里更高的档位不生效，避免二采放大时爆显存。
+# 已入队的旧任务兼容值；新视频保留模板的像素档位，除非本次显式指定。
 FIRST_PASS_MEGAPIXELS = 0.4
 # 一采保存视频/音频 latent，二采从这两份 latent 还原后再放大精修。
 LATENT_VIDEO_NODE = '276'

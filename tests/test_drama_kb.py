@@ -5,6 +5,8 @@
 """
 from test_core import client  # noqa: F401  pytest 复用隔离客户端
 from test_drama_v12 import failed, ok
+import io
+from PIL import Image
 
 
 # ---------------------------------------------------------------- 通用搭建
@@ -370,3 +372,161 @@ def test_kb_delete_preview_search_and_snapshot(client):
     snapshot = ok(client, 'GET', '/projects/%s/kb/resources/%s/state' % (pid, zhang['id']),
                   params={'episode_id': episodes[2]['id'], 'point': 'end'})
     assert snapshot['values']['outfit']['value'] == '白色西装'
+
+
+def test_kb_mcp_graph_replay_and_scopes(client):
+    from test_drama_mcp import ok as tool, call
+    pid = kb_project(client)['id']
+    episodes = kb_episodes(client, pid)
+    def query(action, **params):
+        return tool(client, 'query', dict(resource='kb', project_id=pid, action=action, **params))
+    def write(action, **params):
+        return tool(client, 'write', dict(project_id=pid, action='kb_' + action, **params))
+    assert query('directory')['categories'] == []
+    cat = write('save_category', code='people', name='人物')
+    field = write('save_field', category_id=cat['id'], code='outfit', name='衣着', type='text')
+    write('save_field', category_id=cat['id'], code='injury', name='伤势', type='text')
+    rid = write('save_resource', category_id=cat['id'], name='张三', values={'outfit': '黑衣'})['id']
+    write('publish_state', resource_id=rid, episode_id=episodes[5]['id'], values={'injury': '受伤'})
+    insert = dict(resource_id=rid, episode_id=episodes[2]['id'], values={'outfit': '蓝衣'})
+    assert write('rewrite_preview', **insert)['fields'] == ['outfit']
+    write('rewrite_apply', **insert)
+    assert query('search', keyword='蓝衣')['total'] == 1
+    assert query('search', resource_id=rid)['items'][0]['fields']
+    assert query('relations', resource_id=rid) == []
+    data = query('batch_read', items=[{'id': rid, 'mode': 'overview'}, {'id': rid, 'fields': ['outfit']},
+            {'id': rid, 'mode': 'state', 'episode_id': episodes[5]['id']}])['items']
+    assert 'values' not in data[0] and set(data[1]['values']) == {'outfit'}
+    assert data[2]['changes'] == ['injury'] and data[2]['values']['outfit']['value'] == '蓝衣'
+    write('delete', kind='field', id=field['id'])
+    assert query('search', keyword='蓝衣')['total'] == 0
+    assert call(client, 'write', {'action':'kb_save_resource','project_id':pid,'resource_id':rid,
+                                  'values':{'outfit':'新衣'}})['isError']
+    write('delete', kind='category', id=cat['id'])
+    assert query('search', keyword='张三')['total'] == 0
+
+
+def test_kb_pair_both_ends_and_migration(client):
+    a, b = [kb_project(client, name)['id'] for name in ('中文项目','英文项目')]
+    path = lambda pid: '/projects/%s/kb' % pid
+    def post(pid, action, **fields):
+        return ok(client, 'POST', path(pid)+'/'+action, fields)
+    ids = []
+    for pid, lang, name in ((a,'中文','张三'),(b,'英文','Jerry')):
+        cat = post(pid,'configure',work='作品',language=lang,examples=True)['categories'][0]
+        ids.append(post(pid,'resources',name=name,category_id=cat['id'])['id'])
+    assert ok(client,'GET',path(a))['related_project_ids']==[b]
+    source=ok(client,'POST','/projects/%s/source-documents' % a,{'title':'原著','body':'第一行\n第二行'})
+    origin={'mode':'改编','source_project_id':a,'document_id':source['id'],'revision':1,
+            'start':1,'end':2,'content':'本版姓名为 Jerry'}
+    linked=ok(client,'PUT',path(b)+'/resources/'+ids[1],{'origin':origin})
+    assert linked['origin']['source_project_id']==a
+    assert linked['origin']['content']=='本版姓名为 Jerry'
+    post(a,'pair',resource_id=ids[0],other_id=ids[1],other_project_id=b)
+    assert post(b,'search',keyword='张三')['items'][0]['relations'][0]['other_id']==ids[0]
+    post(b,'pair',resource_id=ids[1],other_id=ids[0],other_project_id=a,unlink=True)
+    assert post(a,'search',keyword='Jerry')['total']==0
+    from test_drama_mcp import ok as tool
+    p = tool(client,'write',{'action':'save_asset_profile','project_id':a,'type':'人物','name':'陈七','description':'商人'})
+    tool(client,'write',{'action':'save_asset_state','project_id':a,'profile_id':p['id'],'description':'黑西装'})
+    pending=ok(client,'GET',path(a)+'?catalog=1')['catalog']
+    assert any(entry.get('profile_id')==p['id'] for entry in pending)
+    assert ok(client,'GET',path(a)+'/profiles/'+p['id'])['states'][-1]['description']=='黑西装'
+    result=post(a,'migrate')
+    assert p['id'] in result['ids']
+    assert post(a,'migrate')['created']==[]
+    assert post(a,'search',keyword='黑西装')['total']==1
+
+
+def test_kb_conversion_requires_preview_and_preserves_explicit_values(client):
+    pid = kb_project(client)['id']
+    episodes = kb_episodes(client, pid)
+    cat = kb_category(client, pid, 'story', '故事')
+    field = kb_field(client, pid, cat['id'], 'age', '年龄', 'number')
+    row = kb_resource(client, pid, cat['id'], '甲', {'age': 18})
+    base = '/projects/%s/kb' % pid
+    path = base + '/resources/' + row['id']
+    ok(client, 'POST', path+'/states', {'episode_id':episodes[5]['id'],'values':{'age':18}})
+    field_path = base+'/fields/'+field['id']
+    preview = ok(client, 'PUT', field_path, {'type':'text','preview_only':True})
+    assert preview['resources']==1 and preview['states']==2
+    ok(client, 'PUT', field_path, {'type':'text','conversion':preview['conversion']})
+    ok(client, 'POST', path+'/rewrite-apply', {'episode_id':episodes[2]['id'],'values':{'age':'17'}})
+    assert ok(client, 'GET', path)['values']['age']['value']=='18'
+    request = {'name':'乙','category_id':cat['id'],'operation_id':'second-person'}
+    assert ok(client,'POST',base+'/resources',request)['id']==ok(client,'POST',base+'/resources',request)['id']
+
+
+def test_kb_skill_only_installed_if_missing(client):
+    from backend.drama.service import DramaService
+    from test_drama_mcp import ok as tool
+    from pathlib import Path
+    body = Path('doc/版本/v1.6.2/提示词/知识中心使用.md').read_text(encoding='utf-8')
+    service = DramaService(client.service)
+    with service.db.transaction() as db:
+        service.register_knowledge_skill(db, body)
+        service.register_knowledge_skill(db, '不覆盖')
+    data = tool(client, 'skill', {'stage':'物理世界整理','skill_id':'project-knowledge'})
+    assert data['files'][0]['content']==body and data['description']
+
+
+def test_project_catalog_links_originals_in_one_transaction(client):
+    pid=ok(client,'POST','/projects',{'name':'项目资源'})['id']
+    base='/projects/%s/kb' % pid
+    episode=kb_episodes(client,pid,(1,))[1]
+    doc=ok(client,'POST','/documents',{'project_id':pid,'episode_id':episode['id'],
+        'type':'world','title':'本集依据','scope':'episode','draft':'人物依据'})
+    role=ok(client,'POST','/projects/%s/roles'%pid,{'name':'许言'})
+    assert ok(client,'GET',base+'?catalog=1')['catalog']==[]
+    assert not ok(client,'GET',base+'/migrate-preview')['has_kb']
+    link={'from_id':'document:'+doc['id'],'to_id':'role:'+role['id'],'label':'介绍','description':'人物依据'}
+    other=kb_project(client,'另一项目')
+    outsider=ok(client,'POST','/projects/%s/roles'%other['id'],{'name':'许言'})
+    assert 'SCOPE_MISMATCH' in str(failed(client,'POST',base+'/relations',{**link,'to_id':'role:'+outsider['id']}))
+    assert ok(client,'GET',base+'?catalog=1')['catalog']==[]
+    edge=ok(client,'POST',base+'/relations',link)
+    assert ok(client,'POST',base+'/relations',link)['id']==edge['id']
+    listing=ok(client,'GET',base+'?catalog=1')['catalog']
+    assert len(listing)==2 and all(r['relation_count']==1 for r in listing)
+    assert any(r.get('doc_id')==doc['id'] for r in listing)
+    assert any(r.get('project_role_id')==role['id'] for r in listing)
+    assert ok(client,'POST',base+'/migrate',{})['created']==[]
+    assert ok(client,'GET','/documents/'+doc['id'])['draft']=='人物依据'
+
+
+def test_project_catalog_returns_linked_media(client):
+    """项目资源卡片直接读取关联素材清单，不逐条再查详情。"""
+    project = kb_project(client, '素材卡片项目')
+    pid = project['id']
+    base = '/projects/%s/kb' % pid
+    place = kb_category(client, pid, 'place', '场地')
+    photo = kb_field(client, pid, place['id'], 'photo', '场景参考', 'image')
+    sound = kb_field(client, pid, place['id'], 'sound', '环境声', 'audio')
+
+    image = ok(client, 'POST', '/projects/%s/assets' % pid,
+               {'type':'场景', 'name':'树林参考', 'desc':'场01树林', 'cat1':'树林'})
+    buffer = io.BytesIO()
+    Image.new('RGB', (9, 9), (30, 80, 70)).save(buffer, 'PNG')
+    uploaded = client.post('/api/drama/assets/%s/file' % image['id'],
+                           files={'file': ('tree.png', buffer.getvalue(), 'image/png')})
+    assert uploaded.status_code == 200, uploaded.text
+
+    wav = (b'RIFF' + (36).to_bytes(4, 'little') + b'WAVEfmt ' + (16).to_bytes(4, 'little')
+           + (1).to_bytes(2, 'little') + (1).to_bytes(2, 'little') + (8000).to_bytes(4, 'little')
+           + (8000).to_bytes(4, 'little') + (1).to_bytes(2, 'little') + (8).to_bytes(2, 'little')
+           + b'data' + (0).to_bytes(4, 'little'))
+    audio = ok(client, 'POST', '/projects/%s/assets' % pid,
+               {'type':'声音', 'name':'树林底声', 'desc':'场01环境声', 'cat1':'其他声音'})
+    uploaded = client.post('/api/drama/assets/%s/file' % audio['id'],
+                           files={'file': ('wood.wav', wav, 'audio/wav')})
+    assert uploaded.status_code == 200, uploaded.text
+
+    created = kb_resource(client, pid, place['id'], '树林', values={
+        photo['code']: {'asset_id':image['id'], 'purpose':'场01主视角'},
+        sound['code']: {'asset_id':audio['id'], 'purpose':'场01环境底声'}})
+    listing = ok(client, 'GET', base + '?catalog=1')['catalog']
+    card = next(item for item in listing if item['id'] == created['id'])
+    assert card['materials'] == 2
+    assert [(item['type'], item['name'], item['purpose']) for item in card['media']] == [
+        ('image', '树林参考', '场01主视角'), ('audio', '树林底声', '场01环境底声')]
+    assert [item['field_name'] for item in card['media']] == ['场景参考', '环境声']

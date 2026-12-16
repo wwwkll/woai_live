@@ -24,6 +24,24 @@ from backend.drama.service import DramaError, DramaService
 from backend.drama.stage_review import StageReviewService, create_router as create_stage_review_router
 
 
+def review_result(task, *, issue=None, reason='经过样本核对'):
+    """按任务的条款编号清单逐条给结论；issue 指定要报问题的条款号。
+
+    每条款带自己的依据编号，避免同一句依据重复出现在全部条款里。
+    """
+    numbers = task['clause'].get('numbers') or []
+    clauses, issues = [], []
+    for number in numbers:
+        flagged = issue is not None and number == issue
+        clauses.append({'number': number, 'verdict': 'issues' if flagged else 'pass',
+                        'reason': f'{reason}（条款 {number}）'})
+        if flagged:
+            issues.append({'clause': number, 'location': 'S01 1帧', 'evidence': '截图描述漏台阶',
+                           'change': '核实后补记'})
+    return {'clause': task['clause']['number'], 'verdict': 'issues' if issues else 'pass',
+            'reason': reason, 'issues': issues, 'clauses': clauses}
+
+
 def test_storyboard_revisions_keep_original_review_and_split_only_the_failed_scope():
     runs = DirectorRuns(SimpleNamespace(db=None), {})
     failed = {'state': 'running', 'phase': 'production_revision', 'scope': {'start': 4, 'end': 12},
@@ -134,11 +152,11 @@ def test_production_writes_storyboard_and_generation_plan_and_waits_for_confirme
                     assert '室外台阶' in model['content']
                     chain = call('material', material_id=f"model:{layout['id']}", view_model=True, **material_scope)
                     assert len(chain['model_chain']) == 2 and chain['model_chain'][0]['objects'][0]['name'] == '室外台阶'
-                    result = {'clause': task['clause']['number'], 'verdict': 'pass', 'reason': '版本和截图均已核对', 'issues': []}
+                    issue = None
                     if not reported_issue and task['scope']['kind'] == 'capture':
                         reported_issue = True
-                        result.update(verdict='issues', issues=[{'location': 'S01 1帧', 'evidence': '截图描述漏台阶',
-                                                                'change': '核实后补记'}])
+                        issue = (task['clause'].get('numbers') or [task['clause']['number']])[0]
+                    result = review_result(task, issue=issue, reason='版本和截图均已核对')
                 elif task['phase'] == 'production_evidence_release':
                     assert task['agent'] in authors and len(task['issues']) == 1
                     candidate = task['candidate']
@@ -160,7 +178,7 @@ def test_production_writes_storyboard_and_generation_plan_and_waits_for_confirme
                         names = [frame_asset_id, 'white-reference'] if with_white_model else [frame_asset_id]
                         assert blocks == [{'type': 'image', 'name': name, 'mediaType': 'image/png',
                                            'data': 'YWN0dWFsLWltYWdlLWJ5dGVz'} for name in names]
-                    result = {'clause': task['clause']['number'], 'verdict': 'pass', 'reason': '经过样本核对', 'issues': []}
+                    result = review_result(task, reason='经过样本核对')
                 elif task['phase'] == 'production_release':
                     authors.add(task['agent'])
                     candidate = {'approved': [image_request_id], 'waiting': []} if stage == 'image_review' else task['candidate']
@@ -186,7 +204,11 @@ def test_production_writes_storyboard_and_generation_plan_and_waits_for_confirme
                     result = {'prompt': 'Start from Picture 1.', 'slots': {'ref_image_1': frame_asset_id}, 'refs': []}
                 elif stage == 'image_prepare':
                     authors.add(task['agent'])
-                    result = {'requests': [], 'waiting': [{'scope': 'S01', 'reason': '缺白模截图'}]} if missing_materials else {
+                    result = ({'requests': [], 'waiting': [{'segment_id': segments[1],
+                                                           'scope': 'S01',
+                                                           'shot': 'S01',
+                                                           'reason': '缺白模截图'}]}
+                              if missing_materials else {
                               'requests': [{'segment_id': segments[0], 'type': '场景', 'cat1': '场景',
                                             'need': '峰顶远景', 'desc': '峰顶远景', 'gen_prompt': '峰顶远景',
                                             'gen_mode': 'text_to_image', 'image_no': 'peak-1', 'shot': 'S01', 'camera': camera,
@@ -194,7 +216,7 @@ def test_production_writes_storyboard_and_generation_plan_and_waits_for_confirme
                                                 key: {'result': 'passed', 'evidence': '样本实际核对'} for key in IMAGE_CHECKS},
                                             '路线记录': {'category': 'G', 'world_tier': '短暂场景',
                                                          'skill': '独立生图', 'reason': '无跨镜视角约束'}}],
-                              'waiting': []}
+                              'waiting': []})
                     if not missing_materials:
                         if with_white_model:
                             request = result['requests'][0]
@@ -208,15 +230,19 @@ def test_production_writes_storyboard_and_generation_plan_and_waits_for_confirme
                                 def unavailable(key):
                                     raise FileNotFoundError(key)
                                 missing_file.setattr(service.store, 'get', unavailable)
-                                reject('submit', 'NOT_FOUND', **material_scope, result=result)
+                                reject('submit', 'REFERENCE_FILE_MISSING', **material_scope, result=result)
                             wrong_version = {**request, '图号绑定表': [{**request['图号绑定表'][0], 'version': 999}]}
-                            reject('submit', 'CONFLICT', **material_scope, result={**result, 'requests': [wrong_version]})
+                            reject('submit', 'BINDING_VERSION_STALE', **material_scope,
+                                   result={**result, 'requests': [wrong_version]})
                             wrong_order = {**request, '图号绑定表': [{**request['图号绑定表'][0], 'order': 2}]}
-                            reject('submit', 'INVALID_ARGUMENT', **material_scope, result={**result, 'requests': [wrong_order]})
-                        for key in ('图号绑定表', '生成前检查表', '路线记录'):
+                            reject('submit', 'BINDING_ORDER', **material_scope,
+                                   result={**result, 'requests': [wrong_order]})
+                        for key, code in (('图号绑定表', 'BINDING_TABLE_MISSING'),
+                                          ('生成前检查表', 'CHECKLIST_MISSING'),
+                                          ('路线记录', 'ROUTE_MISSING')):
                             incomplete = {**result, 'requests': [{name: value for name, value in result['requests'][0].items()
                                                                  if name != key}]}
-                            reject('submit', 'INVALID_ARGUMENT', **material_scope, result=incomplete)
+                            reject('submit', code, **material_scope, result=incomplete)
                         assert call('snapshot')['receipts'] == []
                 else:
                     authors.add(task['agent'])
@@ -265,7 +291,8 @@ def test_production_writes_storyboard_and_generation_plan_and_waits_for_confirme
                     'shot': 'S01', 'frame': 1, 'camera': '峰顶远景', 'description': '草坡及台阶', 'dimensions': [16, 9],
                     'checks': {'people': '空景', 'background': '坡面及台阶', 'props': '无道具'}, 'asset_id': 'white-reference'})
         waiting = start('video_prompt', storyboard_document_id=storyboard, segment_id=segments[0])
-        assert waiting['status'] == 'waiting' and '确认' in waiting['missing'][0]
+        # 取消关键帧人工确认后，仍未交付图片时才提示补图，不再要求先确认。
+        assert waiting['status'] == 'waiting' and '段首关键帧' in waiting['missing'][0]
         pending = run('image_prepare', missing_materials=True, request_id='missing-materials', segment_id=segments[1],
                       storyboard_document_id=storyboard, image_plan_document_id=plan['id'])
         assert [item['phase'] for item in pending['receipts']] == ['production']
@@ -327,7 +354,12 @@ def test_production_writes_storyboard_and_generation_plan_and_waits_for_confirme
         frame = reviewed['documents']['keyframes'][0]
         assert frame['status'] == 'pending'
         assert frame['adopted_storyboard'] == {'document_id': storyboard, 'revision': 1}
-        assert start('video_prompt', storyboard_document_id=storyboard, segment_id=segments[0])['status'] == 'waiting'
+        # 关键帧待确认也按已生效处理：开工预览不再因“未确认”拦视频提示词。
+        preview = client.post(base + 'start', json={**common, 'stage': 'video_prompt', 'preview_only': True,
+                                                   'request_id': 'video-pending-frame',
+                                                   'storyboard_document_id': storyboard,
+                                                   'segment_id': segments[0]}).json()['data']
+        assert preview['missing'] == []
         with database.transaction() as db:
             drama.review_keyframe(db, segments[0], {'keyframe_id': frame['id'], 'status': 'confirmed'}, user_review=True)
             archive = db.get(Entity, site['id']).data['cameras'][camera['camera_id']]
@@ -356,7 +388,7 @@ def test_production_writes_storyboard_and_generation_plan_and_waits_for_confirme
             database.change(adopted, {**adopted.data, 'revision': 2})
         waiting = start('video_prompt', request_id='video-after-storyboard-edit', storyboard_document_id=storyboard,
                         segment_id=segments[0])
-        assert waiting['status'] == 'waiting' and '确认' in waiting['missing'][0]
+        assert waiting['status'] == 'waiting' and waiting['missing']
     engine.dispose()
 
 
@@ -453,9 +485,9 @@ def image_pipeline():
         def verdict(run, *, issue=False):
             task = claim(run)
             assert task['phase'] == 'production_review'
-            issues = [{'location': '镜头', 'evidence': '衣服穿反', 'change': '修正正反面'}] if issue else []
-            receipt = submit(run, task, {'clause': task['clause']['number'], 'reason': '已核对',
-                                         'verdict': 'issues' if issue else 'pass', 'issues': issues})
+            numbers = task['clause'].get('numbers') or []
+            receipt = submit(run, task, review_result(task, issue=(numbers or [None])[0] if issue else None,
+                                                      reason='已核对'))
             return task, receipt
 
         def prepare(shots, *, waiting=None, run=None, reference=None):
@@ -554,11 +586,14 @@ def test_resume_partial_preparation_keeps_completed_generation_and_review(image_
     assert task['agent'] == author and task['inputs']['pending_preparation'] == [missing]
     assert [item['id'] for item in task['inputs']['segments']] == [pipe.segments['S02']]
     repeated = {'segment_id': pipe.segments['S02'], 'image_no': 'S01', 'shot': 'S02', 'frame': 1,
-                'type': '场景', 'gen_mode': 'text_to_image', 'gen_prompt': '山顶', '图号绑定表': [],
+                'type': '场景', 'cat1': '场景', 'need': '画面', 'desc': '画面',
+                'gen_mode': 'text_to_image', 'gen_prompt': '山顶', '图号绑定表': [],
                 '生成前检查表': {name: {'result': 'passed', 'evidence': '已核对'} for name in IMAGE_CHECKS},
                 '路线记录': {'category': 'G', 'world_tier': '四档', 'skill': '文生图', 'reason': '样本'}}
-    pipe.submit(resumed, task, {'requests': [repeated], 'waiting': []}, error='INVALID_ARGUMENT')
-    pipe.submit(resumed, task, {'requests': [{**repeated, 'image_no': '另一帧', 'frame': 2}], 'waiting': []}, error='INVALID_ARGUMENT')
+    pipe.submit(resumed, task, {'requests': [repeated], 'waiting': []},
+                error='REQUEST_EXISTS')
+    pipe.submit(resumed, task, {'requests': [{**repeated, 'image_no': '另一帧', 'frame': 2}],
+                                'waiting': []}, error='FRAME_OUT_OF_RANGE')
     resumed, same_author = pipe.prepare(['S02'], run=resumed, reference=reference)
     assert same_author == author
     assert pipe.action(prepared, 'resume')['run_id'] == resumed['run_id']
@@ -615,7 +650,8 @@ def test_history_reuses_confirmed_frame_and_base_without_generation(image_pipeli
         pipe.submit(prepared, task, {'requests': [], 'waiting': [], 'reused': wrong_purpose}, error='INVALID_ARGUMENT')
         adopted = [{**item, 'image_no': 'S01'} for item in adopted if item['kind'] == '关键帧']
     invalid = [{**adopted[0], 'version': 999}, *adopted[1:]]
-    pipe.submit(prepared, task, {'requests': [], 'waiting': [], 'reused': invalid}, error='CONFLICT')
+    pipe.submit(prepared, task, {'requests': [], 'waiting': [], 'reused': invalid},
+                error='REUSED_VERSION_STALE')
     pipe.submit(prepared, task, {'requests': [], 'waiting': [], 'reused': adopted})
     finished = pipe.action(prepared, 'snapshot')
     assert finished['documents']['image_requests'] == (initial['documents']['image_requests'] if after_reference_change else [])
@@ -814,10 +850,9 @@ def test_harness_review_handoff_shares_capacity_and_releases_with_original_autho
         handoffs.append(pipe.start('adopted_review', name, review_request_id=request['review_request_id'],
                                   author_session_id=f'{name}-author'))
     first, second = handoffs
-    assert len(first['active']) == 2 and second['active'] == []
+    # 无分段标记的规则整份一次审：每份交接各一个任务，两个审核员并行接单。
+    assert len(first['active']) == 1 and len(second['active']) == 1
     pipe.verdict(first, issue=True)
-    for _ in range(5):
-        pipe.verdict(first)
     assert pipe.action(second, 'snapshot')['active']
     release = pipe.claim(first)
     assert release['agent'] == 'first-author' and release['phase'] == 'production_release'
@@ -876,3 +911,168 @@ def test_standard_mcp_camera_updates_and_local_voice_reverb(image_pipeline):
     linked = pipe.call('query', resource='voice_audio', profile_id=profile['id'])
     assert linked['originals'][0]['tone'] == '低声' and linked['reverb_tracks'][0]['asset']['id'] == generated['id']
     pipe.call('write', action='render_voice_reverb', profile_id=profile['id'], asset_id=generated['id'], error='NOT_FOUND')
+
+
+def test_storyboard_whole_episode_and_full_review_overrides_are_recorded_and_shown():
+    engine = create_engine('sqlite://', poolclass=StaticPool, connect_args={'check_same_thread': False})
+    database = Database.__new__(Database)
+    database.factory = sessionmaker(engine, expire_on_commit=False)
+    database.runtime = None
+    Base.metadata.create_all(engine)
+    service = SimpleNamespace(db=database, config={}, store=SimpleNamespace(get=lambda key: BytesIO(b'')))
+    drama = DramaService(service)
+    director = [{'正式导演设计': {'一_逐段连续拍法': [{'设计单元': [{'单元编号': '单元01'}]}]}},
+                {'正式导演设计': {'一_逐段连续拍法': [{'设计单元': [{'单元编号': '单元02'}]}]}}]
+    marked = ('【全局说明段开始】\n## 1.1 任务\n通用说明。\n【全局说明段结束】\n'
+              '【A段开始】\n## 2.1 范围\n审范围。\n【A段结束】\n'
+              '【B段开始】\n## 3.1 画面\n审画面。\n【B段结束】')
+    with database.transaction() as db:
+        database.add(db, 'drama_project', {'name': '粒度试验'}, id='p')
+        database.add(db, 'drama_episode', {'no': 1}, id='e', parent='p')
+        for doc_id, kind, body in [('director', 'director_design', document_body('正式导演设计', director)),
+                                   ('world', 'world', '已整理山顶记录')]:
+            database.add(db, 'drama_document', {'project_id': 'p', 'episode_id': 'e', 'type': kind,
+                                                'revision': 1, 'draft': body}, id=doc_id, parent='e')
+        drama.save_physical_world_check(db, 'e', {'director_id': 'director', 'world_id': 'world',
+                                                 'checks': {key: {'result': 'passed', 'evidence': '粒度样本'}
+                                                            for key in drama.PHYSICAL_CHECKS}})
+        database.add(db, 'drama_knowledge_item', {'kind': 'rule', 'title': '导演设计转分镜',
+                                                  'body': '# 规则\n执行本项。'})
+        database.add(db, 'drama_knowledge_item', {'kind': 'rule', 'title': '分镜稿最后检查', 'body': marked})
+    stage_reviews = StageReviewService(service)
+    app = FastAPI()
+    app.include_router(create_router(service, stage_reviews=stage_reviews))
+    base = '/api/drama-mcp/director-run/'
+    common = {'project_id': 'p', 'episode_id': 'e', 'conversation': 'native-chat'}
+    board = {'首部': {'采用导演': '导演稿 1'}, '场': [{'场号': '场01', '组': [{'组号': 'G01', '镜': [
+        {'镜号': 'S01', '采用秒数': '5秒', '画面摄影': '远景', '镜内过程': '沿山路登顶',
+         '导演场段或单元原编号': '单元01'},
+        {'镜号': 'S02', '采用秒数': '5秒', '画面摄影': '近景', '镜内过程': '站定回望',
+         '导演场段或单元原编号': '单元02'}]}]}], '二_制作交接': []}
+
+    def board_batch(unit, shot):
+        return {'首部': {'采用导演': '导演稿 1'}, '场': [{'场号': '场01', '组': [{'组号': f'G{shot[-2:]}', '镜': [
+            {'镜号': shot, '采用秒数': '5秒', '画面摄影': '远景', '镜内过程': '按单元拍摄',
+             '导演场段或单元原编号': unit}]}]}], '二_制作交接': []}
+
+    with TestClient(app) as client:
+        def start(request_id, **fields):
+            reply = client.post(base + 'start', json={**common, 'stage': 'storyboard',
+                                                      'request_id': request_id, **fields}).json()
+            assert reply.get('ok'), reply
+            return reply['data']
+
+        def action(run_id, name, **fields):
+            reply = client.post(f'{base}{run_id}/{name}', json={**common, **fields}).json()
+            assert reply.get('ok'), reply
+            return reply['data']
+
+        whole = start('board-whole', write_granularity='whole_episode', review_granularity='full')
+        assert whole['dispatch'] == {'write': 'whole_episode', 'review': 'full',
+                                     'write_label': '整集', 'review_label': '全量'}
+        assert whole['dispatch_text'] == '本次写作：整集；本次审核：全量'
+        run_id = whole['run_id']
+        task = action(run_id, 'claim', task_id=action(run_id, 'snapshot')['active'][0]['task_id'])
+        assert task['phase'] == 'production' and task['scope']['whole_episode'] is True
+        assert task['scope']['units'] == ['单元01', '单元02']
+        # 整集任务拿到整份导演稿，而不是单场段。
+        assert '单元01' in task['inputs']['director'] and '单元02' in task['inputs']['director']
+        action(run_id, 'submit', task_id=task['task_id'], agent=task['agent'], result=board)
+        reviewed = []
+        while (view := action(run_id, 'snapshot'))['status'] == 'running':
+            task = action(run_id, 'claim', task_id=view['active'][0]['task_id'])
+            if task['phase'] == 'production_review':
+                reviewed.append((task['clause']['number'], task['clause']['numbers']))
+                action(run_id, 'submit', task_id=task['task_id'], agent=task['agent'],
+                       result=review_result(task))
+            else:
+                action(run_id, 'submit', task_id=task['task_id'], agent=task['agent'],
+                       result={'candidate': task['candidate'], 'resolutions': {}, 'self_checked': True})
+        assert view['status'] == 'released'
+        assert reviewed == [('全篇', ['2.1', '3.1'])]
+        with database.transaction() as db:
+            overview = stage_reviews.harness_reviews.console_overview(db, 'p', 'native-chat')
+        whole_row = next(item for item in overview if item['run_id'] == run_id)
+        assert whole_row['dispatch_text'] == '本次写作：整集；本次审核：全量'
+        assert whole_row['dispatch'] == {'write': '整集', 'review': '全量'}
+
+        # 不传参数时沿用配置默认：逐场写作、按段审核。
+        default = start('board-default')
+        run_id = default['run_id']
+        assert default['dispatch_text'] == '本次写作：逐场；本次审核：按段'
+        for units, result in ((['单元01'], board_batch('单元01', 'S01')),
+                              (['单元02'], board_batch('单元02', 'S02'))):
+            task = action(run_id, 'claim', task_id=action(run_id, 'snapshot')['active'][0]['task_id'])
+            assert task['phase'] == 'production' and task['scope']['units'] == units
+            action(run_id, 'submit', task_id=task['task_id'], agent=task['agent'], result=result)
+        segments = []
+        while len(segments) < 2:
+            view = action(run_id, 'snapshot')
+            task = action(run_id, 'claim', task_id=view['active'][0]['task_id'])
+            assert task['phase'] == 'production_review'
+            segments.append((task['clause']['number'], task['clause']['numbers']))
+            action(run_id, 'submit', task_id=task['task_id'], agent=task['agent'],
+                   result=review_result(task))
+        assert segments == [('A', ['2.1']), ('B', ['3.1'])]
+    engine.dispose()
+
+
+def test_image_prepare_check_aggregates_handoff_errors_without_receiving(image_pipeline):
+    """备图交稿预检走同一交稿校验：多处可判定错误一次返回，未收稿未写库。"""
+    pipe = image_pipeline
+    run = pipe.start('image_prepare', 'precheck-errors', image_plan_document_id='plan')
+
+    def one(image_no, shot, frame):
+        return {'segment_id': pipe.segments[shot], 'shot': shot, 'frame': frame,
+                'image_no': image_no, 'type': '场景', 'cat1': '场景', 'need': '画面',
+                'desc': '画面', 'gen_prompt': '画面', 'gen_mode': 'text_to_image',
+                '图号绑定表': [],
+                '生成前检查表': {name: {'result': 'passed', 'evidence': '已核对'}
+                                for name in IMAGE_CHECKS},
+                '路线记录': {'category': 'G', 'world_tier': '四档', 'skill': '文生图',
+                             'reason': '空场'}}
+
+    task = pipe.claim(run)
+    assert task['phase'] == 'production'
+    pipe.submit(run, task, {'requests': [one('ok-1', 'S01', 1)], 'waiting': []})
+    # 沿生产审核推进到真正执行备图预检的交稿阶段（production_release）。
+    target = None
+    for _ in range(10):
+        active = pipe.action(run, 'snapshot')['active']
+        if not active:
+            break
+        task = pipe.claim(run)
+        if task['phase'] in ('production_evidence_release', 'production_revision',
+                             'production_release'):
+            target = task
+            break
+        pipe.submit(run, task, review_result(task) if task['phase'] == 'production_review'
+                    else {'candidate': task.get('candidate'), 'resolutions': {},
+                          'self_checked': True})
+    assert target is not None and target['phase'] == 'production_release'
+    candidate = {'requests': [one('bad-frame', 'S01', 0)],
+                 'waiting': [{'reason': '缺白模'},
+                             {'segment_id': pipe.segments['S02'], 'shot': 'S02'}]}
+    result = {'candidate': candidate, 'self_checked': True, 'resolutions': {}}
+    before = pipe.action(run, 'snapshot')
+    with pipe.db.transaction() as db:
+        counts_before = (len(pipe.db.list(db, 'drama_asset_request')),
+                         len(pipe.db.list(db, 'drama_job')))
+    reply = pipe.client.post(
+        '/api/drama-mcp/director-run/%s/check' % run['run_id'],
+        json={'project_id': 'p', 'episode_id': 'e', 'conversation': 'native-chat',
+              'task_id': target['task_id'], 'agent': target['agent'],
+              'result': result}).json()
+    assert reply.get('isError'), reply
+    assert reply['error']['code'] == 'FRAME_INVALID'
+    errors = reply['error']['errors']
+    assert len(errors) >= 3
+    assert {'FRAME_INVALID', 'WAITING_SEGMENT', 'WAITING_REASON'} <= {
+        item['code'] for item in errors}
+    after = pipe.action(run, 'snapshot')
+    assert after['receipts'] == before['receipts']
+    assert after['status'] == 'running'
+    with pipe.db.transaction() as db:
+        counts_after = (len(pipe.db.list(db, 'drama_asset_request')),
+                        len(pipe.db.list(db, 'drama_job')))
+    assert counts_before == counts_after == (0, 0)

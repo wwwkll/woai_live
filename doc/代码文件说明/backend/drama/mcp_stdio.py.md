@@ -1,14 +1,14 @@
 # mcp_stdio.py - 把短剧 MCP 工具调用桥接到本机控制服务
 
 代码路径：`backend/drama/mcp_stdio.py`。
-适用业务版本：v1.1；v1.6 增加文档归属 schema 与动作。
+适用业务版本：v1.1；v1.6 增加文档归属 schema 与动作；v1.6.2 增加六位短编号、交付保护（分镜段落清单与正式稿整篇替换）、交稿前只检查、模型清单与执行设置、图片需求与返修、生图备图交稿与按集汇总、视频引擎参数的参数说明。
 状态：已实现（stdio 桥）。
 
 ## 职责与需求依据
 
 声明场地机位和图片维护动作，以及人物原声与混响音轨的查询和生成参数。字段解释和采用版本见 [短剧 MCP 接口说明](../../../公共/技术规范/MCP接口说明.md)。输入和权限在短剧后端校验。
 
-`query_drama` 的 `get_workflow` 用于取得 v1.6.2 完整工作流，参数只需填写动作。`prepare_workflow` 接受项目及采用资料，支持按采用导演稿检查物理世界整理起点。桥接按现有本机控制凭证转发请求，由后端处理配置和业务校验。
+`query_drama` 的 `get_workflow` 用于取得 v1.6.2 完整工作流，参数只需填写动作。`prepare_workflow` 接受项目及采用资料，支持按采用导演稿检查物理世界整理起点。工具说明写明返回实际起点、集数、采用稿与修订、分镜按场或整集写、审核按段或全量、自动接续到哪一步及缺项，该预览只读，不创建轮次、不改状态；对应参数 `write_granularity`、`review_granularity` 可显式指定本次写作与审核口径，不传取平台配置默认。项目、集等主要编号的参数说明支持六位短编号，历史长编号继续有效。桥接按现有本机控制凭证转发请求，由后端处理配置和业务校验。
 
 白模登记、截图证据查询、关键帧格位与截图核对记录进入短剧 MCP 工具参数。
 
@@ -16,9 +16,9 @@
 
 资产档案资源提供档案、状态、关联三个写入动作。通用参考声明允许序号、资料编号及带采用状态列表的对象。处理具体参考图的意见时明确提交该图编号。
 
-短剧 MCP 的开工支持指定采用剧本和工作流，关键帧按集查询可仅返回待处理意见。写入工具支持提交查漏结果、发布正式关键帧和登记返修处理中。
+短剧 MCP 的开工支持指定采用剧本和工作流，关键帧按集查询可仅返回待处理意见。写入工具支持提交查漏结果、发布正式关键帧和登记返修处理中；生图入口可按集读取图片需求与依赖、批量提交图片、替换或恢复旧图、调整图位，视频提交可保存引擎与参数。
 
-标准 MCP stdio 服务，把 `skill`、`query_drama`、`write_drama`、`suggestion` 四个工具调用转发到本机控制服务的 `/api/drama-mcp`。只负责 JSON-RPC、工具描述和传输，不实现业务。
+标准 MCP stdio 服务，把 `skill`、`query_drama`、`write_drama`、`suggestion`、`admin` 五个工具调用转发到本机控制服务的 `/api/drama-mcp`。只负责 JSON-RPC、工具描述和传输，不实现业务。
 
 创建素材需求可传所属场次，供平台生图队列按场固定种子。批量创建时可在每条需求中单独指定场次。
 
@@ -28,6 +28,28 @@
 
 v1.3 工具 schema 增加生图形式、负面提示词、基准提示词、批量提交生图、单条重跑和生图工作流档案动作；`query_drama` 增加生图工作流资源。
 
+## v1.6.2 增量（生图备图交稿与按集汇总，2026-12-13）
+
+备图需求可按模板逐项指定 image_workflow_id（实际生图工作流编号）。选择工作流在登记时核对，不通过批量提交临时换模板。
+
+依据 [生图需求登记、分镜台占位与提交校验方案](../../../版本/v1.6.2/生图流程/生图需求登记、分镜台占位与提交校验方案.md) 4.1、4.2 与 [MCP 接口需求](../../../版本/v1.6.2/生图流程/MCP接口需求.md) 2.14。本文件只声明参数、动作枚举和工具说明，预检、登记、拦截和回读的实际行为由 `mcp_api.py` 与 `image_handoff.py` 执行。
+
+- `WRITE_SCHEMA` 动作枚举增加 `precheck_image_requests`，参数说明写明：先取空白模板与逐项检查清单，再按模板交 `requests`、`waiting`、`reused` 预检；`requests` 每条带「图号绑定表」「路线记录」「生成前检查表」，未核实项写等待、可复用写复用；预检一次返回全部问题且不写入、不签发回执、不发起推理。
+- `create_asset_request` 说明补充 `submission=image_prepare`（正式备图登记，返回 `requests` 与 `receipt`）、`submit_request_no`（重试去重，同内容返回续作）、三项表缺一不通过，以及同图位已有同内容需求按原需求续作、内容不同须显式修订。`waiting`、`reused` 参数说明改为预检与正式登记共用，并写明同一镜帧只能出现在三类清单之一。
+- `query_drama` 的 `image_requests` 说明补充按集汇总（`summary`、`plan_items`、`waiting_items`、`unmatched`、`counts`）与 `verify`（按集回读核对，返回 `verified` 与 `read_back`），并写明正式需求与规划占位分开统计、不能相加。`verify` 作为查询参数加入 `QUERY_SCHEMA`。
+- 工具描述新增两段固定说明：图片需求回读与汇总（`IMAGE_QUERY_HINT`）和备图交稿流程（`IMAGE_HANDOFF_HINT`，含 `ENTRY_CONFLICT` 时续作或正式移交、`submit_image_requests` 缺需求编号整单拒绝）。两段说明只描述调用顺序和返回字段，不实现业务。
+- 验证：schema 与后端分派一致性由 `tests/test_drama_mcp.py` 的 schema 一致性用例核对；预检、登记与回读的隔离用例在 `tests/test_drama_image_handoff.py` 29 项及补充用例中，后端指定 8 个测试文件回归 188 项通过、0 失败、0 跳过（94.19 秒）。真实 MCP 客户端联调、真实插件派工交稿链路与真实浏览器页面未验证。
+
+## v1.6.2 增量（2026-12-13，模型清单、图片与返修、视频引擎参数）
+
+`query_drama` 动作枚举与说明增加 `models`（读平台保存的可核实模型清单，支持按轮次读取或由调用方自报核对，写明范围与完整性）、`run_settings`（按轮次读发起设置、实际设置与用户授权来源范围）、`image_requests`（按集查图片需求的状态、实际引用、缺项、复用来源、可选原因与历史入口）、`image_dependencies`（引用层级、循环引用、受阻图位）、`repair_opinions`（按项目/集/段/镜头/图片/处理状态查返修意见及用户版本与实际采用版本）、`repair_impact`（确定重做/需人工判断/可沿用及理由）、`repair_handoff`（交回原作者的可执行信息）、`model_preview`（模型预览清单与受权文件地址）。`resource` 枚举同步增加 `image_request`、`image_requests`、`image_dependency`、`model_catalog`。
+
+`write_drama` 动作枚举与说明增加 `submit_image_requests`（批量提交图片，每项带需求编号与目标修订，可带去重请求号，图片固定 ComfyUI，逐项返回新任务/复用/跳过/延后）、`replace_image_request`、`restore_image_request`（`restore_mode=simple` 直接恢复，`complex` 交 Agent 提交修改清单并等用户确认）、`change_image_positions`、`submit_videos`（默认 Tela、可切 ComfyUI，`engine_params` 只允许 `seed`，Tela 不支持二采，提交来源记 `mcp`）。既有的 `submit_generation` 与 `submit_generations` 共用同一引擎与参数说明。
+
+参数 schema 增加 `run_id`、`available_models`、`request_ids`、`image_no`、`shot`、`frame`、`level`、`selectable`、`engine`、`engine_params`、`dedupe_key`、`restore_mode`、`asset_version`、`index`、`op`、`orders`、`confirmation`、批量提交的 `items`，并放宽相应字段类型与说明；图片需求编号等参数说明支持六位短编号。桥接、权限和业务校验不变，仍由后端处理。
+
+验证：`tests/test_drama_mcp_entries.py` 覆盖新动作的参数透传与返回；schema 可被 MCP 工具清单正常解析，原有用例通过。
+
 ## v1.4 增量（2026-11-09，问题库动作）
 
 `write_drama` 动作枚举与工具说明加入问题库三动作：`issues_query`（按项目、集、阶段、类型、等级过滤未关闭问题，返回编号、状态、位置和描述）、`issue_submit`（声明已提交修改，只是主张不关闭）、`issue_merge_request`（带目标编号与理由提出合并申请，状态不变，等回归确认裁决）。工具说明明确两个写动作都不能直接关闭问题，关闭只能由回归确认产生。
@@ -36,7 +58,7 @@ v1.3 工具 schema 增加生图形式、负面提示词、基准提示词、批�
 
 新增第四个工具 `suggestion`，schema 只接受 `query`、`respond`、`confirm` 三个动作：`query` 可按项目、集、阶段、状态、等级、目标对象与轮次过滤，或传 `code` 读详情与事件；`respond` 用 `decision=adopt|reject`，不采纳必须写 `note`；`confirm` 用 `result=confirmed|rejected`。`stage` 枚举只含写剧本、导演设计、转分镜，不声明写提示词。工具说明写明 P0 未确认不得放行、建议不进入问题库统计。桥接新增 `POST /api/drama-mcp/suggestion` 分派；schema 与业务处理分支由 `tests/test_drama_suggestions.py` 校验。
 
-`skill` schema 增加 `action=list|detail|upload|versions`、`parent_skill_id`、`name`、`description`、`body`、`files`、`keywords`、`stage_scope`、`line`、`skill_status`、`status`、`stage`、`category`、`knowledge_id` 等字段，工具说明同步父子技能、组合迭代与按状态/阶段/关键词过滤。技能读取流程写明：先按阶段 list 只看名称和描述，选中后 detail 读全文，再把编号、修订和组合迭代写入采用清单。`write_drama` schema 增加 `line`（阶段审核线）、`used_skills`（文档/提示词采用清单）与 `adopted_source`（文档原文出处声明：原文编号、修订、起止行，由服务端校验后存入）。
+`skill` 的 list、detail、versions 只读取启用技能。管理员工具 admin 的 skill_upload 维护技能正文、附属文件和状态。按阶段和关键词查清单，详情按项目适用范围核对。
 
 ## 2026-11-10 增量（上传参数返回约定）
 
@@ -68,6 +90,8 @@ python -m backend.drama.mcp_stdio [--config 配置路径]
 
 工具调用通过 `POST /api/drama-mcp/skill|query|write|suggestion` 完成；控制服务未运行时返回 `BACKEND_UNAVAILABLE`。
 
+`QUERY_SCHEMA` 补充开工预览参数：`write_granularity` 取 `per_scene`/`whole_episode`，`review_granularity` 取 `per_segment`/`full`，不传取平台配置默认；`project_id` 说明支持六位短编号。`WRITE_SCHEMA` 补充交稿前只检查参数：`dry_run` 说明扩展到阶段审核提交只检查，新增 `check_only`；`project_id`、`episode_id` 说明支持六位短编号。工具说明和 JSON Schema 只描述入参，短编号解析、开工预览和只检查的实际行为由控制服务执行。
+
 ## 处理流程与依赖
 
 - 从 `/api/bootstrap` 获取本机控制令牌，遇到 403 时刷新一次。
@@ -78,6 +102,7 @@ python -m backend.drama.mcp_stdio [--config 配置路径]
 - 工具说明包含 `create_segments` / `create_prompts` 的最小调用示例：分段数组每项可传 `duration`、`intro`、`storyboard`、`dialogue`、`refs`、`position`；提示词数组每项可传 `pid`、`intro`、`refs`、`slots`，`prompt` 留空，正文随后整篇上传。`rules_token` 和 `rule_tokens` 都放请求顶层；`create_segments` 不要求 `rules_token`，`create_prompts` 要求；`rule_tokens` 按项目对应任务的创作前必读规则决定是否必填，删除分镜段和提示词不需要规则凭证。删除支持批量：`delete_segments`（`segment_ids`）、`delete_prompts`（`prompt_ids`）、`delete_prompt_videos`（`prompt_ids`，也支持单条 `prompt_id`），最多 100 条，返回 `deleted`、`skipped`、`failed` 和 `count`；批量能力覆盖新建、删除、审核和生成，单条修改仍逐条调用。`delete_segment` 带 `force` 会软删除该段全部提示词并解除素材需求和时间线关联，生成的视频文件不删除；不带 `force` 且仍有提示词或视频时返回 `REFERENCED`。`select_prompt` 用 `segment_id` 加 `prompt_id` 或 `pid` 指定提示词，二者同时传时必须一致。生成接口声明 `wait` 和 `wait_seconds`，单条和批量都默认只入队返回，显式传 `wait=true` 才等待结论。
 - 生成工具提供单条 `submit_generation` / `generate_prompt` 和批量 `submit_generations`，单独审核提供 `submit_prompt_review` / `submit_prompt_reviews`。批量按 `prompt_ids`（优先）或 `segment_ids` 取各段选中提示词逐条提交到同一审核队列，由多个审核线程并行处理不同提示词，默认 `wait=false`，返回 `count`、`queued`、`reviewing`、`passed`、`failed`、`skipped`、`error` 和 `items`；单条失败、已有视频或编号不存在只记入对应项，不影响整批。提交先进入“最后检查”：先核对审核状态，未审核过的内容自动先提交一次审核，审核通过才入队；单条默认也只入队并立即返回 `reviewing` 和 `review_id`，显式 `wait=true` 才挂起等结论；等待秒数由 `wait_seconds` 控制，单条默认 900、最大 1800，批量是整批总预算。查询工具说明提示词摘要和详情带 `review`，并提供 `prompt_review` 资源按提示词读取审核历史。审核通过自动入队，不通过返回原因，累计两次后第三次不同内容跳过审核；接口报错记 `error`、不消耗次数，同一内容再提交可重试，或传 `allow_error=true` 直接生成。
 - 桥接 HTTP 超时固定覆盖 1800 秒审核等待上限；MCP 客户端自身的调用超时仍需允许同样的等待时间，否则会先于桥接断开。
+- 编号与只检查只做参数说明：schema 允许在项目、集等主要编号字段直接填六位短编号，也允许阶段审核提交用 `dry_run`/`check_only` 先检查；桥接原样转发参数与后端结果，不改写编号、不自行判断、不在桥内落盘，短编号解析、错误口径和检查结果以控制服务返回为准。
 
 ## 约束、异常与日志
 
@@ -86,9 +111,13 @@ python -m backend.drama.mcp_stdio [--config 配置路径]
 - 控制服务不可用时返回可重试错误。
 - 未识别的工具或 MCP 方法返回协议错误。
 
+## 创作任务改派与代交
+
+write_drama 的 claim_director_task 支持 reassign_to、reason、expected_sequence，改派后预检和交稿携带 dispatch_binding。admin 的 restore_scheduler 要求项目、轮次、dispatcher、reason 和管理员口令。派工校验由后端执行。 真实 DSH 会话删除后的接手尚未联调。
+
 ## 验证与限制
 
-与 `tests/test_drama_mcp.py` 共用同一套业务接口；`test_tool_schema_matches_dispatch` 检查 schema 与处理分支一致，`test_drama_api_full.py` 逐个调用全部 MCP 路由。stdio 协议本身尚未做真实 MCP 客户端联调。
+与 `tests/test_drama_mcp.py` 共用同一套业务接口；`test_tool_schema_matches_dispatch` 检查 schema 与处理分支一致，`test_drama_api_full.py` 逐个调用全部 MCP 路由。`tests/test_drama_mcp_entries.py` 覆盖六位短编号入口解析、开工只读预览和阶段审核只检查，schema 与后端行为由该用例和各工具联调用例共同核对。stdio 协议本身尚未做真实 MCP 客户端联调；工具说明里的六位短编号与只检查参数也尚未在真实 MCP 客户端上完整走查。
 
 当前仍声明但未实现的动作只剩 `replace_timeline_clip` 等外部剪辑动作；调用会返回 `NOT_IMPLEMENTED` 或明确业务错误。
 
@@ -158,7 +187,13 @@ python -m backend.drama.mcp_stdio [--config 配置路径]
 
 ## 2026-11-18 重要坑位（最后检查不是知识条目的 type）
 
-`review_stages` 参数说明已明确：最后检查没有独立 type，写入时仍须同时提交 `tasks=['最后检查']`；页面把最后检查显示为类型只是展示层映射，MCP 字段和存储口径不变。详见 `doc/私有配置/数据库连接与表结构说明.md` 的“最后检查规则的存储口径（重要坑位）”。
+`review_stages` 参数说明已明确：最后检查没有独立 type，写入时仍须同时提交 `tasks=['最后检查']`；页面把最后检查显示为类型只是展示层映射，MCP 字段和存储口径不变。参数说明同时列出六个可选环节与各自执行方，见下方 2026-12-11 增量。详见 `doc/私有配置/数据库连接与表结构说明.md` 的“最后检查规则的存储口径（重要坑位）”。
+
+## 2026-12-11 增量（最后检查环节扩到物理世界整理与生图）
+
+- `WRITE_SCHEMA` 的 `review_stages` 说明改为列出六个环节：写剧本、导演设计、物理世界整理、转分镜、生图、写提示词；并写明前四个由四阶段审核执行、后两个由工作流对应审核步骤执行。
+- `QUERY_SCHEMA` 的 `stage` 枚举仍为六个工作环节，`write_drama` 的 `stage` 枚举仍为四阶段审核提交用；两者口径不同，不合并。
+- 校验见 `tests/test_drama_review_stages.py`。
 
 ## v1.6 增量（文档归属参数，2026-11-18）
 
@@ -169,9 +204,7 @@ python -m backend.drama.mcp_stdio [--config 配置路径]
 
 ## v1.6 增量（文档与规则启停用，2026-11-18）
 
-- `WRITE_SCHEMA` 新增 `enabled` 布尔字段：文档与规则编辑可传，说明写清停用后不进列表/流程状态/审核资料包、详情仍可读并标注、阶段文档不可停用、技能条目用 `skill_status`。
-- `query_drama` 工具说明局部补充：停用的文档和规则不出现在列表，按编号详情仍可读并带 `enabled`/`enabled_label`。
-- `write_drama` 工具说明局部补充：`edit_document` / `edit_knowledge_item` 传 `enabled` 启停用。
+- 运行时工具启停文档，规则与 Skill 启停由管理员工具维护。停用规则不返回详情、历史或检索结果。
 - 校验见 `tests/test_drama_enabled.py`。
 
 ## v1.6 增量（生图风格与负面提示口径，2026-11-21）
@@ -184,10 +217,10 @@ python -m backend.drama.mcp_stdio [--config 配置路径]
 - `main()` 入口最早处把输入输出固定成 UTF-8，不跟随窗口代码页；协议仍为 UTF-8 JSON，`ensure_ascii=False` 与原子写出行不变。
 - 只改字段与工具说明，不新增校验；三种形式实际都写入画布负面节点，由控制服务和生图注入实现。
 
-## v1.6.2 增量（项目知识中心 P0，2026-12-11）
+## v1.6.2 增量（项目知识中心，2026-12-11）
 
-- `QUERY_SCHEMA`：`resource` 枚举增加 `kb`，`action` 增加 `directory/state/relations`（`detail/search` 已有）；新增 `keyword`、`category_id`、`resource_id`、`point`（`start/end`）、`per_page` 字段（`project_id/episode_id/page/id` 已有，复用）。
-- `WRITE_SCHEMA`：动作枚举增加 10 个知识中心动作（`kb_save_category`、`kb_save_field`、`kb_save_resource`、`kb_save_relation`、`kb_publish_state`、`kb_rewrite_preview`、`kb_rewrite_apply`、`kb_delete`、`kb_delete_preview`、`kb_batch`）；新增与服务入参同名的 `category_id`、`field_id`、`resource_id`、`code`、`media`、`doc_link`、`doc_id`、`required`、`allow_unspecified`、`options`、`values`、`operations`、`aliases`、`summary`、`point` 字段（`from_id/to_id/label/description/kind/name/type/order/version/id/episode_id` 已有，复用）。
+- `QUERY_SCHEMA`：`resource` 枚举增加 `kb`，`action` 增加 `directory/state/relations/read/batch_read/migrate_preview`（`detail/search` 已有）；新增 `keyword`、`category_id`、`resource_id`、`point`（`start/end`）、`per_page` 字段（`project_id/episode_id/page/id` 已有，复用）。
+- `WRITE_SCHEMA`：知识中心动作包括（`kb_configure`、`kb_pair`、`kb_migrate`、`kb_save_category`、`kb_save_field`、`kb_save_resource`、`kb_save_relation`、`kb_publish_state`、`kb_rewrite_preview`、`kb_rewrite_apply`、`kb_delete`、`kb_delete_preview`、`kb_batch`）；新增与服务入参同名的 `category_id`、`field_id`、`resource_id`、`code`、`media`、`doc_link`、`doc_id`、`required`、`allow_unspecified`、`options`、`values`、`operations`、`aliases`、`summary`、`point` 字段（`from_id/to_id/label/description/kind/name/type/order/version/id/episode_id` 已有，复用）。
 - 校验见 `tests/test_drama_kb.py`；`tests/test_drama_mcp.py` 35 项无回归。
 
 ## v1.6.2 增量（运行主控台）
@@ -195,3 +228,67 @@ python -m backend.drama.mcp_stdio [--config 配置路径]
 - `WRITE_SCHEMA`：动作枚举增加 `abandon_run`、`rerun_stage`；新增 `run_id`（被叫停轮次编号）、`episode_no`（按集号指定集）、`adopted_revision`（重跑指定旧版修订）、`downstream`（等新版或继续旧版，二选一）、`preview_only`（只预览影响不执行）字段（`reason`、`stage`、`project_id`、`conversation` 按需复用）。
 - `QUERY_SCHEMA`：新增 `conversation` 字段，`workflow_status` 按对话过滤运行一览。
 - 校验见 `tests/test_drama_console.py`；`tests/test_drama_mcp.py` 的 schema 与分派一致性用例同步覆盖新动作。
+
+## v1.6.2 增量（交付保护参数，2026-12-12）
+
+依据 [插件并行派工与续作需求](../../../版本/v1.6.2/需求说明/工作流编排与DeepSeekHarness插件/业务需求/插件并行派工与续作需求.md) 6.3 的 B8、B9、B10、B11。
+
+- `WRITE_SCHEMA`：新增 `storyboard_segments`（数组，每项整数 `no`、`order`、`duration`），供 `upload_document` 上传分镜稿时随正文提交作者核对版段落清单；原 `segment_snapshot` 保留为旧写法，说明改为“只有段号和时长，新调用请用 storyboard_segments”。新增 `change_reason`（整篇替换的修改范围说明）、`confirm_replace`（确认已核对删改差异）、`final`（声明正式稿，启用必交结构与单元完整性检查）、`operator`（修改操作者，随修订留痕）。
+- `dry_run` 与 `check_only` 说明更新：`upload_document` 只检查文件、版本、段落清单和正式稿结构；`submit_stage_review` 只检查阶段、稿件、采用版本和范围，已有回执也按本次输入重新检查，返回 `state` 区分检查通过、已收稿、已放行、已写入项目；只检查也要交本次完整正文。
+- `write_drama` 工具说明局部补充分镜稿段落清单、`STORYBOARD_SYNC_CONFLICT` 的冲突内容（当前修订、原段数、当前段数、首处差异、完整清单入口）、建段改段删除重排后的重新核对提示，以及正式稿必交章节缺失、删改差异确认、原文与修订留痕的口径；`used_documents` 说明补六位短编号，`request_ids` 说明补素材需求编号支持六位短编号。
+- schema 与业务处理分支的一致性由 `tests/test_drama_mcp.py` 的 `test_tool_schema_matches_dispatch` 校验；新增用例见 `tests/test_drama_delivery_guard.py`。
+
+## v1.6.2 增量（研发验收入口，2026-12-13）
+
+依据 [插件并行派工与续作需求](../../../版本/v1.6.2/需求说明/工作流编排与DeepSeekHarness插件/业务需求/插件并行派工与续作需求.md) 6.4 的 B12。
+
+- `ADMIN_SCHEMA`：动作枚举增加 `acceptance_start`、`acceptance_finish`、`acceptance_list`、`acceptance_detail`，分别登记研发验收、显式收尾、查看列表与详情；说明写明验收记录与生产审核回执分开保存、收尾必须显式给结论。
+- 业务实现与凭证、对话归属校验在 `mcp_api.py` 的管理员工具动作里，本文件只声明参数与描述；验收记录不写生产审核交接与轮次回执。
+
+## v1.6.2 增量（派工身份恢复、世界放行预检与正式提交，2026-12-13）
+
+依据 [世界放行续交与跨集档案冲突修复方案](../../../版本/v1.6.2/需求说明/工作流编排与DeepSeekHarness插件/技术方案/世界放行续交与跨集档案冲突修复方案.md) 2、4.5 与 5 的修复 1、5、6。
+
+- `QUERY_SCHEMA`：动作枚举增加 `dispatch_binding`（派工任务恢复查询），新增 `run_id`（轮次长/短编号或任务短码）、`task_id`（任务短码）、`agent`、`author`、`author_session_id`、`dispatcher`、`takeover_generation` 字段，说明写明省略任务时唯一匹配自动关联、多项匹配列候选、无权查看的会话按轮次不存在处理。
+- `WRITE_SCHEMA`：动作枚举增加 `claim_director_task`、`check_director_task`、`submit_director_task`，分别领取、只预检、正式提交；新增 `task_id`、`agent`、`author_session_id`、`dispatcher`、`takeover_generation`、`precheck_token` 字段。`precheck_token` 说明写明由预检返回，正式提交带上后在事务内重查，资料变化返回新差异并拒绝收稿。
+- `query_drama` 与 `write_drama` 工具说明局部补充派工恢复与派工任务段落：司机领取、原作者检查和交稿、作者身份独立；预检只验不收并显示“仅预检，未收稿”；世界放行预检与正式提交共用同一校验器，错误按稳定原因码和允许处理方式返回。
+- 参数与业务分派的一致性由 `tests/test_drama_mcp.py` 的 `test_tool_schema_matches_dispatch` 校验；新增用例见 `tests/test_drama_mcp_entries.py` 与 `tests/test_drama_delivery_guard.py`。
+
+## v1.6.2 增量（交稿权限与接手自动登记，2026-12-13）
+
+依据 [交稿权限与接手自动登记需求](../../../版本/v1.6.2/需求说明/工作流编排与DeepSeekHarness插件/业务需求/交稿权限与接手自动登记需求.md) 2 至 6 与 [技术方案](../../../版本/v1.6.2/需求说明/工作流编排与DeepSeekHarness插件/技术方案/交稿权限与接手自动登记方案.md) 4。本文件只声明参数和工具说明，定位、身份解析、授权与收稿全部由控制服务执行。
+
+- `WRITE_SCHEMA`：`task_id` 说明写明交稿和预检只需任务短编号与正文，所属轮次、调度会话、原作者、当前版本和领取记录由平台解析；`run_id` 说明写明派工任务动作可不填；`agent` 说明改为本次提交人身份，按本轮授权范围判定、不需要等于原作者；`author_session_id` 说明改为实际提交人身份，可单独使用。
+- `QUERY_SCHEMA`：`agent` 与 `author_session_id` 说明同步改为本次提交人，不再要求与原领取人一致。
+- 工具说明：派工任务段落改写为只给任务短码与正文、按本轮授权范围提交、无关会话拒绝、独立审核员不能提交创作或返修稿、原作者会话不存在时其他授权 Agent 可续交；回执带 `submitted_by`（实际提交人）、`original_author`（原作者）和 `takeover`（自动接手关系）；错误码补充 `SUBMITTER_NOT_AUTHORIZED` 与 `REVIEWER_CANNOT_CREATE`。
+- 验证：`tests/test_drama_mcp.py` 新增交稿参数契约用例，核对参数只要求任务短码与正文、说明写明授权范围与回执字段；流式桥接与后端分派行为不变，仍由控制服务校验。
+
+## v1.6.2 增量（暂停恢复、候选确认、改派确认与监督登记，2026-12-15）
+
+依据 [轮次暂停与改派续交技术方案](../../../后续规划/待执行问题清单/轮次暂停与改派续交技术方案.md)，本文件只补动作枚举、参数声明和工具说明，业务判定、事务、候选与恢复由控制服务执行。
+
+- `query_drama`：动作枚举增加 `delivery_candidates`；`run_id`、`task_id`、`agent`/`author`、`dispatcher`、`dispatch_binding` 沿用派工任务定位口径，返回当前候选集、已排除退稿与可读位置说明。
+- `write_drama`：新增 `confirm_delivery_candidate`（候选短码与候选集版本）、`watch_director_run`（监督标识、监督代次、观察中/已建立/已退出状态，可带退出原因、最近确认序号和宿主发送者）、`ack_notices`（通知编号或游标，确认消费恢复通知）、`confirm_director_reassign`/`confirm_reassign`（待确认改派编号，由目标真实会话确认）和 `reassign_director_task`（当前调度者发起改派）。领取动作补充 `supervisor_id`、`supervisor_generation` 以及目标解析、显示名、原写作代次和期望序号参数；`expected_sequence` 用于领取、候选确认、改派与继续等写操作的并发顺序核对。
+- 参数说明：候选确认必须使用当前候选集版本，候选变化后重新查询；待确认改派在目标本人确认前不改变旧稿与旧绑定；监督退出只记录不改变轮次状态，旧监督或已退出监督不能再领取，也不能再更新 watch 或登记退出；`ack_notices` 只确认当前调度者可见的通知，重复确认幂等，未确认事件保留待补收。
+- 错误与诊断：错误详情透传 `first_error`、`error_count`、`fixable`、`errors`；状态说明不当作正文退稿原因，恢复、候选与改派错误按业务原因和下一步展示，不泄露范围外轮次。
+- 验证：`tests/test_drama_mcp.py` 校验新增动作进入参数与业务分派枚举；`tests/test_drama_mcp_entries.py` 覆盖新动作经 MCP 入口转传、真实目标确认、候选确认、监督登记与消费确认；`tests/test_drama_supervision.py` 8 项覆盖监督状态、退出原因、失联识别与通知消费；`tests/test_drama_mcp.py` 原有别名校验与 `tests/test_drama_api_full.py` 路由覆盖无回归；全部短剧用例 615 项通过、0 失败。
+
+## v1.6.2 增量（返修意见查询参数与回读说明，2026-12-15）
+
+依据 [分镜台、生成队列与返修需求](../../../版本/v1.6.2/生图流程/分镜台与生成队列及返修需求.md) 3.1、4（读取意见）与 6.1.3：本文件只声明 `query_drama` 的返修意见参数和工具说明，查询、合并与回读由控制服务执行。
+
+- `QUERY_SCHEMA` 已提供返修意见筛选字段：`opinion_id`（`OP-*`、内部编号、存量 `repair_id` 或已登记六位短编号）、`opinion_code`、`target_type`（`shot`/`request`/`plan`/`keyframe`/`reference`）、`keyframe_id`、`reference_asset_id`、`plan_key`、`request_id`、`image_no`、`segment_id`、`shot`、`frame`、`client_request_id`、`status`、`limit`、`offset`。`status` 说明接受待处理/待返修/已处理或 `open`/`rework`/`resolved`，可用逗号或数组组合；待处理含待返修，不传状态返回全部（含刚提交的待处理意见）。
+- `query_drama` 工具说明写明 `repair_opinions` 合并已存意见、关键帧/参考图备注和需求打回记录，同一条只计一次，附意见编号、提交内容、用户看到版本、实际采用版本、目标是否变化和精确位置；可按 `opinion_id`/`opinion_code` 或旧 `repair_id` 回读单条。`client_request_id` 只用于回读本次提交，找不到返回空结果与说明；跨项目或不存在返回 404。
+- 返回结构、错误语义和插件同源查询见 [mcp_api.py](mcp_api.py.md) 与 [repair_opinions.py](repair_opinions.py.md)。参数与业务分派一致性由 `tests/test_drama_mcp.py` 校验；新增端到端行为由 `tests/test_drama_repair_opinions.py` 经 MCP 入口覆盖；`tests/test_drama_mcp_entries.py -k "repair or opinion"` 4 项回归通过。
+
+
+
+图片参考项声明实际顺序、用途和可选重绘底图标记。普通多图登记的提示词逐行声明图号与用途；调整参考图需同步重交提示词。未显式填写宽高按工作流规格，固定配方不接受覆盖。
+
+## v1.6.2 工作流工具说明（2026-12-15）
+
+面向工具调用者区分创作/返修的授权接手和独立审核本人交结论；改派不是替换独立审核员。分镜填写本批实际场段和单元；遇到已收批次之间的冲突，不反复尝试本批编号，不把审核结论纠正当作创作稿修订。实际校验仍在轮次服务与 MCP 接口执行，桥接层不直接改稿、派工或覆盖回执。
+
+验证范围为本机工具定义和隔离 MCP 测试，不代表已加载到在线客户端。
+改派参数增加确认开关 `confirm_required`；显示名本身不授予接手权。
+管理员 `restore_scheduler` 登记指定会话的限时接管授权，不在创建授权时更换负责人。目标使用工作流的 `takeover` 和返回的完整 `handover_id` 确认，原轮次的历史回执不变。

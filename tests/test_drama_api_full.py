@@ -12,6 +12,31 @@ from test_core import client  # noqa: F401  pytest 复用隔离客户端
 
 COVERED = set()
 
+# 这些接口由专门的功能测试文件覆盖，本文件只做全量冒烟，不再重复构造数据。
+# 值写覆盖该接口的测试文件，便于检查覆盖是否还在；新增接口仍必须先在本文件调用或登记到此处。
+COVERED_ELSEWHERE = {
+    ('GET', '/api/drama/episodes/{episode_id}/image-summary'): 'tests/test_drama_image_handoff.py',
+    ('GET', '/api/drama/episodes/{episode_id}/image-requests'): 'tests/test_drama_image_assets.py',
+    ('GET', '/api/drama/episodes/{episode_id}/image-dependencies'): 'tests/test_drama_image_assets.py',
+    ('POST', '/api/drama/episodes/{episode_id}/image-requests/batch-submit'): 'tests/test_drama_image_assets.py',
+    ('POST', '/api/drama/image-requests/{request_id}/replace'): 'tests/test_drama_image_assets.py',
+    ('POST', '/api/drama/image-requests/{request_id}/restore'): 'tests/test_drama_image_assets.py',
+    ('POST', '/api/drama/episodes/{episode_id}/image-positions'): 'tests/test_drama_image_assets.py',
+    ('POST', '/api/drama/projects/{project_id}/model-assets'): 'tests/test_drama_image_assets.py',
+    ('GET', '/api/drama/assets/{asset_id}/model-preview'): 'tests/test_drama_image_assets.py',
+    ('GET', '/api/drama/assets/{asset_id}/model-files/{file_id}'): 'tests/test_drama_image_assets.py',
+    ('GET', '/api/drama/projects/{project_id}/kb/profiles/{profile_id}'): 'tests/test_drama_kb.py',
+    ('POST', '/api/drama/projects/{project_id}/kb/configure'): 'tests/test_drama_kb.py',
+    ('POST', '/api/drama/projects/{project_id}/kb/pair'): 'tests/test_drama_kb.py',
+    ('POST', '/api/drama/projects/{project_id}/kb/read'): 'tests/test_drama_kb.py',
+    ('POST', '/api/drama/projects/{project_id}/kb/migrate'): 'tests/test_drama_kb.py',
+    ('POST', '/api/drama-mcp/director-acceptance/{action}'): 'tests/test_drama_mcp_entries.py',
+    ('POST', '/api/drama/repair-opinions'): 'tests/test_drama_repair_opinions.py',
+    ('GET', '/api/drama/repair-opinions'): 'tests/test_drama_repair_opinions.py',
+    ('GET', '/api/drama/repair-opinions/{opinion_ref}'): 'tests/test_drama_repair_opinions.py',
+    ('POST', '/api/drama-mcp/repair-opinions/query'): 'tests/test_drama_repair_opinions.py',
+}
+
 
 def call(client, method, path, payload=None, params=None):
     full = '/api/drama' + path
@@ -59,6 +84,8 @@ def png_bytes():
 
 
 def mcp_call(client, tool, payload):
+    if tool == 'admin':
+        payload = {**payload, 'password': '123456'}
     response = client.post('/api/drama-mcp/' + tool, json=payload)
     match_route(client, '/api/drama-mcp/' + tool, 'POST')
     assert response.status_code == 200, response.text
@@ -662,6 +689,9 @@ def test_run_mode_and_queue_interfaces(client):
     assert ok(client, 'POST', '/queue/pause', {'paused': True})['paused'] is True
     assert ok(client, 'POST', '/queue/pause', {'paused': False})['paused'] is False
     assert ok(client, 'POST', '/queue/%s/cancel' % job['id'])['status'] == 'cancelled'
+    retried = ok(client, 'POST', '/queue/%s/retry' % job['id'])
+    assert retried['status'] == 'queued' and retried['attempt'] == 1
+    assert ok(client, 'POST', '/queue/%s/cancel' % job['id'])['status'] == 'cancelled'
 
     batch = ok(client, 'POST', '/episodes/%s/generate-batch' % episode['id'],
                {'prompt_ids': [prompt['id']]})
@@ -835,7 +865,7 @@ def test_mcp_skill_query_write_and_isolation(client, tmp_path):
     denied = mcp_call(client, 'query', {'action': 'detail', 'resource': 'reference_episode',
                                         'project_id': project['id'], 'knowledge_id': summary['id']})
     assert denied['isError'] and denied['error']['code'] == 'NOT_BOUND'
-    mcp_ok(client, 'write', {'action': 'bind_knowledge_item', 'project_id': project['id'],
+    mcp_ok(client, 'admin', {'action': 'bind_knowledge_item', 'project_id': project['id'],
                              'knowledge_id': summary['id']})
     assert mcp_ok(client, 'query', {'action': 'list', 'resource': 'reference_episode',
                                     'project_id': project['id']})[0]['id'] == summary['id']
@@ -848,7 +878,7 @@ def test_mcp_skill_query_write_and_isolation(client, tmp_path):
     mcp_ok(client, 'write', {'action': 'update_workflow_profile', 'profile_id': profile['id'],
                              'notes': '更新'})
     mcp_ok(client, 'write', {'action': 'delete_workflow_profile', 'profile_id': profile['id']})
-    mcp_ok(client, 'write', {'action': 'unbind_knowledge_item', 'project_id': project['id'],
+    mcp_ok(client, 'admin', {'action': 'unbind_knowledge_item', 'project_id': project['id'],
                              'knowledge_id': summary['id']})
     mcp_ok(client, 'write', {'action': 'set_run_mode', 'mode': 'IDLE'})
     error = mcp_call(client, 'write', {'action': 'create_workflow_profile',
@@ -1319,10 +1349,10 @@ def test_keyframe_feedback_and_shot_coverage(client):
     review_path = f"/segments/{first['id']}/keyframes/review"
     video_path = f"/segments/{first['id']}/generate"
     client.app.state.drama_queue.config['enabled'] = True
-    assert failed(client, 'POST', video_path, {'prompt_id': prompt['id']})[
-        'code'] == 'KEYFRAME_NOT_CONFIRMED'
-    ok(client, 'POST', review_path, {'keyframe_id': key['id'], 'status': 'confirmed'})
+    # 图片默认生效：关键帧发布即有图可用，未人工确认也能提交视频并排入队列。
     initial_video = ok(client, 'POST', video_path, {'prompt_id': prompt['id']})
+    assert initial_video['status'] == 'queued'
+    ok(client, 'POST', review_path, {'keyframe_id': key['id'], 'status': 'confirmed'})
     reference_path = f"/segments/{second['id']}/keyframes/{dependent['id']}/file?reference_id={a}"
     assert call(client, 'GET', reference_path).content == pixels_a
     response = ok(client, 'POST', f"/segments/{second['id']}/keyframes/review",
@@ -1688,11 +1718,29 @@ def test_director_run_routes_are_exercised(client):
     assert 'data' in events or events.get('isError'), events
     wrong_chat = mcp_post('/director-events/%s' % run_id, {'conversation': 'other-chat'})
     assert wrong_chat.get('isError'), wrong_chat
+    # 恢复通知通道先做同步可见性校验：缺对话直接拒绝，不建立长连接。
+    recovery_guard = client.post('/api/drama-mcp/director-recovery-events', json={})
+    assert recovery_guard.json().get('isError'), recovery_guard.text
+    match_route(client, '/api/drama-mcp/director-recovery-events', 'POST')
 
 
 def test_every_drama_route_is_exercised(client):
     routes = [route for route in client.app.routes if route.path.startswith('/api/drama')]
     missing = [(sorted(route.methods)[0], route.path) for route in routes
                if not ({method for method in route.methods if method != 'HEAD'}
-                       & {item[0] for item in COVERED if item[1] == route.path})]
+                       & {item[0] for item in COVERED if item[1] == route.path})
+               and not any((method, route.path) in COVERED_ELSEWHERE
+                           for method in route.methods if method != 'HEAD')]
     assert not missing, '未覆盖接口：%s' % missing
+
+
+def test_episode_image_summary_route_reports_counts_and_plan_items(client):
+    """按集生图汇总路由返回独立计数、规划项与无法定位项，结构可被调用方直接读。"""
+    project, episode, scene, segment, prompt = base(client)
+    data = ok(client, 'GET', '/episodes/%s/image-summary' % episode['id'])
+    assert set(data) == {'project_id', 'episode_id', 'adopted', 'counts', 'count_note',
+                         'plan_items', 'unmatched', 'waiting_items', 'reused_items'}
+    assert set(data['counts']) == {'positions', 'planned', 'registered',
+                                   'reuse_relations', 'reused', 'waiting', 'ready'}
+    assert data['plan_items'] == [] and data['unmatched'] == []
+    assert data['counts']['registered'] == 0

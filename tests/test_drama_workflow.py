@@ -1,7 +1,7 @@
 """短剧工作流编译参数的最小回归。"""
 import pytest
 
-from backend.drama.queue import default_params
+from backend.drama.queue import _first_pass_params, default_params, video_render_params
 from backend.drama.workflow import chunk_count, render, validate
 
 
@@ -82,7 +82,7 @@ def test_pass2_requires_pass1_latents():
         raise AssertionError('缺少一采 latent 时二采应被拒绝')
 
 
-def test_one_pass_uses_confirmed_pixel_budget():
+def test_legacy_one_pass_keeps_queued_pixel_budget():
     # 一采固定 0.4 百万像素，画布里更高的档位不生效；分块只用于二采。
     params = default_params(7)
     assert params['megapixels'] == 0.4
@@ -101,3 +101,24 @@ def test_validate_rejects_closed_refine_seams():
         assert 'refine_seams' in str(exc)
     else:
         raise AssertionError('关闭 refine_seams 应被拒绝')
+
+
+def test_new_video_respects_workflow_defaults_and_keeps_explicit_preview_override():
+    custom = template()
+    custom['graph']['185']['inputs'].update({'aspect': '9:16', 'megapixels': 0.62})
+    custom['graph']['244']['inputs']['mode.scale'] = 1.5
+    new = {'duration': 7, 'video_uses_workflow_defaults': True}
+    computed = video_render_params(new)
+    assert computed == {'n_tiles': chunk_count(7)}
+    graph = render(custom, '提示词', 7, [], 'test', **computed)
+    assert graph['185']['inputs']['megapixels'] == 0.62
+    assert graph['185']['inputs']['aspect'] == '9:16'
+    assert graph['244']['inputs']['mode.scale'] == 1.5
+
+    override = video_render_params({**new, 'params': _first_pass_params(0.25)})
+    preview = render(custom, '提示词', 7, [], 'test', **override)
+    assert preview['185']['inputs']['megapixels'] == 0.25
+    assert preview['244']['inputs']['mode.scale'] == 1.5
+    legacy = render(custom, '提示词', 7, [], 'test', **video_render_params({'duration': 7}))
+    assert legacy['185']['inputs']['megapixels'] == 0.4
+    assert legacy['244']['inputs']['mode.scale'] == 2.0

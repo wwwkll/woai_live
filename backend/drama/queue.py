@@ -23,8 +23,8 @@ from ..comfy_runtime import ComfyClient, ComfyResponseError, settings, safe_file
 from ..database import Entity
 from . import rules as rule_scope
 from .audio_workflow import compile_audio, inject_audio, load_audio_workflow
-from .service import (DramaError, DramaService, GEN_MODE_LABELS, PROJECT_FORMAT_RESOLUTIONS, alive,
-                      now_iso, ordered_segment_rows)
+from .service import (DramaError, DramaService, GEN_MODE_LABELS, alive,
+                      effective_record, now_iso, ordered_segment_rows)
 from .pipeline_production import enforce_image_preflight, image_source_inputs
 from .pipeline_images import flag_image_routes, request_plan_fields, update_image_plan
 from .sound import GENERATABLE as SOUND_GENERATABLE
@@ -36,8 +36,13 @@ from .workflow import (FIRST_PASS_MEGAPIXELS, WorkflowError, chunk_count, compil
                        load_workflow, profile_for, reference_inputs, render, validate)
 from .h3_audio import POLICY_KEY, short_reference
 from .image_workflow import (IMAGE_ASPECT, IMAGE_MEGAPIXELS, ImageWorkflowError,
-                             compile_image, inject, load_workflow as load_image_file,
-                             h3_api_image, h3_image_node_types, randomize_seeds)
+                             api_image_graph_nodes, check_image_reference_count, compile_image,
+                             h3_api_image, h3_background_upload, h3_image_node_types,
+                             image_output_size, image_repaint_base_slot, image_workflow_retired,
+                             inject, load_workflow as load_image_file,
+                             qwen_api_image, randomize_seeds, standard_image_workflow_rows,
+                             workflow_accepts_route)
+from . import tela as tela_engine
 
 ACTIVE = ('queued', 'preparing', 'submitting', 'running', 'unknown', 'collecting')
 TERMINAL = ('completed', 'partial', 'failed', 'oom', 'cancelled')
@@ -50,9 +55,16 @@ AUDIO_SUFFIXES = ('.flac', '.wav', '.mp3', '.ogg', '.opus')
 SOUND_MAX_SECONDS = MAX_AUDIO_SECONDS
 # 音频显存不足时按采样步数降级；工作流默认 8 步 lcm。
 SOUND_STEPS = (8, 6, 4)
-# 四类任务分组：生图、一采、二采、声音。新任务进入自己组末尾，减少ComfyUI换模型。
+# 四类任务分组：生图、视频生成、二采、声音。新任务进入自己组末尾，减少ComfyUI换模型。
+# 视频生成组同时容纳 ComfyUI 一采与 Tela 单次出片；二采只属于 ComfyUI。
 TASK_KINDS = ('image', 'pass1', 'pass2', 'sound')
-TASK_KIND_LABELS = {'image': '生图', 'pass1': '一采', 'pass2': '二采', 'sound': '声音'}
+TASK_KIND_LABELS = {'image': '生图', 'pass1': '视频生成', 'pass2': '二采', 'sound': '声音'}
+# 视频引擎：提交时冻结引擎与参数，之后改配置不影响已排队任务。
+ENGINES = ('comfyui', 'tela')
+ENGINE_LABELS = {'comfyui': 'ComfyUI', 'tela': tela_engine.ENGINE_LABEL}
+# 提交来源：页面、获授权 Agent、MCP 或插件；用于队列里区分同一段的多次生成。
+SUBMIT_SOURCES = ('page', 'agent', 'mcp', 'plugin', 'api')
+DEFAULT_SUBMIT_SOURCE = 'api'
 IMAGE_MEGAPIXELS = 2.0
 IMAGE_MAX_MEGAPIXELS = 2.0
 IMAGE_MIN_MEGAPIXELS = 1.0
@@ -89,6 +101,20 @@ def job_kind(data):
     return 'pass2' if (data or {}).get('stage') == 'pass2' else 'pass1'
 
 
+# 用户明确打回后关键帧进入返修；返修完成前不能被下游视频继续引用。
+FRAME_REWORK_STATES = ('changes_requested', 'in_progress')
+
+
+def frame_usable(frame):
+    """当前关键帧是否可直接用于下游：有图且未被用户打回，不再要求人工确认。"""
+    if not isinstance(frame, dict) or not frame.get('current'):
+        return False
+    if (frame.get('status') or '') in FRAME_REWORK_STATES:
+        return False
+    image = frame.get('image') or {}
+    return bool(image.get('asset_id') and image.get('media_key'))
+
+
 def type_order(state_data):
     """大组顺序：保留已登记的，缺失的按默认顺序补齐。"""
     order = [item for item in (state_data or {}).get('type_order') or []
@@ -110,31 +136,52 @@ def rebuild_order(order, kinds, order_types):
 
 
 def default_params(duration):
-    """默认生成参数：一采固定 0.4 像素；分块和放大只作用于二采。"""
+    """保留已经登记的旧版 ComfyUI 视频任务参数。"""
     return {'n_tiles': chunk_count(duration), 'scale': 2.0,
             'megapixels': FIRST_PASS_MEGAPIXELS}
 
 
 def _first_pass_params(megapixels=None):
-    """一采参数：把调用方指定的像素量带进任务，未指定则返回 None 走默认值。
-
-    用途：默认一采像素由 FIRST_PASS_MEGAPIXELS 统一决定，所有任务一律 0.4。
-    需要按特定分辨率生成时（例如快速验证构图、走位、正反打方向而不需要成片画质），
-    在提交生成的请求体里带 megapixels，本次任务就用这个值，不影响其他任务，
-    也不改动全局默认。
-
-    参数 megapixels：一采像素量，浮点数，按“百万像素”计。传 None 表示不指定。
-        0.4 约 848x480，平台默认值；0.2 约 600x336，适合只看构图与调度；
-        0.6 及以上更清晰、耗时更长。
-    返回：带像素量的参数字典；未指定像素时返回 None，由后续取默认参数时补上。
-
-    注意：这里只管一采。二采的分块数与放大倍率由 default_params 统一给出，
-    不随本参数变化。像素量只在任务数据里保存，不写回分镜段或提示词。
-    """
+    """只保留显式指定的一采像素；默认宽高和二采倍率由模板给出。"""
     if megapixels is None:
         return None
-    return {'n_tiles': chunk_count(5), 'scale': 2.0,
-            'megapixels': float(megapixels)}
+    return {'n_tiles': chunk_count(5), 'megapixels': float(megapixels)}
+
+
+def video_render_params(job):
+    """新任务保留模板实际画幅、像素及倍率；旧任务继续采用已排队时的规则。"""
+    if job.get('video_uses_workflow_defaults'):
+        return {'n_tiles': chunk_count(job['duration']), **(job.get('params') or {})}
+    value = dict(job.get('params') or default_params(job['duration']))
+    if value.get('megapixels') is None:
+        value['megapixels'] = FIRST_PASS_MEGAPIXELS
+    return value
+
+
+def engine_of(data):
+    """任务引擎：旧任务没有 engine 时按 ComfyUI 处理。"""
+    value = (data or {}).get('engine')
+    return value if value in ENGINES else 'comfyui'
+
+
+def source_of(data):
+    value = (data or {}).get('source')
+    return value if value in SUBMIT_SOURCES else DEFAULT_SUBMIT_SOURCE
+
+
+def _elapsed(data, start_key, end_key=None):
+    """排队时间与运行时间分开计算，尚未开始的按提交至今估算。"""
+    start = (data or {}).get(start_key)
+    if not start:
+        return 0
+    end = (data or {}).get(end_key) if end_key else None
+    return round(max(0.0, float(end or time.time()) - float(start)), 3)
+
+
+def _tela_seed(segment_id, prompt_id):
+    """Tela 任务稳定随机种子：同一段同一提示词重跑可复现，不随重启变化。"""
+    key = 'tela:%s:%s' % (segment_id, prompt_id)
+    return int.from_bytes(hashlib.sha256(key.encode()).digest()[:8], 'big') >> 11
 
 
 def _public(row):
@@ -148,6 +195,8 @@ def _public(row):
         'prompt_id': data.get('prompt_id'), 'pid': data.get('pid'),
         'request_id': data.get('request_id'), 'image_no': data.get('image_no'),
         'gen_mode': data.get('gen_mode'), 'negative_prompt': data.get('negative_prompt'),
+        'image_workflow_id': data.get('image_workflow_id'),
+        'image_workflow_version': data.get('image_workflow_version'),
         'seed': (data.get('params') or {}).get('seed'),
         'clip_id': data.get('clip_id'), 'category': data.get('category'),
         'clip_name': data.get('clip_name'),
@@ -158,6 +207,22 @@ def _public(row):
         'degraded': bool(data.get('degraded')),
         'duration': data.get('duration'), 'attempt': data.get('attempt', 0),
         'stage': data.get('stage') or 'full', 'batch': bool(data.get('batch')),
+        'engine': engine_of(data), 'engine_label': ENGINE_LABELS.get(engine_of(data), ''),
+        'workflow_version': data.get('workflow_version'),
+        'engine_params': copy.deepcopy(data.get('engine_params') or {}),
+        'ref_order': copy.deepcopy(data.get('ref_order') or []),
+        'planned_seconds': data.get('planned_seconds'),
+        'planned_frames': data.get('planned_frames'),
+        'source': source_of(data), 'source_label': {
+            'page': '页面提交', 'agent': 'Agent 提交', 'mcp': 'MCP 提交',
+            'plugin': '插件提交', 'api': '接口提交'}.get(source_of(data), ''),
+        'queued_at': data.get('queued_at') or row.created,
+        'started_at': data.get('started_at'), 'finished_at': data.get('finished_at'),
+        'queue_seconds': _elapsed({**data, 'queued_at': data.get('queued_at') or row.created},
+                                  'queued_at', 'started_at'),
+        'run_seconds': _elapsed(data, 'started_at', 'finished_at') if data.get('started_at') else 0,
+        'waiting_reason': data.get('waiting_reason') or '',
+        'progress': None, 'late': bool(data.get('late')),
         'remote_prompt_id': data.get('remote_prompt_id'),
         'error': data.get('error'), 'oom': data.get('oom'),
         'results': data.get('results', []), 'created': row.created, 'updated': row.updated,
@@ -242,6 +307,16 @@ class DramaQueue:
         self.sound_plan = SoundService(service)
         self.config = settings(service.config)
         self.remote = ComfyClient(self.config, 'woai-drama-generation')
+        # Tela 视频引擎：命令行提交、单条串行；与 ComfyUI 共用同一张显卡。
+        self.tela = tela_engine.TelaEngine(service.config)
+        # 最近一次真正开始运行的引擎；跨引擎派发前先核对资源释放。
+        self.last_engine = None
+        # 显卡切换等待：任务保留在队首，只核对资源状态，不查数据库。
+        self.switch_wait = None
+        # 下一条视频任务的非显卡输入（提示词文件等）可提前准备，只存内存。
+        self.prefetched = {}
+        # 正在运行的 Tela 进程号，供取消与反向切换核对。
+        self.tela_pid = None
         self.stop = threading.Event()
         # 合并调度裁决器；未注入时按单队列运行，不影响隔离测试。
         self.arbiter = None
@@ -292,6 +367,9 @@ class DramaQueue:
                         self.service.db.change(state, {**state.data,
                                                        'order': [row.id, *state.data['order']]})
             rows = self.service.db.list(db, 'drama_job')
+            # 重启后先核对 Tela 任务的产物与进程归属，再决定继续、补收或保留现场。
+            self._recover_tela(db)
+            rows = self.service.db.list(db, 'drama_job')
             kinds = {row.id: job_kind(row.data) for row in rows}
             self.service.db.change(state, {
                 **state.data,
@@ -301,8 +379,12 @@ class DramaQueue:
             self.active_hint = bool(state.data['order'])
             self.active_job = None
             self.session_dirty = True
+        self.switch_wait = None
+        self.last_engine = None
+        self.prefetched = {}
+        self.tela_pid = None
         self.cache_dirty = True
-        if background and self.config['enabled']:
+        if background and (self.config['enabled'] or self.tela.config['enabled']):
             self.thread = threading.Thread(target=self.loop, name='drama-generation-queue', daemon=True)
             self.thread.start()
 
@@ -327,7 +409,8 @@ class DramaQueue:
         blocked = None
         if mode is not None and mode.status in ('LIVE', 'MAINTENANCE'):
             blocked = '运行模式为 %s，短剧队列暂不派发' % mode.status
-        return {'name': self.name, 'executor': self.executor, 'enabled': self.config['enabled'],
+        return {'name': self.name, 'executor': self.executor,
+                'enabled': self.config['enabled'] or self.tela.config['enabled'],
                 'paused': bool(state.data['paused']), 'blocked': blocked,
                 'busy': active is not None,
                 'head_id': head.id if head else None,
@@ -352,18 +435,84 @@ class DramaQueue:
         self.wake.set()
 
     def check_remote(self, job):
-        """活动任务期间只核对ComfyUI服务；状态不变时不读写数据库。"""
+        """活动任务期间只核对引擎服务；状态不变时不读写数据库。"""
         if self.live or self.paused:
             return False
         try:
+            if engine_of(job) == 'tela':
+                return self.watch_tela(job)
             return self.watch(job)
         except (ComfyResponseError, httpx.HTTPError):
             self.health.update(connected=False, error='ComfyUI连接或响应异常，短剧任务保留')
             return False
 
+    def _switch_ready(self):
+        """跨引擎切换前核对外部资源；不满足时把具体等待原因写回队首任务。"""
+        wait = self.switch_wait or {}
+        target = wait.get('target_engine')
+        try:
+            ready, reason = (self._comfy_released() if target == 'tela'
+                             else self._tela_released())
+        except Exception as exc:
+            ready, reason = False, '核对显卡资源失败：' + str(exc)[:120]
+        if not ready and isinstance(self.switch_wait, dict):
+            self.switch_wait['reason'] = reason or '等待显卡资源释放'
+            self.cache_dirty = True
+        return ready
+
+    def _comfy_released(self):
+        """ComfyUI → Tela：实例空闲、无外部任务，卸载模型并确认可用显存。"""
+        try:
+            queue = self.remote.queue()
+        except (ComfyResponseError, httpx.HTTPError):
+            return False, 'ComfyUI无法连接，暂不启动 Tela，先保留队首'
+        busy = len(queue.get('queue_running') or []) + len(queue.get('queue_pending') or [])
+        if busy:
+            return False, 'ComfyUI仍有 %d 个外部任务，暂不切换到 Tela' % busy
+        try:
+            self.remote.request('POST', '/free',
+                                json={'unload_models': True, 'free_memory': True})
+        except (ComfyResponseError, httpx.HTTPError):
+            return False, 'ComfyUI未接受卸载模型与释放缓存请求，暂不切换到 Tela'
+        memory = self.tela.gpu_memory()
+        if not memory:
+            return False, '无法读取显卡可用显存，暂不切换到 Tela'
+        need = int(self.tela.config['min_free_mb'])
+        if int(memory['free_mb']) < need:
+            return False, '显卡可用显存 %d MB，低于 Tela 启动所需 %d MB' % (
+                int(memory['free_mb']), need)
+        return True, ''
+
+    def _tela_released(self):
+        """Tela → ComfyUI：本次渲染进程及子进程已退出，显存可用后再启动 ComfyUI。"""
+        if self.tela_pid and self.tela.alive(self.tela_pid):
+            return False, 'Tela 渲染进程仍在运行，等待本次进程及子进程退出'
+        self.tela_pid = None
+        memory = self.tela.gpu_memory()
+        if not memory:
+            return False, '无法读取显卡可用显存，等待核实后再启动 ComfyUI'
+        need = int(self.tela.config['comfy_min_free_mb'])
+        if int(memory['free_mb']) < need:
+            return False, '显卡可用显存 %d MB，低于 ComfyUI 启动所需 %d MB' % (
+                int(memory['free_mb']), need)
+        return True, ''
+
     def loop(self):
         while not self.stop.is_set():
             self.wake.clear()
+            if self.switch_wait and not self.session_dirty:
+                # 跨引擎切换只核对显卡与进程等外部资源；满足后回到完整调度，
+                # 队列有变化（暂停、取消、入队）则放弃本次等待重新裁决。不查数据库。
+                if self._switch_ready():
+                    self.last_engine = self.switch_wait['target_engine']
+                    self.switch_wait = None
+                    self.cache_dirty = True
+                    continue
+                self.wake.wait(self.config['poll_seconds'])
+                if self.wake.is_set():
+                    self.switch_wait = None
+                    self.cache_dirty = True
+                continue
             changed = False
             try:
                 job = self.active_job
@@ -432,6 +581,13 @@ class DramaQueue:
                 raise DramaError('NOT_FOUND', '生成任务不存在', 404)
             return {**_public(row), 'context_snapshot': row.data.get('context_snapshot')}
 
+    def engine_options(self):
+        """视频确认弹窗可选的引擎；每次打开默认选中 Tela，切换只对当前批次生效。"""
+        return [{'value': 'tela', 'label': ENGINE_LABELS['tela'],
+                 'default_selected': True, 'available': bool(self.tela.available())},
+                {'value': 'comfyui', 'label': ENGINE_LABELS['comfyui'],
+                 'default_selected': False, 'available': bool(self.config['enabled'])}]
+
     def _build_snapshot(self):
         with self.service.lock, self.service.db.transaction() as db:
             state = self.state(db)
@@ -451,8 +607,25 @@ class DramaQueue:
                 groups.append({'kind': kind, 'label': TASK_KIND_LABELS.get(kind, kind),
                                'job_ids': [row.id for row in rows],
                                'count': len(rows)})
+            # 等待原因：跨引擎切换时队首任务等待显卡释放，页面据此显示具体资源。
+            waiting = self.switch_wait or {}
+            waiting_id = waiting.get('job_id') if isinstance(waiting, dict) else None
+            queued_values = []
+            for row in queued_rows:
+                value = _public(row)
+                if waiting_id and row.id == waiting_id:
+                    value['waiting_reason'] = waiting.get('reason') or value['waiting_reason']
+                queued_values.append(value)
+            terminal = [row for row in jobs if row.status in TERMINAL]
+            terminal.sort(key=lambda row: row.data.get('finished_at')
+                          or row.data.get('completed_at') or row.updated or 0, reverse=True)
+            current = _public(active) if active else None
+            if current is not None and waiting_id and active.id == waiting_id:
+                current['waiting_reason'] = waiting.get('reason') or current['waiting_reason']
             return {
-                'enabled': self.config['enabled'], 'paused': state.data['paused'],
+                'enabled': self.config['enabled'] or self.tela.config['enabled'],
+                'paused': state.data['paused'],
+                'pause_reason': state.data.get('blocked_reason') if state.data['paused'] else None,
                 'version': state.version,
                 'blocked_reason': state.data.get('blocked_reason'),
                 'defer_reason': self.defer_reason,
@@ -462,9 +635,11 @@ class DramaQueue:
                 'arbiter_active': getattr(self.arbiter, 'active', None),
                 'type_order': order_types,
                 'groups': groups,
-                'current': _public(active) if active else None,
-                'queued': [_public(row) for row in queued_rows],
-                'history': [_public(row) for row in jobs if row.status in TERMINAL][-100:][::-1],
+                'engines': self.engine_options(),
+                'switch_wait': copy.deepcopy(self.switch_wait),
+                'current': current,
+                'queued': queued_values,
+                'history': [_public(row) for row in terminal[:100]],
             }
 
     def candidates(self, episode_id):
@@ -519,7 +694,10 @@ class DramaQueue:
                                 'reason': '已有视频，不重抽'})
                 continue
             try:
-                job = self.enqueue(prompt.parent, {'prompt_id': prompt.id, 'batch': True})
+                job = self.enqueue(prompt.parent, {
+                    'prompt_id': prompt.id, 'batch': True,
+                    'engine': payload.get('engine'), 'source': payload.get('source'),
+                    'engine_params': payload.get('engine_params')})
                 submitted.append(job)
             except DramaError as exc:
                 skipped.append({'prompt_id': prompt_id, 'pid': prompt.data.get('pid'),
@@ -527,6 +705,11 @@ class DramaQueue:
         return {'episode_id': episode_id, 'submitted': submitted, 'skipped': skipped}
 
     def second_pass(self, episode_id, payload):
+        # 二采只属于 ComfyUI：Tela 没有一采低分辨率 + latent 放大的链路。
+        if (payload.get('engine') or 'comfyui') != 'comfyui':
+            raise DramaError('INVALID_ARGUMENT',
+                             '二采只支持 ComfyUI，Tela 一次出片没有二采', 409,
+                             allowed_values=['comfyui'])
         segment_ids = payload.get('segment_ids')
         data = self.candidates(episode_id)
         targets = data['second_pass']
@@ -536,14 +719,116 @@ class DramaQueue:
         for item in targets:
             try:
                 job = self.enqueue(item['segment_id'], {'prompt_id': item['prompt_id'],
-                                                       'stage': 'pass2'})
+                                                       'stage': 'pass2',
+                                                       'source': payload.get('source')})
                 submitted.append(job)
             except DramaError as exc:
                 skipped.append({**item, 'reason': exc.message})
         return {'episode_id': episode_id, 'submitted': submitted, 'skipped': skipped}
 
+    def _normalize_engine(self, payload):
+        """校验提交引擎；不传时默认 ComfyUI，保持旧调用与旧任务口径。"""
+        engine = payload.get('engine') or 'comfyui'
+        if engine not in ENGINES:
+            raise DramaError('INVALID_ARGUMENT', '视频引擎只能是 ComfyUI 或 Tela',
+                             field='engine', allowed_values=list(ENGINES))
+        return engine
+
+    @staticmethod
+    def _normalize_source(payload):
+        source = payload.get('source') or DEFAULT_SUBMIT_SOURCE
+        if source not in SUBMIT_SOURCES:
+            raise DramaError('INVALID_ARGUMENT', '提交来源不合法', field='source',
+                             allowed_values=list(SUBMIT_SOURCES))
+        return source
+
+    def _tela_params(self, seconds, overrides=None, default_seed=0):
+        """生成并核对 Tela 冻结参数；请求只允许覆盖随机种子。
+
+        页面回传整份参数时，冻结字段必须与本版本配方一致，帧数必须等于按
+        17k+5 对齐后的计划值，防止“看着是已验证配方、实际跑了另一套参数”。
+        """
+        overrides = dict(overrides or {})
+        formula = tela_engine.workflow_params(seconds)
+        readonly = set(tela_engine.FROZEN_FIELDS) | {
+            'frames', 'seconds', 'duration', 'shift_video', 'shift_audio', 'cli_version'}
+        unknown = sorted(set(overrides) - readonly - {'seed'})
+        if unknown:
+            raise DramaError('INVALID_ARGUMENT',
+                             'Tela 参数只允许覆盖随机种子，不能修改：' + '、'.join(unknown),
+                             field='engine_params', allowed_values=['seed'])
+        for key in readonly:
+            if key in overrides and overrides[key] != formula[key]:
+                raise DramaError('INVALID_ARGUMENT',
+                                 'Tela 参数只允许覆盖随机种子，不能修改：' + key,
+                                 field='engine_params', allowed_values=['seed'])
+        seed = overrides.get('seed')
+        if seed is not None:
+            if type(seed) not in (int, str) or (isinstance(seed, str) and not seed.isdigit()):
+                raise DramaError('INVALID_ARGUMENT', '随机种子必须是整数',
+                                 field='engine_params')
+            seed = int(seed)
+            if seed < 0:
+                raise DramaError('INVALID_ARGUMENT', '随机种子不能为负数', field='engine_params')
+        else:
+            seed = int(default_seed or 0)
+        return tela_engine.merge_params(seconds, {'seed': seed})
+
+    def _tela_ref_order(self, db, segment, prompt, frame_images):
+        """按提示词引用顺序整理 Tela 参考图；段首关键帧排第一。
+
+        参考图顺序即提示词里的 Picture 1、2、3，入队时冻结，运行与校验都
+        使用这份顺序，不在准备阶段重新排列。
+        """
+        keyframes = segment.data.get('keyframes') or []
+        ordered = []
+        first = next((frame for frame in keyframes if frame.get('current')), None)
+        if first is None:
+            raise DramaError('SEGMENT_KEYFRAME_MISSING',
+                             '提交 Tela 前必须确认该段段首关键帧', 409)
+        image = first['image']
+        if (first.get('status') or '') in FRAME_REWORK_STATES:
+            raise DramaError('SEGMENT_KEYFRAME_NOT_CONFIRMED',
+                             '段首关键帧已被用户打回，请先完成返修再提交视频', 409)
+        if not (image.get('media_key') or (frame_images.get(image.get('asset_id')) or {}).get('media_key')):
+            raise DramaError('SEGMENT_KEYFRAME_MISSING', '段首关键帧没有可读取的图片文件', 409)
+        ordered.append({'asset_id': image.get('asset_id'),
+                        'media_key': (frame_images.get(image.get('asset_id')) or {}).get('media_key')
+                        or image.get('media_key'),
+                        'input_name': image.get('input_name') or '',
+                        'purpose': '段首关键帧', 'slot': ''})
+        for slot, asset_id in (prompt.data.get('slots') or {}).items():
+            if not (slot.startswith('ref_image_') or slot.startswith('ref_audio_')):
+                continue
+            frame = frame_images.get(asset_id) or {}
+            media_key = frame.get('media_key')
+            input_name = frame.get('input_name') or ''
+            if not media_key:
+                asset = db.get(Entity, asset_id)
+                if asset is not None and asset.kind == 'drama_asset':
+                    media_key = asset.data.get('media_key') or ''
+                    input_name = asset.data.get('input_name') or ''
+            if not media_key:
+                raise DramaError('IMAGE_REFERENCE_MISSING',
+                                 '视频引用的参考素材没有可读取文件：' + slot, 409)
+            ordered.append({'asset_id': asset_id, 'media_key': media_key,
+                            'input_name': input_name, 'purpose': slot, 'slot': slot})
+        deduped, seen = [], set()
+        for item in ordered:
+            key = (item['asset_id'], item['media_key'])
+            if key in seen:
+                continue
+            seen.add(key)
+            deduped.append(item)
+        return deduped
+
     def enqueue(self, segment_id, payload):
-        if not self.config['enabled']:
+        payload = dict(payload or {})
+        engine = self._normalize_engine(payload)
+        source = self._normalize_source(payload)
+        if not (self.config['enabled'] or self.tela.config['enabled']):
+            raise DramaError('COMFY_DISABLED', '视频生成尚未启用，请先完成配置', 409)
+        if engine == 'comfyui' and not self.config['enabled']:
             raise DramaError('COMFY_DISABLED', 'ComfyUI生成尚未启用，请先完成配置', 409)
         with self.service.lock, self.service.db.transaction() as db:
             if self.service.active(db):
@@ -560,6 +845,11 @@ class DramaQueue:
             stage = payload.get('stage') or 'pass1'
             if stage not in ('full', 'pass1', 'pass2'):
                 raise DramaError('INVALID_ARGUMENT', '生成阶段只能是 full、pass1 或 pass2')
+            # Tela 是单次出片，没有一采低分辨率加 latent 放大的链路，因此不接二采。
+            if stage == 'pass2' and engine != 'comfyui':
+                raise DramaError('INVALID_ARGUMENT',
+                                 '二采只支持 ComfyUI，Tela 一次出片没有二采', 400,
+                                 field='stage', allowed_values=['pass1', 'full'])
             if (prompt.data.get('videos') or prompt.data.get('video_asset_id')) \
                     and stage != 'pass2' and not payload.get('rerun'):
                 raise DramaError('ALREADY_GENERATED', '该提示词已有视频；需要更多选择请新增提示词', 409)
@@ -592,17 +882,35 @@ class DramaQueue:
                 image = frame['image']
                 if image['asset_id'] not in slot_ids:
                     continue
-                if frame['current'] and frame['status'] == 'confirmed':
+                if frame_usable(frame):
                     frame_images[image['asset_id']] = {**image, 'grid': frame.get('grid')}
                 else:
                     frame_images.setdefault(image['asset_id'], None)
             if any(image is None for image in frame_images.values()):
-                raise DramaError('KEYFRAME_NOT_CONFIRMED', '视频引用了待确认或已换版的关键帧', 409)
+                raise DramaError('KEYFRAME_NOT_CONFIRMED',
+                                 '视频引用了已被用户打回待返修或没有有效图片的关键帧', 409)
             for slot, asset_id in (prompt.data.get('slots') or {}).items():
                 if slot.startswith('ref_image_') and asset_id not in frame_images:
                     asset = db.get(Entity, asset_id)
                     if asset and asset.kind == 'drama_asset' and asset.data.get('media_key'):
                         frame_images[asset_id] = {'asset_id': asset_id, 'media_key': asset.data['media_key']}
+            # 提交时冻结引擎、工作流版本、参数、参考图顺序与计划时长；
+            # 之后改配置只影响新任务，已排队的旧任务按提交时快照执行。
+            if engine == 'tela':
+                seconds = float(segment.data.get('duration') or 0)
+                engine_params = self._tela_params(
+                    seconds, payload.get('engine_params'),
+                    default_seed=_tela_seed(segment.id, prompt.id))
+                ref_order = self._tela_ref_order(db, segment, prompt, frame_images)
+                planned_seconds = seconds
+                planned_frames = int(engine_params['frames'])
+                workflow_version = engine_params['version']
+                params = {}
+            else:
+                engine_params, ref_order = {}, []
+                planned_seconds = planned_frames = None
+                workflow_version = None
+                params = _first_pass_params(payload.get('megapixels'))
             job = self.service.db.add(db, 'drama_job', {
                 'project_id': project.id if project else '',
                 'episode_id': episode.id,
@@ -624,7 +932,14 @@ class DramaQueue:
                 'context_snapshot': _context_snapshot(self.service, db, project, episode),
                 'attempt': 0, 'oom': [], 'results': [], 'error': None,
                 'remote_prompt_id': None, 'template': None,
-            'params': _first_pass_params(payload.get('megapixels')),
+                'engine': engine, 'source': source,
+                'video_uses_workflow_defaults': engine == 'comfyui',
+                'workflow_version': workflow_version,
+                'engine_params': engine_params, 'ref_order': ref_order,
+                'planned_seconds': planned_seconds, 'planned_frames': planned_frames,
+                'queued_at': time.time(), 'waiting_reason': '',
+                'progress': None, 'late': False,
+                'params': params,
             }, 'queued', parent=segment.id)
             state = self.state(db)
             kinds = {row.id: job_kind(row.data) for row in jobs}
@@ -644,13 +959,24 @@ class DramaQueue:
             return _public(job)
 
     # ---------------------------------------------------------------- 生图任务
-    def image_workflow_row(self, db, gen_mode, workflow_id=None):
-        rows = [row for row in self.service.db.list(db, 'drama_image_workflow')
+    def image_workflow_row(self, db, gen_mode, workflow_id=None, *, for_enqueue=False):
+        records = self.service.db.list(db, 'drama_image_workflow')
+        if for_enqueue or workflow_id:
+            records = [*standard_image_workflow_rows(), *records]
+        rows = [row for row in records
                 if row.status != 'deleted'
                 and (row.data.get('gen_mode') or '') == gen_mode
                 and (not workflow_id or row.id == workflow_id)]
+        label = GEN_MODE_LABELS.get(gen_mode, gen_mode)
+        if for_enqueue:
+            rows = [row for row in rows if row.status == 'active'
+                    and not image_workflow_retired(row.data)]
+            if workflow_id and not rows:
+                raise WorkflowError(f'指定的生图工作流不可用或不匹配「{label}」，请核对需求的工作流编号')
+            if len(rows) > 1:
+                raise WorkflowError(f'「{label}」有多条可用生图工作流，请在需求中明确指定工作流编号')
         if not rows:
-            raise WorkflowError('没有启用的生图工作流：' + GEN_MODE_LABELS.get(gen_mode, gen_mode))
+            raise WorkflowError('没有启用的生图工作流：' + label)
         return rows[0]
 
     def _image_candidate(self, db, request, image_no):
@@ -718,8 +1044,7 @@ class DramaQueue:
                       'input_name': legacy.data.get('input_name'),
                       'purpose': '主参考'}] if legacy else [])
         nodes = (workflow.data.get('workflow') or {}).get('reference_node_ids')
-        is_h3_api = (workflow.data.get('workflow') or {}).get('format') == 'h3_api'
-        if is_h3_api:
+        if (workflow.data.get('workflow') or {}).get('format') in ('h3_api', 'qwen_api'):
             nodes = [None] * len(declared)
         elif (not isinstance(nodes, list) or len(nodes) != len(declared)
                 or len(set(map(str, nodes))) != len(declared)):
@@ -746,7 +1071,8 @@ class DramaQueue:
                            'mime': asset.data.get('mime'),
                            'input_name': asset.data.get('input_name'), 'node_id': str(node) if node is not None else '',
                            'purpose': item['purpose'],
-                           'white_model_capture_id': item.get('white_model_capture_id') or ''})
+                           'white_model_capture_id': item.get('white_model_capture_id') or '',
+                           **({'repaint_base': item['repaint_base']} if 'repaint_base' in item else {})})
         return result
 
     @staticmethod
@@ -798,10 +1124,22 @@ class DramaQueue:
                 raise DramaError('ALREADY_GENERATED', '该需求已有候选图片；需要重跑请传 rerun', 409)
             gen_mode, prompt, negative, reference = self._image_request_values(db, request)
             try:
-                image_workflow = self.image_workflow_row(db, gen_mode, request.data.get('image_workflow_id'))
+                image_workflow = self.image_workflow_row(
+                    db, gen_mode, request.data.get('image_workflow_id'), for_enqueue=True)
             except WorkflowError as exc:
                 raise DramaError('IMAGE_WORKFLOW_MISSING', str(exc), 409) from None
+            delivery = request.data.get('pipeline_preflight') or request.data.get('image_delivery') or {}
+            if not delivery:
+                DramaService.check_unreviewed_image_references(request.data)
+            route = delivery.get('路线记录') or {}
+            if not workflow_accepts_route(image_workflow.data, route.get('category'), request.data.get('cat1')):
+                raise DramaError('IMAGE_WORKFLOW_INVALID', '所选生图工作流与该图片需求的路线不符', 409,
+                                 field='image_workflow_id')
             references = self._ordered_image_inputs(db, request, image_workflow, reference)
+            try:
+                check_image_reference_count(image_workflow.data, len(references))
+            except ImageWorkflowError as exc:
+                raise DramaError('IMAGE_REFERENCE_CAPACITY', str(exc), 409) from None
             preflight = enforce_image_preflight(db, request.data, references)
             segment_ids = request.data.get('segment_ids') or []
             segment = db.get(Entity, segment_ids[0]) if segment_ids else None
@@ -812,16 +1150,13 @@ class DramaQueue:
             if preflight and sorted({item['id'] for item in white_model}) != preflight['white_model_captures']:
                 raise DramaError('CONFLICT', '实际接入的白模截图与审核放行的版本不一致', 409)
             storyboard = db.get(Entity, adopted) if adopted else None
-            width, height = request.data.get('image_width'), request.data.get('image_height')
-            if (width is not None or height is not None) and any(
-                    type(value) is not int or not 1 <= value <= 16384 for value in (width, height)):
-                raise DramaError('INVALID_ARGUMENT', '生图宽高必须一起填写为正整数')
-            if width is None and (image_workflow.data.get('workflow') or {}).get('format') == 'h3_api':
-                if '全景母版' in (request.data.get('asset_purpose'), request.data.get('cat1')):
-                    width, height = 4096, 2048
-                elif request.data.get('shot') or request.data.get('frame') is not None:
-                    project = db.get(Entity, request.data['project_id'])
-                    width, height = PROJECT_FORMAT_RESOLUTIONS.get(project.data.get('format'), (1920, 1080))
+            workflow_meta = image_workflow.data.get('workflow') or {}
+            try:
+                width, height = image_output_size(workflow_meta, request.data.get('image_width'),
+                                                 request.data.get('image_height'))
+                repaint_base_slot = image_repaint_base_slot(workflow_meta, references)
+            except ImageWorkflowError as exc:
+                raise DramaError('INVALID_ARGUMENT', str(exc), 409) from None
             jobs = self.service.db.list(db, 'drama_job')
             if any(row.data.get('request_id') == request.id and row.status in ACTIVE
                    for row in jobs):
@@ -852,6 +1187,8 @@ class DramaQueue:
                 'white_model': white_model,
                 'image_workflow_id': image_workflow.id,
                 'image_workflow_version': image_workflow.version,
+                'image_api_format': workflow_meta.get('format'),
+                'repaint_base_slot': repaint_base_slot,
                 'duration': 0,
                 'batch': bool(payload.get('batch')),
                 'attempt': 0, 'oom': [], 'results': [], 'error': None,
@@ -1108,7 +1445,77 @@ class DramaQueue:
                 self.remote.cancel(remote_id)
             except Exception:
                 pass
+        if engine_of(job.data) == 'tela':
+            # Tela 是操作系统进程，取消时要连同子进程一起终止；产物与日志保留现场。
+            self.tela.cancel(job.data.get('tela_pid') or self.tela_pid)
+            self.tela_pid = None
+            self.tela_result = None
         return {'id': job_id, 'status': 'cancelled'}
+
+    def retry(self, job_id):
+        """把失败、显存不足、未知或已取消的任务按原冻结参数重新排队。
+
+        重试是一次的重新尝试，不改变原任务编号；原引擎、工作流版本、参考图
+        顺序和计划时长都沿用，只有失败重试时才按当前冻结配方补一次参数。
+        """
+        with self.service.lock, self.service.db.transaction() as db:
+            job = db.get(Entity, job_id)
+            if job is None or job.kind != 'drama_job':
+                raise DramaError('NOT_FOUND', '生成任务不存在', 404)
+            if job.status in ACTIVE:
+                raise DramaError('CONFLICT', '任务正在排队或执行，不能重试', 409)
+            if job.status not in ('failed', 'oom', 'cancelled', 'unknown', 'partial'):
+                raise DramaError('CONFLICT', '只有失败、显存不足、未知或已取消的任务可以重试', 409)
+            kind = job_kind(job.data)
+            engine = engine_of(job.data)
+            attempt = int(job.data.get('attempt') or 0) + 1
+            fields = {'attempt': attempt, 'error': None, 'waiting_reason': '',
+                      'finished_at': None, 'completed_at': None, 'late': False,
+                      'results': [], 'started_at': None}
+            if engine == 'tela':
+                try:
+                    params = tela_engine.validate_params(job.data.get('engine_params'))
+                except ValueError:
+                    old = job.data.get('engine_params') or {}
+                    params = self._tela_params(
+                        float(job.data.get('duration') or 0),
+                        {'seed': old.get('seed')} if old.get('seed') is not None else None,
+                        default_seed=_tela_seed(job.data.get('segment_id') or '',
+                                                job.data.get('prompt_id') or ''))
+                fields.update({'engine_params': params,
+                               'planned_seconds': params['seconds'],
+                               'planned_frames': params['frames'],
+                               'workflow_version': params['version'],
+                               'tela_pid': None, 'tela_workdir': None, 'tela_output': None,
+                               'tela_prompt_file': None, 'tela_log': None,
+                               'tela_started_at': None})
+            else:
+                fields.update({'remote_prompt_id': str(uuid.uuid4()), 'submitted_at': None,
+                               'graph': None, 'output_node': None, 'template': None,
+                               'output_history': None})
+            state = self.state(db)
+            jobs = self.service.db.list(db, 'drama_job')
+            kinds = {item.id: job_kind(item.data) for item in jobs}
+            order = [item for item in state.data['order'] if item != job.id]
+            self.service.db.change(state, {
+                **state.data,
+                'order': rebuild_order([job.id, *order], kinds, type_order(state.data))})
+            self.service.db.change(job, {**job.data, **fields}, 'queued')
+            if kind == 'image' and job.data.get('request_id'):
+                request = db.get(Entity, job.data['request_id'])
+                if request is not None:
+                    self.service.db.change(request, {**request.data,
+                                                     'generation_status': 'queued',
+                                                     'generation_error': ''})
+            if kind == 'sound' and job.data.get('clip_id'):
+                self._sound_clip_update(db, job.data, {
+                    'generation_status': 'queued', 'generation_error': ''})
+            value = _public(job)
+        self.cache_dirty = True
+        self.active_hint = True
+        self.wake.set()
+        self.wake_peers()
+        return value
 
     def pause(self, paused, reason=None):
         with self.service.lock, self.service.db.transaction() as db:
@@ -1166,7 +1573,8 @@ class DramaQueue:
         return self.snapshot()
 
     def tick(self):
-        if self.stop.is_set() or not self.config['enabled'] or not self.tick_lock.acquire(blocking=False):
+        if self.stop.is_set() or not (self.config['enabled'] or self.tela.config['enabled']) \
+                or not self.tick_lock.acquire(blocking=False):
             return
         try:
             self.live = self.live_active()
@@ -1198,7 +1606,8 @@ class DramaQueue:
             self.active_hint = True
             waiting_id = state.data['order'][0]
             row = db.get(Entity, waiting_id)
-            if row is None or row.status not in ('queued', 'unknown', 'submitting', 'running', 'collecting'):
+            if row is None or row.status not in ('queued', 'preparing', 'unknown',
+                                                'submitting', 'running', 'collecting'):
                 self.active_job = None
                 self.service.db.change(state, {**state.data, 'order': state.data['order'][1:]})
                 return
@@ -1214,14 +1623,31 @@ class DramaQueue:
                     self.active_job = None
                     return
             self.defer_reason = None
+            # 跨引擎派发前先停在队首等待显卡切换：外部资源核对放到队列线程里做，
+            # 不在这里的数据库事务内发 HTTP 或读显卡，避免长时间占锁。
+            if job['status'] == 'queued':
+                target = 'tela' if (job_kind(job) == 'pass1'
+                                    and engine_of(job) == 'tela') else 'comfyui'
+                if self.last_engine is not None and self.last_engine != target:
+                    self.switch_wait = {
+                        'job_id': job['id'], 'target_engine': target,
+                        'reason': '等待显卡切换：%s → %s' % (
+                            ENGINE_LABELS.get(self.last_engine, self.last_engine),
+                            ENGINE_LABELS.get(target, target))}
+                    self.active_job = None
+                    self.active_hint = True
+                    return
             # 排队任务还需要准备和提交；其余状态交给远端对账或回收。
             self.active_job = None if job['status'] == 'queued' else job
         kind = job_kind(job)
+        tela_video = kind == 'pass1' and engine_of(job) == 'tela'
         if job['status'] == 'queued':
             if kind == 'image':
                 self.prepare_image(job)
             elif kind == 'sound':
                 self.prepare_sound(job)
+            elif tela_video:
+                self.prepare_tela(job)
             else:
                 self.prepare(job)
         elif job['status'] == 'collecting':
@@ -1229,15 +1655,27 @@ class DramaQueue:
                 self.collect_image(job)
             elif kind == 'sound':
                 self.collect_sound(job)
+            elif tela_video:
+                self.collect_tela(job)
             else:
                 self.collect(job)
+        elif tela_video:
+            self.watch_tela(job)
         else:
             self.watch(job)
 
-    def _check_queued_image(self, db, request, job):
+    def _check_queued_image(self, db, request, job, workflow=None):
         if request is None or request.status == 'deleted':
             raise WorkflowError('素材需求已不存在')
         references = job.get('references') or []
+        if 'repaint_base_slot' in job:
+            if not (request.data.get('pipeline_preflight') or request.data.get('image_delivery')):
+                DramaService.check_unreviewed_image_references(request.data)
+            _, prompt, negative, legacy = self._image_request_values(db, request)
+            if (prompt != job.get('prompt_text') or negative != job.get('negative_prompt')
+                    or request.data.get('gen_mode') != job.get('gen_mode')
+                    or self._ordered_image_inputs(db, request, workflow, legacy) != references):
+                raise WorkflowError('生成提示词或实际参考图在入队后已变化，请重新提交')
         preflight = enforce_image_preflight(db, request.data, references)
         if not preflight:
             return
@@ -1253,16 +1691,20 @@ class DramaQueue:
         """准备生图画布：注入提示词/参考图，编译成 API 图并提交。"""
         if self.live_active():
             return
+        self.last_engine = 'comfyui'
         try:
             with self.service.lock, self.service.db.transaction() as db:
                 request = db.get(Entity, job.get('request_id'))
                 project = db.get(Entity, job.get('project_id')) if job.get('project_id') else None
-                self._check_queued_image(db, request, job)
+                if 'repaint_base_slot' not in job:
+                    self._check_queued_image(db, request, job)
                 workflow_row = self.image_workflow_row(
                     db, job.get('gen_mode') or '', job.get('image_workflow_id'))
                 if (job.get('image_workflow_version') is not None
                         and workflow_row.version != job['image_workflow_version']):
                     raise WorkflowError('生图工作流在入队后已更新，请按新版本重新提交')
+                if 'repaint_base_slot' in job:
+                    self._check_queued_image(db, request, job, workflow_row)
                 meta = workflow_row.data.get('workflow') or {}
                 source_root = ((project.data.get('settings') or {}).get('import_source', '')
                                if project else '')
@@ -1279,19 +1721,26 @@ class DramaQueue:
                 reference = db.get(Entity, job.get('reference_asset_id')) \
                     if job.get('reference_asset_id') else None
                 reference_files = {}
-                h3_filenames = []
-                is_h3_api = meta.get('format') == 'h3_api'
-                for item in job.get('references') or []:
+                api_filenames = []
+                api_format = meta.get('format')
+                uses_api_graph = api_format in ('h3_api', 'qwen_api')
+                variant = meta.get('variant') if meta.get('template_key') else None
+                repaint_base_slot = job.get('repaint_base_slot', 0 if variant == 'background' else None)
+                for index, item in enumerate(job.get('references') or []):
                     key = item.get('media_key')
                     if not key:
                         raise WorkflowError('参考素材没有可上传文件')
                     suffix = Path(item.get('input_name') or '').suffix or '.png'
                     name = hashlib.sha256(key.encode()).hexdigest()[:16] + suffix
                     with self.service.store.get(key) as source:
-                        uploaded = self.remote.upload(source, name)
+                        if index == repaint_base_slot:
+                            with h3_background_upload(source, params['seed']) as prepared:
+                                uploaded = self.remote.upload(prepared, f'{Path(name).stem}-{params["seed"]}-noise.png')
+                        else:
+                            uploaded = self.remote.upload(source, name)
                     filename = uploaded.split('/')[-1]
-                    if is_h3_api:
-                        h3_filenames.append(uploaded)
+                    if uses_api_graph:
+                        api_filenames.append(uploaded)
                     elif item.get('node_id'):
                         reference_files[item['node_id']] = filename
                     else:
@@ -1305,19 +1754,31 @@ class DramaQueue:
                     name = (reference.data.get('checksum')
                             or hashlib.sha256(key.encode()).hexdigest())[:16] + suffix
                     with self.service.store.get(key) as source:
-                        uploaded = self.remote.upload(source, name)
-                    if is_h3_api:
-                        h3_filenames.append(uploaded)
+                        if repaint_base_slot == 0:
+                            with h3_background_upload(source, params['seed']) as prepared:
+                                uploaded = self.remote.upload(prepared, f'{Path(name).stem}-{params["seed"]}-noise.png')
+                        else:
+                            uploaded = self.remote.upload(source, name)
+                    if uses_api_graph:
+                        api_filenames.append(uploaded)
                     else:
                         reference_name = uploaded.split('/')[-1]
-            if is_h3_api:
+            if uses_api_graph:
+                width, height = params.get('width'), params.get('height')
                 info = {}
-                for kind in h3_image_node_types(workflow, bool(h3_filenames),
-                                                width=params.get('width'), height=params.get('height')):
+                if api_format == 'h3_api':
+                    kinds = h3_image_node_types(workflow, bool(api_filenames),
+                                               width=width, height=height, variant=variant)
+                else:
+                    kinds = api_image_graph_nodes(workflow, resize=width is not None)
+                for kind in kinds:
                     info.update(self.remote.request('GET', '/object_info/' + kind))
-                template = h3_api_image(workflow, info, job.get('prompt_text') or '', h3_filenames,
-                                        width=params.get('width'), height=params.get('height'),
-                                        overrides=overrides)
+                if api_format == 'h3_api':
+                    template = h3_api_image(workflow, info, job.get('prompt_text') or '', api_filenames,
+                                            width=width, height=height, overrides=overrides, variant=variant)
+                else:
+                    template = qwen_api_image(workflow, info, job.get('prompt_text') or '', api_filenames,
+                                              width=width, height=height, overrides=overrides)
             else:
                 info = self.remote.request('GET', '/object_info')
                 injected = inject(workflow, job.get('prompt_text') or '',
@@ -1342,7 +1803,7 @@ class DramaQueue:
                     return
                 self.defer_reason = None
                 request_row = db.get(Entity, job.get('request_id'))
-                self._check_queued_image(db, request_row, job)
+                self._check_queued_image(db, request_row, job, workflow_row)
                 self.service.db.change(request_row, {
                     **request_row.data, 'generation_status': 'preparing',
                     'generation_error': ''})
@@ -1410,12 +1871,23 @@ class DramaQueue:
                         DramaService(self.service).attach_profile_asset(db, destination, asset, exclude=request.id)
                     except DramaError as exc:
                         binding_error = exc.message
+            effective = effective_record(
+                'generated', asset_id=asset.id if asset is not None else '',
+                media_key=stored['key'],
+                version=(asset.version if asset is not None else None),
+                job_id=job['id'])
+            history = [item for item in request.data.get('effective_history') or []
+                       if isinstance(item, dict)]
+            history.append(effective)
             self.service.db.change(request, {
                 **request.data, 'generation_status': 'uploaded', 'generation_error': '',
                 'generated_at': now_iso(), 'generation_job_id': job['id'],
                 'candidate_asset_id': asset.id if asset is not None else '',
                 'candidate_media_key': stored['key'],
                 'asset_binding_error': binding_error,
+                'effective': effective, 'effective_at': effective['at'],
+                'effective_source': 'generated',
+                'effective_history': history[-20:],
             }, status='uploaded')
             self.service.db.change(row, {
                 **row.data, 'results': [{'asset_id': asset.id if asset else '',
@@ -1469,6 +1941,7 @@ class DramaQueue:
         """准备音频任务：提示词缺失时先转换，再注入时长并编译提交。"""
         if self.live_active():
             return
+        self.last_engine = 'comfyui'
         try:
             with self.service.lock, self.service.db.transaction() as db:
                 plan_row = self._sound_plan_row(db, job['episode_id'])
@@ -1629,6 +2102,7 @@ class DramaQueue:
     def prepare(self, job):
         if self.live_active():
             return
+        self.last_engine = 'comfyui'
         try:
             with self.service.lock, self.service.db.transaction() as db:
                 segment = db.get(Entity, job['segment_id'])
@@ -1649,9 +2123,7 @@ class DramaQueue:
                     frame = (job.get('keyframe_images') or {}).get(ref['asset_id'])
                     if frame:
                         ref['media_key'] = frame['media_key']
-                params = dict(job.get('params') or default_params(job['duration']))
-                if params.get('megapixels') is None:
-                    params['megapixels'] = FIRST_PASS_MEGAPIXELS
+                params = video_render_params(job)
                 stage = job.get('stage') or 'pass1'
                 latents = dict(prompt.data.get('latents') or {}) if stage == 'pass2' else None
                 if stage == 'pass2' and not (latents or {}).get('video'):
@@ -1788,6 +2260,350 @@ class DramaQueue:
             return True
         return False
 
+    # ------------------------------------------------------------ Tela 视频
+    def _tela_plan(self, job, params, attempt=None):
+        """准备 Tela 非显卡输入：提示词文件、按冻结顺序的参考素材、输出与日志路径。"""
+        job_id = job['id']
+        attempt = int(attempt if attempt is not None else job.get('attempt') or 1)
+        prompt_file = self.tela.write_prompt(job.get('prompt_text') or '',
+                                             self.tela.prompt_path(job_id))
+        refs = self.tela.materialize(job.get('ref_order') or [], self.service.store, job_id)
+        output = self.tela.output_path(job_id, attempt)
+        log = self.tela.log_path(job_id)
+        composed = self.tela.compose(params, prompt_file, refs, output, log)
+        return {'job_id': job_id, 'attempt': attempt,
+                'workdir': str(self.tela.workdir(job_id)),
+                'prompt_file': str(prompt_file), 'refs': [str(item) for item in refs],
+                'output': str(output), 'log': str(log),
+                'command': composed['command'], 'env': composed['env'],
+                'timeout': self.tela.config['timeout_seconds']}
+
+    def _prefetch_tela(self, job):
+        """提前把下一条 Tela 任务的非显卡输入落到任务目录；失败不影响当前任务。"""
+        if not job.get('engine_params'):
+            return
+        try:
+            params = tela_engine.validate_params(job.get('engine_params'))
+            self.prefetched[job['id']] = self._tela_plan(job, params)
+        except Exception:
+            self.prefetched.pop(job['id'], None)
+
+    def _prefetch_next_tela(self, job_id):
+        """当前 Tela 任务开始跑显卡后，提前准备下一条 Tela 任务的文件输入。"""
+        try:
+            with self.service.lock, self.service.db.transaction() as db:
+                order = list(self.state(db).data['order'])
+                following = None
+                if job_id in order:
+                    for item in order[order.index(job_id) + 1:]:
+                        row = db.get(Entity, item)
+                        if row is not None:
+                            following = _job_data(row)
+                            break
+            if following is None or following.get('status') != 'queued' \
+                    or job_kind(following) != 'pass1' or engine_of(following) != 'tela':
+                return
+            if following['id'] not in self.prefetched:
+                self._prefetch_tela(following)
+        except Exception:
+            return
+
+    def _check_tela_inputs(self, db, job, segment, prompt):
+        """启动前核对提交时冻结的参考顺序仍对应当前段首关键帧与提示词引用。"""
+        refs = job.get('ref_order') or []
+        if not refs or not refs[0].get('asset_id'):
+            raise WorkflowError('Tela 参考图顺序为空，请重新提交视频')
+        first = next((frame for frame in segment.data.get('keyframes') or []
+                      if frame.get('current')), None)
+        if first is None or not frame_usable(first):
+            raise WorkflowError('段首关键帧在提交后已换版或被打回待返修，请重新提交视频')
+        if first['image'].get('asset_id') != refs[0].get('asset_id'):
+            raise WorkflowError('段首关键帧在提交后已更换，请重新提交视频')
+        if dict(prompt.data.get('slots') or {}) != dict(job.get('reference_slots') or {}):
+            raise WorkflowError('提示词引用的素材在提交后已变化，请重新提交视频')
+        for item in refs:
+            if not item.get('media_key'):
+                raise WorkflowError('参考素材没有可读取文件：' + str(item.get('purpose') or ''))
+
+    def prepare_tela(self, job):
+        """准备并启动一条 Tela 渲染；渲染进程在后台线程运行，队列继续观察。"""
+        if self.live_active():
+            return
+        job_id = job['id']
+        try:
+            with self.service.lock, self.service.db.transaction() as db:
+                row = db.get(Entity, job_id)
+                if row is None or row.status != 'queued':
+                    return
+                segment = db.get(Entity, job['segment_id'])
+                prompt = db.get(Entity, job['prompt_id'])
+                if segment is None or prompt is None:
+                    raise WorkflowError('分镜或提示词已不存在')
+                if int(prompt.data.get('revision', 1)) != int(job.get('prompt_revision') or 1):
+                    raise WorkflowError('提示词已换版，请重新提交视频')
+                if not self.tela.available():
+                    raise WorkflowError('Tela 引擎程序不可用，请检查 tela.exe 路径与权限')
+                self._check_tela_inputs(db, job, segment, prompt)
+                # 准备阶段较慢，真正占用前再按提交时间裁决一次，避免两边同时认领。
+                allowed, reason = self.dispatch_allowed(db)
+                if not allowed:
+                    self.defer_reason = reason
+                    self.active_hint = False
+                    return
+                self.defer_reason = None
+                params = tela_engine.validate_params(job.get('engine_params'))
+                attempt = int(job.get('attempt') or 1)
+                plan = self.prefetched.pop(job_id, None)
+                if not plan or int(plan.get('attempt') or 0) != attempt:
+                    plan = self._tela_plan(job, params, attempt)
+                self.service.db.change(row, {
+                    **row.data, 'tela_workdir': plan['workdir'],
+                    'tela_output': plan['output'], 'tela_prompt_file': plan['prompt_file'],
+                    'tela_log': plan['log'], 'tela_started_at': time.time(),
+                    'tela_pid': None, 'waiting_reason': '', 'error': None,
+                }, 'preparing')
+                prompt_row = db.get(Entity, job['prompt_id'])
+                if prompt_row is not None:
+                    self.service.db.change(prompt_row, {**prompt_row.data,
+                                                        'video_status': 'generating'})
+                segment_row = db.get(Entity, job['segment_id'])
+                if segment_row is not None:
+                    self.service.db.change(segment_row, {**segment_row.data,
+                                                         'video_status': 'generating'})
+        except (WorkflowError, ValueError) as exc:
+            self.fail(job_id, '准备失败：' + str(exc))
+            return
+        except Exception:
+            self.fail(job_id, 'Tela 准备失败，请检查参考素材与引擎输出目录')
+            return
+        self.last_engine = 'tela'
+        self.tela_result = None
+        self._start_tela(job_id, plan)
+        # 非显卡输入可以提前准备：当前渲染开始后，顺便落下一 Tela 任务的提示词与参考图。
+        threading.Thread(target=self._prefetch_next_tela, args=(job_id,),
+                         name='drama-tela-prefetch', daemon=True).start()
+
+    def _start_tela(self, job_id, plan):
+        threading.Thread(target=self._run_tela, args=(job_id, dict(plan)),
+                         name='drama-tela-render', daemon=True).start()
+
+    def _run_tela(self, job_id, plan):
+        result = {'job_id': job_id, 'returncode': None, 'timed_out': False,
+                  'seconds': 0, 'pid': None}
+
+        def started(pid):
+            self.tela_pid = int(pid)
+            with self.service.lock, self.service.db.transaction() as db:
+                row = db.get(Entity, job_id)
+                if row is None or row.status not in ('preparing', 'submitting', 'unknown'):
+                    # 启动期间用户已取消，直接终止本次进程，避免把已取消任务改回运行中。
+                    self.tela.cancel(int(pid))
+                    return
+                self.service.db.change(row, {
+                    **row.data, 'tela_pid': int(pid),
+                    'started_at': row.data.get('started_at') or time.time(),
+                    'waiting_reason': ''}, 'running')
+            self.cache_dirty = True
+            self.wake.set()
+
+        try:
+            result.update(self.tela.run(plan['command'], plan['env'], plan['log'],
+                                        on_start=started, timeout=plan.get('timeout')))
+        except Exception as exc:
+            result['error'] = str(exc)[:300]
+        finally:
+            self.tela_pid = None
+            self.tela_result = result
+            self.wake.set()
+
+    def watch_tela(self, job):
+        """观察 Tela 子进程并核对产物；返回 True 表示状态已变化，需要完整调度。"""
+        if job.get('status') == 'unknown':
+            return self._watch_tela_unknown(job)
+        result = self.tela_result if (self.tela_result or {}).get('job_id') == job['id'] else None
+        pid = job.get('tela_pid') or self.tela_pid
+        if result is None and pid and self.tela.alive(pid):
+            timeout = float(self.tela.config['timeout_seconds'])
+            if time.time() - float(job.get('started_at') or job.get('tela_started_at')
+                                   or time.time()) > timeout:
+                self.tela.cancel(pid)
+                self.fail(job['id'], 'Tela 渲染超时，已停止本次进程；日志见任务记录')
+                return True
+            return False
+        if result is None:
+            # 进程还没有启动回调；超过启动期限按失败处理，避免任务永远停在准备中。
+            if time.time() - float(job.get('tela_started_at') or time.time()) > 120:
+                self.fail(job['id'], 'Tela 渲染进程启动超时，请检查引擎程序与日志目录')
+                return True
+            return False
+        ok, reason = self._check_tela_output(job)
+        if ok:
+            self.change(job['id'], 'collecting', error=None, waiting_reason='')
+            return True
+        if result.get('error'):
+            reason = str(result['error'])
+        elif result.get('timed_out'):
+            reason = '渲染超时'
+        self.fail(job['id'], 'Tela 没有产出可用视频：' + (reason or '未知原因'))
+        return True
+
+    def _watch_tela_unknown(self, job):
+        """重启后无法确认是否执行的任务：保留现场，只按总期限释放，不自动重跑。"""
+        submitted = float(job.get('tela_started_at') or job.get('queued_at') or time.time())
+        if time.time() - submitted > float(self.config['task_timeout_seconds']):
+            self.fail(job['id'], '重启后无法确认该 Tela 任务是否执行，已按超时结束；产物与日志保留')
+            return True
+        return False
+
+    def _check_tela_output(self, job):
+        """只看产物判定成功：文件归属、可解码、尺寸、时长与计划一致。"""
+        path = job.get('tela_output')
+        params = job.get('engine_params')
+        if not path:
+            return False, '没有记录输出路径'
+        if not params:
+            return False, '没有保存 Tela 参数快照'
+        try:
+            probe = self.tela.probe(path)
+            checked = self.tela.verify_output(path, params, probe=probe,
+                                              workdir=job.get('tela_workdir'),
+                                              input_current=True)
+        except (ValueError, OSError) as exc:
+            return False, str(exc)[:200]
+        return bool(checked.get('ok')), checked.get('reason') or ''
+
+    def _tela_input_current(self, job):
+        """回收时核对提交时的提示词修订与段首关键帧仍是当前采用版本。"""
+        with self.service.lock, self.service.db.transaction() as db:
+            prompt = db.get(Entity, job['prompt_id']) if job.get('prompt_id') else None
+            segment = db.get(Entity, job['segment_id']) if job.get('segment_id') else None
+            if prompt is None or prompt.status == 'deleted' or segment is None:
+                return False
+            if int(prompt.data.get('revision', 1)) != int(job.get('prompt_revision') or 1):
+                return False
+            refs = job.get('ref_order') or []
+            first = next((frame for frame in segment.data.get('keyframes') or []
+                          if frame.get('current')), None)
+            if first is None or not frame_usable(first):
+                return False
+            return not refs or first['image'].get('asset_id') == refs[0].get('asset_id')
+
+    def collect_tela(self, job):
+        """核对并通过后收下 Tela 成片，登记素材并回填提示词与分镜段。"""
+        if self.live_active():
+            return
+        try:
+            params = tela_engine.validate_params(job.get('engine_params'))
+            path = Path(str(job.get('tela_output') or ''))
+            probe = self.tela.probe(path)
+            current = self._tela_input_current(job)
+            checked = self.tela.verify_output(path, params, probe=probe,
+                                              workdir=job.get('tela_workdir'),
+                                              input_current=current)
+            if not checked.get('ok'):
+                self.fail(job['id'], 'Tela 产物校验未通过：' + (checked.get('reason') or '未知原因'))
+                return
+            limit = self.service.config['imports']['max_file_mb'] * 1024**2
+            with path.open('rb') as handle:
+                stored = self.service.store.put(handle, limit)
+            duration = (checked.get('checks') or {}).get('duration') \
+                or (checked.get('expected') or {}).get('duration') or 0
+            with self.service.lock, self.service.db.transaction() as db:
+                row = db.get(Entity, job['id'])
+                if row is None:
+                    return
+                prompt = db.get(Entity, job['prompt_id']) if job.get('prompt_id') else None
+                segment = db.get(Entity, job['segment_id']) if job.get('segment_id') else None
+                asset = self.service.db.add(db, 'drama_asset', {
+                    'type': '视频',
+                    'name': '第%02d段 %s Tela' % (job.get('segment_no') or 0,
+                                                 job.get('pid') or 'A'),
+                    'owner': '', 'cat1': '视频', 'cat2': '短剧生成',
+                    'desc': 'Tela短剧生成输出；来源任务 %s，工作流版本 %s。' % (
+                        job['id'], (job.get('engine_params') or {}).get('version') or ''),
+                    'use': '第%02d段提示词%s' % (job.get('segment_no') or 0,
+                                               job.get('pid') or 'A'),
+                    'media_id': '', 'media_key': stored['key'], 'checksum': stored['checksum'],
+                    'size': stored['size'], 'storage_driver': 'local',
+                    'mime': 'video/mp4', 'source_path': path.name,
+                    'stage': 'pass1', 'engine': 'tela', 'generation_job_id': job['id'],
+                }, 'active', parent=job.get('project_id'))
+                value = {'asset_id': asset.id, 'stage': 'pass1', 'engine': 'tela',
+                         'media_key': stored['key'], 'checksum': stored['checksum'],
+                         'size': stored['size'], 'filename': path.name,
+                         'duration_ms': int(round(float(duration) * 1000)),
+                         'planned_frames': params['frames']}
+                if prompt is not None:
+                    fields = {**prompt.data,
+                              'videos': [*(prompt.data.get('videos') or []), value],
+                              'video_status': 'completed', 'rerun_suggested': False,
+                              'rerun_reason': '', 'rerun_suggested_at': ''}
+                    if current:
+                        fields['video_asset_id'] = asset.id
+                    self.service.db.change(prompt, fields)
+                if segment is not None and current:
+                    self.service.db.change(segment, {
+                        **segment.data, 'selected_video_asset_id': asset.id,
+                        'video_status': 'completed'})
+                self.service.db.change(row, {
+                    **row.data, 'results': [value], 'error': None,
+                    'late': not current, 'finished_at': time.time(),
+                    'tela_pid': None,
+                    'waiting_reason': '' if current else '产物对应旧输入版本，已归入历史',
+                }, 'completed')
+                state = self.state(db)
+                self.service.db.change(state, {
+                    **state.data,
+                    'order': [item for item in state.data['order'] if item != job['id']],
+                })
+        except (ValueError, OSError, KeyError) as exc:
+            self.fail(job['id'], '回收 Tela 产物失败：' + str(exc)[:200])
+            return
+        self.tela_pid = None
+        self.tela_result = None
+        self.profile_failures = 0
+        self.cache_dirty = True
+        self.wake_peers()
+
+    def _recover_tela(self, db):
+        """重启后先核对 Tela 任务：进程归属、产物和当前状态，无法确认时保留现场。"""
+        rows = [row for row in self.service.db.list(db, 'drama_job')
+                if job_kind(row.data) == 'pass1' and engine_of(row.data) == 'tela']
+        state = self.state(db)
+        order = list(state.data['order'])
+        order_changed = False
+        for row in rows:
+            data = row.data
+            status = row.status
+            if status not in ('unknown', 'running', 'collecting', 'preparing', 'queued'):
+                continue
+            pid = data.get('tela_pid')
+            if pid and status in ('unknown', 'running', 'preparing') and self.tela.alive(int(pid)):
+                self.service.db.change(row, {**data, 'waiting_reason': ''}, 'running')
+                self.tela_pid = int(pid)
+                continue
+            output = data.get('tela_output')
+            if output and (data.get('tela_started_at')
+                           or status in ('unknown', 'running', 'collecting')):
+                ok, _reason = self._check_tela_output({**_job_data(row), 'tela_output': output,
+                                                       'status': status})
+                if ok:
+                    self.service.db.change(row, {**data, 'waiting_reason': ''}, 'collecting')
+                    if row.id not in order:
+                        order.insert(0, row.id)
+                        order_changed = True
+                    continue
+            if status in ('unknown', 'running', 'preparing'):
+                self.service.db.change(row, {
+                    **data, 'tela_pid': None,
+                    'waiting_reason': '服务重启后无法确认该 Tela 任务是否执行，'
+                                      '等待人工确认后重试或取消',
+                    'error': '重启后未找到运行中的渲染进程或可核对的产物，未自动重跑',
+                }, 'unknown')
+            # collecting 保留给回收流程：collect_tela 会再核对一次并给出具体失败原因。
+        if order_changed:
+            self.service.db.change(state, {**state.data, 'order': order})
+
     def retry_oom(self, job):
         attempt = int(job.get('attempt', 1))
         if job_kind(job) == 'image':
@@ -1802,13 +2618,16 @@ class DramaQueue:
             if self.profile_failures >= 2:
                 self.pause(True, '同一工作流连续OOM，请检查显存后手动继续')
             return
-        params = dict(job.get('params') or default_params(job['duration']))
-        if params.get('megapixels') is None:
-            params['megapixels'] = FIRST_PASS_MEGAPIXELS
+        params = video_render_params(job)
         if attempt == 1:
             params['n_tiles'] = min(int(params.get('n_tiles', 2)) + 1, 5)
         else:
-            params['scale'] = max(1.0, float(params.get('scale', 2.0)) - 0.5)
+            template_nodes = ((job.get('template') or {}).get('graph') or {}).values()
+            configured_scale = next((node['inputs'].get('mode.scale') for node in template_nodes
+                                     if node.get('class_type') == 'GoohaiMinimaxH3LatentUpscalerGH'), None)
+            fallback = (configured_scale if job.get('video_uses_workflow_defaults')
+                        and isinstance(configured_scale, (int, float)) else 2.0)
+            params['scale'] = max(1.0, float(params.get('scale', fallback)) - 0.5)
         try:
             self.remote.cancel(job['remote_prompt_id'])
         except Exception:
@@ -1827,7 +2646,10 @@ class DramaQueue:
             }, 'queued')
 
     def retry_image_oom(self, job, attempt):
-        """生图显存不足：停止当前任务，降低输出像素后回到本组队首。"""
+        """保留新版工作流输出规格；仅旧画布沿用像素降级。"""
+        if job.get('image_api_format') in ('h3_api', 'qwen_api'):
+            self.fail(job['id'], '显存不足，未自动降低工作流的出图分辨率', status='oom')
+            return
         if attempt >= MAX_ATTEMPTS:
             self.fail(job['id'], '生图连续显存不足，已停止重试', status='oom')
             return
@@ -2061,6 +2883,10 @@ def create_router(queue):
     @api.post('/episodes/{episode_id}/second-pass-batch')
     def second_pass_batch(episode_id: str, payload: dict | None = None):
         return {'ok': True, 'data': queue.second_pass(episode_id, payload or {})}
+
+    @api.post('/queue/{job_id}/retry')
+    def retry(job_id: str):
+        return {'ok': True, 'data': queue.retry(job_id)}
 
     @api.post('/queue/{job_id}/cancel')
     def cancel(job_id: str):

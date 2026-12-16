@@ -163,16 +163,19 @@ def test_disable_rule_exits_credentials_and_review(client):
         'version': rule['version'], 'revision': rule['revision'], 'enabled': False})
     assert disabled['enabled'] is False and disabled['enabled_label'] == '已停用'
 
-    # REST 列表仍可见（网页要能恢复），MCP 列表与凭证要求消失
+    # 运行时不返回停用条目；维护页显式索取时才可见，MCP 详情直接拒绝
     rows = ok(client, 'GET', '/knowledge?project_id=%s' % project['id'])
+    assert [row for row in rows if row['id'] == rule['id']] == []
+    rows = ok(client, 'GET',
+              '/knowledge?project_id=%s&include_disabled=1' % project['id'])
     assert [row['enabled'] for row in rows if row['id'] == rule['id']] == [False]
     with service.db.transaction() as db:
         assert mcp(client).query(db, {'action': 'list', 'resource': 'knowledge_item',
                                       'project_id': project['id']}) == []
-        detail = mcp(client).query(db, {'action': 'detail', 'resource': 'knowledge_item',
-                                        'knowledge_id': rule['id']})
-    assert detail['enabled'] is False and detail['enabled_label'] == '已停用'
-    assert 'rule_token' not in detail
+        with pytest.raises(Exception) as caught:
+            mcp(client).query(db, {'action': 'detail', 'resource': 'knowledge_item',
+                                   'knowledge_id': rule['id']})
+    assert getattr(caught.value, 'code', '') == 'RULE_DISABLED'
     with service.db.transaction() as db:
         creds = mcp(client).query(db, {'action': 'prepare', 'project_id': project['id'],
                                        'episode_id': first['id'], 'stage': '写剧本'})

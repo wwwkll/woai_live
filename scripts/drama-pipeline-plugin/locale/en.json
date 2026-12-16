@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Short-drama pipeline bridge",
+    "description": "Subscribes to short-drama platform dispatch events and runs stage tasks in Harness subagents."
+  }
+}

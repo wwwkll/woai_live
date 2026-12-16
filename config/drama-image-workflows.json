@@ -1,0 +1,520 @@
+{
+  "workflows": [
+    {
+      "id": "v162-h3-blockout-depth",
+      "name": "白模出空景底图",
+      "family": "H3-Image",
+      "gen_mode": "reference_to_image",
+      "routes": [
+        "A"
+      ],
+      "min_references": 3,
+      "max_references": null,
+      "version": 2,
+      "workflow": {
+        "format": "h3_api",
+        "template_key": "v162-h3-blockout-depth",
+        "variant": "depth",
+        "fixed_size": null,
+        "default_size": [2560, 1440]
+      }
+    },
+    {
+      "id": "v162-h3-blockout-reference",
+      "name": "白模出成片",
+      "family": "H3-Image",
+      "gen_mode": "reference_to_image",
+      "routes": [
+        "A"
+      ],
+      "min_references": 1,
+      "max_references": null,
+      "version": 2,
+      "workflow": {
+        "format": "h3_api",
+        "template_key": "v162-h3-blockout-reference",
+        "variant": null,
+        "fixed_size": null,
+        "default_size": [2560, 1440]
+      }
+    },
+    {
+      "id": "v162-h3-background-edit",
+      "name": "场景底图加人／改人",
+      "family": "H3-Image",
+      "gen_mode": "image_to_image",
+      "routes": [
+        "B",
+        "C"
+      ],
+      "min_references": 1,
+      "max_references": null,
+      "version": 2,
+      "workflow": {
+        "format": "h3_api",
+        "template_key": "v162-h3-background-edit",
+        "variant": "background",
+        "fixed_size": null,
+        "default_size": [2560, 1440],
+        "repaint_base_policy": "first"
+      }
+    },
+    {
+      "id": "v162-h3-next-frame",
+      "name": "往后推关键帧",
+      "family": "H3-Image",
+      "gen_mode": "reference_to_image",
+      "routes": [
+        "D"
+      ],
+      "min_references": 1,
+      "max_references": null,
+      "version": 2,
+      "workflow": {
+        "format": "h3_api",
+        "template_key": "v162-h3-next-frame",
+        "variant": null,
+        "fixed_size": null,
+        "default_size": [2560, 1440],
+        "repaint_base_policy": "first"
+      }
+    },
+    {
+      "id": "v162-h3-panorama-reference",
+      "name": "全景出图（有参考）",
+      "family": "H3-Image",
+      "gen_mode": "reference_to_image",
+      "routes": [
+        "E"
+      ],
+      "min_references": 1,
+      "max_references": null,
+      "version": 1,
+      "workflow": {
+        "format": "h3_api",
+        "template_key": "v162-h3-panorama-reference",
+        "variant": null,
+        "fixed_size": [
+          4096,
+          2048
+        ]
+      }
+    },
+    {
+      "id": "v162-h3-panorama-text",
+      "name": "全景出图（纯文字）",
+      "family": "H3-Image",
+      "gen_mode": "text_to_image",
+      "routes": [
+        "E"
+      ],
+      "min_references": 0,
+      "max_references": 0,
+      "version": 1,
+      "workflow": {
+        "format": "h3_api",
+        "template_key": "v162-h3-panorama-text",
+        "variant": null,
+        "fixed_size": [
+          4096,
+          2048
+        ]
+      }
+    },
+    {
+      "id": "v162-h3-grid-reference",
+      "name": "四宫格分镜（有参考）",
+      "family": "H3-Image",
+      "gen_mode": "reference_to_image",
+      "routes": [
+        "F"
+      ],
+      "min_references": 1,
+      "max_references": null,
+      "version": 2,
+      "workflow": {
+        "format": "h3_api",
+        "template_key": "v162-h3-grid-reference",
+        "variant": null,
+        "fixed_size": null,
+        "default_size": [2560, 1440]
+      }
+    },
+    {
+      "id": "v162-h3-grid-text",
+      "name": "四宫格分镜（纯文字）",
+      "family": "H3-Image",
+      "gen_mode": "text_to_image",
+      "routes": [
+        "F"
+      ],
+      "min_references": 0,
+      "max_references": 0,
+      "version": 2,
+      "workflow": {
+        "format": "h3_api",
+        "template_key": "v162-h3-grid-text",
+        "variant": null,
+        "fixed_size": null,
+        "default_size": [2560, 1440]
+      }
+    },
+    {
+      "id": "v162-h3-master",
+      "name": "文生图出母版",
+      "family": "H3-Image",
+      "gen_mode": "text_to_image",
+      "routes": [
+        "G"
+      ],
+      "min_references": 0,
+      "max_references": 0,
+      "version": 2,
+      "workflow": {
+        "format": "h3_api",
+        "template_key": "v162-h3-master",
+        "variant": null,
+        "fixed_size": null,
+        "default_size": [2560, 1440]
+      }
+    },
+    {
+      "id": "v162-h3-scene-reference",
+      "name": "参考生图（无本机位底图）",
+      "family": "H3-Image",
+      "gen_mode": "reference_to_image",
+      "routes": [
+        "G2"
+      ],
+      "min_references": 1,
+      "max_references": null,
+      "version": 2,
+      "workflow": {
+        "format": "h3_api",
+        "template_key": "v162-h3-scene-reference",
+        "variant": null,
+        "fixed_size": null,
+        "default_size": [2560, 1440],
+        "repaint_base_policy": "marked"
+      }
+    },
+    {
+      "id": "v162-h3-character-text",
+      "name": "人物定妆照（首张母版）",
+      "family": "H3-Image",
+      "gen_mode": "text_to_image",
+      "routes": [
+        "character"
+      ],
+      "min_references": 0,
+      "max_references": 0,
+      "version": 1,
+      "workflow": {
+        "format": "h3_api",
+        "template_key": "v162-h3-character-text",
+        "variant": null,
+        "fixed_size": [
+          1920,
+          1080
+        ]
+      }
+    },
+    {
+      "id": "v162-h3-character-reference",
+      "name": "人物定妆照（服装／外观变化）",
+      "family": "H3-Image",
+      "gen_mode": "reference_to_image",
+      "routes": [
+        "character"
+      ],
+      "min_references": 1,
+      "max_references": null,
+      "version": 2,
+      "workflow": {
+        "format": "h3_api",
+        "template_key": "v162-h3-character-reference",
+        "variant": null,
+        "fixed_size": [
+          1920,
+          1080
+        ],
+        "repaint_base_policy": "first"
+      }
+    },
+    {
+      "id": "v162-qwen-camera-edit",
+      "name": "千问改机位",
+      "family": "Qwen 2.1 Turbo",
+      "gen_mode": "image_to_image",
+      "routes": [
+        "H"
+      ],
+      "min_references": 1,
+      "max_references": 1,
+      "version": 2,
+      "workflow": {
+        "format": "qwen_api",
+        "template_key": "v162-qwen-camera-edit",
+        "variant": null,
+        "fixed_size": null,
+        "repaint_base_policy": "first"
+      }
+    }
+  ],
+  "graphs": {
+    "h3_api": {
+      "1": {
+        "class_type": "UNETLoader",
+        "inputs": {
+          "unet_name": "minimax_h3_image_pruned_w4a8.safetensors",
+          "weight_dtype": "default"
+        }
+      },
+      "2": {
+        "class_type": "CLIPLoader",
+        "inputs": {
+          "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+          "type": "minimax",
+          "device": "default"
+        }
+      },
+      "3": {
+        "class_type": "VAELoader",
+        "inputs": {
+          "vae_name": "minimax_h3_image_vae_fp16.safetensors"
+        }
+      },
+      "4": {
+        "class_type": "MiniMaxH3ImageConditioning",
+        "inputs": {
+          "clip": [
+            "2",
+            0
+          ],
+          "vae": [
+            "3",
+            0
+          ],
+          "prompt": "",
+          "width": 2560,
+          "height": 1440
+        }
+      },
+      "5": {
+        "class_type": "ConditioningZeroOut",
+        "inputs": {
+          "conditioning": [
+            "4",
+            0
+          ]
+        }
+      },
+      "6": {
+        "class_type": "KSampler",
+        "inputs": {
+          "model": [
+            "1",
+            0
+          ],
+          "seed": 0,
+          "steps": 6,
+          "cfg": 1,
+          "sampler_name": "euler_ancestral",
+          "scheduler": "sgm_uniform",
+          "positive": [
+            "4",
+            0
+          ],
+          "negative": [
+            "5",
+            0
+          ],
+          "latent_image": [
+            "4",
+            1
+          ],
+          "denoise": 1
+        }
+      },
+      "7": {
+        "class_type": "VAEDecode",
+        "inputs": {
+          "samples": [
+            "6",
+            0
+          ],
+          "vae": [
+            "3",
+            0
+          ]
+        }
+      },
+      "8": {
+        "class_type": "SaveImage",
+        "inputs": {
+          "images": [
+            "7",
+            0
+          ],
+          "filename_prefix": "output"
+        }
+      }
+    },
+    "qwen_api": {
+      "1": {
+        "class_type": "UNETLoader",
+        "inputs": {
+          "unet_name": "qwen_image_2.1_turbo_int8_convrot.safetensors",
+          "weight_dtype": "default"
+        }
+      },
+      "2": {
+        "class_type": "CLIPLoader",
+        "inputs": {
+          "clip_name": "qwen3vl_8b_int8_convrot.safetensors",
+          "type": "qwen_image",
+          "device": "default"
+        }
+      },
+      "3": {
+        "class_type": "VAELoader",
+        "inputs": {
+          "vae_name": "qwen_image_2.1_vae_bf16.safetensors"
+        }
+      },
+      "4": {
+        "class_type": "QwenImage21Cache",
+        "inputs": {
+          "model": [
+            "1",
+            0
+          ],
+          "device": "auto",
+          "dtype": "default"
+        }
+      },
+      "5": {
+        "class_type": "LoadImage",
+        "inputs": {
+          "image": ""
+        }
+      },
+      "7": {
+        "class_type": "TextEncodeQwenImage21",
+        "inputs": {
+          "clip": [
+            "2",
+            0
+          ],
+          "prompt": "",
+          "negative_prompt": "",
+          "resolution": 1024,
+          "images.image_1": [
+            "6",
+            0
+          ],
+          "vae": [
+            "3",
+            0
+          ]
+        }
+      },
+      "8": {
+        "class_type": "CFGGuider",
+        "inputs": {
+          "model": [
+            "4",
+            0
+          ],
+          "positive": [
+            "7",
+            0
+          ],
+          "negative": [
+            "7",
+            1
+          ],
+          "cfg": 1
+        }
+      },
+      "9": {
+        "class_type": "RandomNoise",
+        "inputs": {
+          "noise_seed": 0
+        }
+      },
+      "10": {
+        "class_type": "KSamplerSelect",
+        "inputs": {
+          "sampler_name": "euler"
+        }
+      },
+      "11": {
+        "class_type": "ManualSigmas",
+        "inputs": {
+          "sigmas": "1.0, 0.978453, 0.954180, 0.926626, 0.895080, 0.845148, 0.704534, 0.414568, 0.150000, 0"
+        }
+      },
+      "12": {
+        "class_type": "SamplerCustomAdvanced",
+        "inputs": {
+          "noise": [
+            "9",
+            0
+          ],
+          "guider": [
+            "8",
+            0
+          ],
+          "sampler": [
+            "10",
+            0
+          ],
+          "sigmas": [
+            "11",
+            0
+          ],
+          "latent_image": [
+            "7",
+            2
+          ]
+        }
+      },
+      "13": {
+        "class_type": "VAEDecode",
+        "inputs": {
+          "samples": [
+            "12",
+            0
+          ],
+          "vae": [
+            "3",
+            0
+          ]
+        }
+      },
+      "14": {
+        "class_type": "SaveImage",
+        "inputs": {
+          "images": [
+            "13",
+            0
+          ],
+          "filename_prefix": "output"
+        }
+      },
+      "6": {
+        "class_type": "ImageScaleToTotalPixels",
+        "inputs": {
+          "image": [
+            "5",
+            0
+          ],
+          "upscale_method": "lanczos",
+          "megapixels": 1,
+          "resolution_steps": 32
+        }
+      }
+    }
+  }
+}

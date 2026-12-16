@@ -46,6 +46,9 @@ def validate(config):
     package_bytes = drama.setdefault('review_package_bytes', 1200000)
     if type(package_bytes) is not int or not 100000 <= package_bytes <= 20000000:
         raise ValueError('drama.review_package_bytes须为100000～20000000的整数')
+    admin_password = drama.setdefault('admin_password', '123456')
+    if not isinstance(admin_password, str) or not admin_password.strip():
+        raise ValueError('drama.admin_password须为非空字符串')
     counts={'imports':('max_batch_files','concurrency'),'scheduler':('candidate_limit','prepare_slots','render_ahead'),
             'logging':('queue_capacity',),'app':('port',),
             'media':('width','height','video_slots','audio_slots','fps_num','fps_den','sample_rate','channels',

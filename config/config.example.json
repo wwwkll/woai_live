@@ -15,7 +15,7 @@
     }
   },
   "cache": {"root": "./data/cache", "disk_limit_gb": 20, "frame_memory_limit_mb": 1024},
-  "drama": {"source_max_chars": 2000000, "review_package_bytes": 1200000},
+  "drama": {"source_max_chars": 2000000, "review_package_bytes": 1200000, "admin_password": "123456"},
   "imports": {"max_batch_files": 100, "max_file_mb": 500, "concurrency": 2, "auto_enable": false, "normalize_timeout_seconds": 900},
   "scheduler": {"candidate_limit": 5, "message_ttl_seconds": 60, "prepare_slots": 3, "render_ahead": 3},
   "choreography": {"recent_primary_clips": 3, "speed_min": 0.9, "speed_max": 1.1, "fit_speed_max": 1.3, "seed_mode": "per_plan", "idle_max_source_seconds": 3, "idle_default_self_loop_below_seconds": 3},

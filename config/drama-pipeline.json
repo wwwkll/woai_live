@@ -7,6 +7,10 @@
     "reviewer_capacity": 3,
     "concurrent_reviewers": 2
   },
+  "dispatch": {
+    "storyboard": "per_scene",
+    "review": "per_segment"
+  },
   "director": {
     "ideas": "director_ideas", "analysis": "director_analysis", "design": "director", "review": "director_review",
     "batches": 4, "reasoning_effort": "off",

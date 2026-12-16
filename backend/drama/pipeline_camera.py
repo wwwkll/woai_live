@@ -7,6 +7,8 @@ from .pipeline_world import nonempty_text
 from .service import ASSET_PROFILE_KIND, DramaError
 
 CAMERA_DEFINITION = ('state_id', 'position', 'view', 'direction', 'angle_group')
+# 用户明确打回或返修中的关键帧不可复用；其余状态（含待确认）按有图即可用处理。
+FRAME_REWORK_STATES = ('changes_requested', 'in_progress')
 
 
 def camera_profile(db, project_id, profile_id):
@@ -146,8 +148,10 @@ def camera_history(db, profiles):
                         segment = db.get(Entity, use['segment_id'])
                         if not segment or segment.status == 'deleted':
                             continue
+                        # 默认生效口径：当前帧有图即可复位用，只有用户打回或返修中的帧排除。
                         source = next((frame for frame in segment.data.get('keyframes', []) if
-                            frame['status'] == 'confirmed' and frame['current'] and frame['shot'] == use['shot']
+                            frame['current'] and (frame.get('status') or '') not in FRAME_REWORK_STATES
+                            and frame['shot'] == use['shot']
                             and frame['frame'] == use['frame'] and frame['image']['media_key'] == image['media_key']
                             and all(reference_is_current(db, ref) for ref in
                                     [*frame.get('references', []), *frame.get('source_references', [])])), None)

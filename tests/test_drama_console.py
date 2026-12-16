@@ -159,7 +159,7 @@ def test_rerun_script_wait_new_pauses_downstream(client):
     assert view['status'] == '暂停' and '等第1集写剧本' in (view['waiting_on'] or ''), view
 
 
-def test_rerun_keep_old_pins_and_stale_shows(client):
+def test_rerun_does_not_affect_unrelated_older_revision(client):
     _register_rules(client)
     _script_rule(client)
     project, source = _project_source(client, '主控台钉旧版', 6)
@@ -178,13 +178,12 @@ def test_rerun_keep_old_pins_and_stale_shows(client):
                                     'episode_no': 1, 'stage': '写剧本',
                                     'downstream': 'keep_old', 'conversation': 'cov-pin',
                                     'reason': '再改一版剧本'})['data']
-    assert [item['action'] for item in rerun['downstream']] == ['pinned_keep_old']
+    # 旧修订已经过时，不属于本次重跑的采用版本，不联动。
+    assert rerun['downstream'] == []
     with client.service.db.transaction() as db:
-        rows = _runs(client, project)
-        row = db.get(Entity, _directors(rows, script_id)[0].id)
-        pinned = row.data.get('pinned_to') or {}
-        held = (row.data.get('request') or {}).get('revision')
-    assert pinned.get('revision') == held == 1, (pinned, held)
+        row = db.get(Entity, _directors(_runs(client, project), script_id)[0].id)
+        assert row.data['adopted']['revision'] == 1
+        assert 'pinned_to' not in row.data
     status = _status(client, project, 'cov-pin')
     director = next(row for row in status['runs'] if row['stage'] == '导演设计')
     assert director['raw_status'] == 'running' and director['stale'] is True, director
@@ -225,3 +224,20 @@ def test_rerun_script_rewind_pauses_serial_plan(client):
     assert rerun['plan'] is not None and '倒退' in rerun['plan'], rerun
     status = _status(client, project, 'cov-rewind')
     assert status['serial']['status'] == 'paused', status['serial']
+
+
+def test_rerun_pins_same_adopted_revision(client):
+    _register_rules(client)
+    _script_rule(client)
+    project, source = _project_source(client, '同版继续', 6)
+    episode = _episode(client, project, 1)
+    sid = _make_script(client, project, episode['id'], source, 1, 2, 1)
+    _adopt_flow(client, project, episode['id'], sid, 'same-version')
+    revision = _adopted_revision(client, sid)
+    _start_director(client, project, episode['id'], sid, revision, 'same-version', 'pin')
+    result = _mcp(client, '/write', {'action':'rerun_stage','project_id':project['id'],'episode_no':1,
+                        'stage':'写剧本','downstream':'keep_old','conversation':'same-version','reason':'修改'})['data']
+    assert [r['action'] for r in result['downstream']] == ['pinned_keep_old']
+    with client.service.db.transaction() as db:
+        director = db.get(Entity, result['downstream'][0]['run_id'])
+        assert director.status == 'running' and director.data['pinned_to']['revision'] == revision

@@ -4,6 +4,8 @@
 本模块只做业务编排和版本控制，不直接操作 ComfyUI 或外部剪辑。
 """
 from datetime import datetime, timedelta, timezone
+from functools import wraps
+import hashlib
 import json
 import re
 
@@ -11,6 +13,7 @@ from sqlalchemy import select
 
 from ..database import Entity, dump, uid
 from . import rules
+from .image_workflow import image_workflow_retired, standard_image_workflow, standard_image_workflow_rows
 
 TZ = timezone(timedelta(hours=8))
 DOC_TYPES = ('script', 'director_design', 'storyboard', 'handover', 'setting', 'character',
@@ -38,6 +41,14 @@ def enabled_view(data):
 def rule_enabled(data):
     """规则条目启用状态归一化；技能条目继续用 skill_status，不用本字段。"""
     return (data or {}).get('enabled') is not False
+
+
+def knowledge_enabled(data):
+    """知识条目运行时可用状态：规则看 enabled，技能看 skill_status。"""
+    data = data or {}
+    if data.get('kind') == 'rule' and data.get('type') == 'skill':
+        return str(data.get('skill_status') or 'enabled') == 'enabled'
+    return rule_enabled(data)
 
 
 IMAGE_ASSET_TYPES = ('人物参考', '场景', '道具', '姿态')
@@ -144,7 +155,7 @@ def validate_kb_category(db, row, project_id):
 
 
 def validate_kb_field(db, row, project_id):
-    if row is None or row.kind != KB_FIELD_KIND:
+    if row is None or row.kind != KB_FIELD_KIND or row.status == 'deleted':
         raise DramaError('NOT_FOUND', '字段不存在或已移除', 404)
     category = db.get(Entity, row.parent)
     validate_kb_category(db, category, project_id)
@@ -154,7 +165,9 @@ def validate_kb_field(db, row, project_id):
 def validate_kb_resource(db, row, project_id):
     if row is None or row.kind != KB_RESOURCE_KIND:
         raise DramaError('NOT_FOUND', '资源不存在或已移除', 404)
-    return _kb_same_kb(db, project_id, row, '资源')
+    _kb_same_kb(db, project_id, row, '资源')
+    validate_kb_category(db, db.get(Entity, row.data.get('category_id')), project_id)
+    return row
 
 
 def readable_kb_resource(db, row, project_id):
@@ -238,15 +251,18 @@ def slot_asset_type_ok(slot, asset_type):
 
 # 重要坑位（2026-11-18）：规则库页面把“最后检查”显示为独立类型，只是为了少一层筛选；
 # 存储上并没有 type='最后检查'，仍写作 type='其他规则' + tasks=['最后检查']
-# + review_stages=['写剧本'/'导演设计'/'转分镜'/'写提示词'] + line='rule'/'suggestion'。
+# + review_stages=阶段 + line='rule'/'suggestion'。
 # 后端判断、MCP 查询、迁移和测试都必须按 tasks/review_stages 识别，不能按 type 识别；
 # 若以后要改成真正的类型，必须同时迁移数据、MCP 字段、审核组包和页面，不能只改展示。
-REVIEW_STAGES = ('写剧本', '导演设计', '转分镜', '写提示词')
 WORK_STAGES = ('写剧本', '导演设计', '物理世界整理', '转分镜', '生图', '写提示词')
+# 最后检查可挂的环节：六个工作环节都能有最后检查。写剧本、导演设计、转分镜、写提示词
+# 由四阶段审核引擎执行；物理世界整理和生图的最后检查由工作流对应审核步骤执行，
+# 只进规则库配置和派工资料，不进四阶段矩阵/回归（引擎阶段见 stage_review.STAGES）。
+REVIEW_STAGES = WORK_STAGES
 
 
 def primary_review_stages(values):
-    """检查阶段只保留四阶段内的值；未提供时返回 None，交由调用处保持原数据。
+    """检查阶段只保留工作环节内的值；未提供时返回 None，交由调用处保持原数据。
 
     注意：这是“最后检查”规则的阶段字段，不是知识条目的 type。页面把最后检查
     显示成类型后，保存时仍必须写回 tasks=['最后检查'] 和本字段。
@@ -311,11 +327,45 @@ class DramaError(Exception):
             'code': self.code, 'message': self.message, 'field': self.field,
             'reason': self.reason or self.message,
             'allowed_values': self.allowed_values}])
+        errors = [item for item in result.get('errors') or [] if isinstance(item, dict)]
+        if errors:
+            # 一次返回多条问题时，顶层仍用首条原因；同时单列首个可处理错误、总数和可修正字段，
+            # 避免状态说明或后续提示盖住真正需要改的地方。正文与旧错误仍保留在各自字段里。
+            first = next((item for item in errors if item.get('fixable') is not False),
+                         errors[0])
+            result.setdefault('first_error', first)
+            result.setdefault('error_count', len(errors))
+            if 'fixable' not in result:
+                fields = []
+                for item in errors:
+                    if item.get('fixable') is False:
+                        continue
+                    field = item.get('field')
+                    if field and field not in fields:
+                        fields.append(field)
+                result['fixable'] = fields
         return result
 
 
 def now_iso():
     return datetime.now(TZ).isoformat(timespec='seconds')
+
+
+def effective_record(source, *, asset_id='', media_key='', version=None, job_id='', **extra):
+    """默认生效记录：上传、生成、复用或发布成功时由系统自动写入，不再要求人工确认。"""
+    record = {'status': 'effective', 'source': source, 'at': now_iso(),
+              'asset_id': asset_id or '', 'media_key': media_key or '',
+              'version': version, 'job_id': job_id or ''}
+    record.update(extra)
+    return record
+
+
+def rejection_record(reason, operator='', *, asset_id='', media_key='', version=None,
+                     scope='image', keyframe_id=''):
+    """用户明确打回时登记的原因、操作人和时间；原图与生效记录保留可查。"""
+    return {'reason': reason, 'operator': operator or '用户', 'at': now_iso(),
+            'asset_id': asset_id or '', 'media_key': media_key or '',
+            'version': version, 'scope': scope, 'keyframe_id': keyframe_id or ''}
 
 
 def error_issue(code, message, field=None, reason=None, allowed_values=None, status=400):
@@ -936,6 +986,37 @@ def apply_line_edit(text, operation, payload):
         raise DramaError('INVALID_ARGUMENT', '不支持的行级操作：' + str(operation))
 
     return '\n'.join(lines), changed
+
+
+def kb_operation(fn):
+    """操作记录与业务数据在同一事务保存。只在使用重试编号时保留完整回执。"""
+    @wraps(fn)
+    def record(self, db, project_id, *args, **kwargs):
+        payload = args[0] if args else kwargs.get('payload', {})
+        nonce = _text(payload.get('operation_id'), 'operation_id')
+        action = fn.__name__
+        log_id = None
+        if nonce:
+            key = json.dumps([project_id, action, nonce], ensure_ascii=False).encode()
+            log_id = hashlib.sha256(key).hexdigest()[:32]
+            request_hash = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+            log = db.get(Entity, log_id, with_for_update=True)
+            if log:
+                if log.kind != 'drama_kb_log' or log.data.get('hash') != request_hash:
+                    raise DramaError('CONFLICT', '同一操作编号对应不同请求', 409)
+                return log.data['receipt']
+        result = fn(self, db, project_id, *args, **kwargs)
+        if not result.get('preview'):
+            entry = {'action': action, 'actor': db.info.get('kb_actor', '网页'),
+                     'object_id': result.get('id') or result.get('resource_id') or project_id,
+                     'version': result.get('version'), 'time': now_iso(),
+                     'impact': result.get('impact') or result.get('affected_states') or result.get('created'),
+                     'result': 'success'}
+            if nonce:
+                entry.update(hash=request_hash, receipt=result)
+            self.db.add(db, 'drama_kb_log', entry, 'active', parent=project_id, id=log_id or uid())
+        return result
+    return record
 
 
 class DramaService:
@@ -2352,8 +2433,10 @@ class DramaService:
         document_id = _text(payload.get('document_id'), 'document_id')
         capture_id = _text(payload.get('white_model_capture_id'), 'white_model_capture_id')
         if reuse_source:
-            if reuse_source['status'] != 'confirmed' or reuse_source['image']['media_key'] != image['media_key']:
-                raise DramaError('CONFLICT', '复用成品的确认或采用版本已变化', 409)
+            # 默认生效口径：成品有可读图片且未被用户明确打回即可复用，不再要求先人工确认。
+            if ((reuse_source.get('status') or '') in ('changes_requested', 'in_progress')
+                    or reuse_source['image']['media_key'] != image['media_key']):
+                raise DramaError('CONFLICT', '复用成品已被打回返修或采用版本已变化', 409)
             inputs = list(reuse_source['references'])
             source_inputs = list(reuse_source.get('source_references') or [])
             registered = {}
@@ -2411,6 +2494,10 @@ class DramaService:
                  'current': True, 'status': 'pending', 'image': image, 'references': inputs, 'grid': grid,
                  'source_references': source_inputs,
                  'notes': [], 'replaces': current['id'] if current else '',
+                 'effective': effective_record('published', asset_id=image['asset_id'],
+                                               media_key=image['media_key'],
+                                               version=image['asset_version']),
+                 'effective_at': now_iso(), 'effective_source': 'published',
                  'created': now_iso()}
         if adopted_id:
             adopted = self._production_document(db, segment.parent, adopted_id, 'storyboard')
@@ -2418,6 +2505,7 @@ class DramaService:
         if reuse_source:
             entry['reused_from'] = {key: reuse_source[key] for key in ('id', 'segment_id', 'shot', 'frame', 'image')}
         self.db.change(segment, {**segment.data, 'keyframes': [*frames, entry]})
+        self._mark_published_requests(db, segment, shot, frame, image)
         return entry
 
     def review_keyframe(self, db, segment_id, payload, *, user_review=False):
@@ -2427,29 +2515,133 @@ class DramaService:
         if entry is None or not entry['current']:
             raise DramaError('CONFLICT', '当前关键帧已经变化，请刷新后再处理', 409)
         status = payload.get('status')
+        operator = ''
+        for key in ('operator', 'user', 'agent', 'conversation'):
+            value = payload.get(key)
+            if isinstance(value, str) and value.strip():
+                operator = value.strip()
+                break
+        operator = operator or '用户'
         reference_id = _text(payload.get('reference_id'), 'reference_id')
+        # 可选意见关联：把本次备注/打回写回已有意见；不传时保持旧行为。
+        opinion_ref = payload.get('opinion_id') or payload.get('opinion_code')
+        request_id = _text(payload.get('request_id'), 'request_id')
+        image_no = _text(payload.get('image_no'), 'image_no')
+        opinion_row = None
+        opinion_meta = {}
+        project_id = ''
+        if opinion_ref:
+            from . import repair_opinions as opinions
+            episode = db.get(Entity, segment.parent)
+            project_id = episode.parent if episode is not None else ''
+            if not reference_id:
+                opinion_row = opinions.resolve_review_opinion(
+                    self, db, opinion_ref, project_id=project_id, keyframe_id=entry['id'])
+                opinion_meta = opinions.opinion_meta(opinion_row)
         if reference_id:
             reference = next((item for item in entry['references'] if item['asset_id'] == reference_id), None)
             if reference is None:
                 raise DramaError('NOT_FOUND', '该关键帧没有引用这张参考图片', 404)
             asset = self._row(db, reference_id, 'drama_asset')
+            if opinion_ref and opinion_row is None:
+                from . import repair_opinions as opinions
+                opinion_row = opinions.resolve_review_opinion(
+                    self, db, opinion_ref, project_id=project_id, keyframe_id=entry['id'],
+                    reference_id=reference_id, reference_media_key=reference['media_key'])
+                opinion_meta = opinions.opinion_meta(opinion_row)
             reviews = dict(asset.data.get('image_feedback') or {})
             key = reference['media_key']
             previous = reviews.get(key) or {'notes': [], 'status': ''}
+            rejections = [item for item in previous.get('rejections') or []
+                          if isinstance(item, dict)]
+            note = None
+            rejection = None
             if user_review and status == 'changes_requested':
-                note = _text(payload.get('note'), 'note', required=True)
-                notes = [*previous['notes'], {'id': uid(), 'text': note, 'created': now_iso()}]
+                if opinion_row is not None:
+                    from . import repair_opinions as opinions
+                    active = opinions.active_review_link(
+                        opinion_row, keyframe_id=entry['id'], reference_id=reference_id,
+                        media_key=key)
+                    if active is not None and previous.get('status') in (
+                            'changes_requested', 'in_progress'):
+                        return {**previous, 'asset_id': asset.id, 'media_key': key,
+                                'reused': True, **opinion_meta}
+                note_text = _text(payload.get('note'), 'note', required=True)
+                note = {'id': uid(), 'text': note_text, 'created': now_iso(),
+                        'operator': operator}
+                rejection = rejection_record(
+                    note_text, operator, asset_id=asset.id, media_key=key,
+                    version=asset.version, scope='reference')
+                if opinion_row is not None:
+                    note.update({'opinion_id': opinion_row.id,
+                                 'opinion_code': opinion_meta.get('opinion_code') or ''})
+                    rejection.update({
+                        'opinion_id': opinion_row.id,
+                        'opinion_code': opinion_meta.get('opinion_code') or '',
+                        'note_id': note['id'],
+                        'request_id': request_id, 'image_no': image_no,
+                        'reference_asset_id': asset.id,
+                        'reference_scope': payload.get('reference_scope')
+                        or (opinion_row.data.get('target') or {}).get('reference_scope') or '',
+                    })
+                notes = [*previous['notes'], note]
+                rejections.append(rejection)
             elif not user_review and status == 'in_progress' and previous['status'] in (
                     'changes_requested', 'in_progress'):
                 notes = previous['notes']
             else:
                 raise DramaError('INVALID_ARGUMENT', '当前参考图片无法执行该操作')
-            reviews[key] = {'status': status, 'notes': notes}
+            entry_data = {**previous, 'status': status, 'notes': notes,
+                          'rejections': rejections[-20:],
+                          'rework_status': '待返修' if status == 'changes_requested' else ''}
+            if opinion_row is not None:
+                entry_data['opinion_id'] = opinion_row.id
+            reviews[key] = entry_data
             self.db.change(asset, {**asset.data, 'image_feedback': reviews})
-            return {**reviews[key], 'asset_id': asset.id, 'media_key': key}
+            result = {**entry_data, 'asset_id': asset.id, 'media_key': key}
+            if opinion_row is not None and user_review and status == 'changes_requested':
+                from . import repair_opinions as opinions
+                review = {
+                    'type': 'reference', 'status': status,
+                    'keyframe_id': entry['id'], 'segment_id': segment.id,
+                    'reference_asset_id': asset.id,
+                    'reference_media_key': key,
+                    'reference_version': rejection.get('version') if rejection else asset.version,
+                    'reference_scope': payload.get('reference_scope')
+                    or (opinion_row.data.get('target') or {}).get('reference_scope') or '',
+                    'request_id': request_id, 'image_no': image_no,
+                    'note_id': note['id'], 'note': note, 'rejection': rejection,
+                    'operator': operator, 'at': rejection['at'],
+                    'opinion_id': opinion_row.id,
+                    'opinion_code': opinion_meta.get('opinion_code') or '',
+                }
+                opinions.link_review(self, db, opinion_row, review)
+                result['linked_review'] = review
+            return result
         if user_review and status == 'changes_requested':
-            note = _text(payload.get('note'), 'note', required=True)
-            changes = {'notes': [*entry['notes'], {'id': uid(), 'text': note, 'created': now_iso()}]}
+            if opinion_row is not None:
+                from . import repair_opinions as opinions
+                active = opinions.active_review_link(opinion_row, keyframe_id=entry['id'])
+                if active is not None and entry['status'] in ('changes_requested', 'in_progress'):
+                    return {**entry, 'reused': True, **opinion_meta}
+            note_text = _text(payload.get('note'), 'note', required=True)
+            note = {'id': uid(), 'text': note_text, 'created': now_iso(),
+                    'operator': operator}
+            rejection = rejection_record(
+                note_text, operator, asset_id=entry['image'].get('asset_id'),
+                media_key=entry['image'].get('media_key'),
+                version=entry['image'].get('asset_version'),
+                scope='image', keyframe_id=entry['id'])
+            if opinion_row is not None:
+                note.update({'opinion_id': opinion_row.id,
+                             'opinion_code': opinion_meta.get('opinion_code') or ''})
+                rejection.update({'opinion_id': opinion_row.id,
+                                  'opinion_code': opinion_meta.get('opinion_code') or '',
+                                  'note_id': note['id'],
+                                  'request_id': request_id, 'image_no': image_no})
+            changes = {'notes': [*entry['notes'], note],
+                       'rejections': [*(entry.get('rejections') or []), rejection],
+                       'rejected_at': rejection['at'], 'rejected_by': operator}
         elif user_review and status == 'confirmed':
             changes = {}
         elif not user_review and status == 'in_progress' and entry['status'] in (
@@ -2458,11 +2650,49 @@ class DramaService:
         else:
             raise DramaError('INVALID_ARGUMENT', '当前图片无法执行该操作')
         if status == 'confirmed' and entry['status'] == 'confirmed':
+            if opinion_row is not None:
+                from . import repair_opinions as opinions
+                latest = opinions._latest_review(opinion_row)
+                if (latest is not None and latest.get('type') == 'keyframe'
+                        and latest.get('keyframe_id') == entry['id']
+                        and latest.get('status') == 'confirmed'):
+                    return {**entry, 'reused': True, **opinion_meta}
+                review = {'type': 'keyframe', 'status': status, 'keyframe_id': entry['id'],
+                          'segment_id': segment.id, 'request_id': request_id,
+                          'image_no': image_no, 'note': None, 'rejection': None,
+                          'operator': operator, 'at': now_iso(),
+                          'opinion_id': opinion_row.id,
+                          'opinion_code': opinion_meta.get('opinion_code') or ''}
+                opinions.link_review(self, db, opinion_row, review)
+                return {**entry, 'linked_review': review}
             return entry
         result = {**entry, **changes, 'status': status}
         frames[frames.index(entry)] = result
         self.db.change(segment, {**segment.data, 'keyframes': frames})
+        if user_review and status == 'changes_requested':
+            self._record_rejection(db, segment, entry['shot'], entry['frame'],
+                                   changes['rejections'][-1])
+            if opinion_row is not None:
+                from . import repair_opinions as opinions
+                review = {'type': 'keyframe', 'status': status, 'keyframe_id': entry['id'],
+                          'segment_id': segment.id, 'request_id': request_id,
+                          'image_no': image_no, 'note_id': note['id'], 'note': note,
+                          'rejection': rejection, 'operator': operator,
+                          'at': rejection['at'], 'opinion_id': opinion_row.id,
+                          'opinion_code': opinion_meta.get('opinion_code') or ''}
+                opinions.link_review(self, db, opinion_row, review)
+                result['linked_review'] = review
         if user_review and status == 'confirmed':
+            if opinion_row is not None:
+                from . import repair_opinions as opinions
+                review = {'type': 'keyframe', 'status': status, 'keyframe_id': entry['id'],
+                          'segment_id': segment.id, 'request_id': request_id,
+                          'image_no': image_no, 'note': None, 'rejection': None,
+                          'operator': operator, 'at': now_iso(),
+                          'opinion_id': opinion_row.id,
+                          'opinion_code': opinion_meta.get('opinion_code') or ''}
+                opinions.link_review(self, db, opinion_row, review)
+                result['linked_review'] = review
             self._replace_video_keyframe(db, segment, result, frames)
         return result
 
@@ -3017,7 +3247,28 @@ class DramaService:
             index += 1
         return 'pic-%d' % index
 
-    def create_asset_request(self, db, segment_id, payload):
+    @staticmethod
+    def check_unreviewed_image_references(data):
+        """普通入口的多张参考图必须在提示词中逐图声明已核对的用途。"""
+        refs = data.get('references') or []
+        if not refs or data.get('gen_mode') == 'text_to_image':
+            return
+        prompt = str(data.get('gen_prompt') or '')
+        declared = re.findall(r'(?m)^[ \t]*图[ \t]*([0-9]+)[ \t]*[:：][ \t]*([^\r\n]+)', prompt)
+        expected = [(str(pos), str(ref.get('purpose') or '').strip()) for pos, ref in enumerate(refs, 1)]
+        numbers_in_prompt = re.findall(r'(?i)(?:图|<image|<picture)[ \t]*([0-9]+)', prompt)
+        valid_numbers = {pos for pos, _ in expected}
+        if (any(number not in valid_numbers for number in numbers_in_prompt)
+                or len(refs) > 1 and [(n, purpose.strip()) for n, purpose in declared] != expected):
+            preview = '；'.join(f'图{n}：{purpose}' for n, purpose in expected)
+            raise DramaError('IMAGE_REFERENCE_BINDING_MISMATCH',
+                             f'请核对生成提示词中的图号、素材和用途，并按实际参考顺序逐行声明：{preview}',
+                             409, field='gen_prompt', extra={'reference_slots': [
+                                 {'number': int(n), 'purpose': purpose,
+                                  'asset_id': ref.get('asset_id'), 'request_id': ref.get('request_id')}
+                                 for (n, purpose), ref in zip(expected, refs)]})
+
+    def create_asset_request(self, db, segment_id, payload, *, verified_image_delivery=False):
         """创建素材需求，支持 requests 数组的一批提交（同批内依赖允许前向引用）。
 
         每条需求再先生成一条无文件的占位素材。图片类必须自带编号和生成提示词；声音编号可选。
@@ -3041,9 +3292,11 @@ class DramaService:
                     one['scene_id'] = payload.get('scene_id')
                 merged.append(one)
             return {'requests': [self._create_asset_request_one(db, one.get('segment_id'),
-                                                               one, batch_nos)
+                                                               one, batch_nos,
+                                                               verified_image_delivery=verified_image_delivery)
                                  for one in merged]}
-        return self._create_asset_request_one(db, segment_id, payload)
+        return self._create_asset_request_one(db, segment_id, payload,
+                                              verified_image_delivery=verified_image_delivery)
 
     @staticmethod
     def _image_references(values, main_image, mode):
@@ -3057,13 +3310,17 @@ class DramaService:
             if bool(asset_id) == bool(request_id):
                 raise DramaError('INVALID_ARGUMENT', '每项参考图须且只须填一个编号')
             field, value = ('asset_id', asset_id) if asset_id else ('request_id', request_id)
+            if 'repaint_base' in item and type(item['repaint_base']) is not bool:
+                raise DramaError('INVALID_ARGUMENT', '是否作为重绘底图须填写 true 或 false',
+                                 field='references.repaint_base')
             result.append({field: _text(value, field, required=True),
                            'purpose': _text(item.get('purpose'), 'purpose', required=True),
                            'white_model_capture_id': _text(item.get('white_model_capture_id'),
-                                                           'white_model_capture_id')})
+                                                           'white_model_capture_id'),
+                           **({'repaint_base': item['repaint_base']} if 'repaint_base' in item else {})})
         return result
 
-    def _create_asset_request_one(self, db, segment_id, payload, batch_nos=None):
+    def _create_asset_request_one(self, db, segment_id, payload, batch_nos=None, *, verified_image_delivery=False):
         """创建单条素材需求，并先生成一条无文件的占位素材。
 
         需求记录完整素材字段：项目、类型、分类、所属、说明、生成提示词、图片编号和依赖链。
@@ -3170,6 +3427,9 @@ class DramaService:
         self._check_depends(db, project.id, depends_on, segment_ids, batch_nos)
         self._check_main_image(db, project.id, main_image, segment_ids,
                                batch_nos, own_no=image_no)
+        references = self._image_references(payload.get('references', []), main_image, gen_mode)
+        if not verified_image_delivery:
+            self.check_unreviewed_image_references({'gen_prompt': gen_prompt, 'references': references})
         asset = self.db.add(db, 'drama_asset', asset_data, 'pending', parent=project.id)
         row = self.db.add(db, 'drama_asset_request', {
             'project_id': project.id,
@@ -3192,7 +3452,7 @@ class DramaService:
             'depends_on': depends_on,
             'main_image': main_image,
             'priority': payload.get('priority') or 'must',
-            'references': self._image_references(payload.get('references', []), main_image, gen_mode),
+            'references': references,
             'image_workflow_id': _text(payload.get('image_workflow_id'), 'image_workflow_id'),
             'document_id': _text(payload.get('document_id'), 'document_id'),
             'white_model_capture_id': _text(payload.get('white_model_capture_id'), 'white_model_capture_id'),
@@ -3215,7 +3475,7 @@ class DramaService:
     def _asset_request(self, db, request_id):
         return self._row(db, request_id, 'drama_asset_request')
 
-    def update_asset_request(self, db, request_id, payload):
+    def update_asset_request(self, db, request_id, payload, *, verified_image_delivery=False):
         row = self._asset_request(db, request_id)
         self._check_version(row, payload)
         data = {**row.data}
@@ -3276,6 +3536,16 @@ class DramaService:
         if data.get('references') or 'references' in payload:
             data['references'] = self._image_references(data.get('references', []),
                                                         data.get('main_image'), data.get('gen_mode'))
+        refs_changed = ((data.get('references') or []) != (row.data.get('references') or [])
+                        or (data.get('main_image') or '') != (row.data.get('main_image') or ''))
+        if not verified_image_delivery and (refs_changed or 'gen_prompt' in payload):
+            if refs_changed and 'gen_prompt' not in payload:
+                raise DramaError('IMAGE_REFERENCE_BINDING_MISMATCH',
+                                 '参考图已变更，请同时提交已重新核对图号和用途的生成提示词',
+                                 409, field='gen_prompt')
+            self.check_unreviewed_image_references(data)
+            # 普通入口改动已登记内容不得引用旧稿的正式比较结果。
+            data.pop('image_delivery', None)
         if any(key in payload for key in structural):
             if data.get('type') != '声音' and not str(data.get('gen_prompt') or '').strip():
                 raise DramaError('INVALID_ARGUMENT', '图片类素材需求必须填写生成提示词',
@@ -3395,6 +3665,97 @@ class DramaService:
             self.db.delete(db, asset)
         return {'id': request_id, 'status': 'deleted'}
 
+    def _effective_fields(self, db, row, source, asset_id, *, job_id=''):
+        """返回带默认生效记录的需求数据；原图、原状态和生效历史都保留。"""
+        asset = db.get(Entity, asset_id) if asset_id else None
+        asset_data = asset.data if asset is not None else {}
+        record = effective_record(
+            source, asset_id=asset_id or '',
+            media_key=asset_data.get('media_key') or '',
+            version=(asset.version if asset is not None else None),
+            job_id=job_id or '')
+        history = [item for item in row.data.get('effective_history') or []
+                   if isinstance(item, dict)]
+        history.append(record)
+        return {**row.data, 'effective': record, 'effective_at': record['at'],
+                'effective_source': source, 'effective_history': history[-20:]}
+
+    @staticmethod
+    def _request_matches_image_record(row, record):
+        """需求当前图片是否就是打回记录指向的那张图（生效图/实际图/候选图任一精确匹配）。"""
+        data = row.data or {}
+        record_asset = record.get('asset_id') or ''
+        record_key = record.get('media_key') or ''
+        image_sources = [data.get('effective'), data.get('actual'), data.get('reuse_source')]
+        asset_ids = {data.get('resolved_asset_id') or '', data.get('candidate_asset_id') or ''}
+        media_keys = {data.get('candidate_media_key') or ''}
+        for source in image_sources:
+            if isinstance(source, dict):
+                asset_ids.add(source.get('asset_id') or '')
+                media_keys.add(source.get('media_key') or '')
+        if record_key and record_key in media_keys:
+            return True
+        return bool(record_asset and record_asset in asset_ids)
+
+    def _record_rejection(self, db, segment, shot, frame, record):
+        """用户打回某张图时，把原因、操作人和时间登记到对应图片需求；原图保留。
+
+        同镜有多张图片需求时，只登记到本次打回明确对应的那一张：优先随行的需求编号，
+        其次图位，再按打回图片与需求当前图片的精确匹配；仍无法唯一确定时不挂到首张或全部。
+        """
+        candidates = []
+        for row in self.db.list(db, 'drama_asset_request'):
+            if row.status in ('deleted', 'ignored'):
+                continue
+            data = row.data
+            if (data.get('episode_id') != segment.parent
+                    and segment.id not in (data.get('segment_ids') or [])):
+                continue
+            if (data.get('shot') or '') != (shot or ''):
+                continue
+            if (data.get('frame') if data.get('frame') is not None else 1) != (frame or 1):
+                continue
+            candidates.append(row)
+        if not candidates:
+            return
+        wanted_request = record.get('request_id') or ''
+        wanted_image_no = record.get('image_no') or ''
+        selected = candidates
+        if wanted_request:
+            selected = [row for row in candidates if row.id == wanted_request]
+        elif wanted_image_no:
+            selected = [row for row in candidates
+                        if (row.data.get('image_no') or '') == wanted_image_no]
+        elif len(candidates) > 1:
+            exact = [row for row in candidates
+                     if self._request_matches_image_record(row, record)]
+            selected = exact if len(exact) == 1 else []
+        for row in selected:
+            data = row.data
+            rejections = [item for item in data.get('rejection') or []
+                          if isinstance(item, dict)]
+            rejections.append(record)
+            self.db.change(row, {**data, 'rejection': rejections[-20:],
+                                 'rework_status': '待返修',
+                                 'rejected_at': record['at'],
+                                 'rejected_by': record['operator']})
+
+    def _mark_published_requests(self, db, segment, shot, frame, image):
+        """关键帧发布成功即视为对应图片需求生效：只补生效记录，不改原状态与历史。"""
+        for row in self.db.list(db, 'drama_asset_request'):
+            if row.status in ('deleted', 'ignored'):
+                continue
+            data = row.data
+            if (data.get('episode_id') != segment.parent
+                    and segment.id not in (data.get('segment_ids') or [])):
+                continue
+            if (data.get('shot') or '') != (shot or ''):
+                continue
+            if (data.get('frame') if data.get('frame') is not None else 1) != frame:
+                continue
+            fields = self._effective_fields(db, row, 'published', image['asset_id'])
+            self.db.change(row, fields)
+
     def bind_asset(self, db, request_id, payload):
         row = self._asset_request(db, request_id)
         self._check_version(row, payload)
@@ -3411,7 +3772,8 @@ class DramaService:
         placeholder = db.get(Entity, row.data.get('asset_id')) if row.data.get('asset_id') else None
         if placeholder is not None and placeholder.id != asset_id and placeholder.status == 'pending':
             self.db.change(placeholder, {**placeholder.data}, 'merged')
-        data = {**row.data, 'asset_id': asset_id}
+        data = self._effective_fields(db, row, 'uploaded', asset_id)
+        data['asset_id'] = asset_id
         self.db.change(row, data, status='uploaded')
         return dump(row)
 
@@ -3454,7 +3816,7 @@ class DramaService:
                 applied.append(self._link_prompt_slot(db, prompt, slot_key, asset_id))
         return applied
 
-    def _finish_asset_request(self, db, row, asset_id):
+    def _finish_asset_request(self, db, row, asset_id, *, source='uploaded'):
         applied = self._apply_request_slots(db, row, asset_id)
         if row.data.get('profile_id'):
             self.attach_profile_asset(db, row.data, self._row(db, asset_id, 'drama_asset'))
@@ -3469,10 +3831,13 @@ class DramaService:
                                        'gen_mode': row.data.get('gen_mode') or '',
                                        'negative_prompt': row.data.get('negative_prompt') or '',
                                        'source_prompt': row.data.get('source_prompt') or ''})
-        data = {**row.data, 'asset_id': asset_id, 'applied_prompts': applied,
-                'resolved_at': now_iso()}
+        data = self._effective_fields(db, row, source, asset_id,
+                                      job_id=row.data.get('generation_job_id') or '')
+        data.update({'asset_id': asset_id, 'applied_prompts': applied,
+                     'resolved_at': now_iso()})
         self.db.change(row, data, status='applied' if applied else 'resolved')
-        return {'request': dump(row), 'applied': applied, 'asset_id': asset_id}
+        return {'request': dump(row), 'applied': applied, 'asset_id': asset_id,
+                'effective': data['effective']}
 
     def apply_asset_request(self, db, request_id, payload):
         row = self._asset_request(db, request_id)
@@ -3482,7 +3847,10 @@ class DramaService:
         asset_id = row.data.get('asset_id')
         if not asset_id:
             raise DramaError('REQUEST_STATE_INVALID', '需求没有绑定素材')
-        return self._finish_asset_request(db, row, asset_id)
+        # 应用动作保留兼容；上传或绑定成功时已经写过默认生效记录，这里只补一次。
+        return self._finish_asset_request(
+            db, row, asset_id,
+            source='reused' if row.data.get('pipeline_reused') else 'uploaded')
 
     def respond_asset_request_file(self, db, request_id, obj, mime, name):
         """用上传文件响应需求：占位素材补文件后转为正式素材。"""
@@ -3505,7 +3873,7 @@ class DramaService:
         data = {**asset.data, 'media_key': obj['key'], 'checksum': obj['checksum'],
                 'media_id': '', 'input_name': name, 'mime': mime}
         self.db.change(asset, data, 'active')
-        return self._finish_asset_request(db, row, asset.id)
+        return self._finish_asset_request(db, row, asset.id, source='uploaded')
 
     def respond_asset_request_link(self, db, request_id, payload):
         """用已有素材响应需求：同项目合并，跨项目复制文件到占位素材。"""
@@ -3542,7 +3910,7 @@ class DramaService:
                     'input_name': target.data.get('input_name') or target.data.get('name') or ''}
             self.db.change(placeholder, data, 'active')
             chosen = placeholder.id
-        return self._finish_asset_request(db, row, chosen)
+        return self._finish_asset_request(db, row, chosen, source='reused')
 
     def replace_asset_request(self, db, request_id, payload):
         self.bind_asset(db, request_id, payload)
@@ -3844,13 +4212,25 @@ class DramaService:
                 'adopted_state': prior[-1] if prior else None}
 
     # -------------------------------------------------------- 项目知识中心
+    def register_knowledge_skill(self, db, body):
+        # 只在首次安装时登记，含停用及删除记录在内的同名稿件均由管理员维护。
+        for row in self.db.list(db, 'drama_knowledge_item'):
+            if row.data.get('skill_id') == 'project-knowledge' or row.data.get('title') == '知识中心使用':
+                return
+        self.create_knowledge(db, {'kind': 'rule', 'type': 'skill', 'skill_id': 'project-knowledge',
+                                   'title': '知识中心使用', 'body': body, 'skill_status': 'enabled',
+                                   'stage_scope': [], 'keywords': ['知识中心', '资源', '素材', '状态']})
+
     def kb_ensure(self, db, project_id):
         """取本项目知识库；没有时自动建一个，不增加额外操作。"""
         self._require_project(db, project_id)
         for row in self.db.list(db, KB_KIND, project_id):
             if row.status != 'deleted':
                 return row
-        return self.db.add(db, KB_KIND, {'name': '项目知识库'}, 'active', parent=project_id)
+        db.get(Entity, project_id, with_for_update=True)
+        existing = db.scalar(select(Entity).where(Entity.kind == KB_KIND, Entity.parent == project_id,
+                                                  Entity.status != 'deleted').with_for_update())
+        return existing or self.db.add(db, KB_KIND, {'name': '项目知识库'}, 'active', parent=project_id)
 
     def _kb_fields(self, db, category_id):
         rows = [row for row in self.db.list(db, KB_FIELD_KIND, category_id)
@@ -3862,23 +4242,198 @@ class DramaService:
                 if row.status != 'deleted']
         return sorted(rows, key=lambda row: (row.data.get('no') or 0, row.created, row.id))
 
+    def kb_catalog(self, db, project_id):
+        """项目资源首屏只读索引。文档、角色仍由原入口供给，按真实编号合并。"""
+        self._require_project(db, project_id)
+        kb = next((row for row in self.db.list(db, KB_KIND, project_id) if row.status != 'deleted'), None)
+        result = self.kb_directory(db, project_id) if kb else {
+            'kb': {'name': '项目知识库'}, 'categories': [], 'related_project_ids': []}
+        categories = {c['id']: c for c in result['categories']}
+        rows = self.db.list(db, KB_RESOURCE_KIND, kb.id) if kb else []
+        imported = {r.data['legacy_profile_id'] for r in rows if r.data.get('legacy_profile_id')}
+        counts = {}
+        for link in self.db.list(db, KB_RELATION_KIND, kb.id) if kb else []:
+            if link.status != 'deleted':
+                for endpoint in ('from_id', 'to_id'):
+                    key = link.data[endpoint]
+                    counts[key] = counts.get(key, 0) + 1
+        assets = {row.id: row for row in self.db.list(db, 'drama_asset', project_id)
+                  if row.status == 'active'}
+        catalog = []
+        for row in rows:
+            data = row.data
+            category = categories.get(data['category_id'])
+            if not category or row.status == 'deleted':
+                continue
+            fields = {field['code'] for field in category['fields']}
+            materials = sum(1 for code, entry in data.get('values', {}).items()
+                            if code in fields and isinstance(entry.get('value'), dict)
+                            and entry['value'].get('asset_id'))
+            media = []
+            for field in category['fields']:
+                if field['type'] not in KB_MEDIA_FIELD_TYPES:
+                    continue
+                entry = (data.get('values') or {}).get(field['code']) or {}
+                value = entry.get('value')
+                if entry.get('state') != 'filled' or not isinstance(value, dict):
+                    continue
+                asset = assets.get(value.get('asset_id'))
+                if not asset or not asset.data.get('media_key'):
+                    continue
+                mime = asset.data.get('mime') or ''
+                kind = ('image' if mime.startswith('image/') else
+                        'audio' if mime.startswith('audio/') else
+                        'video' if mime.startswith('video/') else
+                        field['type'] if field['type'] in ('model', 'file') else 'file')
+                media.append({'asset_id': asset.id,
+                              'name': asset.data.get('name') or field['name'],
+                              'mime': mime, 'type': kind, 'field': field['code'],
+                              'field_name': field['name'],
+                              'purpose': value.get('purpose') or ''})
+            summary = data.get('summary') or ''
+            if not summary:
+                for field in category['fields']:
+                    value = data.get('values', {}).get(field['code'], {}).get('value')
+                    if field['type'] == 'text' and isinstance(value, str) and value:
+                        summary = value
+                        break
+            catalog.append({'id': row.id, 'category_name': category['name'], 'category_id': category['id'],
+                            'name': data['name'], 'summary': summary[:160],
+                            'aliases': data.get('aliases', []), 'doc_id': data.get('doc_id'),
+                            'project_role_id': data.get('project_role_id'),
+                            'relation_count': counts.get(row.id, 0) + bool(data.get('pair_id')),
+                            'materials': materials, 'media': media})
+        for profile in self.db.list(db, ASSET_PROFILE_KIND, project_id):
+            if profile.status != 'active' or profile.id in imported:
+                continue
+            catalog.append({'id': 'profile:' + profile.id, 'profile_id': profile.id,
+                            'category_name': profile.data.get('type') or '资产档案',
+                            'name': profile.data.get('name'), 'aliases': profile.data.get('aliases') or [],
+                            'summary': profile.data.get('description') or ''})
+        return {**result, 'catalog': catalog}
+
+    def kb_profile(self, db, project_id, profile_id):
+        """未导入档案按需读原状态与既有一层关系，浏览不会发起迁移。"""
+        self._require_project(db, project_id)
+        profile = validate_asset_profile(db.get(Entity, profile_id), project_id)
+        detail = self.asset_profile_detail(db, profile)
+        for link in detail['relations']:
+            outgoing = link['from_id'] == profile.id
+            link.update(direction='out' if outgoing else 'in',
+                        other_id='profile:' + link['to_id' if outgoing else 'from_id'])
+        return {**detail, 'id': 'profile:' + profile.id, 'profile_id': profile.id,
+                'category': {'name': detail['type']}, 'fields': [], 'nodes': [], 'missing': []}
+
     def kb_directory(self, db, project_id):
         """知识库目录：知识库、分类、字段定义和各分类资源数量。"""
         kb = self.kb_ensure(db, project_id)
         categories = []
+        counts = {}
+        for row in self.db.list(db, KB_RESOURCE_KIND, kb.id):
+            if row.status != 'deleted':
+                key = row.data.get('category_id')
+                counts[key] = counts.get(key, 0) + 1
         for category in sorted(
                 [row for row in self.db.list(db, KB_CATEGORY_KIND, kb.id)
                  if row.status != 'deleted'],
                 key=lambda row: (row.data.get('order') or 0, row.created, row.id)):
             fields = self._kb_fields(db, category.id)
-            count = len([row for row in self.db.list(db, KB_RESOURCE_KIND, kb.id)
-                         if row.status != 'deleted'
-                         and row.data.get('category_id') == category.id])
+            count = counts.get(category.id, 0)
             categories.append({**dump(category), 'type_label': '资源分类',
                                'fields': [dump(field) for field in fields],
                                'resource_count': count})
-        return {'kb': dump(kb), 'categories': categories}
+        related = []
+        if kb.data.get('work'):
+            for other in self.db.list(db, KB_KIND):
+                if (other.parent != project_id and other.status != 'deleted'
+                        and other.data.get('work') == kb.data['work']):
+                    parent = db.get(Entity, other.parent)
+                    if parent and parent.status != 'deleted':
+                        related.append(other.parent)
+        return {'kb': dump(kb), 'categories': categories, 'related_project_ids': related}
 
+    @kb_operation
+    def kb_configure(self, db, project_id, payload):
+        kb = self.kb_ensure(db, project_id)
+        self._check_version(kb, payload)
+        data = dict(kb.data)
+        for key in ('name', 'work', 'language'):
+            if key in payload:
+                data[key] = _text(payload[key], key, required=key == 'name')
+        if data.get('language') not in (None, '', '中文', '英文'):
+            raise DramaError('INVALID_ARGUMENT', '请选择中文或英文')
+        if any(data.get(k) != kb.data.get(k) for k in ('work', 'language')) and any(
+                r.data.get('pair_id') for r in self.db.list(db, KB_RESOURCE_KIND, kb.id)):
+            raise DramaError('CONFLICT', '请先解除已有的中英文对应', 409)
+        self.db.change(kb, data)
+        if payload.get('examples') is True:
+            codes = {r.data['code'] for r in self.db.list(db, KB_CATEGORY_KIND, kb.id)}
+            for code, name in (('person', '人物'), ('place', '场地'), ('prop', '道具'), ('org', '组织'), ('doc', '项目文档')):
+                if code in codes:
+                    continue
+                cat = self.save_kb_category(db, project_id, {'code': code, 'name': name, 'doc_link': code == 'doc'})
+                self.save_kb_field(db, project_id, {'category_id': cat['id'], 'type': 'text', 'code': 'intro', 'name': '介绍'})
+        return self.kb_directory(db, project_id)
+
+    @kb_operation
+    def kb_pair(self, db, project_id, payload):
+        """两边分别保存对方的入口。先按固定顺序锁定，避免并发建立一对多。"""
+        other_project = _text(payload.get('other_project_id'), 'other_project_id', required=True)
+        keys = [_text(payload.get(x), x, required=True) for x in ('resource_id', 'other_id')]
+        if project_id == other_project or keys[0] == keys[1]:
+            raise DramaError('INVALID_ARGUMENT', '请选择另一语言项目')
+        for pid in sorted([project_id, other_project]):
+            self._require_project(db, pid)
+        rows = {k: db.get(Entity, k, with_for_update=True) for k in sorted(keys)}
+        left = validate_kb_resource(db, rows[keys[0]], project_id)
+        right = validate_kb_resource(db, rows[keys[1]], other_project)
+        self._check_version(left, payload)
+        a, b = (db.get(Entity, r.parent) for r in (left, right))
+        if not a.data.get('work') or a.data['work'] != b.data.get('work') or {
+                a.data.get('language'), b.data.get('language')} != {'中文', '英文'}:
+            raise DramaError('SCOPE_MISMATCH', '请先为两个项目设置同一作品和不同语言')
+        for row, target in ((left, right), (right, left)):
+            if row.data.get('pair_id') not in (None, '', target.id):
+                raise DramaError('CONFLICT', '已有其他对应资源，请先解除对应', 409)
+            self.db.change(row, {**row.data, 'pair_id': None if payload.get('unlink') is True else target.id})
+        return self.kb_resource_detail(db, project_id, left.id)
+
+    def _kb_production_refs(self, db, project_id, resource, affected):
+        ids = {resource.id, resource.data.get('legacy_profile_id'), resource.data.get('doc_id')}
+        ids.discard(None)
+        states = {x['state_id'] for x in affected}
+        for state in self.db.list(db, KB_STATE_KIND, resource.id):
+            if state.id in states and state.data.get('legacy_state'):
+                states.add(state.data['legacy_state']['id'])
+        refs = []
+        for kind in ('drama_document', 'drama_prompt'):
+            for row in self.db.list(db, kind):
+                if row.status == 'deleted':
+                    continue
+                used = row.data.get('used_asset_states') or {}
+                documents = set(row.data.get('used_documents') or [])
+                if not any((key in used and (not affected or states.intersection(used[key])))
+                           or (key in documents and key not in used) for key in ids):
+                    continue
+                project = self._project_of(db, row)
+                if project and project.id == project_id:
+                    refs.append({'id': row.id, 'title': row.data.get('title') or row.id,
+                                 'revision': row.data.get('revision')})
+        return refs
+
+    def _kb_referrers(self, db, kb_id, ids):
+        refs = []
+        for r in self.db.list(db, KB_RESOURCE_KIND, kb_id):
+            if r.status == 'deleted' or r.id in ids:
+                continue
+            for value in self._kb_visible(self._kb_fields(db, r.data['category_id']), r.data['values']).values():
+                link = value.get('value')
+                if isinstance(link, dict) and link.get('resource_id') in ids:
+                    refs.append({'id': r.id, 'name': r.data['name']})
+                    break
+        return refs
+
+    @kb_operation
     def save_kb_category(self, db, project_id, payload):
         """新建或修改分类：编号稳定、创建后不可改；改名不影响原值和引用。"""
         kb = self.kb_ensure(db, project_id)
@@ -3943,18 +4498,23 @@ class DramaService:
                          and (item.data.get('from_id') in resource_ids
                               or item.data.get('to_id') in resource_ids)]
             return {'kind': kind, 'id': row.id, 'resources': len(resources),
-                    'states': len(states), 'relations': len(relations)}
+                    'references': self._kb_referrers(db, kb.id, resource_ids),
+                    'production_refs': [v for r in resources for v in self._kb_production_refs(db, project_id, r, [])],
+                    'states': len(states), 'relations': len(relations) + sum(bool(r.data.get('pair_id')) for r in resources)}
         if kind == 'field':
             row = validate_kb_field(db, db.get(Entity, target_id), project_id)
             code = row.data.get('code')
             resources = [item for item in self.db.list(db, KB_RESOURCE_KIND, kb.id)
                          if item.status != 'deleted'
-                         and (item.data.get('values') or {}).get(code, {}).get('state') == 'filled']
+                         and item.data['category_id'] == row.parent
+                         and (item.data.get('values') or {}).get(code, {}).get('state') in ('filled', 'unspecified')]
             states = []
             for res in self.db.list(db, KB_RESOURCE_KIND, kb.id):
+                if res.status == 'deleted' or res.data.get('category_id') != row.parent:
+                    continue
                 for state in self.db.list(db, KB_STATE_KIND, res.id):
                     if state.status != 'deleted' and (state.data.get('values') or {}).get(
-                            code, {}).get('state') == 'filled':
+                            code, {}).get('state') in ('filled', 'unspecified'):
                         states.append(state)
             return {'kind': kind, 'id': row.id, 'resources': len(resources),
                     'states': len(states), 'relations': 0}
@@ -3966,13 +4526,16 @@ class DramaService:
                          if item.status != 'deleted'
                          and (item.data.get('from_id') == row.id or item.data.get('to_id') == row.id)]
             return {'kind': kind, 'id': row.id, 'resources': 1,
-                    'states': len(states), 'relations': len(relations)}
+                    'references': self._kb_referrers(db, kb.id, {row.id}),
+                    'production_refs': self._kb_production_refs(db, project_id, row, []),
+                    'states': len(states), 'relations': len(relations) + bool(row.data.get('pair_id'))}
         if kind == 'relation':
             row = self._row(db, target_id, KB_RELATION_KIND)
             _kb_same_kb(db, project_id, row, '关系')
             return {'kind': kind, 'id': row.id, 'resources': 0, 'states': 0, 'relations': 1}
         raise DramaError('INVALID_ARGUMENT', '预览只支持分类、字段、资源和关系', field='kind')
 
+    @kb_operation
     def delete_kb_object(self, db, project_id, payload):
         """逻辑删除：隐藏后新写和搜索不再出现，历史快照和已采用记录保留。"""
         kind = _text(payload.get('kind'), 'kind', required=True)
@@ -3990,9 +4553,32 @@ class DramaService:
         else:
             raise DramaError('INVALID_ARGUMENT', '删除只支持分类、字段、资源和关系', field='kind')
         self._check_version(row, payload)
-        self.db.change(row, row.data, status='deleted')
-        return {'id': row.id, 'kind': kind, 'status': 'deleted'}
+        impact = self.kb_delete_preview(db, project_id, payload)
+        if kind in ('category', 'resource'):
+            targets = [row] if kind == 'resource' else [
+                r for r in self.db.list(db, KB_RESOURCE_KIND, row.parent)
+                if r.status != 'deleted' and r.data.get('category_id') == row.id]
+            ids = {r.id for r in targets}
+            if impact.get('production_refs'):
+                raise DramaError('CONFLICT', '请先替换或解除制作引用：' + '、'.join(
+                    x['title'] for x in impact['production_refs']), 409)
+            refs = impact.get('references') or []
+            if refs:
+                raise DramaError('CONFLICT', '请先解除资源引用：' + '、'.join(x['name'] for x in refs), 409)
+            for relation in self.db.list(db, KB_RELATION_KIND, row.parent):
+                if relation.status != 'deleted' and ids.intersection((relation.data['from_id'], relation.data['to_id'])):
+                    self.db.change(relation, relation.data, status='deleted')
+            for target in targets:
+                if target.data.get('pair_id'):
+                    other = db.get(Entity, target.data['pair_id'])
+                    if other and other.data.get('pair_id') == target.id:
+                        self.db.change(other, {**other.data, 'pair_id': None})
+                if target != row:
+                    self.db.change(target, {**target.data, 'pair_id': None}, status='deleted')
+        self.db.change(row, {k: v for k, v in row.data.items() if k != 'pair_id'}, status='deleted')
+        return {'id': row.id, 'kind': kind, 'status': 'deleted', 'impact': impact}
 
+    @kb_operation
     def save_kb_field(self, db, project_id, payload):
         """新建或修改字段：编号稳定；改类型先看已填值，不兼容时拒绝并给出数量。"""
         self.kb_ensure(db, project_id)
@@ -4017,7 +4603,7 @@ class DramaService:
             if row and code != row.data.get('code'):
                 raise DramaError('INVALID_ARGUMENT', '字段编号创建后不可改', field='code')
             clash = next((item for item in self.db.list(db, KB_FIELD_KIND, category.id)
-                          if item.status != 'deleted' and item.data.get('code') == code
+                          if item.data.get('code') == code
                           and (row is None or item.id != row.id)), None)
             if clash:
                 raise DramaError('INVALID_ARGUMENT', '字段编号已存在', field='code')
@@ -4027,10 +4613,6 @@ class DramaService:
             if field_type not in KB_FIELD_TYPES:
                 raise DramaError('INVALID_ARGUMENT', '字段类型不在支持范围', field='type',
                                  allowed_values=list(KB_FIELD_TYPES))
-            if row and field_type != row.data.get('type') and self._kb_field_used(
-                    db, row):
-                raise DramaError('INVALID_ARGUMENT', '已有已填值，改类型前先逐项补齐或新建字段迁移',
-                                 field='type')
             if field_type in KB_MEDIA_FIELD_TYPES and not category.data.get('media', True):
                 raise DramaError('INVALID_ARGUMENT', '该分类不配置素材字段', field='type')
             data['type'] = field_type
@@ -4070,27 +4652,75 @@ class DramaService:
             else:
                 data['options'] = []
         if row:
+            if payload.get('preview_only') or any(data.get(k) != row.data.get(k) for k in ('type', 'options', 'allow_unspecified')):
+                preview = self._kb_convert(db, category, row, data, payload)
+                if preview:
+                    return preview
             self.db.change(row, data)
         else:
             data.setdefault('code', 'f-%s' % uid()[:8])
             row = self.db.add(db, KB_FIELD_KIND, data, 'active', parent=category.id)
         return dump(row)
 
-    def _kb_field_used(self, db, field_row):
-        """字段是否在当前资源或历史状态里有已填值。"""
-        code = field_row.data.get('code')
-        kb = db.get(Entity, db.get(Entity, field_row.parent).parent)
-        for resource in self.db.list(db, KB_RESOURCE_KIND, kb.id):
-            values = resource.data.get('values') or {}
-            if values.get(code, {}).get('state') == 'filled':
-                return True
-            for state in self.db.list(db, KB_STATE_KIND, resource.id):
-                if state.status == 'deleted':
+    def _kb_convert(self, db, category, field, data, payload):
+        """仅支持可往返的类型转换，预览指纹覆盖定义和受影响的资源及状态版本。"""
+        source, target = field.data['type'], data['type']
+        code = data['code']
+        options = {o['code'] for o in data['options']}
+        def convert(entry):
+            if entry.get('state') != 'filled':
+                return entry
+            value = entry['value']
+            if source == target:
+                pass
+            elif source == 'number' and target == 'text':
+                value = str(value)
+            elif source == 'text' and target == 'number':
+                num = json.loads(value)
+                if type(num) not in (float, int) or str(num) != value:
+                    raise ValueError
+                value = num
+            elif source == 'single' and target == 'multi':
+                value = [value]
+            elif source == 'multi' and target == 'single' and len(value) == 1:
+                value = value[0]
+            elif ((source, target) in (('single','text'), ('text','single'), ('tags','multi'), ('multi','tags'))
+                  or source in KB_MEDIA_FIELD_TYPES and target == 'file'):
+                pass
+            else:
+                raise ValueError
+            if target in ('single', 'multi') and not set(value if isinstance(value, list) else [value]) <= options:
+                raise ValueError
+            return {**entry, 'value': value}
+        updates, conflicts = [], []
+        for resource in self.db.list(db, KB_RESOURCE_KIND, category.parent):
+            if resource.data.get('category_id') != category.id:
+                continue
+            for row in [resource, *self.db.list(db, KB_STATE_KIND, resource.id)]:
+                new = dict(row.data)
+                try:
+                    for slot in ('values', 'explicit'):
+                        entry = (row.data.get(slot) or {}).get(code)
+                        if entry:
+                            new[slot] = {**row.data[slot], code: convert(entry)}
+                except ValueError:
+                    conflicts.append(resource.data['name'])
                     continue
-                values = state.data.get('values') or {}
-                if values.get(code, {}).get('state') == 'filled':
-                    return True
-        return False
+                if new != row.data:
+                    updates.append((row, new))
+        if conflicts:
+            raise DramaError('INVALID_ARGUMENT', '有 %d 条资料或历史状态无法无损转换，请核对字段类型及选项：%s' %
+                             (len(conflicts), '、'.join(sorted(set(conflicts)))), field='type')
+        signature = hashlib.sha256(json.dumps([field.version, data, sorted((r.id, r.version) for r, _ in updates)],
+                                              sort_keys=True).encode()).hexdigest()
+        if payload.get('preview_only'):
+            return {'preview': True, 'id': field.id, 'resources': sum(r.kind == KB_RESOURCE_KIND for r, _ in updates),
+                    'states': sum(r.kind == KB_STATE_KIND for r, _ in updates), 'conversion': signature}
+        if updates and payload.get('conversion') != signature:
+            raise DramaError('CONFIRM_REQUIRED', '请先预览字段转换影响并确认', 409)
+        for row, new in updates:
+            self.db.change(row, new)
+        return None
 
     def _kb_check_value(self, db, project_id, kb_id, field_def, raw):
         """校验单个字段值，返回规范后的 {state, value}。"""
@@ -4116,7 +4746,7 @@ class DramaService:
             return {'state': 'filled', 'value': raw}
         if field_type == 'single':
             options = {item['code'] for item in field_def.data.get('options') or []}
-            if raw not in options:
+            if not isinstance(raw, str) or raw not in options:
                 raise DramaError('INVALID_ARGUMENT', '单选值不在选项内', field=code)
             return {'state': 'filled', 'value': raw}
         if field_type == 'multi':
@@ -4154,6 +4784,7 @@ class DramaService:
             if target.status == 'deleted' or target_kb is None or target_kb.id != kb_id:
                 raise DramaError('CROSS_LIBRARY_DISABLED', '本期只支持本知识库内的引用',
                                  field=code)
+            validate_kb_resource(db, target, project_id)
             return {'state': 'filled', 'value': {'resource_id': target.id}}
         raise DramaError('INVALID_ARGUMENT', '字段类型不在支持范围', field=code)
 
@@ -4164,10 +4795,12 @@ class DramaService:
             if not field_def.data.get('required'):
                 continue
             entry = (values or {}).get(field_def.data.get('code'), {})
-            if entry.get('state') != 'filled' and entry.get('state') != 'unspecified':
+            if entry.get('state') != 'filled' and not (
+                    entry.get('state') == 'unspecified' and field_def.data.get('allow_unspecified', True)):
                 missing.append(field_def.data.get('code'))
         return missing
 
+    @kb_operation
     def save_kb_resource(self, db, project_id, payload):
         """新建或修改资源：校验分类、字段值、文档关联和素材引用。"""
         kb = self.kb_ensure(db, project_id)
@@ -4210,7 +4843,35 @@ class DramaService:
         raw_values = payload.get('values', {})
         if not isinstance(raw_values, dict):
             raise DramaError('INVALID_ARGUMENT', '字段值须按编号逐项填写', field='values')
-        values = dict(row.data.get('values') or {}) if row else {}
+        if not row or 'name' in payload or 'doc_id' in payload:
+            duplicate = next((other for other in self.db.list(db, KB_RESOURCE_KIND, kb.id)
+                              if other != row and other.status != 'deleted'
+                              and ((data.get('doc_id') and data['doc_id'] == other.data.get('doc_id'))
+                                   or (not data.get('doc_id') and other.data['category_id'] == category.id
+                                       and other.data['name'].strip().casefold() == data['name'].strip().casefold()))), None)
+            if duplicate and not payload.get('allow_duplicate'):
+                raise DramaError('CONFLICT', '已有同名资源或同一文档，请核对后使用原编号：' + duplicate.id, 409)
+        if 'origin' in payload:
+            origin = payload['origin']
+            mode = origin.get('mode') if isinstance(origin, dict) else None
+            if mode not in ('未处理', '采用', '改编', '独立新增'):
+                raise DramaError('INVALID_ARGUMENT', '请选择来源处理方式')
+            data['origin'] = {'mode': mode}
+            if mode in ('采用', '改编'):
+                source_pid = _text(origin.get('source_project_id'), 'source_project_id') or project_id
+                if source_pid != project_id:
+                    source_project = self._require_project(db, source_pid)
+                    other = next((item for item in self.db.list(db, KB_KIND, source_pid)
+                                  if item.status != 'deleted'), None)
+                    if (not other or source_project.status == 'deleted' or not kb.data.get('work')
+                            or kb.data.get('work') != other.data.get('work')):
+                        raise DramaError('SCOPE_MISMATCH', '跨项目原文依据须来自同一作品', 403)
+                    data['origin']['source_project_id'] = source_pid
+                data['origin'].update(self._adopted_source_value(db, origin, source_pid))
+            if mode == '改编':
+                data['origin']['content'] = _text(origin.get('content'), 'content', required=True)
+        values = self._kb_visible(fields, row.data.get('values') if row else {})
+        self._kb_check_codes(fields, raw_values)
         for field_def in fields:
             code = field_def.data.get('code')
             if code in raw_values:
@@ -4220,6 +4881,10 @@ class DramaService:
         data['values'] = values
         data['missing'] = missing
         if row:
+            if raw_values:
+                latest = self._kb_ordered_states(db, row.id)[0][-1]
+                self.kb_rewrite_apply(db, project_id, {**payload, 'episode_id': latest.data.get('episode_id')})
+                data['values'] = row.data['values']
             self.db.change(row, data)
         else:
             row = self.db.add(db, KB_RESOURCE_KIND, data, 'active', parent=kb.id)
@@ -4228,7 +4893,70 @@ class DramaService:
                          'explicit': {code: entry for code, entry in values.items()
                                       if entry.get('state') != 'empty'},
                          'changes': sorted(values)}, 'active', parent=row.id)
-        return {**dump(row), 'missing': missing}
+        return {**dump(row), 'values': self._kb_visible(fields, row.data.get('values')), 'missing': missing}
+
+    @staticmethod
+    def _kb_check_codes(fields, values):
+        if not isinstance(values, dict):
+            raise DramaError('INVALID_ARGUMENT', '字段值须按编号逐项填写', field='values')
+        unknown = set(values) - {f.data['code'] for f in fields}
+        if unknown:
+            raise DramaError('INVALID_ARGUMENT', '字段不存在或已移除：' + '、'.join(sorted(unknown)), field='values')
+
+    @staticmethod
+    def _kb_visible(fields, values):
+        return {f.data['code']: (values or {}).get(f.data['code'], {'state': 'empty'}) for f in fields}
+
+    @staticmethod
+    def _kb_enrich(db, values):
+        result = dict(values)
+        for code, entry in values.items():
+            value = entry.get('value')
+            if not isinstance(value, dict):
+                continue
+            target = db.get(Entity, value.get('asset_id') or value.get('resource_id'))
+            if target:
+                info = {**value, 'name': target.data.get('name')}
+                if value.get('asset_id'):
+                    info['access'] = {'resource': 'asset', 'action': 'detail', 'id': target.id}
+                result[code] = {**entry, 'value': info}
+        return result
+
+    def kb_read(self, db, project_id, params):
+        if params.get('action') == 'batch_read' or 'items' in params:
+            items = params.get('items')
+            if not isinstance(items, list) or not items or any(
+                    not isinstance(x, dict) or 'items' in x or 'action' in x for x in items):
+                raise DramaError('INVALID_ARGUMENT', '批量读取需要逐条提供资源编号与读取方式')
+            return {'items': [self.kb_read(db, project_id, item) for item in items]}
+        rid = _text(params.get('resource_id') or params.get('id'), 'resource_id', required=True)
+        mode = params.get('mode') or 'detail'
+        if mode == 'overview':
+            found = self.kb_search(db, project_id, {'resource_id': rid, 'episode_id': params.get('episode_id'),
+                                                   'point': params.get('point')})
+            if not found['items']:
+                raise DramaError('NOT_FOUND', '未找到资源', 404)
+            return found['items'][0]
+        if mode not in ('detail', 'fields', 'state'):
+            raise DramaError('INVALID_ARGUMENT', '不支持的读取方式')
+        detail = self.kb_resource_detail(db, project_id, rid)
+        if params.get('episode_id') or mode == 'state':
+            state = self.kb_state_at(db, project_id, rid, params.get('episode_id'), params.get('point') or 'end')
+            if mode == 'state' and 'fields' not in params:
+                return state
+            detail.update(state)
+        if 'fields' in params or mode == 'fields':
+            codes = params.get('fields')
+            if not isinstance(codes, list) or not codes or not all(isinstance(x, str) for x in codes):
+                raise DramaError('INVALID_ARGUMENT', '指定字段需要非空编号列表')
+            fields = [f for f in detail['fields'] if f['id'] in codes or f['code'] in codes]
+            if set(codes) - {key for f in fields for key in (f['id'], f['code'])}:
+                raise DramaError('INVALID_ARGUMENT', '指定字段不存在或已移除')
+            values = {f['code']: detail['values'].get(f['code'], {'state': 'empty'}) for f in fields}
+            return {'id': rid, 'name': detail['name'], 'fields': fields, 'values': values,
+                    'missing': [c for c in detail['missing'] if c in values],
+                    'state_id': detail.get('state_id'), 'changes': [c for c in detail.get('changes', []) if c in values]}
+        return detail
 
     def kb_resource_detail(self, db, project_id, resource_id):
         """资源详情：字段定义、填写情况、缺失必填、直接关系和状态数。已删仍可读并标出状态。"""
@@ -4236,19 +4964,56 @@ class DramaService:
         row = readable_kb_resource(db, db.get(Entity, resource_id), project_id)
         category = db.get(Entity, row.data.get('category_id'))
         fields = self._kb_fields(db, category.id) if category else []
-        relations = self.kb_relations(db, project_id, row.id) if row.status != 'deleted' else []
+        active = row.status != 'deleted' and category and category.status != 'deleted'
+        relations = self.kb_relations(db, project_id, row.id) if active else []
+        values = self._kb_visible(fields, row.data.get('values'))
         states = [item for item in self.db.list(db, KB_STATE_KIND, row.id)
                   if item.status != 'deleted']
         return {**dump(row), 'category': dump(category) if category else None,
                 'fields': [dump(field) for field in fields],
                 'missing': self._kb_missing_required(fields, row.data.get('values')),
-                'relations': relations, 'state_count': len(states)}
+                'relations': relations, 'state_count': len(states), 'values': self._kb_enrich(db, values),
+                'state_id': self._kb_ordered_states(db, row.id)[0][-1].id if states else None,
+                'nodes': [{'id': n.id, 'episode_id': n.data.get('episode_id'),
+                           'episode_no': self._kb_state_no(db, n), 'changes': [c for c in n.data.get('changes', []) if c in values]}
+                          for n in self._kb_ordered_states(db, row.id)[0]]}
 
+    def _kb_endpoint(self, db, project_id, kb, key):
+        """首次登记关系才关联文档或角色，两个端点与关系同一事务。"""
+        if not key.startswith(('document:', 'role:')):
+            return db.get(Entity, key)
+        source, object_id = key.split(':', 1)
+        document = source == 'document'
+        obj = self._row(db, object_id, 'drama_document' if document else 'drama_role')
+        owner = self._project_of(db, obj) if document else db.get(Entity, obj.parent)
+        if obj.status == 'deleted' or not owner or owner.id != project_id:
+            raise DramaError('SCOPE_MISMATCH', '文档或角色不属于本项目或已移除', 403)
+        db.get(Entity, project_id, with_for_update=True)
+        prop = 'doc_id' if document else 'project_role_id'
+        for row in self.db.list(db, KB_RESOURCE_KIND, kb.id):
+            if row.status != 'deleted' and row.data.get(prop) == object_id:
+                return validate_kb_resource(db, row, project_id)
+        code, name = ('doc', '项目文档') if document else ('person', '人物')
+        existing = next((cat for cat in self.db.list(db, KB_CATEGORY_KIND, kb.id)
+                         if cat.status != 'deleted' and cat.data.get('code') == code), None)
+        if existing and bool(existing.data.get('doc_link')) != document:
+            raise DramaError('CONFLICT', '请先在分类管理核对文档关联设置', 409)
+        category_id = existing.id if existing else self.save_kb_category(db, project_id, {
+            'code': code, 'name': name, 'doc_link': document})['id']
+        item = self.save_kb_resource(db, project_id, {'category_id': category_id,
+                    'name': obj.data.get('title' if document else 'name') or object_id,
+                    'allow_duplicate': True, **({'doc_id': object_id} if document else {})})
+        result = db.get(Entity, item['id'])
+        if not document:
+            self.db.change(result, {**result.data, prop: object_id})
+        return result
+
+    @kb_operation
     def save_kb_relation(self, db, project_id, payload):
         """登记直接关系：名称、方向和说明；跨库本期明确拒绝。"""
         kb = self.kb_ensure(db, project_id)
-        start_raw = db.get(Entity, _text(payload.get('from_id'), 'from_id', required=True))
-        end_raw = db.get(Entity, _text(payload.get('to_id'), 'to_id', required=True))
+        start_raw = self._kb_endpoint(db, project_id, kb, _text(payload.get('from_id'), 'from_id', required=True))
+        end_raw = self._kb_endpoint(db, project_id, kb, _text(payload.get('to_id'), 'to_id', required=True))
         for raw in (start_raw, end_raw):
             if raw is None or raw.kind != KB_RESOURCE_KIND or raw.status == 'deleted':
                 raise DramaError('NOT_FOUND', '资源不存在或已移除', 404)
@@ -4269,6 +5034,10 @@ class DramaService:
                          if item.status != 'deleted'
                          and (item.data['from_id'], item.data['to_id'], item.data['label'])
                          == (start.id, end.id, label)), None)
+        if payload.get('relation_id'):
+            if relation and relation.id != payload['relation_id']:
+                raise DramaError('CONFLICT', '同名关系已存在', 409)
+            relation = _kb_same_kb(db, project_id, self._row(db, payload['relation_id'], KB_RELATION_KIND), '关系')
         if relation:
             self._check_version(relation, payload)
             self.db.change(relation, data)
@@ -4279,9 +5048,20 @@ class DramaService:
     def kb_relations(self, db, project_id, resource_id):
         """查一层直接关系：从任一端查到对方，只返回跳转入口。"""
         kb = self.kb_ensure(db, project_id)
-        validate_kb_resource(db, db.get(Entity, resource_id), project_id)
+        current = validate_kb_resource(db, db.get(Entity, resource_id), project_id)
+        return self._kb_links(db, current, self.db.list(db, KB_RELATION_KIND, kb.id))
+
+    @staticmethod
+    def _kb_links(db, current, links):
+        resource_id = current.id
         result = []
-        for relation in self.db.list(db, KB_RELATION_KIND, kb.id):
+        if current.data.get('pair_id'):
+            other = db.get(Entity, current.data['pair_id'])
+            if other and other.status != 'deleted' and other.data.get('pair_id') == current.id:
+                result.append({'id': 'pair-' + other.id, 'other_id': other.id, 'other_name': other.data['name'],
+                               'label': '中英文对应', 'direction': 'both',
+                               'other_project_id': db.get(Entity, other.parent).parent})
+        for relation in links:
             if relation.status == 'deleted':
                 continue
             link = relation.data
@@ -4289,7 +5069,7 @@ class DramaService:
                 continue
             other_id = link['to_id'] if link['from_id'] == resource_id else link['from_id']
             other = db.get(Entity, other_id)
-            if other is None or other.kind != KB_RESOURCE_KIND or other.status == 'deleted':
+            if other is None or other.kind != KB_RESOURCE_KIND or other.status == 'deleted' or other.parent != current.parent:
                 continue
             result.append({**dump(relation), 'other_id': other.id,
                            'other_name': other.data.get('name'),
@@ -4315,18 +5095,6 @@ class DramaService:
         ordered = sorted(states, key=order_of)
         return ordered, episodes
 
-    def _kb_effective_before(self, db, resource_id, episode_no):
-        """某集号之前最近生效的完整值；没有时取初始。"""
-        ordered, _ = self._kb_ordered_states(db, resource_id)
-        effective = {}
-        for state in ordered:
-            number = self._kb_state_no(db, state)
-            if number is not None and number >= episode_no:
-                break
-            for code, entry in (state.data.get('values') or {}).items():
-                effective[code] = entry
-        return effective
-
     @staticmethod
     def _kb_state_no(db, state):
         episode_id = state.data.get('episode_id')
@@ -4335,236 +5103,197 @@ class DramaService:
         episode = db.get(Entity, episode_id)
         return None if episode is None else episode.data.get('no')
 
-    def publish_kb_state(self, db, project_id, payload):
-        """发布某集结束状态：只交变化部分，平台从上一生效状态补齐并记变化项。"""
-        kb = self.kb_ensure(db, project_id)
-        resource = validate_kb_resource(db, db.get(
-            Entity, _text(payload.get('resource_id'), 'resource_id', required=True)),
-            project_id)
-        episode = self._row(db, _text(payload.get('episode_id'), 'episode_id',
-                                      required=True), 'drama_episode')
-        if episode.parent != project_id or episode.status == 'deleted':
-            raise DramaError('SCOPE_MISMATCH', '状态所属集不属于当前项目或已删除')
-        self._check_version(resource, payload)
-        category = db.get(Entity, resource.data.get('category_id'))
-        fields = self._kb_fields(db, category.id) if category else []
-        raw_values = payload.get('values', {})
-        if not isinstance(raw_values, dict):
-            raise DramaError('INVALID_ARGUMENT', '字段值须按编号逐项填写', field='values')
-        previous = self._kb_effective_before(db, resource.id, episode.data.get('no') or 0)
-        merged = dict(previous)
-        explicit = {}
-        for field_def in fields:
-            code = field_def.data.get('code')
-            if code in raw_values:
-                entry = self._kb_check_value(db, project_id, kb.id, field_def,
-                                             raw_values[code])
-                merged[code] = entry
-                if entry.get('state') != 'empty':
-                    explicit[code] = entry
-        ordered, _ = self._kb_ordered_states(db, resource.id)
-        old = next((item for item in ordered
-                    if item.data.get('episode_id') == episode.id), None)
-        before = (old.data.get('values') or {}) if old else previous
-        changes = sorted(code for code in set(merged) | set(before)
-                         if (merged.get(code) or {}).get('state') != (before.get(code) or {}).get('state')
-                         or (merged.get(code) or {}).get('value') != (before.get(code) or {}).get('value'))
-        data = {'episode_id': episode.id, 'episode_no': episode.data.get('no'),
-                'values': merged, 'explicit': explicit, 'changes': changes}
-        if old:
-            self.db.change(old, data)
-            state = old
-        else:
-            state = self.db.add(db, KB_STATE_KIND, data, 'active', parent=resource.id)
-        values = dict(resource.data.get('values') or {})
-        values.update(merged)
-        self.db.change(resource, {**resource.data, 'values': values,
-                                  'missing': self._kb_missing_required(fields, values)})
-        return {**dump(state), 'changes': changes,
-                'missing': self._kb_missing_required(fields, values)}
-
-    def kb_state_at(self, db, project_id, resource_id, episode_id, point='end'):
-        """查某集开场用上一个已生效状态，查结束取该节点完整状态。已删资源仍可追查。"""
-        self.kb_ensure(db, project_id)
-        resource = readable_kb_resource(db, db.get(Entity, resource_id), project_id)
+    def _kb_point(self, db, project_id, episode_id):
+        if not episode_id:
+            return -1
         episode = self._row(db, episode_id, 'drama_episode')
         if episode.parent != project_id or episode.status == 'deleted':
-            raise DramaError('SCOPE_MISMATCH', '集不属于当前项目或已删除')
-        number = episode.data.get('no') or 0
-        if point == 'start':
-            values = self._kb_effective_before(db, resource.id, number)
-            return {'resource_id': resource.id, 'episode_id': episode.id,
-                    'point': 'start', 'values': values, 'state_id': None,
-                    'status': resource.status,
-                    'missing': self._kb_missing_required(
-                        self._kb_fields(db, resource.data.get('category_id')), values)}
-        ordered, _ = self._kb_ordered_states(db, resource.id)
-        state = next((item for item in ordered if item.data.get('episode_id') == episode.id),
-                     None)
-        values = (state.data.get('values') or {}) if state else self._kb_effective_before(
-            db, resource.id, number)
-        return {'resource_id': resource.id, 'episode_id': episode.id, 'point': 'end',
-                'values': values, 'state_id': state.id if state else None,
-                'status': resource.status,
-                'missing': self._kb_missing_required(
-                    self._kb_fields(db, resource.data.get('category_id')), values)}
+            raise DramaError('SCOPE_MISMATCH', '状态所属集不属于当前项目或已删除')
+        return episode.data['no']
 
-    def _kb_replay(self, db, project_id, kb_id, resource, fields, target_episode_id, explicit):
-        """按时间向后重算：返回各节点新值，不写库，供预览和确认共用。"""
-        ordered, _ = self._kb_ordered_states(db, resource.id)
-        rebuilt = []
-        running = {}
-        started = False
-        for state in ordered:
-            if not started:
-                if state.data.get('episode_id') == target_episode_id:
-                    started = True
-                    running.update(explicit)
-                else:
-                    running.update(state.data.get('values') or {})
-                    continue
-            else:
-                running.update(state.data.get('explicit') or {})
-            rebuilt.append((state, dict(running)))
-        if not started:
-            raise DramaError('NOT_FOUND', '目标历史节点不存在', 404)
-        return rebuilt
+    @kb_operation
+    def publish_kb_state(self, db, project_id, payload):
+        _text(payload.get('episode_id'), 'episode_id', required=True)
+        return self._kb_rebuild(db, project_id, payload, 'publish')['snapshot']
+
+    def kb_state_at(self, db, project_id, resource_id, episode_id, point='end'):
+        resource = readable_kb_resource(db, db.get(Entity, resource_id), project_id)
+        if point not in ('start', 'end'):
+            raise DramaError('INVALID_ARGUMENT', '请选择集初或集末')
+        if episode_id != 'initial':
+            _text(episode_id, 'episode_id', required=True)
+        number = self._kb_point(db, project_id, None if episode_id == 'initial' else episode_id)
+        states, episodes = self._kb_ordered_states(db, resource.id)
+        state = next((s for s in reversed(states) if not s.data.get('episode_id') or
+                      (s.id in episodes and episodes[s.id].status != 'deleted'
+                       and episodes[s.id].data['no'] < number + (point == 'end'))), None)
+        if not state:
+            raise DramaError('NOT_FOUND', '缺少初始状态', 404)
+        fields = self._kb_fields(db, resource.data['category_id'])
+        values = self._kb_visible(fields, state.data['values'])
+        return {'resource_id': resource.id, 'episode_id': episode_id, 'point': point,
+                'values': self._kb_enrich(db, values), 'state_id': state.id,
+                'effective_episode_id': state.data.get('episode_id'), 'status': resource.status,
+                'legacy_state': state.data.get('legacy_state'),
+                'changes': [code for code in state.data['changes'] if code in values],
+                'missing': self._kb_missing_required(fields, values)}
 
     def kb_rewrite_preview(self, db, project_id, payload):
-        """历史改写先预览：显示受影响的后续状态、字段，不写库。"""
-        kb = self.kb_ensure(db, project_id)
-        resource = validate_kb_resource(db, db.get(
-            Entity, _text(payload.get('resource_id'), 'resource_id', required=True)),
-            project_id)
-        self._check_version(resource, payload)
-        episode_id = _text(payload.get('episode_id'), 'episode_id')
-        raw_values = payload.get('values', {})
-        if not isinstance(raw_values, dict):
-            raise DramaError('INVALID_ARGUMENT', '字段值须按编号逐项填写', field='values')
-        category = db.get(Entity, resource.data.get('category_id'))
-        fields = self._kb_fields(db, category.id) if category else []
-        explicit = {}
-        for field_def in fields:
-            code = field_def.data.get('code')
-            if code in raw_values:
-                entry = self._kb_check_value(db, project_id, kb.id, field_def,
-                                             raw_values[code])
-                if entry.get('state') != 'empty':
-                    explicit[code] = entry
-        rebuilt = self._kb_replay(db, project_id, kb.id, resource, fields, episode_id,
-                                  explicit)
-        affected = []
-        changed_fields = set()
-        for state, values in rebuilt:
-            before = state.data.get('values') or {}
-            fields_changed = sorted(code for code in set(values) | set(before)
-                                    if (values.get(code) or {}).get('state')
-                                    != (before.get(code) or {}).get('state')
-                                    or (values.get(code) or {}).get('value')
-                                    != (before.get(code) or {}).get('value'))
-            changed_fields.update(fields_changed)
-            affected.append({'state_id': state.id, 'episode_id': state.data.get('episode_id'),
-                             'episode_no': self._kb_state_no(db, state),
-                             'fields': fields_changed})
-        return {'resource_id': resource.id, 'episode_id': episode_id,
-                'affected_states': affected, 'fields': sorted(changed_fields)}
+        return self._kb_rebuild(db, project_id, payload, 'preview')
 
+    @kb_operation
     def kb_rewrite_apply(self, db, project_id, payload):
-        """确认历史改写：按预览口径向后重算，保留后续节点的明确登记值。"""
-        kb = self.kb_ensure(db, project_id)
-        resource = validate_kb_resource(db, db.get(
-            Entity, _text(payload.get('resource_id'), 'resource_id', required=True)),
-            project_id)
+        return self._kb_rebuild(db, project_id, payload, 'apply')
+
+    def _kb_rebuild(self, db, project_id, payload, mode):
+        """按显式提交重放。只算一次完整快照，预览和写入走同一套计算。"""
+        rid = _text(payload.get('resource_id'), 'resource_id', required=True)
+        resource = validate_kb_resource(db, db.get(Entity, rid, with_for_update=True), project_id)
         self._check_version(resource, payload)
-        episode_id = _text(payload.get('episode_id'), 'episode_id')
-        raw_values = payload.get('values', {})
-        if not isinstance(raw_values, dict):
-            raise DramaError('INVALID_ARGUMENT', '字段值须按编号逐项填写', field='values')
-        category = db.get(Entity, resource.data.get('category_id'))
-        fields = self._kb_fields(db, category.id) if category else []
-        explicit = {}
-        for field_def in fields:
-            code = field_def.data.get('code')
-            if code in raw_values:
-                entry = self._kb_check_value(db, project_id, kb.id, field_def,
-                                             raw_values[code])
-                if entry.get('state') != 'empty':
-                    explicit[code] = entry
-        rebuilt = self._kb_replay(db, project_id, kb.id, resource, fields, episode_id,
-                                  explicit)
-        affected = []
-        changed_fields = set()
-        for state, values in rebuilt:
-            before = state.data.get('values') or {}
-            fields_changed = sorted(code for code in set(values) | set(before)
-                                    if (values.get(code) or {}).get('state')
-                                    != (before.get(code) or {}).get('state')
-                                    or (values.get(code) or {}).get('value')
-                                    != (before.get(code) or {}).get('value'))
-            changed_fields.update(fields_changed)
-            is_target = state.data.get('episode_id') == episode_id
-            self.db.change(state, {**state.data, 'values': values,
-                                   'explicit': dict(explicit) if is_target
-                                   else (state.data.get('explicit') or {}),
-                                   'changes': fields_changed})
-            affected.append({'state_id': state.id, 'episode_id': state.data.get('episode_id'),
-                             'episode_no': self._kb_state_no(db, state),
-                             'fields': fields_changed})
-        latest = rebuilt[-1][1] if rebuilt else {}
-        self.db.change(resource, {**resource.data, 'values': latest,
-                                  'missing': self._kb_missing_required(fields, latest)})
-        return {'resource_id': resource.id, 'episode_id': episode_id,
-                'affected_states': affected, 'fields': sorted(changed_fields)}
+        eid = _text(payload.get('episode_id'), 'episode_id') or None
+        number = self._kb_point(db, project_id, eid)
+        fields = self._kb_fields(db, resource.data['category_id'])
+        raw = payload.get('values', {})
+        self._kb_check_codes(fields, raw)
+        patch = {f.data['code']: self._kb_check_value(db, project_id, resource.parent, f, raw[f.data['code']])
+                 for f in fields if f.data['code'] in raw}
+        ordered, episodes = self._kb_ordered_states(db, rid)
+        prior, target, later = None, None, []
+        for state in ordered:
+            if state.data.get('episode_id') and (state.id not in episodes or episodes[state.id].status == 'deleted'):
+                continue
+            if state.data.get('episode_id') == eid:
+                target = state
+            elif state.id in episodes and episodes[state.id].data['no'] >= number:
+                later.append(state)
+            else:
+                prior = state
+        if mode == 'publish' and (target or later):
+            raise DramaError('REWRITE_REQUIRED', '插入或更改历史状态前请预览影响，再确认改写', 409)
+        running = dict(prior.data['values']) if prior else {}
+        previous_id = prior.id if prior else None
+        affected, changed, snapshot = [], set(), None
+        for i, state in enumerate([target, *later]):
+            data = dict(state.data) if state else {'episode_id': eid, 'episode_no': number}
+            explicit = dict(data.get('explicit') or {})
+            if i == 0:
+                explicit.update(patch)
+            before = self._kb_visible(fields, running)
+            running.update(explicit)
+            values = self._kb_visible(fields, running)
+            old = self._kb_visible(fields, data.get('values'))
+            diff = sorted(c for c in values if values[c] != old[c])
+            changed.update(diff)
+            data.update(values={**running, **values}, explicit=explicit, previous_id=previous_id,
+                        changes=sorted(c for c in values if values[c] != before[c]))
+            if mode != 'preview':
+                if state:
+                    self.db.change(state, data)
+                else:
+                    state = self.db.add(db, KB_STATE_KIND, data, 'active', parent=rid)
+                if i == 0:
+                    snapshot = {**dump(state), 'values': values, 'missing': self._kb_missing_required(fields, values)}
+            previous_id = state.id if state else None
+            affected.append({'state_id': previous_id, 'episode_id': data.get('episode_id'),
+                             'episode_no': data.get('episode_no'), 'fields': diff})
+        if mode != 'preview':
+            self.db.change(resource, {**resource.data, 'values': values,
+                                      'missing': self._kb_missing_required(fields, values)})
+        return {'resource_id': rid, 'episode_id': eid, 'version': resource.version,
+                'affected_states': affected, 'fields': sorted(changed), 'snapshot': snapshot,
+                'production_refs': self._kb_production_refs(db, project_id, resource, affected) if mode == 'preview' else []}
 
     def kb_search(self, db, project_id, params):
         """搜索：编号精确定位，或关键词匹配名称、别名、简述、文字字段、标签、直接关联对象名、素材名及用途。"""
         kb = self.kb_ensure(db, project_id)
         params = params or {}
-        keyword = _text(params.get('keyword'), 'keyword')
+        keyword = _text(params.get('keyword') or params.get('q'), 'keyword').casefold()
+        exact = _text(params.get('resource_id') or params.get('id'), 'resource_id')
+        categories = {c.id: c for c in self.db.list(db, KB_CATEGORY_KIND, kb.id) if c.status != 'deleted'}
         category_id = _text(params.get('category_id'), 'category_id')
         episode_id = _text(params.get('episode_id'), 'episode_id')
         point = _text(params.get('point'), 'point') or 'end'
         episode_from = params.get('episode_from')
         episode_to = params.get('episode_to')
-        page = params.get('page') or 1
-        per_page = min(params.get('per_page') or 20, 100)
+        page = _int(params.get('page'), 'page', default=1, minimum=1)
+        per_page = min(_int(params.get('per_page'), 'per_page', default=20, minimum=1), 100)
+        for bound in (episode_from, episode_to):
+            if bound is not None:
+                _int(bound, 'episode', minimum=1)
+        if episode_to and episode_from and episode_from > episode_to:
+            raise DramaError('INVALID_ARGUMENT', '起始集不能晚于结束集')
         if category_id:
             validate_kb_category(db, db.get(Entity, category_id), project_id)
-        at_values = {}
         if episode_id:
             episode = self._row(db, episode_id, 'drama_episode')
             if episode.parent != project_id or episode.status == 'deleted':
                 raise DramaError('SCOPE_MISMATCH', '集不属于当前项目或已删除')
-        resources = [row for row in self.db.list(db, KB_RESOURCE_KIND, kb.id)
-                     if row.status != 'deleted'
-                     and (not category_id or row.data.get('category_id') == category_id)]
-        resources.sort(key=lambda row: (row.data.get('name') or '', row.created, row.id))
-        assets = {row.id: row for row in self.db.list(db, 'drama_asset', project_id)}
+        if point not in ('start', 'end'):
+            raise DramaError('INVALID_ARGUMENT', '时间点请选择开场或集末')
+        if exact:
+            candidate = db.get(Entity, exact)
+            rows = [candidate] if candidate and candidate.kind == KB_RESOURCE_KIND and candidate.parent == kb.id else []
+        else:
+            rows = self.db.list(db, KB_RESOURCE_KIND, kb.id)
+        resource_rows = {r.id: r for r in rows if r.status != 'deleted' and r.data['category_id'] in categories
+                         and (not category_id or r.data.get('category_id') == category_id)}
+        resources = sorted(resource_rows.values(), key=lambda r: (r.data.get('name') or '', r.created, r.id))
+        assets = {r.id: r for r in self.db.list(db, 'drama_asset', project_id)} if keyword else {}
+        # 同一请求内按分类、关系端点和资源归组，避免每条命中重新加载整库关系。
+        definitions = {cid: self._kb_fields(db, cid) for cid in {r.data['category_id'] for r in resources}}
+        links, states = {}, {}
+        for edge in self.db.list(db, KB_RELATION_KIND, kb.id):
+            if edge.status != 'deleted':
+                for endpoint in (edge.data['from_id'], edge.data['to_id']):
+                    links.setdefault(endpoint, []).append(edge)
+        numbers = {e.id: e.data['no'] for e in self._kb_episodes(db, project_id)}
+        if resource_rows:
+            for node in db.scalars(select(Entity).where(Entity.kind == KB_STATE_KIND,
+                                    Entity.parent.in_(list(resource_rows)), Entity.status != 'deleted')):
+                eid = node.data.get('episode_id')
+                if not eid or eid in numbers:
+                    states.setdefault(node.parent, []).append(node)
         items = []
         for resource in resources:
-            values = resource.data.get('values') or {}
-            if episode_id:
-                values = self.kb_state_at(
-                    db, project_id, resource.id, episode_id, point).get('values') or {}
-            hits = self._kb_match(db, kb.id, resource, values, assets, keyword)
+            fields = definitions[resource.data['category_id']]
+            ordered = sorted(states.get(resource.id, []), key=lambda n: numbers.get(n.data.get('episode_id'), -1))
+            values = self._kb_visible(fields, resource.data.get('values'))
+            sets = [values]
+            if episode_id or episode_from or episode_to:
+                lower = upper = numbers[episode_id] - (point == 'start') if episode_id else None
+                if not episode_id:
+                    lower, upper = episode_from or 0, episode_to
+                sets = []
+                for node in ordered:
+                    no = numbers.get(node.data.get('episode_id'), -1)
+                    if upper is not None and no > upper:
+                        break
+                    if no <= lower:
+                        sets.clear()
+                    sets.append(self._kb_visible(fields, node.data['values']))
+                if not sets:
+                    continue
+            relations = self._kb_links(db, resource, links.get(resource.id, []))
+            matches = [(v, self._kb_match(db, kb.id, resource, v, assets, keyword, relations)) for v in sets]
+            hits = list(dict.fromkeys(hit for _, kinds in matches for hit in kinds))
             if keyword and not hits:
                 continue
-            if (episode_from is not None or episode_to is not None) and not self._kb_in_range(
-                    db, resource, episode_from, episode_to):
-                continue
-            relations = self.kb_relations(db, project_id, resource.id)
+            if exact:
+                hits.append('编号命中')
+            values = next((v for v, kinds in reversed(matches) if kinds), sets[-1])
             materials = sum(1 for entry in values.values()
                             if entry.get('state') == 'filled'
                             and isinstance(entry.get('value'), dict)
                             and entry['value'].get('asset_id'))
             nodes = [{'episode_id': item.data.get('episode_id'),
-                      'episode_no': self._kb_state_no(db, item)}
-                     for item in self._kb_ordered_states(db, resource.id)[0]]
+                      'episode_no': numbers.get(item.data.get('episode_id'))} for item in ordered]
             items.append({'id': resource.id, 'name': resource.data.get('name'),
                           'category_id': resource.data.get('category_id'),
                           'summary': resource.data.get('summary', ''),
-                          'missing': self._kb_missing_required(
-                              self._kb_fields(db, resource.data.get('category_id')), values),
+                          'missing': self._kb_missing_required(fields, values),
+                          'category_name': categories[resource.data['category_id']].data['name'],
+                          'fields': [{'id': f.id, 'code': f.data['code'], 'name': f.data['name'],
+                                      'state': values[f.data['code']]['state']} for f in fields],
                           'materials': materials, 'nodes': nodes, 'relations': relations,
                           'hits': hits or (['全部'] if not keyword else [])})
         total = len(items)
@@ -4573,18 +5302,21 @@ class DramaService:
         return {'total': total, 'page': page, 'per_page': per_page,
                 'items': items[start:start + per_page]}
 
-    def _kb_match(self, db, kb_id, resource, values, assets, keyword):
+    def _kb_match(self, db, kb_id, resource, values, assets, keyword, relations):
         if not keyword:
             return []
         hits = []
         data = resource.data
-        if keyword in (data.get('name') or '') or any(keyword in item for item in
-                                                      data.get('aliases') or []):
+        if keyword == resource.id.casefold():
+            hits.append('编号命中')
+        if any(keyword in v.casefold() for v in [data['name'], *data.get('aliases', [])]):
             hits.append('名称命中')
-        texts = [data.get('summary') or '']
+        texts = [data.get('summary') or '', (data.get('origin') or {}).get('content') or '']
+        if data.get('doc_id'):
+            doc = db.get(Entity, data['doc_id'])
+            if doc and doc.status != 'deleted':
+                texts.append(doc.data.get('title') or '')
         for entry in values.values():
-            if entry.get('state') != 'filled':
-                continue
             value = entry.get('value')
             if isinstance(value, str):
                 texts.append(value)
@@ -4592,39 +5324,15 @@ class DramaService:
                 texts.extend(item for item in value if isinstance(item, str))
             elif isinstance(value, dict) and value.get('asset_id'):
                 asset = assets.get(value['asset_id'])
-                if asset is not None:
-                    texts.append(asset.data.get('name') or '')
-                    texts.append(value.get('purpose') or '')
-        if any(keyword in text for text in texts):
+                if asset and keyword in ((asset.data.get('name') or '') + ' ' + value.get('purpose', '')).casefold():
+                    hits.append('素材命中')
+        if any(keyword in text.casefold() for text in texts):
             hits.append('文本命中')
-        for relation in self.db.list(db, KB_RELATION_KIND, kb_id):
-            if relation.status == 'deleted':
-                continue
-            link = relation.data
-            if resource.id not in (link.get('from_id'), link.get('to_id')):
-                continue
-            other = db.get(Entity, link['to_id'] if link['from_id'] == resource.id
-                           else link['from_id'])
-            if other is not None and other.status != 'deleted' \
-                    and keyword in (other.data.get('name') or ''):
-                hits.append('关系命中')
-                break
+        if any(keyword in x['other_name'].casefold() for x in relations):
+            hits.append('关系命中')
         return hits
 
-    def _kb_in_range(self, db, resource, episode_from, episode_to):
-        """时间范围筛选：值向后沿用，只看首次落定是否不晚于上界。"""
-        first_no = None
-        for state in self._kb_ordered_states(db, resource.id)[0]:
-            number = self._kb_state_no(db, state)
-            if number is None:
-                continue
-            first_no = number if first_no is None else min(first_no, number)
-        if first_no is None:
-            return True
-        if episode_to is not None and first_no > episode_to:
-            return False
-        return True
-
+    @kb_operation
     def kb_batch(self, db, project_id, payload):
         """批量一笔提交：有一个不行整批退回；批内可用临时编号引用同批新记录。"""
         self.kb_ensure(db, project_id)
@@ -4664,6 +5372,8 @@ class DramaService:
             if temp_id:
                 if not isinstance(temp_id, str) or not temp_id.startswith('tmp:'):
                     raise DramaError('INVALID_ARGUMENT', '临时编号须以 tmp: 开头')
+                if temp_id in mapping:
+                    raise DramaError('INVALID_ARGUMENT', '批内临时编号重复')
                 mapping[temp_id] = result.get('id')
             results.append(result)
         return {'results': results, 'ids': mapping}
@@ -4696,8 +5406,8 @@ class DramaService:
                              'states': len(states), 'relations': relations, 'media': media,
                              'suggested_code': suggested,
                              'code_taken': suggested in existing_codes})
-        documents = [row for row in self.db.list(db, 'drama_document', project_id)
-                     if row.status != 'deleted']
+        documents = [row for row in self.list_documents(db, project_id)
+                     if row['status'] != 'deleted']
         assets = [row for row in self.db.list(db, 'drama_asset', project_id)
                   if row.status not in ('deleted', 'pending', 'merged')]
         return {'project_id': project_id, 'has_kb': kb is not None,
@@ -4705,9 +5415,101 @@ class DramaService:
                 'totals': {'profiles': len(profiles), 'documents': len(documents),
                            'assets': len(assets)}}
 
+    @kb_operation
+    def kb_migrate(self, db, project_id):
+        """仅导入未映射档案与项目文档，不改动已有资料。旧状态编号和实际附件版本留作追查。"""
+        self._require_project(db, project_id)
+        db.get(Entity, project_id, with_for_update=True)
+        kb = self.kb_ensure(db, project_id)
+        rows = self.db.list(db, KB_RESOURCE_KIND, kb.id)
+        mapping = {r.data['legacy_profile_id']: r.id for r in rows if r.data.get('legacy_profile_id')}
+        documents = {r.data.get('doc_id') for r in rows}
+        added = []
+        cats = {c.data['code']: c for c in self.db.list(db, KB_CATEGORY_KIND, kb.id)}
+        def category(code, name, doc=False):
+            if code not in cats:
+                cat = self.save_kb_category(db, project_id, {'code': code, 'name': name, 'doc_link': doc})
+                cats[code] = db.get(Entity, cat['id'])
+            cat = cats[code]
+            if cat.status == 'deleted' or bool(cat.data.get('doc_link')) != doc:
+                raise DramaError('CONFLICT', '分类编号已被占用或已移除：' + code, 409)
+            return cat
+        for item in self.kb_migrate_preview(db, project_id)['profiles']:
+            pid = item['profile_id']
+            if pid in mapping:
+                continue
+            profile = db.get(Entity, pid)
+            cat = category(item['suggested_code'], item['type'])
+            states = asset_profile_states(db, profile)
+            specs = [('legacy_description', '状态说明', 'text')]
+            for key, title, kind in (('images', '图片', 'image'), ('audio', '原声', 'audio')):
+                for index in range(max((len(n.get(key) or []) for n in states), default=0)):
+                    specs.append(('legacy_%s_%s' % (key, index), title + str(index + 1), kind))
+            fields = {f.data['code']: f for f in self._kb_fields(db, cat.id)}
+            for code, label, kind in specs:
+                if code not in fields:
+                    self.save_kb_field(db, project_id, {'category_id': cat.id, 'code': code, 'name': label, 'type': kind})
+                elif fields[code].data['type'] != kind:
+                    raise DramaError('CONFLICT', '导入字段类型不一致：' + label, 409)
+            res = self.save_kb_resource(db, project_id, {'category_id': cat.id, 'name': item['name'],
+                                        'aliases': profile.data.get('aliases', []), 'allow_duplicate': True})
+            row = db.get(Entity, res['id'])
+            self.db.change(row, {**row.data, 'legacy_profile_id': pid, 'scene_ids': profile.data.get('scene_ids', [])})
+            mapping[pid] = row.id
+            added.append(row.id)
+            for old in states:
+                values = {code: None for code, _, _ in specs}
+                values['legacy_description'] = old.get('description')
+                for key in ('images', 'audio'):
+                    for i, link in enumerate(old.get(key) or []):
+                        values['legacy_%s_%s' % (key, i)] = link
+                result = self.kb_rewrite_apply(db, project_id, {'resource_id': row.id,
+                              'episode_id': old.get('episode_id'), 'values': values})
+                state = db.get(Entity, result['snapshot']['id'])
+                data = dict(state.data)
+                for code, link in values.items():
+                    if isinstance(link, dict):
+                        for slot in ('explicit', 'values'):
+                            data[slot][code]['value'] = dict(link)
+                self.db.change(state, {**data, 'legacy_state': old})
+                self.db.change(row, {**row.data, 'values': data['values']})
+        known = {r.data.get('legacy_relation_id') for r in self.db.list(db, KB_RELATION_KIND, kb.id)}
+        for rel in self.db.list(db, 'drama_asset_relation', project_id):
+            a, b = (mapping.get(rel.data.get(k)) for k in ('from_id', 'to_id'))
+            if not a or not b or rel.status == 'deleted' or rel.id in known:
+                continue
+            if any(db.get(Entity, k).status == 'deleted' for k in (a, b)):
+                continue
+            result = self.save_kb_relation(db, project_id, {'from_id': a, 'to_id': b,
+                              'label': rel.data['label'], 'description': rel.data['description']})
+            link = db.get(Entity, result['id'])
+            self.db.change(link, {**link.data, 'legacy_relation_id': rel.id})
+        for doc in self.list_documents(db, project_id):
+            if doc['status'] == 'deleted' or doc['id'] in documents:
+                continue
+            cat = category('doc', '项目文档', True)
+            res = self.save_kb_resource(db, project_id, {'category_id': cat.id, 'doc_id': doc['id'],
+                                                        'name': doc.get('title') or doc['id']})
+            added.append(res['id'])
+        return {'ids': mapping, 'created': added}
+
+    def _kb_asset_references(self, db, project_id):
+        result = {}
+        for kb in self.db.list(db, KB_KIND, project_id):
+            for res in self.db.list(db, KB_RESOURCE_KIND, kb.id):
+                for node in self.db.list(db, KB_STATE_KIND, res.id):
+                    for code, entry in node.data['values'].items():
+                        value = entry.get('value')
+                        if isinstance(value, dict) and value.get('asset_id'):
+                            result.setdefault(value['asset_id'], []).append({
+                                'resource_id': res.id, 'name': res.data['name'], 'state_id': node.id,
+                                'episode_id': node.data.get('episode_id'), 'purpose': value.get('purpose'), 'code': code})
+        return result
+
     def list_assets(self, db, project_id):
         self._require_project(db, project_id)
         references = self._asset_references(db, project_id)
+        kb_refs = self._kb_asset_references(db, project_id)
         result = []
         for row in self.db.list(db, 'drama_asset', project_id):
             # 生成镜头属于分镜结果；待响应需求和已合并的占位素材只在需求里展示。
@@ -4716,6 +5518,7 @@ class DramaService:
             item = dump(row)
             item.pop('cat2', None)
             item['references'] = references.get(row.id, [])
+            item['knowledge_references'] = kb_refs.get(row.id, [])
             item['has_file'] = bool(row.data.get('media_key') or row.data.get('media_id'))
             item['file_url'] = '/api/drama/assets/%s/file' % row.id
             item['preview_url'] = '/api/drama/assets/%s/preview' % row.id
@@ -4932,8 +5735,11 @@ class DramaService:
                     if profile.status != 'deleted'
                     and any(ref.get('asset_id') == asset_id for state in asset_profile_states(db, profile)
                             for field in ('images', 'audio') for ref in state.get(field) or [])]
-        if prompts or roles or profiles:
+        kb_refs = self._kb_asset_references(db, row.parent).get(asset_id)
+        if prompts or roles or profiles or kb_refs:
             parts = []
+            if kb_refs:
+                parts.append('知识中心：' + '、'.join(sorted({x['name'] for x in kb_refs})))
             if prompts:
                 parts.append('已绑定的%d条提示词' % len(prompts))
             if roles:
@@ -5005,11 +5811,15 @@ class DramaService:
         return {x.data.get('knowledge_id') for x in self.db.list(db, 'drama_binding', project_id)
                 if x.status != 'deleted'}
 
-    def list_knowledge(self, db, kind=None, project_id=None, category=None):
+    def list_knowledge(self, db, kind=None, project_id=None, category=None,
+                       include_disabled=False):
         rows = alive(self.db.list(db, 'drama_knowledge_item'))
         by_id, by_name = rules.project_maps(self.db, db)
         if kind:
             rows = [x for x in rows if x.data.get('kind') == kind]
+        if not include_disabled:
+            # 运行时与对外列表默认只给启用条目；维护页显式索取时再带停用。
+            rows = [x for x in rows if knowledge_enabled(x.data)]
         if project_id:
             self._require_project(db, project_id)
             project = db.get(Entity, project_id)
@@ -5305,14 +6115,16 @@ class DramaService:
             raise DramaError('INVALID_ARGUMENT', '读取时机不在允许范围')
         if not (payload.get('operation') or 'body' in payload or 'title' in payload
                 or any(key in payload for key in
-                       ('scope', 'scope_mode', 'categories', 'tasks', 'timing', 'read',
-                        'priority', 'type', 'skill_id', 'files', 'line', 'skill_status',
-                        'keywords', 'stage_scope', 'parent_skill_id', 'segments',
-                        'enabled'))):
+                       ('scope', 'scope_mode', 'categories', 'tasks', 'review_stages',
+                        'timing', 'read', 'priority', 'type', 'skill_id', 'files', 'line',
+                        'skill_status', 'keywords', 'stage_scope', 'parent_skill_id',
+                        'segments', 'enabled'))):
             raise DramaError('INVALID_ARGUMENT', '没有要修改的内容')
         data['revision'] = data.get('revision', 1) + 1
-        if payload.get('save') or data.get('type') == 'skill':
-            versions, number = knowledge_version(data, 'save')
+        if (payload.get('save') or data.get('type') == 'skill'
+                or data.get('body') != row.data.get('body')):
+            saved = data if payload.get('save') or data.get('type') == 'skill' else row.data
+            versions, number = knowledge_version(saved, 'save')
             data['versions'] = versions
             data['version_no'] = number
         self.db.change(row, data, status=payload.get('status'))
@@ -5531,10 +6343,15 @@ class DramaService:
 
     # ---------------------------------------------------------------- 生图工作流
     def list_image_workflows(self, db):
-        return [dump(row) for row in self.db.list(db, 'drama_image_workflow')
-                if row.status != 'deleted']
+        built_ins = [{**row.data, 'kind': row.kind, 'status': row.status,
+                      'version': row.version, 'revision': row.version}
+                     for row in standard_image_workflow_rows()]
+        return built_ins + [{**dump(row), 'retired': image_workflow_retired(row.data)}
+                            for row in self.db.list(db, 'drama_image_workflow') if row.status != 'deleted']
 
     def _image_workflow(self, db, workflow_id):
+        if standard_image_workflow(workflow_id) is not None:
+            raise DramaError('IMAGE_WORKFLOW_READ_ONLY', '内置生图工作流不能在管理页修改或删除', 409)
         row = db.get(Entity, workflow_id)
         if row is None or row.kind != 'drama_image_workflow' or row.status == 'deleted':
             raise DramaError('NOT_FOUND', '生图工作流不存在', 404)

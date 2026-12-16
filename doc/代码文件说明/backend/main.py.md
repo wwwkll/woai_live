@@ -1,5 +1,21 @@
 # main.py - 注册后端路由、本机校验与WebSocket事件补同步
 
+## v1.6.2 启动就绪、版本上报与受控停止（B1、B2、B4）
+
+`GET /api/bootstrap` 保留原有 token、simulation、version、warning、runtime_error 字段，向后兼容旧调用方；新增只读启动状态与版本信息，仍不查询业务库：
+
+- `build_version`：后端构建版本，单一来源是本文件顶部的构建常量；`build_commit` 为当前代码副本的 git 描述，取不到时为 null。
+- `started_at`：服务启动时间，ISO 8601 带本机时区、秒级；`started_at_epoch` 为同一时刻的 Unix 秒，便于与进程创建时间比对。
+- `ready`：初始化与后台线程就绪后为 true，服务开始停止时降级为 false。
+- `service`：`{name, instance, pid, project_root, host, port, mode}`，用于让受控重启脚本核对“响应的确实是本项目刚启动的目标进程”；不含控制凭证。
+- `plugin`、`plugin_version`、`plugin_version_source`：插件版本信息。`plugin_version` 是兼容判断实际使用的版本，`plugin_version_source` 取 `loaded`（插件自报或实现文件版本常量）或 `declared`（只能退回安装包声明版本）；`plugin` 同时给出 `declared_version`、`implementation_version`、`reported_version`、`version`、`version_source`、`declaration_matches_implementation` 与兼容结论，便于区分“安装包写的版本”和“实际加载的版本”。`/api/bootstrap` 接受可选的 `plugin_version` 查询参数，由插件带上自己实际加载的版本；不带时按实现文件版本常量判断，不再把安装包声明当实际版本。
+- `plugin_compat`：`{min_plugin_version, max_plugin_version, max_is_inclusive, compatible_major, rule, version, version_source, compatible}`，声明插件可派工的版本范围，并附带本次用于判断的版本、来源与兼容结论；后端只声明范围，插件实际加载版本优先由插件自报后比对。
+- `workflow_version`、`workflow_digest`：当前工作流配置 `config/drama-pipeline.json` 的版本与规范化指纹（与工作流导出的 fingerprint 同一算法）；配置不可用时另给 `workflow_valid=false` 与 `workflow_error`，不影响控制服务启动。
+
+新增 `POST /api/control/shutdown`：需要本机控制令牌，只在启动方式挂载了退出回调时把 uvicorn 的退出标志置位并返回 `{ok, stopping, pid, instance}`，供 [service_control.py](../scripts/service_control.py.md) 受控停止；未挂载回调时返回“不支持受控停止”。该入口在运行期故障停写白名单内，故障时仍可用于停止服务。
+
+版本来源不新增独立版本文件：后端构建版本取本文件的构建常量；插件版本按“插件自报 → 实现文件版本常量 → 安装包声明”的顺序解析，实现版本常量读 `scripts/drama-pipeline-harness.mjs` 顶部导出的版本，安装包声明读 `scripts/drama-pipeline-plugin/package.json`，两者必须一致（回归用例会核对）；工作流版本与校验值读工作流配置。插件兼容判断只用解析出的实际版本，只有取不到实际版本时才退回安装包声明，并在 `plugin_version_source` 标注来源。字段与核对流程依据 [插件并行派工与续作需求](../../版本/v1.6.2/需求说明/工作流编排与DeepSeekHarness插件/业务需求/插件并行派工与续作需求.md) §6.1 与[技术方向](../../版本/v1.6.2/需求说明/工作流编排与DeepSeekHarness插件/技术方案/插件并行派工与续作技术方向.md) §6.1。验证见 `tests/test_service_control.py`。
+
 ## 注入合并调度裁决器（2026-11-07）
 
 创建直播 `ComfyQueue` 与短剧 `DramaQueue` 后，建立 `GenerationArbiter` 并登记两个来源，再把同一实例注入两边。两边队列线程在派发前通过它按队首提交时间裁决，唤醒对方也经它转发；未注入时队列仍可单独运行，隔离测试不受影响。
@@ -259,3 +275,7 @@ GET /api/assets/update-queue新增request_key查询持久回执；POST /api/asse
 ## v1.6 审核流程配置注入（2026-11-18）
 
 `create_app` 启动时调用 `review_flow.load_review_flow(config)` 读取 `config/review-flow.json`，再 `stage_review.set_active_flow(flow)` 设为活动流程，并把同一实例以 `flow=` 注入 `StageReviewService`。文件缺失时使用内置默认并告警；配置非法时抛出 `ValueError`，启动直接失败，不静默回退；只在启动时读取一次，不做热加载或定时查库。测试 `tests/test_review_flow.py` 覆盖加载、校验与默认值。
+
+## v1.6.2 项目资料与工作流
+
+正常后台启动时，在规则迁移的同一事务读取[知识中心使用](../../版本/v1.6.2/提示词/知识中心使用.md)，交由 DramaService 检查登记。已有同名、同编号、已移除或停用的记录均不覆盖。缺少随包文件时跳过登记。关闭后台任务的隔离服务不自动登记。

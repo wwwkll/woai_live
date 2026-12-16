@@ -108,7 +108,7 @@ onMounted(load)
     <section v-if="props.tab === 'generation'" class="panel">
       <h2>资源生成类型管理</h2>
       <p class="muted">本版只展示已接入的生成资源。工作流文件、模型和参数配置后续在此扩展。</p>
-      <p class="muted">生图工作流已登记 {{ imageWorkflows.length }} 条，需按文生图、图生图、参考生图各登记一条 JSON 文件；音频工作流已登记 {{ audioWorkflows.length }} 条，用于本集声音设计里的配乐、环境底声和后配音效。</p>
+      <p class="muted">可选生图工作流 {{ imageWorkflows.filter(item => !item.retired && item.status === 'active').length }} 条。按图片的实际路线选工作流，同一种生成形式可有多条工作流。音频工作流已登记 {{ audioWorkflows.length }} 条，用于本集声音设计里的配乐、环境底声和后配音效。</p>
       <table class="settings-table">
         <thead><tr><th>类型</th><th>用途</th><th>本版状态</th></tr></thead>
         <tbody>
@@ -129,6 +129,9 @@ onMounted(load)
       <div v-if="imageWorkflows.length" class="readbox" style="margin-top:12px">
         <div v-for="item in imageWorkflows" :key="item.id">
           {{ item.name }} · {{ ({ text_to_image: '文生图', image_to_image: '图生图', reference_to_image: '参考生图' } as Row)[item.gen_mode] || item.gen_mode }}
+          <span v-if="item.family"> · {{ item.family }}</span>
+          <span v-if="item.retired || item.status !== 'active'"> · 停用</span>
+          <span v-else-if="item.built_in"> · 内置</span>
         </div>
       </div>
       <div v-if="audioWorkflows.length" class="readbox" style="margin-top:12px">

@@ -1,18 +1,26 @@
-# start.ps1 - 在项目根启动模拟后台或Qt工作台的PowerShell脚本
+# start.ps1 - 启动模拟后台或Qt工作台，并提供控制服务受控重启入口
 
-代码路径：`scripts/start.ps1`。适用业务版本：v0.5（MVP）。涉及媒体时协议版本为1.0。
+代码路径：`scripts/start.ps1`。适用业务版本：v0.5（MVP），受控重启入口适用 v1.6.2（B1、B2）。涉及媒体时协议版本为1.0。
 
 ## 职责与依据
 
-项目根锚定的模拟开发启动脚本。 当前范围依据仓库根目录 AGENTS.md、doc/版本/v0.5/业务需求/业务需求.md、同版技术方案及公共配置/媒体规范。
+项目根锚定的开发启动脚本。 当前范围依据仓库根目录 AGENTS.md、doc/版本/v0.5/业务需求/业务需求.md、同版技术方案及公共配置/媒体规范。受控重启入口依据 [插件并行派工与续作需求](../../版本/v1.6.2/需求说明/工作流编排与DeepSeekHarness插件/业务需求/插件并行派工与续作需求.md) §6.1 与[技术方向](../../版本/v1.6.2/需求说明/工作流编排与DeepSeekHarness插件/技术方案/插件并行派工与续作技术方向.md) §6.1。
 
 ## 入口、处理与约束
 
 默认调用python -m backend --simulation；-Workbench调用python -m workbench，前置检查.venv存在，保留非零退出码。不自动安装或迁移。
 
+## 受控重启入口（v1.6.2）
+
+`-Restart` 交给 [service_control.py](service_control.py.md) 的受控重启：核对项目路径、控制服务独占锁、进程启动时间、父子关系和实际监听端口，正常停止目标服务、确认端口释放后再启动，保留上一实例日志，并在启动后限时核对 `/api/bootstrap` 的就绪状态与加载版本。插件版本按“插件自报 → 插件实现文件版本常量 → 安装包声明”的顺序核对，兼容判断优先用实际加载/自报版本，只有取不到时才退回安装包声明并在结果里标注来源。省略 `-Config` 时复用运行中实例的启动参数；不按进程名批量结束任何 Python 或 MCP 转发进程。
+
+`-Restart` 仅适用于控制服务，不能与 `-Workbench`、`-CheckOnly` 同时使用；只想核对不改变服务状态时直接运行 `scripts/service_control.py status`。更新前已在运行的旧实例不提供受控停止字段，第一次切换新版本需先在原终端停止该实例，之后才可全程受控重启。
+
 ## 验证与限制
 
 后台和工作台用两个终端独立启动，关闭后台网页不停止服务。实际Python命令验证通过；脚本不启动任何其他项目服务。
+
+脚本以 UTF-8 带 BOM 保存：Windows PowerShell 5.1 默认按系统代码页读取无 BOM 脚本，会把中文提示读坏甚至无法解析；带 BOM 后 PowerShell 5.1 与 PowerShell 7 都能正确解析中文。`powershell -File scripts/start.ps1 -CheckOnly` 已验证可执行并返回 0；`-Restart -CheckOnly` 拒绝组合并给出中文提示。
 
 新增-Config显式传入基础设施配置，省略仍为原模拟启动；-CheckOnly转发backend --check-only，不停止或接管已有服务。Workbench不能混用这两个控制服务参数。不读取、复制或持久化凭据，实际模式需要启动终端已有环境变量。
 

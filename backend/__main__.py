@@ -29,5 +29,10 @@ try:
         fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
 except OSError:
     raise SystemExit('本项目控制服务已有所有者，不能启动第二进程')
-uvicorn.run(create_app(config), host=config['app']['host'], port=config['app']['port'], workers=1,
-            access_log=False, log_level='warning')
+app = create_app(config)
+# 显式持有uvicorn服务，受控停止入口只置退出标志，让正在处理的请求和后台线程按正常生命周期收尾。
+server = uvicorn.Server(uvicorn.Config(app, host=config['app']['host'], port=config['app']['port'],
+                                       workers=1, access_log=False, log_level='warning'))
+app.state.request_shutdown = lambda: setattr(server, 'should_exit', True)
+app.state.uvicorn_server = server
+server.run()

@@ -15,6 +15,9 @@ def failed(client, method, path, payload=None, params=None):
 
 
 def skill_call(client, payload):
+    if payload.get('action') == 'upload':
+        from test_drama_mcp import ok as admin_call
+        return admin_call(client, 'admin', {**payload, 'action': 'skill_upload'})
     response = client.post('/api/drama-mcp/skill', json=payload)
     assert response.status_code == 200, response.text
     data = response.json()
@@ -256,12 +259,12 @@ def test_skill_parent_group_iteration_and_catalog(client):
                         'skill_status': 'disabled'})
     assert [item['skill_id'] for item in skill_call(
         client, {'action': 'list'})['skills']] == ['skill-root']
-    assert len(skill_call(client, {'action': 'list', 'status': 'all'})['skills']) == 2
+    assert len(skill_call(client, {'action': 'list', 'status': 'all'})['skills']) == 1
     error = client.post('/api/drama-mcp/skill', json={
         'action': 'upload', 'skill_id': 'skill-grand', 'name': '孙技能',
         'parent_skill_id': 'skill-child'}).json()
     assert error['isError'] is True
-    assert error['error']['code'] == 'INVALID_ARGUMENT'
+    assert error['error']['code'] == 'ADMIN_REQUIRED'
 
 
 def test_used_skills_and_segment_skill_selection(client):

@@ -2,9 +2,13 @@
 import asyncio
 import json
 import os
+import re
 import secrets
+import subprocess
 import time
+import uuid
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 from fastapi import FastAPI, Request, UploadFile, File, Header, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
@@ -51,12 +55,174 @@ from .drama import rules as drama_rules
 from .drama.export import create_router as drama_export_router
 from .drama.edit import create_router as drama_edit_router
 from .drama.edit_export import create_router as drama_edit_export_router
-from .drama.service import DramaError
+from .drama.service import DramaError, DramaService
 from .llm_services import LLMServices, create_router as llm_router
+
+
+# v1.6.2 B1/B2/B4 构建与兼容元数据的单一来源：后端构建版本、插件版本、插件兼容范围、工作流配置位置。
+# 插件版本以“实际加载/自报版本”为准：插件入口重新导出的实现文件里声明了它加载后自报的版本，
+# 安装包 package.json 的版本只是声明，二者必须一致；安装包声明版本不能当作实际加载版本参与兼容判断。
+BUILD_VERSION = '0.5'
+SERVICE_NAME = 'woai-control'
+PLUGIN_COMPAT_MIN = '1.0.0'
+PLUGIN_COMPAT_MAX = '1.99.99'
+PLUGIN_COMPAT_MAJOR = PLUGIN_COMPAT_MIN.split('.')[0]
+PLUGIN_PACKAGE_FILE = 'scripts/drama-pipeline-plugin/package.json'
+PLUGIN_IMPLEMENTATION_FILE = 'scripts/drama-pipeline-harness.mjs'
+PLUGIN_PACKAGE_NAME = '@local/woai-drama-pipeline'
+WORKFLOW_FILE = 'config/drama-pipeline.json'
+_PLUGIN_VERSION_PATTERN = re.compile(r"""export\s+const\s+version\s*=\s*['"]([^'"]+)['"]""")
+_commit_cache = False
+
+
+def _version_tuple(value):
+    """把 1.2.3 形式的版本拆成可比较的整数元组；非法版本返回 None。"""
+    if not isinstance(value, str):
+        return None
+    parts = value.strip().split('.')
+    if not parts or any(not part.isdigit() for part in parts):
+        return None
+    return tuple(int(part) for part in parts)
+
+
+def plugin_version_compatible(value):
+    """按 plugin_compat 范围判断插件版本能否派工；无法识别的版本返回 None，调用方按不拦截处理。"""
+    current = _version_tuple(value)
+    minimum = _version_tuple(PLUGIN_COMPAT_MIN)
+    maximum = _version_tuple(PLUGIN_COMPAT_MAX)
+    if current is None or minimum is None or maximum is None:
+        return None
+    return minimum <= current <= maximum and current[0] == minimum[0]
+
+
+def plugin_compat(version=None, version_source=None):
+    """声明插件可派工的版本范围；带上本次用于判断的版本及其来源，避免把声明版本当实际版本。"""
+    data = {'min_plugin_version': PLUGIN_COMPAT_MIN,
+            'max_plugin_version': PLUGIN_COMPAT_MAX,
+            'max_is_inclusive': True,
+            'compatible_major': PLUGIN_COMPAT_MAJOR,
+            'rule': f'实际加载版本须满足 {PLUGIN_COMPAT_MIN} ≤ 版本 ≤ {PLUGIN_COMPAT_MAX}'
+                    f' 且主版本为 {PLUGIN_COMPAT_MAJOR}；版本缺失时不拦截派工'}
+    if version is not None:
+        data.update({'version': version, 'version_source': version_source,
+                     'compatible': plugin_version_compatible(version)})
+    return data
+
+
+def build_commit():
+    """只读取得当前代码副本的构建标识；git 不可用、无仓库或超时返回 None，不影响启动。"""
+    global _commit_cache
+    if _commit_cache is False:
+        try:
+            result = subprocess.run(['git', 'describe', '--always', '--dirty'], cwd=ROOT,
+                                    capture_output=True, text=True, timeout=3)
+            _commit_cache = (result.stdout.strip() or None) if result.returncode == 0 else None
+        except (OSError, subprocess.SubprocessError):
+            _commit_cache = None
+    return _commit_cache
+
+
+def plugin_implementation_version():
+    """只读插件实现文件里的版本常量；这是插件加载后派工时自报的版本，取不到时返回 None。"""
+    try:
+        text = project_path(PLUGIN_IMPLEMENTATION_FILE).read_text(encoding='utf-8')
+    except OSError:
+        return None
+    match = _PLUGIN_VERSION_PATTERN.search(text)
+    if not match:
+        return None
+    return match.group(1).strip() or None
+
+
+def resolve_plugin_version(reported_version=None):
+    """按“插件自报 → 实现文件版本常量 → 安装包声明”的顺序确定插件版本并标注来源。
+
+    兼容判断只用这里返回的 version：loaded 表示取到了插件实际加载后的自报/实现版本，
+    declared 表示只能退回安装包声明版本；安装包声明不再被当成实际加载版本。
+    """
+    info = {'package': PLUGIN_PACKAGE_NAME,
+            'declared_version': None,
+            'implementation_version': None,
+            'reported_version': None,
+            'version': None,
+            'version_source': None,
+            'source': PLUGIN_PACKAGE_FILE,
+            'implementation_source': PLUGIN_IMPLEMENTATION_FILE,
+            'declaration_matches_implementation': None,
+            'declared_compatible': None,
+            'compatible': None}
+    try:
+        data = json.loads(project_path(PLUGIN_PACKAGE_FILE).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        data = None
+    if isinstance(data, dict):
+        if isinstance(data.get('name'), str) and data['name'].strip():
+            info['package'] = data['name'].strip()
+        version = data.get('version')
+        info['declared_version'] = version.strip() if isinstance(version, str) and version.strip() else None
+    info['implementation_version'] = plugin_implementation_version()
+    if info['declared_version'] and info['implementation_version']:
+        info['declaration_matches_implementation'] = (
+            info['declared_version'] == info['implementation_version'])
+    reported = reported_version.strip() if isinstance(reported_version, str) else ''
+    if reported:
+        info['reported_version'] = reported
+        info['version'], info['version_source'] = reported, 'loaded'
+    elif info['implementation_version']:
+        info['version'], info['version_source'] = info['implementation_version'], 'loaded'
+    elif info['declared_version']:
+        info['version'], info['version_source'] = info['declared_version'], 'declared'
+    info['declared_compatible'] = plugin_version_compatible(info['declared_version'])
+    info['compatible'] = plugin_version_compatible(info['version'])
+    return info
+
+
+def plugin_package_info(reported_version=None):
+    """读取插件版本与兼容结论；兼容结论基于实际加载/自报版本，安装包声明版本仅在兜底时使用。"""
+    return resolve_plugin_version(reported_version)
+
+
+def workflow_info():
+    """只读读取当前短剧工作流版本与规范化指纹；配置缺失或非法时上报不可用，不影响控制服务启动。"""
+    try:
+        from .drama.pipeline import load_pipeline
+        exported = load_pipeline().export()
+        version = exported.get('version')
+        digest = exported.get('fingerprint')
+        return {'id': 'drama-pipeline', 'path': WORKFLOW_FILE,
+                'version': version if isinstance(version, str) else None,
+                'digest': digest if isinstance(digest, str) else None, 'valid': True, 'error': None}
+    except Exception as exc:  # 配置不可用只表现为未就绪信息，不能让启动和只读入口失败。
+        return {'id': 'drama-pipeline', 'path': WORKFLOW_FILE, 'version': None, 'digest': None,
+                'valid': False, 'error': str(exc)[:300]}
+
+
+def version_report(reported_plugin_version=None):
+    """汇总后端构建、插件版本与来源、插件兼容范围与工作流版本，供 bootstrap 与受控重启脚本共用。
+
+    reported_plugin_version 是调用方拿到的插件自报实际加载版本；没有时退回实现文件版本常量，
+    再取不到才用安装包声明版本，并在 version_source 里标明，避免误判兼容。
+    """
+    plugin = resolve_plugin_version(reported_plugin_version)
+    workflow = workflow_info()
+    return {'build_version': BUILD_VERSION,
+            'build_commit': build_commit(),
+            'plugin_compat': plugin_compat(plugin['version'], plugin['version_source']),
+            'plugin': plugin,
+            'plugin_version': plugin['version'],
+            'plugin_version_source': plugin['version_source'],
+            'workflow_version': workflow['version'],
+            'workflow_digest': workflow['digest'],
+            'workflow_valid': workflow['valid'],
+            'workflow_error': workflow['error'],
+            'workflow': workflow}
 
 
 def create_app(config=None, background=True):
     config = config or load(os.environ.get('WOAI_CONFIG'), os.environ.get('WOAI_SIMULATION') == '1')
+    # 服务实例标识与启动时间：受控重启脚本用它们核对响应的确实是本次启动的目标进程。
+    instance = uuid.uuid4().hex
+    started_at_epoch = time.time()
     service = Service(config)
     live_inputs = LiveInputs(service)
     planning = Planning(service)
@@ -118,6 +284,10 @@ def create_app(config=None, background=True):
             llm_services.migrate_legacy(db)
             drama_rules.migrate(service.db, db)
             drama_rules.migrate_skill_documents(service.db, db)
+            if background:
+                skill = ROOT / 'doc/版本/v1.6.2/提示词/知识中心使用.md'
+                if skill.is_file():
+                    DramaService(service).register_knowledge_skill(db, skill.read_text(encoding='utf-8'))
         planning.initialize()
         comfy_queue.initialize(background=background)
         drama_queue.initialize(background=background)
@@ -201,9 +371,12 @@ def create_app(config=None, background=True):
                 else:
                     await asyncio.sleep(next_interval)
         task = asyncio.create_task(loop()) if background else None
+        # 初始化与后台线程都就绪后才对外声明 ready；停止时先降级，受控重启据此等待端口释放。
+        app.state.ready = True
         try:
             yield
         finally:
+            app.state.ready = False
             await asyncio.to_thread(comfy_queue.shutdown)
             await asyncio.to_thread(drama_queue.shutdown)
             await asyncio.to_thread(drama_reference.shutdown)
@@ -261,6 +434,9 @@ def create_app(config=None, background=True):
         error = {'code': exc.code, 'message': exc.message, **exc.details()}
         return JSONResponse(status_code=exc.status, content={'ok': False, 'error': error})
     app.state.token = token
+    app.state.instance = instance
+    app.state.started_at_epoch = started_at_epoch
+    app.state.ready = False
     app.state.runtime_error = None
     app.state.workbench_launcher = WorkbenchLauncher(ROOT)
 
@@ -318,7 +494,7 @@ def create_app(config=None, background=True):
             if request.method not in ('GET', 'HEAD') or request.url.path.startswith('/api/live-media/'):
                 if not secrets.compare_digest(request.headers.get('x-control-token', ''), token):
                     return JSONResponse({'detail': '缺少本地控制令牌'}, status_code=403)
-                if app.state.runtime_error and request.url.path not in ('/api/sessions/end','/api/playback/ack','/api/workbench/open'):
+                if app.state.runtime_error and request.url.path not in ('/api/sessions/end','/api/playback/ack','/api/workbench/open','/api/control/shutdown'):
                     return JSONResponse({'detail': app.state.runtime_error}, status_code=503)
         response = await call_next(request)
         if os.environ.get('WOAI_HTTP_DEBUG') == '1' and request.url.path.startswith('/api'):
@@ -471,10 +647,40 @@ def create_app(config=None, background=True):
         return row
 
     @app.get('/api/bootstrap')
-    def bootstrap():
-        return {'token': token, 'simulation': service.simulation, 'version': '0.5',
+    def bootstrap(plugin_version: str | None = None):
+        # plugin_version 可由插件在核对时带上自己实际加载的版本；缺省时退回实现文件常量，不把包声明当实际版本。
+        version = version_report(plugin_version)
+        return {'token': token, 'simulation': service.simulation, 'version': BUILD_VERSION,
                 'warning': '模拟后端：测试音与合成画面，不是真实TTS或口型' if service.simulation else '真实模式尚需模型准备',
-                'runtime_error': app.state.runtime_error}
+                'runtime_error': app.state.runtime_error,
+                # v1.6.2 B1/B2/B4：只读启动状态与版本信息，不查业务库、不输出控制凭证以外的私密值。
+                'build_version': version['build_version'],
+                'build_commit': version['build_commit'],
+                'started_at': datetime.fromtimestamp(app.state.started_at_epoch).astimezone().isoformat(timespec='seconds'),
+                'started_at_epoch': app.state.started_at_epoch,
+                'ready': bool(app.state.ready),
+                'service': {'name': SERVICE_NAME, 'instance': app.state.instance, 'pid': os.getpid(),
+                            'project_root': str(ROOT), 'host': config['app']['host'],
+                            'port': config['app']['port'],
+                            'mode': 'simulation' if service.simulation else (config['app'].get('mode') or 'real')},
+                'plugin': version['plugin'],
+                'plugin_version': version['plugin_version'],
+                'plugin_version_source': version['plugin_version_source'],
+                'plugin_compat': version['plugin_compat'],
+                'workflow_version': version['workflow_version'],
+                'workflow_digest': version['workflow_digest'],
+                'workflow_valid': version['workflow_valid'],
+                'workflow_error': version['workflow_error']}
+
+    @app.post('/api/control/shutdown')
+    def shutdown_control():
+        """受控停止入口：只把本进程的退出标志置位，由启动脚本等待端口释放后再启动新实例。"""
+        request_shutdown = getattr(app.state, 'request_shutdown', None)
+        if request_shutdown is None:
+            return JSONResponse(status_code=503, content={
+                'ok': False, 'error': '当前启动方式不支持受控停止；请用 scripts/start.ps1 启动或到原窗口停止'})
+        request_shutdown()
+        return {'ok': True, 'stopping': True, 'pid': os.getpid(), 'instance': app.state.instance}
 
     @app.get('/api/avatars/{id}/images')
     def avatar_image_list(id: str):

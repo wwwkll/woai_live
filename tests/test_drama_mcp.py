@@ -8,6 +8,8 @@ from test_core import client, eventually  # noqa: F401  pytest 复用隔离客�
 
 
 def call(client, tool, payload):
+    if tool == 'admin':
+        payload = {**payload, 'password': '123456'}
     if tool == 'write' and payload.get('action') == 'upload_document':
         payload = _auto_credential(client, dict(payload))
     response = client.post('/api/drama-mcp/' + tool, json=payload)
@@ -119,7 +121,7 @@ def test_skill_catalog_and_detail(client):
 
 def test_mcp_creates_and_edits_skill_rule(client):
     token = rules_token(client)
-    created = ok(client, 'write', {
+    created = ok(client, 'admin', {
         'action': 'create_knowledge_item', 'rules_token': token,
         'kind': 'rule', 'type': 'skill', 'skill_id': 'mcp-skill',
         'title': 'MCP技能', 'body': '# MCP技能\n\n第一版', 'scope': [], 'tasks': [],
@@ -128,7 +130,7 @@ def test_mcp_creates_and_edits_skill_rule(client):
     detail = ok(client, 'skill', {'skill_id': 'mcp-skill'})
     assert '第一版' in detail['content'] and '附件第一版' in detail['content']
 
-    edited = ok(client, 'write', {
+    edited = ok(client, 'admin', {
         'action': 'edit_knowledge_item', 'rules_token': token,
         'knowledge_id': created['id'], 'version': created['version'],
         'revision': created['revision'], 'body': '# MCP技能\n\n第二版',
@@ -137,7 +139,7 @@ def test_mcp_creates_and_edits_skill_rule(client):
     detail = ok(client, 'skill', {'skill_id': 'mcp-skill'})
     assert '第二版' in detail['content'] and '附件第二版' in detail['content']
 
-    duplicate = call(client, 'write', {
+    duplicate = call(client, 'admin', {
         'action': 'create_knowledge_item', 'rules_token': token,
         'kind': 'rule', 'type': 'skill', 'skill_id': 'mcp-skill',
         'title': '重复编号', 'body': '正文', 'scope': [], 'tasks': []})
@@ -258,6 +260,9 @@ def test_prepare_physical_world_and_image_open_from_episode_documents(client):
     image = ok(client, 'query', {'action': 'prepare', **scope, 'stage': '生图'})
     assert image['production_handoff']['production_handoff']['empty']
     assert image['hard_rules']['rules'][0]['value'] == 10
+    resolution = next(rule for rule in image['hard_rules']['rules'] if rule['key'] == 'resolution')
+    assert resolution['value'] == 'workflow_default'
+    assert 'width' not in resolution and 'height' not in resolution
 
     scene = ok(client, 'write', {'action': 'create_scene', **scope, 'title': '教室'})
     ok(client, 'write', {'action': 'create_segment', **scope, 'scene_id': scene['id']})
@@ -445,13 +450,13 @@ def test_prompt_slots_versions_and_delete_actions(client):
                                    'force': True})
     assert removed['prompts'] == 1
 
-    knowledge = ok(client, 'write', {'action': 'create_knowledge_item', 'rules_token': token,
+    knowledge = ok(client, 'admin', {'action': 'create_knowledge_item', 'rules_token': token,
                                      'kind': 'rule', 'title': '规则一', 'body': '正文'})
-    edited = ok(client, 'write', {'action': 'edit_knowledge_item', 'save': True,
+    edited = ok(client, 'admin', {'action': 'edit_knowledge_item', 'save': True,
                                   'knowledge_id': knowledge['id'], 'version': knowledge['version'],
                                   'revision': knowledge['revision'], 'body': '正文二'})
     assert edited['versions'][0]['body'] == '正文二'
-    assert ok(client, 'write', {'action': 'delete_knowledge_item',
+    assert ok(client, 'admin', {'action': 'delete_knowledge_item',
                                 'knowledge_id': knowledge['id']})['status'] == 'deleted'
 
     assert ok(client, 'write', {'action': 'set_run_mode', 'mode': 'IDLE',
@@ -533,7 +538,7 @@ def test_reference_queue_and_clip_resources(client):
 
 def test_tool_schema_matches_dispatch(client):
     from backend.drama.mcp_api import STAGE_CREDENTIAL_TTL
-    from backend.drama.mcp_stdio import QUERY_SCHEMA, WRITE_SCHEMA
+    from backend.drama.mcp_stdio import ADMIN_SCHEMA, QUERY_SCHEMA, WRITE_SCHEMA
     assert STAGE_CREDENTIAL_TTL == 12 * 3600
     resources = QUERY_SCHEMA['properties']['resource']['enum']
     assert 'workflow' not in resources and 'workflow_revision' not in resources
@@ -541,14 +546,39 @@ def test_tool_schema_matches_dispatch(client):
     assert {'reference_source', 'reference_doc', 'queue_job', 'edit_clip'} <= set(resources)
     actions = WRITE_SCHEMA['properties']['action']['enum']
     assert {'set_prompt_slots', 'save_prompt_version',
-            'delete_prompt', 'delete_segment', 'delete_knowledge_item',
-            'set_run_mode', 'unbind_knowledge_item', 'upload_document',
+            'delete_prompt', 'delete_segment',
+            'set_run_mode', 'upload_document',
             'create_workflow_profile', 'update_workflow_profile',
             'delete_workflow_profile'} <= set(actions)
+    # 规则库维护动作只走管理员工具，运行时写入工具不再声明。
+    assert {'create_knowledge_item', 'edit_knowledge_item', 'delete_knowledge_item',
+            'restore_knowledge_revision', 'bind_knowledge_item',
+            'unbind_knowledge_item'} & set(actions) == set()
+    admin_actions = ADMIN_SCHEMA['properties']['action']['enum']
+    assert {'list', 'detail', 'create', 'edit', 'delete', 'restore',
+            'bind', 'unbind'} <= set(admin_actions)
+    assert ADMIN_SCHEMA['required'] == ['action', 'password']
     assert {'edit_document', 'sync_storyboard', 'restore_document_revision',
             'edit_prompt', 'restore_prompt_revision'} & set(actions) == set()
     assert 'file_path' in WRITE_SCHEMA['properties']
     assert 'batch_generation' not in actions and 'second_pass' not in actions
+
+
+def test_director_submission_contract_accepts_task_code_and_body_only(client):
+    """派工交稿/预检参数只要求任务短编号与正文；说明写明授权范围、审核隔离和回执字段。"""
+    from backend.drama.mcp_stdio import TOOLS, WRITE_SCHEMA
+
+    assert WRITE_SCHEMA['required'] == ['action']
+    props = WRITE_SCHEMA['properties']
+    assert '只需任务短编号与正文' in props['task_id']['description']
+    assert '可不填' in props['run_id']['description']
+    assert '不需要等于原作者' in props['agent']['description']
+    write_tool = next(tool for tool in TOOLS if tool['name'] == 'write_drama')
+    description = write_tool['description']
+    assert '交稿权限按本轮授权范围判定' in description
+    assert 'submitted_by' in description and 'original_author' in description
+    assert 'takeover' in description
+    assert '独立审核员不能提交创作或返修稿' in description
 
 
 def test_asset_profile_states_and_declared_review_material(client):
@@ -900,12 +930,12 @@ def test_knowledge_read_modes_and_asset_catalog_filter(client):
                                     'filters': {'type': '声音'}})
     assert filtered == []
 
-    full = ok(client, 'write', {'action': 'create_knowledge_item', 'rules_token': token,
+    full = ok(client, 'admin', {'action': 'create_knowledge_item', 'rules_token': token,
                                 'kind': 'rule', 'title': '全文规则', 'body': '第一行\n第二行'})
-    summary = ok(client, 'write', {'action': 'create_knowledge_item', 'rules_token': token,
+    summary = ok(client, 'admin', {'action': 'create_knowledge_item', 'rules_token': token,
                                    'kind': 'rule', 'title': '摘要规则', 'read': 'summary',
                                    'body': '长' * 400})
-    chapters = ok(client, 'write', {'action': 'create_knowledge_item', 'rules_token': token,
+    chapters = ok(client, 'admin', {'action': 'create_knowledge_item', 'rules_token': token,
                                     'kind': 'rule', 'title': '章节规则', 'read': 'chapters',
                                     'body': '# 第一章\n内容甲\n# 第二章\n内容乙'})
     full_detail = ok(client, 'query', {'action': 'detail', 'resource': 'knowledge_item',
@@ -923,10 +953,10 @@ def test_knowledge_read_modes_and_asset_catalog_filter(client):
                                    'knowledge_id': chapters['id'], 'chapter': 2})
     assert '内容乙' in section['body'] and section['chapter']['index'] == 2
 
-    first = ok(client, 'write', {'action': 'edit_knowledge_item', 'rules_token': token,
+    first = ok(client, 'admin', {'action': 'edit_knowledge_item', 'rules_token': token,
                                  'knowledge_id': full['id'], 'version': full['version'],
                                  'revision': full['revision'], 'body': '改一', 'save': True})
-    second = ok(client, 'write', {'action': 'edit_knowledge_item', 'rules_token': token,
+    second = ok(client, 'admin', {'action': 'edit_knowledge_item', 'rules_token': token,
                                   'knowledge_id': full['id'], 'version': first['version'],
                                   'revision': first['revision'], 'body': '改二', 'save': True})
     current = ok(client, 'query', {'action': 'detail', 'resource': 'knowledge_item',
@@ -938,7 +968,7 @@ def test_knowledge_read_modes_and_asset_catalog_filter(client):
     detail = ok(client, 'query', {'action': 'detail', 'resource': 'knowledge_revision',
                                   'knowledge_id': full['id'], 'v': 1})
     assert detail['body'] == '改一'
-    restored = ok(client, 'write', {'action': 'restore_knowledge_revision',
+    restored = ok(client, 'admin', {'action': 'restore_knowledge_revision',
                                     'rules_token': token, 'knowledge_id': full['id'],
                                     'version': second['version'], 'v': 1})
     assert restored['body'] == '改一' and restored['restored_from'] == 1
@@ -1073,15 +1103,16 @@ def test_upload_markdown_prompt_knowledge_and_reference(client, tmp_path):
     assert ok(client, 'query', {'action': 'detail', 'resource': 'prompt',
                                 'prompt_id': prompt['id']})['prompt'] == '新提示词第一行\n新提示词第二行'
 
-    rule = ok(client, 'write', {'action': 'create_knowledge_item', 'rules_token': token,
+    rule = ok(client, 'admin', {'action': 'create_knowledge_item', 'rules_token': token,
                                 'kind': 'rule', 'title': '上传规则', 'body': '旧规则正文'})
     rule_file = tmp_path / '规则.md'
     rule_file.write_text('新规则正文', encoding='utf-8')
-    uploaded = ok(client, 'write', {
+    uploaded = call(client, 'write', {
         'action': 'upload_document', 'rules_token': token, 'knowledge_id': rule['id'],
         'file_path': str(rule_file),
         'expected_version': rule['version'], 'expected_revision': rule['revision']})
-    assert uploaded['resource'] == 'knowledge_item' and uploaded['version_no'] == 1
+    assert uploaded['error']['code'] == 'ADMIN_REQUIRED'
+    ok(client, 'admin', {'action': 'edit', 'knowledge_id': rule['id'], 'body': '新规则正文'})
     assert ok(client, 'query', {'action': 'detail', 'resource': 'knowledge_revision',
                                 'knowledge_id': rule['id'], 'v': 1})['body'] == '旧规则正文'
     assert ok(client, 'query', {'action': 'detail', 'resource': 'knowledge_item',
@@ -1583,7 +1614,7 @@ def test_upload_reports_all_independent_argument_errors(client, tmp_path):
                                   'document_id': document['id']})
     assert detail['draft'] == '原正文' and detail['revision'] == document['revision']
 
-    knowledge = ok(client, 'write', {
+    knowledge = ok(client, 'admin', {
         'action': 'create_knowledge_item', 'rules_token': token,
         'kind': 'rule', 'type': 'skill', 'skill_id': 'upload-target-dup',
         'title': '上传重复目标', 'body': '规则正文', 'scope': [], 'tasks': []})
@@ -1762,4 +1793,78 @@ def test_mcp_routes_log_queue_wait_from_header(client, tmp_path):
     assert rows[0]['queue_wait_ms'] == 123
     others = [item for item in finished_rows() if 'queue_wait_ms' not in item]
     assert len(others) >= 1  # 非法头留空，不写入
+
+
+# ---------------------------------------------------------------- 生图交接（MCP 入口）
+def rest_ok(response):
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload.get('ok'), payload
+    return payload['data']
+
+
+def seed_image_handoff_episode(client, name='生图交接剧'):
+    """建项目、集、场和带镜号覆盖的生成段；不建采用规划。"""
+    project = ok(client, 'write', {'action': 'create_project', 'name': name})
+    episode = ok(client, 'write', {'action': 'create_episode',
+                                   'project_id': project['id'], 'no': 1})
+    scene = rest_ok(client.post('/api/drama/episodes/%s/scenes' % episode['id'],
+                                json={'title': '场01', 'location': '室内', 'time': '日'}))
+    segment = rest_ok(client.post('/api/drama/episodes/%s/segments' % episode['id'], json={
+        'no': 1, 'duration': 5, 'intro': '第一段', 'scene_id': scene['id'],
+        'shot_coverage': [{'shot': 'S01', 'start': 0, 'end': 5}]}))
+    return project, episode, segment
+
+
+def test_image_precheck_without_requests_returns_template(client):
+    """MCP 预检不带 requests 时返回空白模板与图位，不签发回执。"""
+    project, episode, segment = seed_image_handoff_episode(client, '生图模板剧')
+    data = ok(client, 'write', {'action': 'precheck_image_requests',
+                                'project_id': project['id'],
+                                'episode_id': episode['id']})
+    assert data['valid'] is None and data['received'] is False
+    assert data['receipt'] is None and data['checklist']
+    template = data['template']
+    assert template['adopted'] == {'storyboard': None, 'image_plan': None}
+    assert {'图号绑定表', '路线记录', '生成前检查表'} <= set(template['request_template'])
+    assert template['segments'][0]['segment_id'] == segment['id']
+    assert template['segments'][0]['shots'] == [{'shot': 'S01', 'frame_count': 1}]
+
+
+def test_image_precheck_without_plan_is_not_blocked_and_writes_nothing(client):
+    """没有已放行素材规划表时预检不再因规划报错；缺三项表仍逐项提示，且不产生需求。"""
+    project, episode, segment = seed_image_handoff_episode(client, '生图预检剧')
+    data = ok(client, 'write', {'action': 'precheck_image_requests',
+                                'project_id': project['id'],
+                                'episode_id': episode['id'],
+                                'requests': [{
+                                    'segment_id': segment['id'], 'shot': 'S01',
+                                    'frame': 1, 'image_no': 'handoff-1',
+                                    'type': '场景', 'cat1': '场景', 'need': '画面',
+                                    'desc': '画面', 'gen_prompt': '画面',
+                                    'gen_mode': 'text_to_image'}]})
+    assert data['valid'] is False and data['received'] is False
+    assert data['receipt'] is None
+    codes = {item['code'] for item in data['errors']}
+    assert 'IMAGE_PLAN_REQUIRED' not in codes
+    assert {'BINDING_TABLE_MISSING', 'ROUTE_MISSING', 'CHECKLIST_MISSING'} <= codes
+    assert any('素材规划' in item for item in data.get('hints') or [])
+    assert any('素材规划' in item for item in data.get('missing') or [])
+    listed = ok(client, 'query', {'action': 'image_requests',
+                                  'episode_id': episode['id']})
+    assert listed['count'] == 0
+
+
+def test_image_requests_verify_returns_read_back_and_summary(client):
+    """image_requests 查询带 verify 时返回回读结果、规划汇总与独立计数。"""
+    project, episode, segment = seed_image_handoff_episode(client, '生图回读剧')
+    data = ok(client, 'query', {'action': 'image_requests',
+                                'episode_id': episode['id'], 'verify': True})
+    assert data['count'] == 0 and data['items'] == []
+    assert data['verified'] == {'ok': True, 'checked': 0, 'mismatches': []}
+    assert data['read_back']['count'] == 0
+    assert set(data['counts']) == {'positions', 'planned', 'registered',
+                                   'reuse_relations', 'reused', 'waiting', 'ready'}
+    assert data['plan_items'] == [] and data['unmatched'] == []
+    assert data['summary']['counts'] == data['counts']
 

@@ -14,6 +14,8 @@ from backend.database import Base, Database, Entity
 from backend.drama.mcp_api import create_router
 from backend.drama.mcp_stdio import Bridge, handle
 from backend.drama.pipeline import Pipeline, load_pipeline
+from backend.drama.pipeline_runs import check_result, review_groups
+from backend.drama.service import DramaError
 
 
 def test_mcp_and_harness_discover_the_same_skills_for_their_task():
@@ -68,7 +70,7 @@ def test_mcp_and_harness_discover_the_same_skills_for_their_task():
         director = call('/skill', {'action': 'list', 'project_id': 'project', 'stage': '导演设计'})
         assert {item['skill_id'] for item in director['skills']} == {'common', 'director-only'}
         administrative = call('/skill', {'action': 'list', 'status': 'all'})
-        assert {item['skill_id'] for item in administrative['skills']} == set(skills)
+        assert {item['skill_id'] for item in administrative['skills']} == set(skills) - {'disabled', 'draft'}
         restricted = call('/skill', {'action': 'list', 'creation_task_id': 'task', 'status': 'all'})
         assert restricted['skills'] == mcp_items
         wrong_stage = client.post(prefix + '/skill', json={'action': 'list', 'creation_task_id': 'task',
@@ -127,6 +129,8 @@ def test_configured_handoff_uses_the_same_workflow_from_mcp_and_http():
         assert exported == client.post('/api/drama-mcp/query', json=action).json()
 
     plan = exported['data']
+    dispatch_rule = plan.pop('dispatch_rule')
+    assert dispatch_rule['text']
     assert plan == load_pipeline().export()
     assert plan['review']['rounds'] == 1
     assert plan['entries']['from_director']['start_at'] == plan['world']['organize']
@@ -215,3 +219,88 @@ def test_prepare_workflow_checks_real_source_and_adopted_script():
         assert ambiguous['start_at'] == 'director_ideas'
         assert ambiguous['missing'] == ['《商业短剧表演与摄影创作 V0.7.2》有多条启用记录，需明确采用版本']
     engine.dispose()
+
+
+MARKED_RULE = ('【全局说明段开始】\n## 1.1 任务\n通用说明。\n【全局说明段结束】\n'
+               '【A段开始】\n## 2.1 范围\n审范围。\n## 2.2 版本\n审版本。\n【A段结束】\n'
+               '【B段开始】\n## 3.1 画面\n审画面。\n【B段结束】')
+
+
+def rule(body, title='分镜稿最后检查', revision=3):
+    return {'knowledge_id': 'rule-row', 'title': title, 'revision': revision, 'body': body}
+
+
+def test_pipeline_config_declares_dispatch_defaults_and_rejects_unknown_values():
+    pipeline = load_pipeline()
+    exported = pipeline.export()
+    assert exported['dispatch'] == {'storyboard': 'per_scene', 'review': 'per_segment'}
+    data = pipeline.model_dump(mode='json')
+    data['dispatch'] = {'storyboard': 'whole_episode', 'review': 'full'}
+    changed = Pipeline.model_validate(data).export()
+    assert changed['dispatch'] == {'storyboard': 'whole_episode', 'review': 'full'}
+    assert changed['fingerprint'] != exported['fingerprint']
+    for bad in ({'storyboard': 'episode', 'review': 'per_segment'},
+                {'storyboard': 'per_scene', 'review': 'per_clause'},
+                {'storyboard': 'per_scene', 'review': 'per_segment', 'extra': 'x'}):
+        with pytest.raises(ValidationError):
+            Pipeline.model_validate({**data, 'dispatch': bad})
+
+
+def test_marked_rule_dispatches_one_task_per_segment_with_shared_global_text():
+    groups = review_groups([rule(MARKED_RULE)])
+    assert [(group['number'], group['numbers']) for group in groups] == [
+        ('A', ['2.1', '2.2']), ('B', ['3.1'])]
+    assert groups[0]['id'] == 'rule-row:A' and groups[0]['rule'] == '分镜稿最后检查'
+    assert '通用说明' in groups[0]['body'] and '审范围' in groups[0]['body']
+    assert '审画面' not in groups[0]['body']
+    assert groups[0]['shared'] == '## 1.1 任务\n通用说明。'
+    assert groups[1]['body'] == '## 1.1 任务\n通用说明。\n\n## 3.1 画面\n审画面。'
+    full = review_groups([rule(MARKED_RULE)], granularity='full')
+    assert len(full) == 1 and full[0]['number'] == '全篇'
+    assert full[0]['numbers'] == ['2.1', '2.2', '3.1']
+
+
+def test_shared_global_clauses_are_judged_in_first_segment():
+    body = ('【全局说明段开始】\n## 2.9 共用判断\n共用判断要求。\n【全局说明段结束】\n'
+            '【A段开始】\n## 2.1 范围\n审范围。\n【A段结束】\n'
+            '【B段开始】\n## 3.1 画面\n审画面。\n【B段结束】')
+    groups = review_groups([rule(body)])
+    assert [(group['number'], group['numbers']) for group in groups] == [
+        ('A', ['2.9', '2.1']), ('B', ['3.1'])]
+    assert '共用判断要求' in groups[0]['body']
+
+
+def test_unmarked_rule_reviews_whole_once_and_section_filter_runs_before_grouping():
+    plain = rule('## 2.1 场景\n审场景。\n## 2.2 台词\n审台词。')
+    groups = review_groups([plain])
+    assert len(groups) == 1
+    assert groups[0]['number'] == '全篇' and groups[0]['numbers'] == ['2.1', '2.2']
+    assert groups[0]['body'] == plain['body']
+    sections = rule('## 1.3 判断\n审判断。\n## 1.6 常见错误\n审常见错误。\n'
+                    '## 1.7 摆位\n审摆位。\n## 1.4 交付\n不审交付。')
+    selected = review_groups([sections], sections=['1.3', '1.6'])
+    assert len(selected) == 1 and selected[0]['numbers'] == ['1.3', '1.6']
+    assert '审判断' in selected[0]['body'] and '审摆位' not in selected[0]['body']
+    assert '不审交付' not in selected[0]['body']
+
+
+def test_grouped_review_requires_every_clause_verdict_and_a_covering_issue_clause():
+    groups = review_groups([rule(MARKED_RULE)])
+    task = {'phase': 'production_review', 'clause': groups[0], 'scope': None}
+    passing = {'clause': 'A', 'verdict': 'pass', 'reason': '已核对',
+               'clauses': [{'number': '2.1', 'verdict': 'pass', 'reason': '符合'},
+                           {'number': '2.2', 'verdict': 'pass', 'reason': '符合'}], 'issues': []}
+    assert check_result(task, passing, {}) is None
+    with pytest.raises(DramaError):
+        check_result(task, {**passing, 'clauses': passing['clauses'][:1]}, {})
+    with pytest.raises(DramaError):
+        check_result(task, {**passing, 'verdict': 'issues'}, {})
+    issue = {'clause': '2.1', 'location': '场01', 'evidence': '漏字段', 'change': '补回字段'}
+    failed = {**passing, 'verdict': 'issues', 'issues': [issue],
+              'clauses': [{'number': '2.1', 'verdict': 'issues', 'reason': '漏字段'},
+                          {'number': '2.2', 'verdict': 'pass', 'reason': '符合'}]}
+    assert check_result(task, failed, {}) is None
+    with pytest.raises(DramaError):
+        check_result(task, {**failed, 'issues': [{key: value for key, value in issue.items() if key != 'clause'}]}, {})
+    with pytest.raises(DramaError):
+        check_result(task, {**failed, 'issues': [{**issue, 'clause': '9.9'}]}, {})

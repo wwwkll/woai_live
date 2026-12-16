@@ -1,6 +1,8 @@
-﻿﻿﻿﻿# queue.py - 短剧生成队列、四类分组、直播互斥与成品回收
+# queue.py - 短剧生成队列、四类分组与双引擎视频调度
 
-代码路径：`backend/drama/queue.py`。适用业务版本：v1.1，v1.3 增加生图、声音与分组。状态：已实现；真实 ComfyUI 生成待目标机验收。
+代码路径：`backend/drama/queue.py`。适用业务版本：v1.1，v1.3 增加生图、声音与分组，v1.6.2 增加 Tela 视频引擎与双引擎切换。状态：已实现；真实 ComfyUI 生成与 Tela 出片待目标机验收。
+
+生图新提交只使用生成形式匹配、已启用且非停用 Flux.3 Klein 的工作流。指定编号时不得回退，并核对已登记的出图路线；未指定但存在多个候选时提示先选工作流。已入队任务仍核对提交时锁定的工作流版本。内置 H3-Image / 千问在入队前检查参考图张数，执行时保留实际上传文件的子目录并校验模型加载项。
 
 图像任务回收、失败、取消及队列暂停操作后，`image_result_hooks` 通知等待生图结果的短剧工作流检查对应需求。订阅随连接关闭移除，空闲不定时查库。生图入队锁定所用分镜稿的修订，供正式交图时核对。
 
@@ -59,7 +61,7 @@ Harness 放行的生图需求在入队和准备时核对三项交付所绑定的
 
 - `DramaQueue.initialize/ shutdown`：启动和停止后台串行线程；重启时把 `submitting/running` 标为 `unknown`，`preparing` 回到 `queued`；初始化时按队列顺序设置 `active_hint`，并标记需要一次完整刷新。
 - `notify_change()` 由控制服务会话变化触发，置位 `session_dirty` 要求下一轮完整查库调度；其余时间若有活动任务，`loop` 每 `poll_seconds` 只经 `watch` 核对 ComfyUI，状态不变时不读写数据库。队列空闲时只等待 `wake`：入队、取消、暂停、会话变化或 ComfyUI WebSocket 推送。ComfyUI 推送由 `comfy_queue.push_hooks` 转发，但完成事件只发给提交客户端标识，因此不能只依赖推送。
-- `enqueue(segment_id, payload)`：校验直播空闲、提示词可用、没有重复活动任务，写入 `drama_job` 和队列顺序；任务同时记录分镜段 `order` 和展示段号，重排后任务仍按分镜段编号关联。默认 `stage=pass1`，二采必须显式传 `stage=pass2`。一采固定 0.4 百万像素；二采要求该提示词已有一采视频和保存的 latent，否则直接拒绝。提交时冻结项目文档、项目绑定参考资料、按当前项目“风格与题材”匹配到的规则及其版本快照，之后改规则不影响已入队任务；`type=skill` 的条目只登记在知识快照里，不进入规则集注入。项目设置里旧的规则集勾选不再作为规则来源。
+- `enqueue(segment_id, payload)`：校验直播空闲、提示词可用、没有重复活动任务，写入 `drama_job` 和队列顺序；任务同时记录分镜段 `order` 和展示段号，重排后任务仍按分镜段编号关联。默认 `stage=pass1`，二采必须显式传 `stage=pass2`。新任务未明确指定像素时保留视频工作流配方；旧任务保持排队时的参数。二采要求该提示词已有一采视频和保存的 latent，否则直接拒绝。提交时冻结项目文档、项目绑定参考资料、按当前项目“风格与题材”匹配到的规则及其版本快照，之后改规则不影响已入队任务；`type=skill` 的条目只登记在知识快照里，不进入规则集注入。项目设置里旧的规则集勾选不再作为规则来源。
 - `candidates(episode_id)`：按分镜段 `order` 列出本集可勾选生成的提示词和可批量二采的选中段，返回 `segment_order` 和 `segment_no`；跳过已删除的分镜段和提示词。
 - `batch(episode_id, payload)`：只提交用户勾选且还没有视频的提示词，已有视频的跳过并说明原因。
 - `second_pass(episode_id, payload)`：只对当前选中且已完成一采的镜头提交二采；二采执行图从一采保存的 latent 还原，不重新跑一采采样。
@@ -68,11 +70,11 @@ Harness 放行的生图需求在入队和准备时核对三项交付所绑定的
 - `refresh()`：手动刷新入口 `POST /api/drama/queue/refresh`，只核对当前活动任务并返回最新快照，不派发新任务。
 - `cancel(job_id)`、`pause(paused, reason)`。取消后把仍为 `generating` 的提示词和分镜段恢复为 `draft`（已有产物则为 `completed`），避免页面继续显示生成中。
 - `tick()`：按队列顺序准备、提交、观察、回收；失败或 OOM 时更新任务状态。
-- REST：`POST /api/drama/segments/{id}/generate`、`GET /api/drama/episodes/{id}/generation-candidates`、`POST /api/drama/episodes/{id}/generate-batch`、`POST /api/drama/episodes/{id}/second-pass-batch`、`GET /api/drama/queue`、`POST /api/drama/queue/refresh`、`POST /api/drama/queue/order`、`POST /api/drama/queue/{job_id}/cancel`、`POST /api/drama/queue/pause`。
+- REST：`POST /api/drama/segments/{id}/generate`、`GET /api/drama/episodes/{id}/generation-candidates`、`POST /api/drama/episodes/{id}/generate-batch`、`POST /api/drama/episodes/{id}/second-pass-batch`、`GET /api/drama/queue`、`POST /api/drama/queue/refresh`、`POST /api/drama/queue/order`、`POST /api/drama/queue/{job_id}/retry`、`POST /api/drama/queue/{job_id}/cancel`、`POST /api/drama/queue/pause`。v1.6.2 起视频提交可带 `engine`（`comfyui`/`tela`）与只读引擎参数；快照新增 `engines`、`switch_wait`、`pause_reason`。
 
 ## 处理流程与依赖
 
-1. `prepare` 读取分镜、提示词、集和项目；分镜段未逐段登记画布时读取工作流档案里的模板，从对象存储或导入源目录读取 v4 工作流，调用 `workflow.compile_template` 编译，整理 `ref_image_N/ref_audio_N`，做静态校验；提示词引用的素材文件通过 ComfyUI 上传接口写入其 input 目录，图中使用实际上传文件名，不依赖用户手工拷贝；一采用固定 0.4 百万像素，二采从提示词记录的一采 latent 取文件，缺失时明确拒绝。
+1. `prepare` 读取分镜、提示词、集和项目；分镜段未逐段登记画布时读取工作流档案里的模板，从对象存储或导入源目录读取 v4 工作流，调用 `workflow.compile_template` 编译，整理 `ref_image_N/ref_audio_N`，做静态校验；提示词引用的素材文件通过 ComfyUI 上传接口写入其 input 目录，图中使用实际上传文件名，不依赖用户手工拷贝；新任务保留工作流自带一采像素和二采倍率，二采从提示词记录的一采 latent 取文件，缺失时明确拒绝。
 2. 先落库预分配 `remote_prompt_id`，再提交 ComfyUI，避免响应丢失时重发。
 3. `watch` 轮询 `/queue` 和 `/history`；成功进入 `collecting`，明确 OOM 进入 `retry_oom`，其他错误标记失败。
 4. `retry_oom` 先加 `n_tiles`，再降 `mode.scale`，最多 3 次；仍失败标记 `oom`。同一工作流连续两次 OOM 暂停队列。分块开关随块数一起打开，`refine_seams` 始终为 True；只改块数不打开开关等于整幅申请显存。ComfyUI 进程由用户管理，平台不自动重启或杀进程，只取消当前任务并按降级参数重试。
@@ -99,8 +101,34 @@ Harness 放行的生图需求在入队和准备时核对三项交付所绑定的
 
 验证：`tests/test_drama_runtime.py` 新增未知任务超时释放和重建期间变化保留用例。现场本次 10 条任务的恢复由人工取消旧未知任务后按正常队列派发，代码修正在后台重新加载后生效。
 
+## Tela 视频引擎与双引擎队列（v1.6.2）
+
+视频生成组同时容纳 ComfyUI 一采与 Tela 单次出片；二采只属于 ComfyUI。视频任务在提交时冻结引擎、工作流版本、引擎参数、参考图顺序、计划时长与提交来源，之后改配置不影响已排队任务；图片任务固定走 ComfyUI。
+
+- 提交：`engine` 不传时默认 ComfyUI，保持旧调用与旧任务口径；Tela 提交会核对段首关键帧已确认、引用素材可读，并按提示词引用顺序冻结参考图；参数只允许请求覆盖随机种子，帧数按 17k+5 对齐。`stage=pass2` 与 Tela 同时出现直接返回 400，Tela 一次出片没有二采链路。提交来源记入 `source`，队列里用于区分同一段的多次生成。
+- 任务字段：`engine`、`engine_label`、`workflow_version`、`engine_params`、`ref_order`、`planned_seconds`、`planned_frames`、`source`、`queued_at`、`started_at`、`finished_at`、`waiting_reason`、`attempt`、`late`；排队时间与运行时间分开计算；进度字段恒为空，不用批次序号或历史平均耗时换算完成比例。
+- 串行调度：Tela 队列线程在后台启动 `tela.exe` 子进程并立即返回，主队列线程只观察进程存活与产物；同一时刻仍只有一条任务占用显卡。当前渲染开始后，可提前把下一条 Tela 任务的提示词与参考图落到任务目录（只准备非显卡输入）。
+- 跨引擎切换：ComfyUI → Tela 前核对 ComfyUI 队列没有外部任务，调用 `/free` 卸载模型、释放缓存，并核对可用显存达到 Tela 下限；Tela → ComfyUI 前确认本次渲染进程及子进程退出、可用显存达到 ComfyUI 下限。任一步不满足时任务保留在队首，快照的 `switch_wait` 给出具体等待资源，恢复后继续原顺序。核对只在外部资源上做，不查数据库。
+- 重启核对：初始化时先核对 Tela 任务的进程归属与产物，再决定继续、补收或保留现场。进程仍在则恢复为运行中；产物可核对则进入回收；无法确认时任务标为未知并保留等待原因，不会自动重跑。
+- 回收：产物通过文件归属、存在且非空、可解码、1344×768 尺寸、时长与当前输入版本核对后才登记素材并回填提示词与分镜段；回收时提示词已换版或段首关键帧已更换的产物标为迟到并归入历史，不覆盖当前采用。
+- 暂停与重试：暂停保留当前任务和等待顺序，恢复后继续原顺序；重试用于失败、显存不足、未知或已取消的任务，按原冻结参数回到本组队首并新起一次尝试，排队或执行中的任务不能重试。
+- 快照：`GET /api/drama/queue` 返回 `engines`（每次打开默认选中 Tela，可切 ComfyUI）、`switch_wait`（当前等待的显卡资源）和 `pause_reason`；任务事件只唤醒队列，页面读内存快照，空闲不限时轮询数据库。
+
 ## 验证与限制
 
 `tests/test_drama_runtime.py` 覆盖入队、快照、取消、MCP 生成动作、提交上下文冻结、二采自动切换和导出；快照用例同时验证同题材分类规则进入生成快照、其他分类规则不进入；`tests/test_drama_api_full.py` 覆盖候选列表、按提示词批量生成、二采批次、重复任务和暂停/继续。已用本机 ComfyUI `/object_info` 实际编译第一集 v4 工作流并渲染 API 图，未提交真实生成。二采单独阶段的真实 latent 加载、OOM 真实降级、目标机显存和长时任务仍需验收。
 
 `tests/test_drama_v12.py::test_sound_generation_queue_and_candidate_apply` 覆盖声音入队、四组快照、重复任务、150 秒上限、候选采用与音频字段保留；`tests/test_drama_image_workflow.py` 覆盖音频画布注入与编译。真实音频提交、FLAC 回收、ffprobe 实际时长和显存降级待目标机验收。
+
+v1.6.2 新增 `tests/test_drama_queue_tela.py` 覆盖 Tela 冻结参数与命令行拼装、17k+5 帧对齐、引擎参数保存、Tela 拒绝二采、串行调度与回收、暂停恢复、重排与重试、跨引擎切换等待、重启核对和产物校验。该测试用夹具替换子进程启动、显存探测与产物探测，并断言测试期间没有启动真实进程；真实 Tela 出片、显卡切换与显存释放仍待目标机验收。
+
+## v1.6.2 增量（取消采用：生成即生效与可用关键帧，2026-12-13）
+
+依据 [图片与素材默认生效需求](../../../版本/v1.6.2/需求说明/工作流编排与DeepSeekHarness插件/业务需求/图片与素材默认生效需求.md)：图片生成成功即默认生效，下游不再要求人工确认。
+
+- 生成生效：`collect_image` 回收到成品后，在对应素材需求上写 `effective`（`status=effective`、`source=generated`、`at`、`job_id`、`asset_id`、`media_key`、`version`）与 `effective_history`，需求状态仍为 `uploaded`；取消或失败不写生效记录，先前已生效的内容保留。
+- 可用关键帧：新增 `frame_usable` 统一口径——当前帧、有实际图片且不在 `changes_requested`/`in_progress` 即可用，不再要求 `status='confirmed'`。ComfyUI 提交、`_tela_ref_order`、`_check_tela_inputs`、`_tela_input_current` 都按此判定；只有被用户打回待返修或没有可读图片时才报 `KEYFRAME_NOT_CONFIRMED`/`SEGMENT_KEYFRAME_NOT_CONFIRMED`。
+- 验证：`tests/test_drama_image_assets.py` 新增生成即生效、取消不写生效两个隔离用例（用桩替换下载，不调 ComfyUI）。
+
+
+图片入队冻结工作流版本、默认尺寸、实际参考图顺序与重绘底图位置；执行前重新核对提示词与参考文件版本。只给选中的输入副本加噪，其他槽位保持原样。新版原生生图图遇到显存不足时报告失败，不静默降低输出尺寸；旧画布的退让规则不变。新 ComfyUI 视频任务保留所选工作流的一采像素及二采倍率，显式试跑参数、旧排队任务和显存不足重试照常。Tela 保留自己的固定配方。

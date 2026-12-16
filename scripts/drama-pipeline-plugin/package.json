@@ -1,0 +1,21 @@
+{
+  "name": "@local/woai-drama-pipeline",
+  "version": "1.6.2",
+  "private": true,
+  "type": "module",
+  "description": "Short-drama pipeline dispatch bridge: subscribes to platform dispatch events and runs stage work in Harness subagents.",
+  "exports": {
+    ".": "./index.mjs",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "index.mjs",
+    "cordis.patch.yml",
+    "locale/*.json"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

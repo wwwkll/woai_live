@@ -10,7 +10,7 @@ from backend.drama.image_workflow import (IMAGE_ASPECT, IMAGE_MEGAPIXELS,
                                           randomize_seeds)
 from backend.drama.audio_workflow import (compile_audio, extract_system_prompt,
                                           inject_audio)
-from backend.drama.queue import DramaQueue
+from backend.drama.queue import DramaQueue, WorkflowError
 
 WORKFLOWS = {
     't2i': Path(r'c:\models\minimax\flux3_klein_base_bf16_t2i.json'),
@@ -294,3 +294,144 @@ def test_audio_prompt_injection_and_compile():
     assert template['seconds'] == 12.5
     assert template['graph']['4']['class_type'] == 'SaveAudioAdvanced'
     assert template['graph']['4']['inputs']['filename_prefix'] == 'audio/woai'
+
+
+def test_new_image_jobs_never_pick_retired_or_ambiguous_workflow(monkeypatch):
+    import backend.drama.queue as queue_module
+
+    monkeypatch.setattr(queue_module, 'standard_image_workflow_rows', lambda: [])
+    legacy = SimpleNamespace(id='old', status='active', data={
+        'name': '文生图（本机精简版）', 'gen_mode': 'image_to_image',
+        'model_overrides': {'UNETLoader': {'unet_name': 'flux3-image-klein-bf16.safetensors'}}})
+    disabled = SimpleNamespace(id='disabled', status='disabled', data={'gen_mode': 'image_to_image'})
+    h3 = SimpleNamespace(id='h3', status='active', data={'gen_mode': 'image_to_image'})
+    qwen = SimpleNamespace(id='qwen', status='active', data={'gen_mode': 'image_to_image'})
+    rows = [legacy, disabled]
+    queue = SimpleNamespace(service=SimpleNamespace(db=SimpleNamespace(list=lambda *_: rows)))
+    with pytest.raises(WorkflowError, match='没有启用'):
+        DramaQueue.image_workflow_row(queue, None, 'image_to_image', for_enqueue=True)
+    # 历史任务仍按它入队时冻结的工作流编号读取。
+    assert DramaQueue.image_workflow_row(queue, None, 'image_to_image', 'old') is legacy
+    rows.append(h3)
+    assert DramaQueue.image_workflow_row(queue, None, 'image_to_image', for_enqueue=True) is h3
+    rows.append(qwen)
+    with pytest.raises(WorkflowError, match='明确指定'):
+        DramaQueue.image_workflow_row(queue, None, 'image_to_image', for_enqueue=True)
+    assert DramaQueue.image_workflow_row(queue, None, 'image_to_image', 'qwen',
+                                        for_enqueue=True) is qwen
+    for rejected in ('old', 'disabled', 'missing'):
+        with pytest.raises(WorkflowError, match='指定的生图工作流不可用'):
+            DramaQueue.image_workflow_row(queue, None, 'image_to_image', rejected,
+                                          for_enqueue=True)
+
+
+def test_v162_catalog_resolves_route_and_reference_mode_without_reusing_flux():
+    from backend.drama.image_workflow import planned_image_workflow, standard_image_workflow_rows
+    rows = standard_image_workflow_rows()
+    assert len(rows) == len({row.id for row in rows}) == 13
+    assert planned_image_workflow('text_to_image', 'G', '场景', []).id == 'v162-h3-master'
+    assert planned_image_workflow('reference_to_image', 'G2', '场景', [{}]).id == 'v162-h3-scene-reference'
+    assert planned_image_workflow('image_to_image', 'B', '场景', [{}]).id == 'v162-h3-background-edit'
+    assert planned_image_workflow('image_to_image', 'H', '场景', [{}]).id == 'v162-qwen-camera-edit'
+    assert planned_image_workflow('image_to_image', 'G', '场景', [{}]) is None
+    assert planned_image_workflow('reference_to_image', 'A', '场景', [
+        {'purpose': '同机位深度图'}, {'purpose': '白模截图'}, {'purpose': '风格裁图'}
+    ]).id == 'v162-h3-blockout-depth'
+    assert planned_image_workflow('text_to_image', 'G', '角色定妆', []).id == 'v162-h3-character-text'
+
+
+def test_v162_h3_depth_and_background_use_real_base_latent_and_reference_order():
+    from backend.drama.image_workflow import h3_api_image, h3_image_node_types, load_workflow, standard_image_workflow
+    for workflow_id, denoise, pictures in (
+        ('v162-h3-blockout-depth', 0.9, ['test/depth.png', 'test/white.png', 'test/style.png']),
+        ('v162-h3-background-edit', 1.0, ['test/background-noise.png', 'test/person.png']),
+    ):
+        meta = standard_image_workflow(workflow_id).data['workflow']
+        graph, digest = load_workflow(meta, None)
+        assert len(digest) == 64
+        variant = meta['variant']
+        node_types = h3_image_node_types(graph, True, width=1080, height=1920, variant=variant)
+        info = {kind: {} for kind in node_types}
+        actual = h3_api_image(graph, info, '实际指令', pictures, width=1080, height=1920, variant=variant)['graph']
+        assert actual['4']['inputs']['prompt'] == '实际指令'
+        assert actual['6']['inputs']['denoise'] == denoise
+        image_ids = [actual['4']['inputs'][f'images.image_{i}'][0] for i in range(len(pictures))]
+        assert [actual[node]['inputs']['image'] for node in image_ids] == pictures
+        latent = actual[actual['6']['inputs']['latent_image'][0]]
+        base = actual[latent['inputs']['pixels'][0]]
+        assert latent['class_type'] == 'VAEEncode'
+        assert base['inputs']['image'] == [image_ids[0], 0]
+        assert base['inputs']['width'] == 1088
+        assert actual[actual['8']['inputs']['images'][0]]['inputs']['width'] == 1080
+        assert graph['6']['inputs']['latent_image'] == ['4', 1]
+
+
+def test_v162_qwen_uses_one_actual_reference_and_project_dimensions():
+    from backend.drama.image_workflow import (ImageWorkflowError, api_image_graph_nodes, load_workflow,
+                                              qwen_api_image, standard_image_workflow)
+    row = standard_image_workflow('v162-qwen-camera-edit')
+    graph, _ = load_workflow(row.data['workflow'], None)
+    info = {kind: {} for kind in api_image_graph_nodes(graph, resize=True)}
+    actual = qwen_api_image(graph, info, '换角度', ['test/real-source.png'], width=1080, height=1920)['graph']
+    assert actual['1']['inputs']['unet_name'] == 'qwen_image_2.1_turbo_int8_convrot.safetensors'
+    assert actual['5']['inputs']['image'] == 'test/real-source.png'
+    assert actual['7']['inputs']['prompt'] == '换角度' and actual['7']['inputs']['negative_prompt'] == ''
+    assert actual[actual['14']['inputs']['images'][0]]['inputs']['width'] == 1080
+    assert actual[actual['14']['inputs']['images'][0]]['inputs']['height'] == 1920
+    with pytest.raises(ImageWorkflowError, match='一张底图'):
+        qwen_api_image(graph, info, '换角度', ['a.png', 'b.png'])
+
+
+def test_background_preprocessing_is_deterministic_and_keeps_original():
+    from io import BytesIO
+    from PIL import Image
+    from backend.drama.image_workflow import h3_background_upload
+    original = BytesIO()
+    Image.new('RGB', (12, 12), (120, 120, 120)).save(original, 'PNG')
+    raw = original.getvalue()
+    a = h3_background_upload(BytesIO(raw), 73)
+    b = h3_background_upload(BytesIO(raw), 73)
+    assert a.getvalue() == b.getvalue()
+    assert a.getvalue() != raw == original.getvalue()
+
+
+def test_v162_template_defaults_and_all_repaint_policies():
+    from backend.drama.image_workflow import (
+        ImageWorkflowError, image_output_size, image_repaint_base_slot, standard_image_workflow_rows)
+    rows = standard_image_workflow_rows()
+    by_id = {row.id: row.data['workflow'] for row in rows}
+    for name, meta in by_id.items():
+        if 'panorama' in name:
+            assert image_output_size(meta) == (4096, 2048)
+        elif 'character' in name:
+            assert image_output_size(meta) == (1920, 1080)
+        elif 'qwen' in name:
+            assert image_output_size(meta) == (None, None)
+        else:
+            assert image_output_size(meta) == (2560, 1440)
+        if any(name.endswith(suffix) for suffix in (
+                'background-edit', 'next-frame', 'character-reference', 'camera-edit')):
+            assert image_repaint_base_slot(meta, [{'purpose': '底图'}]) == 0
+        elif name != 'v162-h3-scene-reference':
+            assert image_repaint_base_slot(meta, [{'purpose': '参考图'}]) is None
+    reference = by_id['v162-h3-scene-reference']
+    assert image_output_size(reference, 1080, 1920) == (1080, 1920)
+    with pytest.raises(ImageWorkflowError, match='一起填写'):
+        image_output_size(reference, 1080, None)
+    with pytest.raises(ImageWorkflowError, match='4096×2048'):
+        image_output_size(by_id['v162-h3-panorama-reference'], 1920, 1080)
+    assert image_repaint_base_slot(reference, [
+        {'purpose': '夏海定妆'}, {'purpose': '未晴定妆'}, {'purpose': '参考海岸', 'repaint_base': True}
+    ]) == 2
+    with pytest.raises(ImageWorkflowError, match='请选择一张'):
+        image_repaint_base_slot(reference, [{'purpose': '定妆'}, {'purpose': '海岸'}])
+    with pytest.raises(ImageWorkflowError, match='请选择一张'):
+        image_repaint_base_slot(reference, [{'repaint_base': True}, {'repaint_base': True}])
+    assert image_repaint_base_slot(reference, [{'repaint_base': False}, {'repaint_base': False}]) is None
+
+
+def test_api_image_oom_reports_workflow_dimensions_not_silent_lower_quality():
+    calls = []
+    queue = SimpleNamespace(fail=lambda *args, **kwargs: calls.append((args, kwargs)))
+    DramaQueue.retry_image_oom(queue, {'id': 'fake-job', 'image_api_format': 'h3_api'}, 1)
+    assert calls == [(('fake-job', '显存不足，未自动降低工作流的出图分辨率'), {'status': 'oom'})]

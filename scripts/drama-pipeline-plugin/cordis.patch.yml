@@ -1,0 +1,5 @@
+- insert:
+    - id: woai-drama-pipeline
+      name: '@local/woai-drama-pipeline'
+      config:
+        port: 8765

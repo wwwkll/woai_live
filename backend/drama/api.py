@@ -1,19 +1,28 @@
 """短剧 REST API；只挂 /api/drama，不改变直播路由。"""
+import logging
 from io import BytesIO
 from pathlib import Path
 
-from fastapi import APIRouter, File, UploadFile
+from fastapi import APIRouter, File, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 
 from ..database import Entity
-from .service import ASSET_UPLOAD_LIMIT, DramaError, DramaService
+from .service import ASSET_UPLOAD_LIMIT, KB_RESOURCE_KIND, KB_STATE_KIND, DramaError, DramaService
 from .feedback import FeedbackService
+from .pipeline_images import (batch_submit_images, change_image_positions, image_dependencies,
+                              image_request_view, image_summary, replace_image_request,
+                              restore_image_request)
+from .pipeline_materials import (create_model_asset, model_file, model_preview,
+                                 store_model_file)
 from .source import SourceService
+from .short_ids import ShortIds
+from . import repair_opinions as opinions
 from . import rules
 from .timeline import adopt as adopt_timeline, build as build_timeline, replace as replace_timeline
 
 MEDIA_TYPES = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
                '.wav': 'audio/wav', '.mp3': 'audio/mpeg'}
+LOG = logging.getLogger(__name__)
 
 
 def _asset_upload(file):
@@ -46,6 +55,7 @@ def create_router(service):
     drama = DramaService(service)
     sources = SourceService(service)
     feedback = FeedbackService(service)
+    short_ids = ShortIds(service.db)
     api = APIRouter(prefix='/api/drama')
 
     def body(payload):
@@ -494,10 +504,19 @@ def create_router(service):
             return {'ok': True, 'data': drama.delete_asset(db, asset_id, body(payload))}
 
     @api.get('/assets/{asset_id}/file')
-    def asset_file(asset_id: str):
+    def asset_file(asset_id: str, state_id: str | None = None, field: str | None = None):
         with service.db.transaction() as db:
             row = drama._row(db, asset_id, 'drama_asset')
             key = row.data.get('media_key')
+            if state_id:
+                state = drama._row(db, state_id, KB_STATE_KIND)
+                resource = drama._row(db, state.parent, KB_RESOURCE_KIND)
+                project = drama._project_of(db, resource)
+                ref = (state.data.get('values', {}).get(field) or {}).get('value')
+                if (not project or project.id != row.parent or not isinstance(ref, dict)
+                        or ref.get('asset_id') != row.id):
+                    raise DramaError('NOT_FOUND', '该状态未登记此素材', 404)
+                key = ref.get('media_key')
             if not key:
                 raise DramaError('NOT_FOUND', '素材没有可读取的文件', 404)
             try:
@@ -530,6 +549,71 @@ def create_router(service):
         except Exception:
             raise DramaError('NOT_FOUND', '素材预览生成失败', 404) from None
 
+    # ---------------------------------------------------------------- 分镜台图片需求与依赖
+    @api.get('/episodes/{episode_id}/image-requests')
+    def list_episode_image_requests(episode_id: str):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': image_request_view(drama, db, episode_id)}
+
+    @api.get('/episodes/{episode_id}/image-dependencies')
+    def list_episode_image_dependencies(episode_id: str):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': image_dependencies(drama, db, episode_id)}
+
+    @api.get('/episodes/{episode_id}/image-summary')
+    def episode_image_summary(episode_id: str):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': image_summary(drama, db, episode_id)}
+
+    @api.post('/episodes/{episode_id}/image-requests/batch-submit')
+    def submit_episode_image_batch(episode_id: str, request: Request,
+                                   payload: dict | None = None):
+        queue = getattr(request.app.state, 'drama_queue', None)
+        if queue is None:
+            raise DramaError('QUEUE_UNAVAILABLE', '图片生成队列尚未就绪，请稍后再试', 409)
+        return {'ok': True, 'data': batch_submit_images(
+            drama, episode_id, body(payload),
+            lambda request_id, options: queue.enqueue_image(request_id, options))}
+
+    @api.post('/image-requests/{request_id}/replace')
+    def replace_episode_image_request(request_id: str, payload: dict | None = None):
+        with service.lock, service.db.transaction() as db:
+            return {'ok': True, 'data': replace_image_request(drama, db, request_id, body(payload))}
+
+    @api.post('/image-requests/{request_id}/restore')
+    def restore_episode_image_request(request_id: str, payload: dict | None = None):
+        with service.lock, service.db.transaction() as db:
+            return {'ok': True, 'data': restore_image_request(drama, db, request_id, body(payload))}
+
+    @api.post('/episodes/{episode_id}/image-positions')
+    def change_episode_image_positions(episode_id: str, payload: dict | None = None):
+        with service.lock, service.db.transaction() as db:
+            return {'ok': True, 'data': change_image_positions(drama, db, episode_id, body(payload))}
+
+    # ---------------------------------------------------------------- 素材库三维模型
+    @api.post('/projects/{project_id}/model-assets')
+    def upload_model_asset(project_id: str, file: UploadFile = File(...),
+                           related_files: list[UploadFile] = File(default=[]),
+                           name: str = '', desc: str = ''):
+        main = store_model_file(service, file)
+        related = [store_model_file(service, item, related=True) for item in (related_files or [])]
+        with service.lock, service.db.transaction() as db:
+            return {'ok': True, 'data': create_model_asset(
+                drama, db, project_id, main, related, name=name, desc=desc)}
+
+    @api.get('/assets/{asset_id}/model-preview')
+    def asset_model_preview(asset_id: str, project_id: str | None = None,
+                            version: int | None = None):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': model_preview(
+                service, drama, db, asset_id, project_id=project_id, version=version)}
+
+    @api.get('/assets/{asset_id}/model-files/{file_id}')
+    def asset_model_file(asset_id: str, file_id: str, project_id: str | None = None):
+        with service.db.transaction() as db:
+            result = model_file(service, drama, db, asset_id, file_id, project_id=project_id)
+        return FileResponse(result['path'], media_type=result['mime'])
+
     # ---------------------------------------------------------------- 场景大类
     @api.get('/projects/{project_id}/scene-categories')
     def list_scene_categories(project_id: str):
@@ -558,10 +642,11 @@ def create_router(service):
 
     @api.get('/knowledge')
     def list_knowledge(kind: str | None = None, project_id: str | None = None,
-                       category: str | None = None):
+                       category: str | None = None, include_disabled: bool = False):
         with service.db.transaction() as db:
             return {'ok': True, 'data': drama.list_knowledge(
-                db, kind=kind, project_id=project_id, category=category)}
+                db, kind=kind, project_id=project_id, category=category,
+                include_disabled=include_disabled)}
 
     @api.get('/knowledge/scope-migration/preview')
     def scope_migration_preview():
@@ -702,9 +787,35 @@ def create_router(service):
 
     # ---------------------------------------------------------------- 项目知识中心
     @api.get('/projects/{project_id}/kb')
-    def kb_directory(project_id: str):
+    def kb_directory(project_id: str, catalog: bool = False):
         with service.db.transaction() as db:
-            return {'ok': True, 'data': drama.kb_directory(db, project_id)}
+            read = drama.kb_catalog if catalog else drama.kb_directory
+            return {'ok': True, 'data': read(db, project_id)}
+
+    @api.get('/projects/{project_id}/kb/profiles/{profile_id}')
+    def kb_profile(project_id: str, profile_id: str):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.kb_profile(db, project_id, profile_id)}
+
+    @api.post('/projects/{project_id}/kb/configure')
+    def kb_configure(project_id: str, payload: dict | None = None):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.kb_configure(db, project_id, body(payload))}
+
+    @api.post('/projects/{project_id}/kb/pair')
+    def kb_pair(project_id: str, payload: dict | None = None):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.kb_pair(db, project_id, body(payload))}
+
+    @api.post('/projects/{project_id}/kb/read')
+    def kb_read(project_id: str, payload: dict | None = None):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.kb_read(db, project_id, body(payload))}
+
+    @api.post('/projects/{project_id}/kb/migrate')
+    def kb_migrate(project_id: str, payload: dict | None = None):
+        with service.db.transaction() as db:
+            return {'ok': True, 'data': drama.kb_migrate(db, project_id)}
 
     @api.post('/projects/{project_id}/kb/categories')
     def kb_create_category(project_id: str, payload: dict):
@@ -864,5 +975,61 @@ def create_router(service):
     def update_feedback_issue(issue_id: str, payload: dict):
         with service.db.transaction() as db:
             return {'ok': True, 'data': feedback.update(db, issue_id, payload)}
+
+    # ---------------------------------------------------------------- 返修意见（统一存储、合并查询）
+    def query_payload(request):
+        payload = {}
+        for key, value in request.query_params.multi_items():
+            if key in payload:
+                existing = payload[key]
+                payload[key] = [*existing, value] if isinstance(existing, list) else [existing, value]
+            else:
+                payload[key] = value
+        return payload
+
+    @api.post('/repair-opinions')
+    def create_repair_opinion(payload: dict):
+        try:
+            return {'ok': True, 'data': opinions.submit_opinion(
+                drama, service, body(payload), short_ids=short_ids)}
+        except DramaError:
+            raise
+        except Exception as exc:
+            LOG.exception('保存返修意见内部错误')
+            raise DramaError('INTERNAL_ERROR', '保存返修意见失败，请稍后重试', 500,
+                             extra={'reason_code': type(exc).__name__}) from exc
+
+    @api.get('/repair-opinions')
+    def list_repair_opinions(request: Request):
+        try:
+            with service.db.transaction() as db:
+                data = opinions.query_opinions(drama, db, query_payload(request),
+                                               short_ids=short_ids)
+            return {'ok': True, 'data': data}
+        except DramaError:
+            raise
+        except Exception as exc:
+            LOG.exception('查询返修意见内部错误')
+            raise DramaError('INTERNAL_ERROR', '查询返修意见失败，请稍后重试', 500,
+                             extra={'reason_code': type(exc).__name__}) from exc
+
+    @api.get('/repair-opinions/{opinion_ref}')
+    def get_repair_opinion(opinion_ref: str, request: Request):
+        try:
+            payload = query_payload(request)
+            payload['opinion_id'] = opinion_ref
+            with service.db.transaction() as db:
+                data = opinions.query_opinions(drama, db, payload, short_ids=short_ids)
+            if not data.get('items'):
+                raise DramaError('NOT_FOUND', f'意见 {opinion_ref} 不存在或已移除', 404,
+                                 field='opinion_id')
+            data['item'] = data['items'][0]
+            return {'ok': True, 'data': data}
+        except DramaError:
+            raise
+        except Exception as exc:
+            LOG.exception('读取返修意见内部错误')
+            raise DramaError('INTERNAL_ERROR', '读取返修意见失败，请稍后重试', 500,
+                             extra={'reason_code': type(exc).__name__}) from exc
 
     return api

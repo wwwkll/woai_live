@@ -146,6 +146,10 @@ def test_serial_plan_writes_next_episode_and_downstream(client):
                        and (row.data.get('request') or {}).get('episode_id') == ep2.id)]
     assert len(script_runs) == 1, [row.id for row in runs]
     assert script_runs[0].data['agents']['production'] == 'serial-author'
+    assert {x['kind'] for x in run['started']} == {'script', 'director'}
+    previous = script_runs[0].data['inputs']['previous_episode']
+    assert previous['document_id'] == script_id and previous['ending']
+    assert previous['revision'] == run['documents']['reviewed_work']['revision']
     assert script_runs[0].data['request']['start'] == 3, script_runs[0].data['request']
     # 本集导演轮已自动开工
     director_runs = [row for row in runs

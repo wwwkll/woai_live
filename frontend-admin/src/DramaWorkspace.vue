@@ -1,9 +1,32 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { Api, Row } from './api'
 import SoundDesign from './SoundDesign.vue'
 import DramaEdit from './DramaEdit.vue'
 import DramaFeedback from './DramaFeedback.vue'
+import ProjectKnowledge from './ProjectKnowledge.vue'
+import StructuredDoc from './StructuredDoc.vue'
+import ModelPreview from './ModelPreview.vue'
+import VideoQueueDialog from './VideoQueueDialog.vue'
+import { docSummary, parseDocContent, prettyJson } from './structuredDoc'
+const projectKnowledgeView = ref<InstanceType<typeof ProjectKnowledge>>()
+let returningToKnowledge=false
+function openKnowledgeAsset(id:string,state:string,code:string){
+  const suffix=state?'?'+new URLSearchParams({state_id:state,field:code}):''
+  window.open('/api/drama/assets/'+id+'/file'+suffix,'_blank','noopener')
+}
+async function jumpKnowledge(link?:Row) {
+  if(link?.other_project_id) {
+    const next=projects.value.find(p=>p.id===link.other_project_id)
+    if(!next){error.value='找不到对应项目';return}
+    await openProject(next)
+  }
+  if(module.value!=='projects'){returningToKnowledge=true;emit('view','projects');module.value='projects';projectView.value='detail'}
+  editingAsset.value=null
+  await nextTick()
+  if(link) await projectKnowledgeView.value?.locate(link.other_id||link.resource_id,link.episode_id||(link.state_id?'initial':''))
+  document.getElementById('project-knowledge')?.scrollIntoView({block:'start'})
+}
 
 const props = withDefaults(defineProps<{ api: Api, view?: string }>(), { view: 'projects' })
 const emit = defineEmits<{ (e: 'view', value: string): void }>()
@@ -87,7 +110,13 @@ const knowledgeTitle = ref('')
 const knowledgeBody = ref('')
 const editingDoc = ref<Row | null>(null)
 const docDraft = ref('')
-const docView = ref<'preview' | 'edit'>('preview')
+const docView = ref<'preview' | 'structured' | 'json' | 'edit'>('preview')
+const docParsed = computed(() => parseDocContent(docDraft.value))
+const docStructured = computed(() => docParsed.value.kind === 'json')
+const docJsonText = computed(() => prettyJson(docParsed.value.data))
+watch(docStructured, structured => {
+  if (!structured && (docView.value === 'structured' || docView.value === 'json')) docView.value = 'preview'
+})
 const docVersions = ref<Row[]>([])
 const editingPrompt = ref<Row | null>(null)
 const promptDraft = ref('')
@@ -324,8 +353,9 @@ const TYPE_LABELS: Record<string, string> = {
   decision: '决策', research: '调研',
 }
 const FLOW_TYPES = ['script', 'director_design', 'storyboard']
-const STAGE_OPTIONS = ['写剧本', '导演设计', '转分镜', '写提示词']
 const WORK_STAGE_OPTIONS = ['写剧本', '导演设计', '物理世界整理', '转分镜', '生图', '写提示词']
+// 最后检查适用任务：六个工作环节都能有最后检查；生成/整理环节的审核由工作流步骤执行。
+const REVIEW_STAGE_OPTIONS = WORK_STAGE_OPTIONS
 const TASK_OPTIONS = [...WORK_STAGE_OPTIONS, '剪辑', '字幕拆解']
 const LINE_OPTIONS = [
   { value: 'rule', label: '规则线' },
@@ -646,6 +676,12 @@ function renderMarkdown(source: string) {
   if (code !== null) out.push('<pre><code>' + code.join('\n') + '</code></pre>')
   flush(); closeList()
   return out.join('')
+}
+function docPreviewHtml(content: string, size = 200) {
+  if (parseDocContent(content).kind === 'json') {
+    return '<p class="doc-structured-summary">' + escapeHtml(docSummary(content, size)) + '</p>'
+  }
+  return renderMarkdown(short(content, size) || '还没有正文')
 }
 function typeLabel(type: string) { return TYPE_LABELS[type] || type || '文档' }
 function videoAssetId(row: Row) {
@@ -1075,6 +1111,7 @@ async function refetchRefEpisode() {
 async function applyView(next: string) {
   module.value = next
   if (next === 'projects') {
+    if (returningToKnowledge) { returningToKnowledge=false; return }
     projectView.value = 'list'
     project.value = null
     episodes.value = []
@@ -1136,6 +1173,17 @@ async function loadProjects() {
 }
 
 async function openProject(row: Row) {
+  if(project.value?.id!==row.id){
+    projectDocType.value=''
+    projectDocSearch.value=''
+    docCenterView.value='all'
+    docCenterEpisode.value=''
+    docCenterEpisodeDocs.value=[]
+    allProjectDocs.value=[]
+    roles.value=[]
+    assets.value=[]
+    sources.value=[]
+  }
   project.value = row
   soundView.value = false
   episodeId.value = ''
@@ -1171,12 +1219,12 @@ async function loadProjectExtras() {
   if (!project.value) return
   roles.value = await call('/projects/' + project.value.id + '/roles') || []
   assets.value = await call('/projects/' + project.value.id + '/assets') || []
-  knowledge.value = await call('/knowledge') || []
+  knowledge.value = await call('/knowledge?include_disabled=1') || []
   sceneCategories.value = await call('/projects/' + project.value.id + '/scene-categories') || []
   profiles.value = await call('/workflow-profiles') || []
   const avatarRows = await props.api('/avatars')
   avatars.value = Array.isArray(avatarRows) ? avatarRows : []
-  const bound = await call('/knowledge?project_id=' + project.value.id) || []
+  const bound = await call('/knowledge?include_disabled=1&project_id=' + project.value.id) || []
   boundKnowledgeIds.value = bound.map((item: Row) => item.id)
 }
 async function loadProjectRequests() {
@@ -1195,7 +1243,7 @@ async function toggleKnowledge(row: Row) {
     enabled: next,
   })
   if (result) {
-    knowledge.value = await call('/knowledge') || []
+    knowledge.value = await call('/knowledge?include_disabled=1') || []
     notice.value = next ? '规则已启用' : '规则已停用，不再进入 MCP 上下文和审核'
   }
 }
@@ -1226,13 +1274,17 @@ async function reloadDocs() {
   }
   if (episodeId.value) {
     episodeDocs.value = await call('/episodes/' + episodeId.value + '/documents') || []
-    if (docCenterEpisode.value === episodeId.value) docCenterEpisodeDocs.value = episodeDocs.value
   }
+  if(docCenterEpisode.value) await changeDocCenterEpisode(docCenterEpisode.value)
 }
 
 async function changeDocCenterEpisode(id: string) {
+  const owner=project.value?.id
   docCenterEpisode.value = id
-  docCenterEpisodeDocs.value = id ? (await call('/episodes/' + id + '/documents') || []) : []
+  docCenterEpisodeDocs.value = []
+  if(!id)return
+  const docs=await call('/episodes/' + id + '/documents')
+  if(project.value?.id===owner && docCenterEpisode.value===id)docCenterEpisodeDocs.value=docs||[]
 }
 
 function openDocCreate() {
@@ -1251,12 +1303,43 @@ async function selectEpisode(id: string) {
     sceneId.value = scenes.value[0]?.id || ''
   }
   segment.value = null; prompts.value = []; requests.value = []
+  imageRequests.value = null; imageDependencies.value = null
+  imageRequestsState.value = 'idle'; imageRequestsError.value = ''
+  imageSummary.value = null; imageSummaryState.value = 'idle'; imageSummaryError.value = ''
+  imageSummaryToken += 1
+  imageSummaryPending = null
+  imageSelection.value = {}; videoSelection.value = {}; requestDetail.value = null
+  planDetail.value = null; shotDetail.value = null
+  timelineReference.value = null; timelineFrameId.value = ''; staleKeyframe.value = null
+  keyframeRequestChoice.value = {}
+  referenceScope.value = 'shot'; activeOpinionKey.value = ''
+  opinionStates.value = {}; targetOpinionErrors.value = {}
+  repairOpinions.value = []; repairOpinionsState.value = 'idle'; repairOpinionsError.value = ''
+  repairOpinionsToken += 1; repairOpinionsPending = null
   sourceRefs.value = await call('/episodes/' + id + '/source-refs') || []
   stageReviews.value = await call('/stage-reviews?episode_id=' + id) || []
   soundPlan.value = await call('/episodes/' + id + '/sound-plan') || null
   if (segments.value[0]) await selectSegment(segments.value[0])
+  await refreshTimelineResources()
 }
 
+/** 打回意见只要求正文；操作人、时间与是否回退由后台返回，缺字段时页面写明未记录，不猜。 */
+type ReviewNote = {
+  id?: string
+  text?: string
+  created?: string
+  created_at?: string
+  time?: string
+  operator?: string
+  by?: string
+  /** 打回后是否已回退到上一生效版本；后台没返回时写未记录，不按猜测显示。 */
+  reverted?: boolean
+  returned?: boolean
+  rollback?: boolean
+  reverted_to_previous?: boolean
+  action?: string
+  kind?: string
+}
 type FrameReference = {
   asset_id: string
   media_key: string
@@ -1265,7 +1348,7 @@ type FrameReference = {
   newly_generated: boolean
   used_in_video: boolean
   replacement_asset_id?: string
-  feedback?: { status?: string; notes?: { id: string; text: string }[] }
+  feedback?: { status?: string; notes?: ReviewNote[] }
 }
 
 type SegmentKeyframe = {
@@ -1276,12 +1359,12 @@ type SegmentKeyframe = {
   status: string
   current: boolean
   changed_references: string[]
+  image?: { asset_id?: string; media_key?: string }
   reference_images?: FrameReference[]
   grid?: { rows: number; columns: number; cells: { row: number; column: number; shot: string; purpose: string }[] }
-  notes: { id: string; text: string }[]
+  notes: ReviewNote[]
 }
 const keyframes = ref<SegmentKeyframe[]>([])
-const keyframeNotes = ref<Record<string, string>>({})
 const timelineViewport = ref<HTMLElement | null>(null)
 const timelineZoom = ref(48)
 const timelineOffset = ref(0)
@@ -1291,25 +1374,292 @@ const timelineOverview = ref<HTMLElement | null>(null)
 let overviewDrag: { start: number; end: number; pointer: number; mode: 'move' | 'left' | 'right' } | null = null
 const timelineFrameId = ref('')
 const timelineReference = ref<{ frame: SegmentKeyframe; image: FrameReference } | null>(null)
-const timelineReferenceNote = ref('')
+/** 关键帧被替换后保留旧版本详情，让冲突原因与已填原文仍在输入处可见；不是当前版本，不可作为新提交目标。 */
+const staleKeyframe = ref<SegmentKeyframe | null>(null)
+/** 同镜同帧多张需求时用户明确选择的图位；未选时不自动取第一张，交由后台按当前画面核对或返回候选。 */
+const keyframeRequestChoice = ref<Record<string, string>>({})
+
+type ImageReferenceRow = {
+  asset_id?: string
+  media_key?: string
+  name?: string
+  purpose?: string
+  status?: string
+  version?: number | string
+  /** 参考项在需求里的顺序（第几张参考图）。 */
+  order?: number | string
+  /** 来源图片需求编号；母版还没出图时也保留，用于占位归并与点击定位。 */
+  request_id?: string
+  /** 来源图片需求的图号，后台按本集索引或一次批量补全。 */
+  source_image_no?: string
+  /** 后台核对结果：已解析、未就绪、缺失、失效或循环依赖。 */
+  state?: string
+  status_label?: string
+  /** 未就绪或失效的原因，含在等哪张图。 */
+  reason?: string
+}
+type ImageRequestRow = {
+  request_id: string
+  image_no?: string
+  shot?: string
+  frame?: number
+  segment_ids?: string[]
+  purpose?: string
+  status?: string
+  status_label?: string
+  revision?: number
+  /** 后台返回的是生成参数对象（正文、负向提示词、生成方式、尺寸等），旧数据可能是纯文字。 */
+  prompt?: unknown
+  references?: ImageReferenceRow[]
+  /** 后台缺料登记是 {order,purpose,reason,request_id} 对象数组；旧数据可能是文字。 */
+  missing?: unknown
+  level?: number
+  selectable?: boolean
+  selectable_reason?: string
+  reuse_source?: Row | string
+  actual?: Row
+  history?: Row[]
+  /** 后台返修视图返回的打回记录；缺字段时按未记录显示。 */
+  notes?: ReviewNote[]
+}
+/** null 表示后台未提供图片需求接口；数组表示已读取（可能为空）。 */
+const imageRequests = ref<ImageRequestRow[] | null>(null)
+const imageDependencies = ref<Row | null>(null)
+const imageRequestsLoading = ref(false)
+/** 正式图片需求单独三态：读取失败要提示并可重试，不能显示成“未提供接口”。 */
+const imageRequestsState = ref<'idle' | 'loading' | 'loaded' | 'unsupported' | 'error'>('idle')
+const imageRequestsError = ref('')
+/** 按集图片汇总：规划占位、复用与待补料统计，和正式需求分开读取（v1.6.2 §4.1）。 */
+type ImageSummaryVersion = { document_id?: string; revision?: number }
+type ImagePlanItem = {
+  plan_key?: string
+  shot?: string
+  frame?: number
+  purpose?: string
+  status?: string
+  status_label?: string
+  segment_ids?: string[]
+  image_no?: string
+  request_id?: string
+  missing?: string[] | string
+  route?: string
+  camera?: string
+}
+type ImageSummary = {
+  project_id?: string
+  episode_id?: string
+  adopted?: { storyboard?: ImageSummaryVersion | null; image_plan?: ImageSummaryVersion | null }
+  counts?: {
+    positions?: number; planned?: number; registered?: number
+    reused?: number; waiting?: number; ready?: number
+  }
+  count_note?: string
+  plan_items?: ImagePlanItem[]
+  unmatched?: { plan_key?: string; image_no?: string; shot?: string; reason?: string }[]
+  waiting_items?: { segment_id?: string; shot?: string; frame?: number; reason?: string }[]
+  reused_items?: { asset_id?: string; version?: number | string; kind?: string; shots?: string[] }[]
+}
+type ImageSummaryState = 'idle' | 'loading' | 'loaded' | 'unsupported' | 'error'
+const imageSummary = ref<ImageSummary | null>(null)
+const imageSummaryState = ref<ImageSummaryState>('idle')
+const imageSummaryError = ref('')
+let imageSummaryToken = 0
+/** 同一集加载中复用同一个请求，避免 focus 与 visibilitychange 同发造成双读。 */
+let imageSummaryPending: { owner: string; promise: Promise<void> } | null = null
+const imageSelection = ref<Record<string, number>>({})
+const episodePrompts = ref<Record<string, Row[]>>({})
+const videoSelection = ref<Record<string, boolean>>({})
+const videoDialogOpen = ref(false)
+const videoEngine = ref<'tela' | 'comfyui'>('tela')
+const videoSubmitting = ref(false)
+const imageSubmitting = ref(false)
+const queueDialogOpen = ref(false)
+const hoverRequest = ref<{ request: ImageRequestRow; left: number; top: number; flip: boolean } | null>(null)
+/** 浮窗按实际渲染尺寸再定位一次，长文本换行后也不会超出屏幕。 */
+const hoverRequestPop = ref<HTMLElement | null>(null)
+type ReferenceHover = {
+  name: string
+  purpose: string
+  status: string
+  source: string
+  hint: string
+  /** 这一张参考在需求里的位置与用途，例如“第1张·母版参考”。 */
+  order?: string
+  /** 同一来源被多个图位复用时列出全部使用位置。 */
+  usage?: string
+  /** 未就绪、失效或缺失的原因，含在等哪张图。 */
+  reason?: string
+  left: number
+  top: number
+}
+/** 参考图片行的浮窗：成品图卡与占位卡共用同一套内容。 */
+const hoverReference = ref<ReferenceHover | null>(null)
+const hoverReferencePop = ref<HTMLElement | null>(null)
+const requestDetail = ref<ImageRequestRow | null>(null)
+const requestActionMode = ref<'' | 'replace' | 'restore'>('')
+const requestActionError = ref('')
+const requestActionAffected = ref<Row[]>([])
+const requestActionBusy = ref(false)
+const requestActionDraft = ref({ position: '', baseRevision: '', restoreRevision: '', mode: 'simple', note: '' })
+/* ---------- 分镜台返修意见：统一意见服务（v1.6.2 §3.1、§6.1.3） ---------- */
+type OpinionTargetType = 'request' | 'plan' | 'shot' | 'keyframe' | 'reference'
+type OpinionScope = 'shot' | 'shared'
+/** 一个可提意见的位置：只带实际存在的字段，提交时按目标类型整理成接口要求的结构。 */
+type OpinionTarget = {
+  key: string
+  target_type: OpinionTargetType
+  request_id?: string
+  image_no?: string
+  shot?: string
+  frame?: number | null
+  segment_ids: string[]
+  base_revision?: number | string | null
+  plan_key?: string
+  purpose?: string
+  keyframe_id?: string
+  asset_version?: number | string | null
+  reference_asset_id?: string
+  reference_media_key?: string
+  reference_name?: string
+  reference_order?: number | null
+  reference_scope?: OpinionScope
+  reference_source_request_id?: string
+  reference_usages?: string[]
+  reference_version?: number | string | null
+}
+type OpinionResultView = {
+  code: string; location: string; status: string; text: string; created: string
+  verified: boolean; reused: boolean; note: string
+}
+/** 同一请求编号只服务一次未确认的提交；成功后清空，换内容或换位置也换新编号。 */
+type OpinionAttempt = { clientId: string; text: string; targetSig: string }
+type OpinionComposer = {
+  text: string; lastAttempt?: OpinionAttempt; submitting: boolean
+  error: string; message: string; switchNotice: string; result: OpinionResultView | null
+}
+type RepairOpinionRow = {
+  key: string; opinion_id: string; opinion_code: string; client_request_id: string
+  target_type: OpinionTargetType | ''; source: string; legacy_ids: string[]
+  text: string; status: string; status_label: string; state: string
+  created: string; operator: string; reverted: boolean | null; reject: boolean
+  request_id: string; image_no: string; shot: string; frame: number | null
+  segment_ids: string[]; plan_key: string; keyframe_id: string
+  reference_asset_id: string; reference_media_key: string; reference_name: string
+  reference_scope: OpinionScope | ''; reference_source_request_id: string
+  reference_source_text: string; reference_locations_text: string
+  revision: string; location_text: string; raw: Row
+}
+const EMPTY_OPINION_COMPOSER: OpinionComposer = {
+  text: '', submitting: false, error: '', message: '', switchNotice: '', result: null,
+}
+const repairOpinions = ref<RepairOpinionRow[]>([])
+const repairOpinionsState = ref<'idle' | 'loading' | 'loaded' | 'error'>('idle')
+const repairOpinionsError = ref('')
+let repairOpinionsToken = 0
+let repairOpinionsMutationSeq = 0
+let repairOpinionsPending: { owner: string; token: number; promise: Promise<RepairOpinionRow[]> } | null = null
+/** 每个意见目标一份草稿与提交状态：换目标时互不带入，避免把上一张图的意见交给当前图。 */
+const opinionStates = ref<Record<string, OpinionComposer>>({})
+/** 最近一次操作的意见目标；只用于目标切换时提示核对，不参与提交。 */
+const activeOpinionKey = ref('')
+/** 参考图“仅改本镜 / 修改共享来源”；只有共享参考需要选择。 */
+const referenceScope = ref<OpinionScope>('shot')
+/** 规划占位与镜头详情复用段详情区：同一时间只显示一个详情，避免旧版位置叠在一起。 */
+const planDetail = ref<ImagePlanCard | null>(null)
+const shotDetail = ref<{ segment: Row; shot: string } | null>(null)
+const targetOpinionErrors = ref<Record<string, string>>({})
+/* 当前打开目标的规范意见位置：模板与提交共用，避免两处各算一套错绑。 */
+const requestOpinionTarget = computed(() => requestDetail.value ? buildRequestOpinionTarget(requestDetail.value) : null)
+const planOpinionTarget = computed(() => planDetail.value ? buildPlanOpinionTarget(planDetail.value) : null)
+const shotOpinionTarget = computed(() => shotDetail.value ? buildShotOpinionTarget(shotDetail.value.segment, shotDetail.value.shot) : null)
+const referenceOpinionTarget = computed(() => buildReferenceOpinionTarget())
+const timelineReferenceUsageRows = computed(() => timelineReference.value
+  ? referenceUsageRowsFor(timelineReference.value.frame, timelineReference.value.image) : [])
+const timelineReferenceUsages = computed(() => timelineReferenceUsageRows.value.map(row => row.usage))
+const timelineReferenceShared = computed(() => timelineReferenceUsages.value.length > 1)
+const requestOpinionComposer = computed(() => opinionComposerFor(requestOpinionTarget.value))
+const planOpinionComposer = computed(() => opinionComposerFor(planOpinionTarget.value))
+const shotOpinionComposer = computed(() => opinionComposerFor(shotOpinionTarget.value))
+const referenceOpinionComposer = computed(() => opinionComposerFor(referenceOpinionTarget.value))
+const modelPreviewAsset = ref<Row | null>(null)
+const modelUploadOpen = ref(false)
+const modelUploadError = ref('')
+const modelUploadBusy = ref(false)
+const modelUploadFile = ref<File | null>(null)
+const modelUploadRelated = ref<File[]>([])
+let imageLoadToken = 0
+let trackPan: { startX: number; startScroll: number } | null = null
+/** 图片上传或生成成功即生效，不再有人工确认动作；只有用户打回才转待返修。 */
 const keyframeStatusLabels: Record<string, string> = {
-  pending: '待确认', changes_requested: '已提意见', in_progress: '处理中',
-  confirmed: '已确认', revised: '已改完',
+  pending: '已生效', changes_requested: '待返修', in_progress: '待返修',
+  confirmed: '已生效', revised: '已返修',
+}
+function reviewNoteText(note: ReviewNote) {
+  return String(note.text || '').trim()
+}
+/** 打回记录展示原因、操作人和时间；后台没返回的项写明未记录。 */
+function reviewNoteMeta(note: ReviewNote) {
+  const operator = String(note.operator || note.by || '')
+  const created = String(note.created || note.created_at || note.time || '')
+  return (operator ? '操作人：' + operator : '操作人未记录') + ' · ' + (created ? '时间：' + created : '时间未记录')
+}
+/** 打回后是否回退到上一生效版本；只按后台字段显示，缺失时写未记录。 */
+function reviewNoteRollbackText(note: ReviewNote) {
+  const record = note as Row
+  const value = record.reverted ?? record.is_reverted ?? record.returned ?? record.returned_to_previous
+    ?? record.rollback ?? record.rollback_to ?? record.reverted_to_previous ?? record.reverted_to
+  if (value === false) return '是否回退：未回退'
+  if (value === true) return '是否回退：已回退'
+  if (typeof value === 'string' && value.trim()) {
+    return /^(none|no|false|未回退|否)$/i.test(value.trim()) ? '是否回退：未回退' : '是否回退：已回退'
+  }
+  const action = String(record.action || record.kind || '')
+  if (/回退|恢复|revert|rollback|restore/i.test(action)) return '是否回退：已回退'
+  return '是否回退：未记录'
+}
+/** 打回记录一行展示原因、操作人、时间与是否回退，沿用原意见展示位置。 */
+function reviewNoteDetail(note: ReviewNote) {
+  return '打回原因：' + (reviewNoteText(note) || '原因未记录') + ' · ' +
+    reviewNoteMeta(note) + ' · ' + reviewNoteRollbackText(note)
 }
 const currentKeyframes = computed(() => keyframes.value.filter(
   frame => frame.current && frame.segment_id === segment.value?.id,
 ))
-const displayedKeyframes = computed(() => timelineFrameId.value
-  ? currentKeyframes.value.filter(frame => frame.id === timelineFrameId.value)
-  : currentKeyframes.value)
+const displayedKeyframes = computed(() => {
+  const current = timelineFrameId.value
+    ? currentKeyframes.value.filter(frame => frame.id === timelineFrameId.value)
+    : currentKeyframes.value
+  const stale = staleKeyframe.value
+  if (!stale || currentKeyframes.value.some(frame => frame.id === stale.id)) return current
+  if (current.some(frame => frame.id === stale.id)) return current
+  /* 只查看某一当前关键帧时，不把旧版本混进别人的详情；旧版本被选中或查看全部时保留在末尾。 */
+  if (timelineFrameId.value && timelineFrameId.value !== stale.id) return current
+  return [...current, stale]
+})
+/** 本集参考使用位置索引：同一母版被多镜引用时，占位卡能列出全部使用位置。 */
+const referenceUsages = computed(() => referenceUsageIndex(imageRequests.value || []))
 const timelineSegments = computed(() => segments.value.map(row => {
   const frames = keyframes.value.filter(frame => frame.current && frame.segment_id === row.id)
   const grid = frames.find(frame => !frame.shot)
   const coverage = field(row, 'shot_coverage') as { shot: string; start: number; end: number }[] | undefined
   const routes = (field(row, 'shot_routes') || []) as { shot: string; frame_count: number }[]
-  const shots = coverage?.length ? coverage.map(item => ({ shot: item.shot, duration: item.end - item.start }))
+  const shotDefs = coverage?.length ? coverage.map(item => ({ shot: item.shot, duration: item.end - item.start }))
     : [{ shot: '', duration: Number(field(row, 'duration')) || 1 }]
-  return { row, grid, shots: shots.map(item => {
+  const firstShot = shotDefs[0]?.shot || ''
+  const promptItems = segmentPromptsFor(row.id).map(prompt => {
+    const state = videoPromptState(prompt, row, firstShot)
+    return { prompt, segment: row, ...state, checked: videoSelection.value[String(prompt.id)] === true }
+  })
+  const planCards = imagePlanCards()
+  const shotRequests = new Map<string, ReturnType<typeof imageRequestsForShot>>()
+  for (const item of shotDefs) shotRequests.set(item.shot, imageRequestsForShot(row.id, item.shot, firstShot))
+  const segmentPlanItems = planCards.filter(card => card.segmentIds.includes(row.id) && !card.shot &&
+    !planItemCoveredByRequest(card))
+  return { row, grid, promptItems, planSummary: segmentPlanItems,
+    planSummaryText: planStatusSummary(segmentPlanItems),
+    planSummaryDetail: planStatusDetail(segmentPlanItems),
+    planSummaryTitle: segmentPlanItems.map(card => card.title.replace(/\n/g, '；')).join('；'),
+    shots: shotDefs.map(item => {
     const ownFrames = item.shot ? frames.filter(frame => frame.shot === item.shot) : frames.filter(frame => frame.shot)
     const shown = ownFrames.length ? ownFrames : grid ? [grid] : []
     const expected = routes.find(route => route.shot === item.shot)?.frame_count || 1
@@ -1329,17 +1679,146 @@ const timelineSegments = computed(() => segments.value.map(row => {
       shown.some(frame => ['changes_requested', 'in_progress'].includes(frame.status))
     const hasAll = requiredFrames.size ? [...requiredFrames].every(frame => ownFrames.some(own => own.frame === frame))
       : ownFrames.length >= expected || (!ownFrames.length && Boolean(grid))
+    /* 关键帧上传或生成完成即生效，只有用户打回（待返修）才算没有图。 */
+    const frameEffective = (frame: SegmentKeyframe) =>
+      !['changes_requested', 'in_progress'].includes(frame.status)
     const status = hasIssue ? 'issue'
-      : hasAll && shown.every(frame => frame.status === 'confirmed') ? 'confirmed'
+      : hasAll && shown.every(frameEffective) ? 'confirmed'
         : shown.length ? 'pending' : 'missing'
+    const requests = shotRequests.get(item.shot) || []
+    /* 参考图片行先显示已挂到关键帧的成品参考，再补需求里还没出图/没挂接的参考占位。 */
+    const referencePlaceholders = shotReferencePlaceholders(
+      requests, [...references.values()], referenceUsages.value)
     return { ...item, width: Math.max(42, Math.round(item.duration * timelineZoom.value)),
-      frames: shown, references: [...references.values()], status, notes, referenceIssues }
+      frames: shown, references: [...references.values()], status, notes, referenceIssues,
+      imageRequests: requests.map(request => ({
+        ...request,
+        previewUrl: shown.some(frame => sameRequestFrame(request, frame)) ? '' : request.previewUrl,
+      })), referencePlaceholders,
+      planItems: planCards.filter(card => card.segmentIds.includes(row.id) && Boolean(card.shot) &&
+        card.shot === item.shot && !planItemCoveredByRequest(card)) }
   }) }
 }))
 const currentTimelineShots = computed(() => timelineSegments.value.flatMap(item => item.shots))
+const allVideoPromptItems = computed(() => timelineSegments.value.flatMap(group => group.promptItems))
+const selectedVideoPrompts = computed(() => allVideoPromptItems.value.filter(item => item.checked))
+const selectedImageRows = computed(() => (imageRequests.value || []).filter(request => {
+  const revision = imageSelection.value[String(request.request_id || '')]
+  return revision !== undefined && revision === requestRevision(request) && request.selectable !== false
+}))
+const selectedImageCount = computed(() => selectedImageRows.value.length)
+const missingImageRows = computed(() => (imageRequests.value || []).filter(request =>
+  requestNeedsGeneration(request) && request.selectable !== false))
+const imageRequestCounts = computed(() => {
+  const rows = imageRequests.value || []
+  return {
+    total: rows.length,
+    ready: rows.filter(request => request.selectable !== false && requestNeedsGeneration(request)).length,
+    blocked: rows.filter(request => request.selectable === false).length,
+    effective: rows.filter(request => requestIsEffective(request)).length,
+  }
+})
+const imageCycleText = computed(() => {
+  const cycles = (imageDependencies.value?.cycles || []) as any[]
+  return cycles.map(cycle => Array.isArray(cycle) ? cycle.join(' → ')
+    : String(cycle?.path || cycle?.cycle || cycle?.request_id || '')).filter(Boolean).join('；')
+})
+/** 五项分开计数：规划、正式需求、复用关系按各自实体统计，不相加成一个总数。 */
+const imageSummaryCounts = computed(() => {
+  const counts = (imageSummary.value?.counts || {}) as Row
+  const summary = imageSummary.value
+  return {
+    positions: summaryNumber(counts, 'positions', 0),
+    planned: summaryNumber(counts, 'planned', (summary?.plan_items || []).length),
+    registered: summaryNumber(counts, 'registered', (summary?.plan_items || [])
+      .filter(item => String(item.request_id || '')).length || (imageRequests.value || []).length),
+    reused: summaryNumber(counts, 'reused', (summary?.reused_items || []).length),
+    waiting: summaryNumber(counts, 'waiting', (summary?.waiting_items || []).length),
+    ready: summaryNumber(counts, 'ready', 0),
+  }
+})
+const imageSummaryCountNote = computed(() =>
+  imageSummary.value?.count_note || '规划、正式需求、复用关系按各自实体统计，不能相加')
+const unmatchedTimelineItems = computed(() => {
+  const items: { key: string; kind: string; label: string; reason: string }[] = []
+  const seen = new Set<string>()
+  const summary = imageSummary.value
+  if (summary) {
+    /* 后端 unmatched 与 plan_items 可能指向同一个规划项，按规划项标识去重计数。 */
+    const unmatchedKeys = new Set<string>()
+    for (const item of summary.unmatched || []) {
+      const planKey = String(item.plan_key || item.image_no || item.shot || '')
+      if (unmatchedKeys.has(planKey)) continue
+      unmatchedKeys.add(planKey)
+      items.push({ key: 'unmatched:' + planKey, kind: '规划',
+        label: String(item.image_no || item.plan_key || item.shot || '规划项'),
+        reason: String(item.reason || '无法定位到本集分镜段') })
+    }
+    const segmentIds = new Set(segments.value.map(row => row.id))
+    const shotsBySegment = new Map<string, Set<string>>()
+    for (const group of timelineSegments.value) {
+      shotsBySegment.set(group.row.id, new Set(group.shots.map(shot => shot.shot)))
+    }
+    const rendered = new Set<string>()
+    for (const group of timelineSegments.value) {
+      for (const card of group.planSummary) rendered.add(card.key)
+      for (const shot of group.shots) for (const card of shot.planItems) rendered.add(card.key)
+    }
+    for (const card of imagePlanCards()) {
+      if (rendered.has(card.key) || unmatchedKeys.has(card.key)) continue
+      if (planItemCoveredByRequest(card)) continue
+      const ownSegments = card.segmentIds.filter(id => segmentIds.has(id))
+      let reason = ''
+      if (!ownSegments.length) reason = '所属分镜段不在本集'
+      else if (card.shot && !ownSegments.some(id => shotsBySegment.get(id)?.has(card.shot))) {
+        reason = '镜头 ' + card.shot + ' 在本集分镜段中找不到'
+      } else reason = '无法定位到本集时间轴'
+      unmatchedKeys.add(card.key)
+      items.push({ key: 'plan:' + card.key, kind: '规划', label: card.label, reason })
+    }
+  }
+  const renderedRequests = new Set<string>()
+  for (const group of timelineSegments.value) {
+    for (const shot of group.shots) {
+      for (const request of shot.imageRequests) {
+        const key = requestKey(request)
+        if (key) renderedRequests.add(key)
+      }
+    }
+  }
+  for (const request of imageRequests.value || []) {
+    const key = requestKey(request)
+    if (!key || renderedRequests.has(key) || seen.has('request:' + key)) continue
+    seen.add('request:' + key)
+    items.push({ key: 'request:' + key, kind: '正式需求',
+      label: String(request.image_no || request.request_id),
+      reason: request.shot ? '找不到对应分镜段或镜头 ' + request.shot : '找不到对应分镜段' })
+  }
+  return items
+})
+/** 等待事项与复用来源是独立明细，与五项统计分开列出，便于核对具体待补项和实际复用。 */
+const imageSummaryWaitingItems = computed(() => (imageSummary.value?.waiting_items || []).map((item, index) => {
+  const row = segments.value.find(segment => segment.id === item.segment_id)
+  const segmentLabel = row ? '第' + (row.order ?? row.no) + '段' : String(item.segment_id || '分镜段未定位')
+  const shotLabel = [item.shot, item.frame ? '第' + item.frame + '帧' : ''].filter(Boolean).join(' ')
+  return {
+    key: [item.segment_id, item.shot, item.frame, index].join(':'),
+    label: [segmentLabel, shotLabel].filter(Boolean).join(' '),
+    reason: String(item.reason || '缺料原因未说明'),
+  }
+}))
+const imageSummaryReusedItems = computed(() => (imageSummary.value?.reused_items || []).map((item, index) => ({
+  key: [item.asset_id, item.version, item.kind, index].join(':'),
+  label: [item.kind, item.asset_id, item.version ? 'v' + item.version : ''].filter(Boolean).join(' · '),
+  shots: (item.shots || []).filter(Boolean).join('、') || '镜头未记录',
+})))
+/** 时间轴上实际能看到的规划占位数（已登记正式需求、已撤出的不算）。 */
+const visiblePlanCount = computed(() =>
+  imagePlanCards().filter(card => !planItemCoveredByRequest(card)).length)
 const timelineSummary = computed(() => {
   const shots = currentTimelineShots.value
   return {
+    /* 已生效：所有必需帧都已上传或生成；待生成：缺帧或还没图；有意见：用户已打回待返修。 */
     confirmed: shots.filter(item => item.status === 'confirmed').length,
     missing: shots.filter(item => item.status === 'missing').length,
     pending: shots.filter(item => item.status === 'pending').length,
@@ -1442,6 +1921,2459 @@ watch(timelineViewport, (viewport, _, onCleanup) => {
 }, { flush: 'post' })
 watch(timelineSegments, () => updateTimelineScroll(), { flush: 'post' })
 
+/* ---------- 图片需求、依赖层级与勾选（v1.6.2 §3、§6.1.1） ---------- */
+function requestKey(request: ImageRequestRow) { return String(request.request_id || '') }
+function requestRevision(request: ImageRequestRow) { return Number(request.revision ?? 0) }
+/**
+ * 图片生成、上传或复用完成即生效，不再要求人工确认（v1.6.2 图片与素材默认生效）。
+ * 旧数据里的“已采用/待确认/confirmed”等状态一律按已生效显示。
+ */
+function requestIsEffective(request: ImageRequestRow) {
+  const status = String(request.status || '')
+  const text = status + ' ' + String(request.status_label || '')
+  if (/生成中|排队|running|queued|submitting|失败|failed|stale|撤出|removed|草稿|draft|恢复/.test(text)) return false
+  if (/已生效|已采用|已生成|已确认|待确认|已复用|同图复用|confirmed|adopted|effective|review|generated|reused|completed/i.test(text)) return true
+  return Boolean(request.actual && (request.actual.adopted || request.actual.current || request.actual.asset_id))
+}
+/* 时间轴只显示正式文件；已退回或已换版的旧图仍留在历史，不作为当前缩略图。 */
+const failedTimelinePreviews = ref(new Set<string>())
+const selectedTimelineImage = ref('')
+const timelineZoomDialog = ref<HTMLDialogElement | null>(null)
+const timelineZoomImage = ref<{ url: string; label: string } | null>(null)
+const timelineZoomFailed = ref(false)
+watch(episodeId, () => {
+  selectedTimelineImage.value = ''
+  failedTimelinePreviews.value.clear()
+  closeTimelineZoom()
+})
+function smallTimelineImage(url: string) {
+  return url.replace(/^(\/api\/drama\/assets\/[^/]+)\/file(?=\?|$)/, '$1/preview')
+}
+function keyframeThumbnail(frame: SegmentKeyframe, reference?: FrameReference) {
+  const file = reference || frame.image
+  const original = reference ? timelineReferenceUrl(frame, reference) : keyframeUrl(frame)
+  // 旧版关键帧及已换版的参考图必须保留当次文件，不能误用同编号的新素材。
+  if (!frame.current || (reference && frame.changed_references.includes(reference.asset_id))) return original
+  return smallTimelineImage(timelineAssetPreview(file)) || original
+}
+function chooseTimelineImage(key: string) {
+  selectedTimelineImage.value = key
+  requestDetail.value = null
+  timelineReference.value = null
+  timelineFrameId.value = ''
+  hideRequestPopover()
+  hideReferencePopover()
+}
+function finishedReferenceKey(frame: SegmentKeyframe, image: FrameReference) {
+  return 'ref:' + frame.id + ':' + image.asset_id + ':' + image.media_key
+}
+function frameTileLabel(frame: SegmentKeyframe) {
+  return frame.shot ? frame.shot + ' · 第 ' + frame.frame + ' 帧' : '分镜参考图'
+}
+async function openTimelineZoom(url: string, label: string) {
+  if (!url) return
+  hideRequestPopover()
+  hideReferencePopover()
+  timelineZoomFailed.value = false
+  timelineZoomImage.value = { url, label }
+  await nextTick()
+  const dialog = timelineZoomDialog.value
+  if (dialog && !dialog.open) {
+    if (typeof dialog.showModal === 'function') dialog.showModal()
+    else dialog.setAttribute('open', '')
+  }
+}
+function closeTimelineZoom() {
+  const dialog = timelineZoomDialog.value
+  if (dialog?.open) {
+    if (typeof dialog.close === 'function') dialog.close()
+    else dialog.removeAttribute('open')
+  }
+  timelineZoomImage.value = null
+  timelineZoomFailed.value = false
+}
+function timelineAssetPreview(file: Row | undefined) {
+  const assetId = String(file?.asset_id || '')
+  const mediaKey = String(file?.media_key || '')
+  if (!assetId || !mediaKey || (file?.mime && !String(file.mime).startsWith('image/'))) return ''
+  const listed = assets.value.find(row => String(row.id) === assetId)
+  const currentMediaKey = listed ? field(listed, 'media_key') : ''
+  if (currentMediaKey && currentMediaKey !== mediaKey) return ''
+  return '/api/drama/assets/' + encodeURIComponent(assetId) + '/file?v=' + encodeURIComponent(mediaKey)
+}
+function requestPreviewUrl(request: ImageRequestRow) {
+  if (!requestIsEffective(request) || /rework|待返修/.test(String(request.status || '') + ' ' + String(request.status_label || ''))) return ''
+  return timelineAssetPreview(request.actual)
+}
+function sameRequestFrame(request: ImageRequestRow, frame: SegmentKeyframe) {
+  return Boolean(request.actual?.asset_id && request.actual?.media_key && request.shot &&
+    request.shot === frame.shot && Number(request.frame) === frame.frame &&
+    request.actual.asset_id === frame.image?.asset_id && request.actual.media_key === frame.image?.media_key)
+}
+function requestNeedsGeneration(request: ImageRequestRow) {
+  const status = String(request.status || '')
+  if (/生成中|排队|running|queued|submitting/.test(status)) return false
+  return !requestIsEffective(request)
+}
+function requestStatusText(request: ImageRequestRow) {
+  if (requestIsEffective(request)) return '已生效'
+  return effectiveText(String(request.status_label || request.status || '状态未提供'))
+}
+/** 对外文案统一为“已生效”：旧后台或旧数据里的“已采用”不再显示。 */
+function effectiveText(text: string) {
+  return String(text || '').replace(/尚未采用/g, '尚未生效').replace(/已采用/g, '已生效')
+}
+/* ---------- 生成参数与缺料：后台返回对象，页面统一转人话（v1.6.2 生图流程） ---------- */
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+/** 未知结构统一显示带缩进的 JSON 文本；循环引用等无法序列化时退回原值，不显示 [object Object]。 */
+function structuredText(value: unknown) {
+  if (value === null || value === undefined) return ''
+  if (typeof value === 'string') return value
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+  const json = prettyJson(value)
+  return json || String(value)
+}
+const GEN_MODE_TEXT: Record<string, string> = {
+  text_to_image: '文生图', image_to_image: '图生图', reference_to_image: '参考生图',
+  txt2img: '文生图', img2img: '图生图', edit_image: '编辑图片',
+}
+function generationModeText(value: unknown) {
+  const text = String(value || '').trim()
+  if (!text) return ''
+  return GEN_MODE_TEXT[text] || effectiveText(text)
+}
+type RequestPromptBlock = { label: string; text: string; code: boolean }
+/** 提示词按正文、负向提示词、生成方式等拆开；正文保留换行，未识别字段用缩进 JSON 展示。 */
+function requestPromptBlocks(request: ImageRequestRow) {
+  const prompt = request.prompt
+  if (prompt === null || prompt === undefined || prompt === '') return [] as RequestPromptBlock[]
+  if (typeof prompt === 'string') return [{ label: '提示词', text: prompt, code: false }]
+  if (!isPlainObject(prompt)) return [{ label: '提示词', text: structuredText(prompt), code: true }]
+  const blocks: RequestPromptBlock[] = []
+  const push = (label: string, value: unknown) => {
+    if (value === null || value === undefined || value === '') return
+    if (Array.isArray(value) && !value.length) return
+    if (isPlainObject(value) && !Object.keys(value).length) return
+    const text = typeof value === 'string' ? value : structuredText(value)
+    blocks.push({ label, text, code: typeof value !== 'string' })
+  }
+  push('提示词正文', prompt.gen_prompt)
+  push('负向提示词', prompt.negative_prompt)
+  if (prompt.gen_mode) blocks.push({ label: '生成方式', text: generationModeText(prompt.gen_mode), code: false })
+  push('基准提示词', prompt.source_prompt)
+  if (prompt.image_width || prompt.image_height) {
+    blocks.push({ label: '尺寸',
+      text: String(prompt.image_width || '?') + ' × ' + String(prompt.image_height || '?'), code: false })
+  }
+  push('用途', prompt.asset_purpose)
+  push('工作流', prompt.image_workflow_id)
+  const known = new Set(['gen_prompt', 'negative_prompt', 'gen_mode', 'source_prompt',
+    'image_workflow_id', 'image_width', 'image_height', 'asset_purpose'])
+  const extra: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(prompt)) {
+    if (known.has(key) || value === null || value === undefined || value === '') continue
+    extra[key] = value
+  }
+  if (Object.keys(extra).length) blocks.push({ label: '其他生成参数', text: structuredText(extra), code: true })
+  return blocks
+}
+/** 时间轴卡片只放一句话，取提示词正文首行，不把整段参数塞进小卡。 */
+function requestPromptSummary(request: ImageRequestRow) {
+  for (const block of requestPromptBlocks(request)) {
+    if (block.code || block.label === '生成方式' || block.label === '尺寸' || block.label === '用途') continue
+    const text = block.text.replace(/\s+/g, ' ').trim()
+    if (text) return text.slice(0, 80)
+  }
+  return ''
+}
+type RequestMissingRow = { order: number; purpose: string; reason: string; requestId: string }
+/** 缺料项统一成“第几张、用途、原因”，每项单独一行，不再直接拼接对象。 */
+function requestMissingRows(request: ImageRequestRow) {
+  if (requestIsEffective(request)) return [] as RequestMissingRow[]
+  const raw = request.missing
+  const list = Array.isArray(raw) ? raw : raw === null || raw === undefined || raw === ''
+    ? [] : [raw]
+  const rows: RequestMissingRow[] = []
+  for (const item of list) {
+    if (item === null || item === undefined || item === '') continue
+    if (typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean') {
+      rows.push({ order: 0, purpose: '', reason: String(item), requestId: '' })
+      continue
+    }
+    if (!isPlainObject(item)) {
+      rows.push({ order: 0, purpose: '', reason: structuredText(item), requestId: '' })
+      continue
+    }
+    const order = Number(item.order)
+    rows.push({
+      order: Number.isFinite(order) && order > 0 ? order : 0,
+      purpose: String(item.purpose || item.label || ''),
+      reason: String(item.reason || item.message || ''),
+      requestId: String(item.request_id || ''),
+    })
+  }
+  return rows
+}
+/** 例：第2张：同步道母版画风参考（参考图没有可用文件）；提示词缺项写作“提示词（生图提示词尚未提交）”。 */
+function missingItemText(item: RequestMissingRow) {
+  const purpose = item.purpose || (item.order ? '第 ' + item.order + ' 张参考图' : '缺项')
+  const head = item.order ? '第' + item.order + '张：' + purpose : purpose
+  const reason = item.reason ? '（' + item.reason + '）' : ''
+  const source = !item.purpose && item.requestId ? ' · 需求 ' + item.requestId : ''
+  return head + reason + source
+}
+/** 规划缺料可能是文字或对象，统一转成可读文本。 */
+function missingValueText(value: unknown): string {
+  if (value === null || value === undefined || value === '') return ''
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return String(value)
+  }
+  if (Array.isArray(value)) return value.map(missingValueText).filter(Boolean).join('、')
+  if (isPlainObject(value)) {
+    const row: RequestMissingRow = {
+      order: Number(value.order) > 0 ? Number(value.order) : 0,
+      purpose: String(value.purpose || value.label || ''),
+      reason: String(value.reason || value.message || ''),
+      requestId: String(value.request_id || ''),
+    }
+    if (row.purpose || row.reason || row.order) return missingItemText(row)
+  }
+  return structuredText(value)
+}
+/** 真正的生成失败才用错误样式；缺料、未备齐、未生成都按待补提示。 */
+function requestFailureText(request: ImageRequestRow) {
+  const label = String(request.status_label || '').trim()
+  const status = String(request.status || '').trim()
+  const failurePattern = /失败|错误|异常|failed|error/i
+  if (failurePattern.test(label) || failurePattern.test(status)) {
+    if (label) return effectiveText(label)
+    return status === 'error' ? '生成出错' : '生成失败'
+  }
+  const failed = requestMissingRows(request).find(item => /失败|错误|异常|failed|error/i.test(item.reason))
+  return failed ? missingItemText(failed) : ''
+}
+function requestMissingText(request: ImageRequestRow) {
+  if (requestIsEffective(request)) return ''
+  const parts: string[] = []
+  const rows = requestMissingRows(request)
+  if (rows.length) {
+    parts.push('缺：' + rows.map(item => item.order
+      ? '第' + item.order + '张' + (item.purpose ? ' ' + item.purpose : '')
+      : (item.purpose || '缺项')).join('、'))
+  }
+  if (request.selectable === false) parts.push(effectiveText(String(
+    request.selectable_reason || '当前不可生成，原因未说明')))
+  return parts.join('；')
+}
+function requestReuseText(request: ImageRequestRow) {
+  const source = request.reuse_source
+  if (!source) return ''
+  if (typeof source === 'string') return effectiveText(source)
+  return [source.image_no, source.shot, source.request_id].filter(Boolean).join(' · ')
+}
+function requestReferencesText(request: ImageRequestRow) {
+  const references = request.references || []
+  return references.map(item => [item.name, effectiveText(String(item.status || ''))].filter(Boolean).join('（') +
+    (item.status ? '）' : '')).filter(Boolean).join('、')
+}
+/** 按段首关键帧与提示词实际引用核对本段视频是否引用这张图，不用整段图片统一判断。 */
+function requestVideoUsage(request: ImageRequestRow) {
+  const assetIds = new Set((request.references || []).map(item => item.asset_id).filter(Boolean))
+  if (!assetIds.size) return '本段视频引用未记录'
+  const segmentIds = request.segment_ids || []
+  const matched = segmentIds.some(segmentId => segmentPromptsFor(segmentId).some(prompt =>
+    ((field(prompt, 'refs') || []) as string[]).some(assetId => assetIds.has(assetId))))
+  return matched ? '本段视频引用该图' : '本段视频未引用该图'
+}
+/* ---------- 规划占位：把按集汇总中的规划项落到时间轴（v1.6.2 §4.1） ---------- */
+type PlanStatusKind = 'to_prepare' | 'to_supply' | 'to_generate' | 'generating'
+  | 'reused' | 'adopted' | 'generated' | 'removed' | 'unknown'
+/** 后端 status 是英文内部码，中文只在 status_label；中文仅作旧数据兜底识别。 */
+const PLAN_STATUS_KINDS: Record<string, PlanStatusKind> = {
+  to_prepare: 'to_prepare', to_supply: 'to_supply', to_generate: 'to_generate',
+  generating: 'generating', reused: 'reused', adopted: 'adopted', effective: 'adopted',
+  generated: 'generated', removed: 'removed',
+  '待备图': 'to_prepare', '待补料': 'to_supply', '待生成': 'to_generate',
+  '生成中': 'generating', '已复用': 'reused', '已采用': 'adopted', '已生效': 'adopted',
+  '已生成': 'generated', '已撤出时间轴': 'removed',
+}
+const PLAN_STATUS_LABELS: Record<PlanStatusKind, string> = {
+  to_prepare: '待备图', to_supply: '待补料', to_generate: '待生成',
+  generating: '生成中', reused: '已复用', adopted: '已生效',
+  generated: '已生成', removed: '已撤出时间轴', unknown: '状态未提供',
+}
+function planStatusKind(item: ImagePlanItem): PlanStatusKind {
+  const byCode = PLAN_STATUS_KINDS[String(item.status || '').trim()]
+  if (byCode) return byCode
+  const label = String(item.status_label || '').trim()
+  const byLabel = PLAN_STATUS_KINDS[label]
+  if (byLabel) return byLabel
+  if (label.includes('备图')) return 'to_prepare'
+  if (label.includes('补料') || label.includes('缺料')) return 'to_supply'
+  if (label.includes('生成中')) return 'generating'
+  if (label.includes('待生成')) return 'to_generate'
+  if (label.includes('复用')) return 'reused'
+  if (label.includes('生成')) return 'generated'
+  if (label.includes('生效') || label.includes('采用')) return 'adopted'
+  return 'unknown'
+}
+type ImagePlanCard = {
+  key: string
+  raw: ImagePlanItem
+  kind: PlanStatusKind
+  shot: string
+  frame: number
+  segmentIds: string[]
+  status: string
+  statusLabel: string
+  label: string
+  purpose: string
+  missingText: string
+  sourceText: string
+  reuseText: string
+  reasonText: string
+  statusClass: string
+  title: string
+}
+function summaryNumber(counts: Row, key: string, fallback: number) {
+  const value = Number(counts[key])
+  return Number.isFinite(value) ? value : fallback
+}
+function planItemKey(item: ImagePlanItem) {
+  const explicit = String(item.plan_key || item.image_no || '')
+  if (explicit) return explicit
+  return [item.shot, item.frame, item.purpose].filter(value => value !== undefined && value !== '')
+    .join(':') || 'plan'
+}
+function planItemMissingText(item: ImagePlanItem) {
+  if (Array.isArray(item.missing)) return item.missing.map(missingValueText).filter(Boolean).join('、')
+  return missingValueText(item.missing)
+}
+function planReuseText(item: ImagePlanItem) {
+  const shot = String(item.shot || '')
+  const match = (imageSummary.value?.reused_items || []).find(row =>
+    (row.shots || []).map(String).includes(shot))
+  if (!match) return ''
+  return [match.kind, match.asset_id, match.version ? 'v' + match.version : ''].filter(Boolean).join(' · ')
+}
+function imagePlanCard(item: ImagePlanItem): ImagePlanCard {
+  const kind = planStatusKind(item)
+  const status = String(item.status || '')
+  const label = String(item.image_no || item.plan_key || item.shot || '规划项')
+  const shot = String(item.shot || '')
+  const frame = Number(item.frame || 0)
+  const missingText = planItemMissingText(item)
+  const reuseText = kind === 'reused' ? planReuseText(item) : ''
+  const sourceText = [shot, frame ? '第' + frame + '帧' : ''].filter(Boolean).join(' · ')
+  const reasons: string[] = []
+  if (kind === 'to_prepare') reasons.push('备图未放行，暂不可生成')
+  else if (kind === 'to_supply') reasons.push(missingText ? '缺料未补齐，暂不可生成' : '待补料，暂不可生成')
+  else if (kind === 'reused') reasons.push(reuseText ? '复用来源：' + reuseText : '复用来源未记录')
+  else if (kind === 'adopted') reasons.push('已有生效图片，暂不可重复生成')
+  else if (kind === 'generated') reasons.push('已有生成实图，暂不可重复生成')
+  else if (kind === 'generating') reasons.push('正式需求生成中，暂不可重复提交')
+  else if (kind === 'to_generate') reasons.push('已登记正式需求，等待生成')
+  else if (kind === 'removed') reasons.push('规划项已撤出时间轴')
+  else reasons.push('状态未识别，暂不可生成')
+  /* 已登记图位的正式需求卡还没渲染出来时，写明为什么先按汇总显示占位，避免看起来空白。 */
+  const renderedRequest = planPositionHasRenderedRequest(planItemPosition(item))
+  if (item.request_id || kind === 'to_generate' || kind === 'generating') {
+    if (!renderedRequest) reasons.push(planRequestFallbackReason())
+  }
+  /* 登记不以素材规划为前置：已登记但规划缺失或未就绪时，仍按待生成占位并说明可在生成前补料。 */
+  /* 旧数据或旧后台仍会返回“已采用”，页面统一显示“已生效”。 */
+  const rawLabel = String(item.status_label || '')
+  let statusLabel = rawLabel && !rawLabel.includes('已采用') ? rawLabel : PLAN_STATUS_LABELS[kind]
+  const planningNotReady = kind === 'to_prepare' || kind === 'to_supply' || kind === 'unknown'
+  if (item.request_id && planningNotReady && !renderedRequest) {
+    statusLabel = '待生成'
+    reasons.push('规划未就绪，可在生成前补料')
+  }
+  const statusClass = kind === 'to_supply' ? 'blocked'
+    : kind === 'reused' ? 'reused'
+      : kind === 'to_prepare' ? 'waiting-plan'
+        : kind === 'adopted' ? 'adopted-plan'
+          : kind === 'generated' ? 'generated-plan' : 'pending-plan'
+  const shownStatusClass = item.request_id && planningNotReady && !renderedRequest ? 'pending-plan' : statusClass
+  return {
+    key: planItemKey(item), raw: item, kind, shot, frame,
+    segmentIds: Array.isArray(item.segment_ids) ? item.segment_ids.map(String) : [],
+    status, statusLabel,
+    label, purpose: String(item.purpose || ''), missingText, sourceText, reuseText,
+    reasonText: reasons.join('；'),
+    statusClass: shownStatusClass,
+    title: [label, statusLabel, String(item.purpose || ''),
+      sourceText, missingText ? '缺：' + missingText : '',
+      reuseText ? '复用来源：' + reuseText : '', reasons.join('；')].filter(Boolean).join('\n'),
+  }
+}
+function imagePlanCards() {
+  const cards: ImagePlanCard[] = []
+  const seen = new Set<string>()
+  for (const item of imageSummary.value?.plan_items || []) {
+    const card = imagePlanCard(item)
+    if (card.kind === 'removed' || seen.has(card.key)) continue
+    seen.add(card.key)
+    cards.push(card)
+  }
+  return cards
+}
+/** 正式需求与规划图位是否同一图位：图号一致，或镜号+帧序一致且生成段有交集。 */
+function requestMatchesPlanPosition(request: ImageRequestRow, position: {
+  imageNo?: string; shot?: string; frame?: number; segmentIds?: string[]
+}) {
+  const planImageNo = String(position.imageNo || '')
+  const requestImageNo = String(request.image_no || '')
+  const sameNumber = Boolean(planImageNo) && requestImageNo === planImageNo
+  const shot = String(position.shot || '')
+  const frame = Number(position.frame || 0)
+  const samePosition = Boolean(shot) && String(request.shot || '') === shot &&
+    frame > 0 && Number(request.frame || 0) === frame
+  if (!sameNumber && !samePosition) return false
+  const requestSegments = (request.segment_ids || []).map(String)
+  const planSegments = (position.segmentIds || []).map(String)
+  return !requestSegments.length || !planSegments.length ||
+    requestSegments.some(id => planSegments.includes(id))
+}
+/** 该图位是否真的会由正式需求卡渲染：只有正式需求数据已加载且能对上才成立。 */
+function planPositionHasRenderedRequest(position: {
+  imageNo?: string; shot?: string; frame?: number; segmentIds?: string[]
+}) {
+  if (imageRequestsState.value !== 'loaded') return false
+  return (imageRequests.value || []).some(request => requestMatchesPlanPosition(request, position))
+}
+function planItemPosition(item: ImagePlanItem) {
+  return {
+    imageNo: item.image_no,
+    shot: item.shot,
+    frame: Number(item.frame || 0),
+    segmentIds: Array.isArray(item.segment_ids) ? item.segment_ids.map(String) : [],
+  }
+}
+/** 已登记（或汇总标记待生成/生成中）的图位在正式需求数据不可用时，写清为何仍按汇总显示。 */
+function planRequestFallbackReason() {
+  const state = imageRequestsState.value
+  if (state === 'loading' || state === 'idle') return '正式图片需求正在读取，先按汇总显示占位'
+  if (state === 'error') return '正式图片需求读取失败，暂按汇总显示占位；可点上方重试'
+  if (state === 'unsupported') return '后台未提供正式图片需求接口，暂按汇总显示占位'
+  return '正式需求视图未返回该图位，暂按汇总显示占位'
+}
+/**
+ * 规划占位是否让位给正式需求卡：必须正式需求数据已加载且该图位确实有卡可渲染。
+ * 加载中、读取失败或需求视图没返回该图位时保留占位，避免关键帧位置空白；
+ * 命中时占位隐藏，避免与正式需求卡叠加。
+ */
+function planItemCoveredByRequest(card: ImagePlanCard) {
+  return planPositionHasRenderedRequest({
+    imageNo: card.raw.image_no, shot: card.shot, frame: card.frame, segmentIds: card.segmentIds,
+  })
+}
+function planStatusSummary(cards: ImagePlanCard[]) {
+  const counts = new Map<string, number>()
+  for (const card of cards) counts.set(card.statusLabel, (counts.get(card.statusLabel) || 0) + 1)
+  return [...counts.entries()].map(([label, count]) => label + ' ' + count + ' 项').join(' · ')
+}
+function planStatusDetail(cards: ImagePlanCard[]) {
+  return cards.map(card => card.label + (card.missingText
+    ? '（缺：' + card.missingText + '）'
+    : card.kind === 'to_prepare' ? '（待备图）' : '')).join(' · ')
+}
+/**
+ * 登记不以素材规划为前置：没有规划或规划未就绪时，已登记图位仍按待生成显示，
+ * 只提示可在生成前补料，不作为登记或展示的拦截理由。
+ */
+function requestPlanningText(request: ImageRequestRow) {
+  if (requestIsEffective(request)) return ''
+  /* 已在生成中的图位按生成中显示，不再补“规划未就绪”提示。 */
+  if (/生成中|排队|running|queued|submitting/.test(
+    String(request.status || '') + ' ' + String(request.status_label || ''))) return ''
+  if (imageSummaryState.value !== 'loaded' || !imageSummary.value) return ''
+  const position = {
+    imageNo: request.image_no,
+    shot: request.shot,
+    frame: Number(request.frame || 0),
+    segmentIds: (request.segment_ids || []).map(String),
+  }
+  const plans = (imageSummary.value.plan_items || [])
+    .filter(item => requestMatchesPlanPosition(request, planItemPosition(item)))
+  const readyKinds: PlanStatusKind[] = ['to_generate', 'generating', 'reused', 'adopted', 'generated']
+  if (plans.some(item => readyKinds.includes(planStatusKind(item)))) return ''
+  return '规划未就绪，可在生成前补料'
+}
+function imageRequestsForShot(segmentId: string, shot: string, firstShot: string) {
+  return (imageRequests.value || []).filter(request => {
+    const requestShot = String(request.shot || '')
+    if (requestShot) {
+      if (requestShot !== shot) return false
+    } else if (shot !== firstShot) return false
+    const segmentsList = request.segment_ids || []
+    return !segmentsList.length || segmentsList.includes(segmentId)
+  }).map(request => {
+    const missing = requestMissingText(request)
+    const planningText = requestPlanningText(request)
+    return {
+      ...request,
+      key: requestKey(request),
+      revisionValue: requestRevision(request),
+      checked: imageSelection.value[requestKey(request)] === requestRevision(request),
+      selectable: request.selectable !== false,
+      previewUrl: requestPreviewUrl(request),
+      missingText: missing,
+      planningText,
+      promptText: requestPromptSummary(request),
+      reuseText: requestReuseText(request),
+      referencesText: requestReferencesText(request),
+      videoUsage: requestVideoUsage(request),
+      /* 规划缺失或未就绪不是拦截理由，仍按待生成显示。 */
+      shortStatus: planningText ? '待生成' : requestStatusText(request),
+    }
+  })
+}
+/** 同一来源参考被多个图位复用时的使用位置：一眼看全用在哪、第几张、什么用途。 */
+type ReferenceUsage = {
+  requestId: string
+  requestLabel: string
+  shot: string
+  frame: number | null
+  order: number
+  purpose: string
+  reference: ImageReferenceRow
+}
+/** 参考图片行占位：需求已登记、但对应参考图还没出图或还没挂到关键帧时，先显示可辨识的占位。 */
+type ReferencePlaceholder = {
+  key: string
+  /** 来源需求编号：点击沿用现有图片需求详情；没有来源编号时退回登记它的需求。 */
+  requestKey: string
+  /** 来源需求图号，浮窗里显示“来源需求”。 */
+  requestLabel: string
+  name: string
+  purpose: string
+  statusText: string
+  statusClass: string
+  title: string
+  /** 这一张参考在需求里的位置，如“第 1 张”。 */
+  orderText: string
+  /** 同一来源的全部使用位置；多处复用只在参考行占一张卡。 */
+  usageText: string
+  /** 未就绪、失效或缺失的原因，含在等哪张图。 */
+  reason: string
+  state: string
+  previewUrl: string
+}
+/** 本集图片需求按编号索引：只用于补来源图号和点击定位，跨集来源以后台批量补的图号为准。 */
+const imageRequestById = computed(() => {
+  const index = new Map<string, ImageRequestRow>()
+  for (const request of imageRequests.value || []) {
+    index.set(String(request.request_id || ''), request)
+  }
+  return index
+})
+/** 参考图名称优先取需求引用自带名称，缺失时按素材编号回查当前项目素材。 */
+function referenceDisplayName(reference: ImageReferenceRow) {
+  const explicit = String(reference.name || '').trim()
+  if (explicit) return explicit
+  const assetId = String(reference.asset_id || '')
+  if (!assetId) return ''
+  const asset = assets.value.find(row => String(row.id) === assetId)
+  return String(asset?.name || '')
+}
+/** 已被关键帧成品参考覆盖的同一素材不再重复占位：素材编号优先，其次文件键与名称。 */
+function referenceCoveredByFinished(reference: ImageReferenceRow,
+  finished: Array<{ image: FrameReference }>) {
+  const assetId = String(reference.asset_id || '')
+  const mediaKey = String(reference.media_key || '')
+  const name = referenceDisplayName(reference)
+  return finished.some(({ image }) => {
+    if (assetId && String(image.asset_id || '') === assetId) return true
+    if (mediaKey && String(image.media_key || '') === mediaKey) return true
+    return Boolean(name) && String(image.name || '') === name
+  })
+}
+/**
+ * 参考占位身份：来源需求编号优先，其次实际素材和文件键；
+ * 都没有时按“所属需求+顺序”分开，避免同名不同需求被并成一张。
+ */
+function referenceIdentity(reference: ImageReferenceRow, request: ImageRequestRow, order: number) {
+  const source = String(reference.request_id || '')
+  if (source) return 'source:' + source
+  const assetId = String(reference.asset_id || '')
+  if (assetId) return 'asset:' + assetId
+  const mediaKey = String(reference.media_key || '')
+  if (mediaKey) return 'media:' + mediaKey
+  return 'slot:' + String(request.request_id || '') + ':' + order
+}
+/** 一次建好本集每条参考的使用位置索引：同一个来源母版被多处引用时能列出全部位置。 */
+function referenceUsageIndex(requests: ImageRequestRow[]) {
+  const index = new Map<string, ReferenceUsage[]>()
+  for (const request of requests) {
+    (request.references || []).forEach((reference, position) => {
+      const order = Number((reference as Row).order || position + 1)
+      const identity = referenceIdentity(reference, request, order)
+      const rows = index.get(identity) || []
+      const frame = request.frame === null || request.frame === undefined
+        ? null : Number(request.frame) || null
+      rows.push({
+        requestId: String(request.request_id || ''),
+        requestLabel: String(request.image_no || request.request_id || ''),
+        shot: String(request.shot || ''),
+        frame,
+        order,
+        purpose: String(reference.purpose || ''),
+        reference,
+      })
+      index.set(identity, rows)
+    })
+  }
+  return index
+}
+/** 例：S03 K2 第1张（母版参考）。 */
+function referenceUsageText(usage: ReferenceUsage) {
+  const label = usage.requestLabel || usage.shot || '图位未记录'
+  const order = usage.order ? ' 第' + usage.order + '张' : ''
+  const purpose = usage.purpose ? '（' + usage.purpose + '）' : ''
+  return label + order + purpose
+}
+function referenceUsageSummary(usages: ReferenceUsage[]) {
+  return usages.map(referenceUsageText).join('；')
+}
+type ReferenceUsageRow = { request: ImageRequestRow; usage: ReferenceUsage }
+/** 参考图与需求引用项是否同一张：素材编号优先，其次文件键，最后才按名称。 */
+function referenceMatchesImage(reference: ImageReferenceRow, image: FrameReference) {
+  const imageAsset = String(image.asset_id || '')
+  const referenceAsset = String(reference.asset_id || '')
+  if (imageAsset && referenceAsset) return imageAsset === referenceAsset
+  const imageMedia = String(image.media_key || '')
+  const referenceMedia = String(reference.media_key || '')
+  if (imageMedia && referenceMedia) return imageMedia === referenceMedia
+  return Boolean(image.name) && String(reference.name || '') === String(image.name)
+}
+/** 本集图片需求里所有引用这张参考图的位置：共享来源与引用位置由这里核对，不猜。 */
+function referenceUsageRowsFor(frame: SegmentKeyframe, image: FrameReference): ReferenceUsageRow[] {
+  const rows: ReferenceUsageRow[] = []
+  for (const request of imageRequests.value || []) {
+    ;(request.references || []).forEach((reference, position) => {
+      if (!referenceMatchesImage(reference, image)) return
+      const order = Number((reference as Row).order || position + 1)
+      const requestFrame = request.frame === null || request.frame === undefined
+        ? null : Number(request.frame) || null
+      rows.push({ request, usage: {
+        requestId: String(request.request_id || ''),
+        requestLabel: String(request.image_no || request.request_id || ''),
+        shot: String(request.shot || ''),
+        frame: requestFrame,
+        order,
+        purpose: String(reference.purpose || ''),
+        reference,
+      } })
+    })
+  }
+  return rows
+}
+/** 参考文件版本：关键帧参考图或需求引用项带版本时才算已知，缺失就交给后台按当前所见版本校验。 */
+function referenceVersionForImage(image: FrameReference, rows: ReferenceUsageRow[]) {
+  /* 后台按素材版本（asset_version）核对提交时所见版本，其次才兼容旧字段。 */
+  const direct = (image as unknown as Row).asset_version ?? (image as unknown as Row).version
+    ?? (image as unknown as Row).reference_version
+  if (direct !== undefined && direct !== null && direct !== '') return direct
+  const versions = rows.map(row => (row.usage.reference as Row).version)
+    .filter(value => value !== undefined && value !== null && value !== '')
+  return versions.length === 1 ? versions[0] : null
+}
+/**
+ * 占位卡状态：后台核对结果优先显示；旧数据只有状态文字时按默认生效口径显示；
+ * 否则按父需求是否生成中、参考素材是否已就绪判断，信息不足时写“待生成”，不猜成已出图。
+ */
+function referencePlaceholderStatus(reference: ImageReferenceRow, request: ImageRequestRow) {
+  const classFor = (text: string, state = '') => {
+    if (state === 'resolved') return 'reused'
+    if (/invalid|missing|cycle/.test(state)) return 'blocked'
+    if (/失败|缺失|缺料|不可用|失效|循环|failed|missing|invalid|cycle/i.test(text)) return 'blocked'
+    return 'pending-plan'
+  }
+  const state = String(reference.state || '')
+  const label = effectiveText(String(reference.status_label || reference.status || '').trim())
+  if (label) {
+    /* 旧数据可能还写着“待确认/已采用”：按默认生效口径统一显示为已生效。 */
+    if (/^(待确认|已采用|review|confirmed|adopted)$/i.test(label)) {
+      return { text: '已生效', statusClass: 'reused' }
+    }
+    if (state === 'resolved' && /已生效|已采用|已生成|已就绪|同图复用/i.test(label)) {
+      return { text: '已生效', statusClass: 'reused' }
+    }
+    return { text: label, statusClass: classFor(label, state) }
+  }
+  const requestText = String(request.status || '') + ' ' + String(request.status_label || '')
+  if (/生成中|排队|running|queued|submitting/.test(requestText)) {
+    return { text: '生成中', statusClass: 'pending-plan' }
+  }
+  const version = reference.version
+  if (String(reference.media_key || '') || (version !== undefined && version !== null && String(version))) {
+    return { text: '素材已就绪待出图', statusClass: 'pending-plan' }
+  }
+  return { text: '待生成', statusClass: 'waiting-plan' }
+}
+/**
+ * 汇总一个镜头在“参考图片”行要显示的占位：来源为该镜头图片需求的 references，
+ * 按来源需求编号优先归并，同一母版多处复用只占一张并在浮窗列出全部使用位置；
+ * 已被成品参考覆盖的用法不再占位，相对顺序保持需求、引用顺序。
+ */
+function shotReferencePlaceholders(requests: ImageRequestRow[],
+  finished: Array<{ image: FrameReference }>, usages: Map<string, ReferenceUsage[]>) {
+  const parentIds = new Set(requests.map(request => String(request.request_id || '')))
+  const placeholders = new Map<string, ReferencePlaceholder>()
+  for (const request of requests) {
+    (request.references || []).forEach((reference, position) => {
+      if (referenceCoveredByFinished(reference, finished)) return
+      const order = Number((reference as Row).order || position + 1)
+      const identity = referenceIdentity(reference, request, order)
+      if (placeholders.has(identity)) return
+      const all = usages.get(identity) || []
+      if (!all.some(usage => parentIds.has(usage.requestId))) return
+      const first = all.find(usage => parentIds.has(usage.requestId)) || all[0]
+      const sourceId = String(first.reference.request_id || '')
+      const sourceRequest = sourceId ? imageRequestById.value.get(sourceId) : undefined
+      const sourceImageNo = String(first.reference.source_image_no || sourceRequest?.image_no || '')
+      const name = referenceDisplayName(first.reference) || sourceImageNo || '参考图待生成'
+      const requestLabel = sourceImageNo || first.requestLabel
+      const status = referencePlaceholderStatus(first.reference, sourceRequest || request)
+      const orderText = first.order ? '第 ' + first.order + ' 张' : ''
+      const usageText = referenceUsageSummary(all)
+      const reason = String(first.reference.reason || '')
+      const titleParts = [name, first.purpose, status.text, orderText,
+        requestLabel ? '来源需求 ' + requestLabel : '',
+        all.length > 1 ? '使用位置：' + usageText : '',
+        reason, '出图后自动挂到关键帧'].filter(Boolean)
+      placeholders.set(identity, {
+        key: identity,
+        requestKey: sourceId || String(request.request_id || ''),
+        requestLabel, name, purpose: String(first.purpose || ''),
+        statusText: status.text, statusClass: status.statusClass, title: titleParts.join('\n'),
+        orderText, usageText, reason, state: String(first.reference.state || ''),
+        previewUrl: first.reference.state === 'resolved' ? timelineAssetPreview(first.reference) : '',
+      })
+    })
+  }
+  return [...placeholders.values()]
+}
+/** 点参考占位：能定位到来源图片需求时沿用现有需求详情，定位不到只提示，不报错。 */
+function openReferencePlaceholder(placeholder: ReferencePlaceholder) {
+  const target = imageRequestById.value.get(placeholder.requestKey || '') ||
+    (imageRequests.value || []).find(row => String(row.request_id || '') === placeholder.requestKey)
+  if (target) {
+    openRequestDetail(target)
+    return
+  }
+  if (placeholder.requestKey) {
+    notice.value = '「' + placeholder.name + '」的来源需求' +
+      (placeholder.requestLabel ? ' ' + placeholder.requestLabel : '') +
+      ' 不在本集，请切换到所属分集查看；本集只显示它的当前状态。'
+    return
+  }
+  notice.value = '这条参考图还没有可定位的图片需求，请以图片需求列表为准。'
+}
+function segmentPromptsFor(segmentId: string) {
+  const cached = episodePrompts.value[segmentId]
+  if (cached && cached.length) return cached
+  if (segment.value?.id === segmentId && prompts.value.length) return prompts.value
+  return cached || []
+}
+function videoPromptState(prompt: Row, row: Row, firstShot: string) {
+  const reasons: string[] = []
+  const explicit = field(prompt, 'selectable')
+  if (explicit === false) {
+    reasons.push(String(field(prompt, 'selectable_reason') || '当前不可提交视频，原因未说明'))
+  } else {
+    const text = String(field(prompt, 'prompt') || field(prompt, 'preview') || '').trim()
+    if (!text) reasons.push('缺视频提示词')
+    const frames = keyframes.value.filter(frame => frame.current && frame.segment_id === row.id &&
+      (!firstShot || frame.shot === firstShot))
+    /* 段首关键帧上传或生成完成即生效，只有全部待返修才阻塞视频；不再等待人工确认。 */
+    if (!frames.length) reasons.push('缺段首关键帧')
+    else if (frames.every(frame => ['changes_requested', 'in_progress'].includes(frame.status))) {
+      reasons.push('段首关键帧待返修')
+    }
+    const refs = (field(prompt, 'refs') || []) as string[]
+    const missingRef = refs.find(assetId => !assets.value.some(asset => asset.id === assetId &&
+      (asset.has_file || asset.media_key || asset.media_id)))
+    if (missingRef) reasons.push('实际引用的素材未就绪')
+  }
+  return { reasons, selectable: !reasons.length, reason: reasons[0] || '' }
+}
+function toggleVideoPrompt(item: { prompt: Row; selectable: boolean; reason: string }) {
+  if (!item.selectable) { notice.value = item.reason || '当前不可提交这条提示词'; return }
+  const id = String(item.prompt.id || '')
+  if (!id) return
+  videoSelection.value = { ...videoSelection.value, [id]: !videoSelection.value[id] }
+}
+function toggleImageRequest(request: ImageRequestRow, checked: boolean) {
+  if (checked && request.selectable === false) return
+  const key = requestKey(request)
+  if (!key) return
+  const next = { ...imageSelection.value }
+  if (checked) next[key] = requestRevision(request)
+  else delete next[key]
+  imageSelection.value = next
+}
+function pruneImageSelection() {
+  const next: Record<string, number> = {}
+  for (const request of imageRequests.value || []) {
+    const key = requestKey(request)
+    if (!key) continue
+    if (imageSelection.value[key] === requestRevision(request) && request.selectable !== false) {
+      next[key] = requestRevision(request)
+    }
+  }
+  imageSelection.value = next
+}
+function pruneVideoSelection(announce = false) {
+  const valid = new Set(allVideoPromptItems.value.filter(item => item.selectable).map(item => String(item.prompt.id || '')))
+  let removed = 0
+  const next: Record<string, boolean> = {}
+  for (const [id, checked] of Object.entries(videoSelection.value)) {
+    if (checked && valid.has(id)) next[id] = true
+    else if (checked) removed += 1
+  }
+  videoSelection.value = next
+  if (announce && removed) notice.value = `有 ${removed} 条已勾选的视频提示词因段首关键帧或引用素材变化，已取消勾选，请重新确认。`
+}
+async function callOptional(path: string, method = 'GET', data?: any) {
+  try {
+    const result = await props.api('/drama' + path, method, data)
+    return result && typeof result === 'object' && 'data' in result ? result.data : result
+  } catch { return null }
+}
+async function loadImageRequests() {
+  const owner = episodeId.value
+  if (!owner) {
+    imageRequests.value = null; imageDependencies.value = null
+    imageRequestsState.value = 'idle'; imageRequestsError.value = ''
+    return
+  }
+  const token = ++imageLoadToken
+  imageRequestsLoading.value = true
+  imageRequestsState.value = 'loading'
+  imageRequestsError.value = ''
+  try {
+    const [requests, dependencies] = await Promise.all([
+      props.api('/drama/episodes/' + owner + '/image-requests'),
+      callOptional('/episodes/' + owner + '/image-dependencies'),
+    ])
+    if (token !== imageLoadToken || owner !== episodeId.value) return
+    const data = requests && typeof requests === 'object' && 'data' in requests ? (requests as Row).data : requests
+    imageRequests.value = Array.isArray(data) ? data as ImageRequestRow[] : null
+    imageRequestsState.value = Array.isArray(data) ? 'loaded' : 'unsupported'
+    imageDependencies.value = dependencies && typeof dependencies === 'object' ? dependencies as Row : null
+    pruneImageSelection()
+  } catch (caught) {
+    if (token !== imageLoadToken || owner !== episodeId.value) return
+    imageRequests.value = null
+    imageDependencies.value = null
+    imageRequestsError.value = caught instanceof Error ? caught.message : String(caught || '')
+    const status = Number((caught as Row)?.status ?? (caught as Row)?.statusCode ?? 0)
+    imageRequestsState.value = status === 404 || status === 405 ? 'unsupported' : 'error'
+  } finally {
+    if (token === imageLoadToken) imageRequestsLoading.value = false
+  }
+}
+async function loadEpisodePrompts() {
+  const owner = episodeId.value
+  if (!owner) { episodePrompts.value = {}; return }
+  const rows = [...segments.value]
+  const entries = await Promise.all(rows.map(async row => {
+    const data = await callOptional('/segments/' + row.id + '/prompts')
+    return [row.id, Array.isArray(data) ? data as Row[] : []] as const
+  }))
+  if (owner !== episodeId.value) return
+  episodePrompts.value = Object.fromEntries(entries)
+  pruneVideoSelection(true)
+}
+/** 通过契约校验的汇总对象才有正常空态；数组、空对象、缺字段都算异常形状。 */
+function isImageSummaryPayload(value: unknown): value is Row {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const data = value as Row
+  if (!data.counts || typeof data.counts !== 'object' || Array.isArray(data.counts)) return false
+  return ['plan_items', 'unmatched', 'waiting_items', 'reused_items']
+    .every(key => Array.isArray(data[key]))
+}
+function normalizeImageSummary(data: Row): ImageSummary {
+  const adopted = field(data, 'adopted')
+  const counts = field(data, 'counts')
+  return {
+    project_id: String(field(data, 'project_id') || ''),
+    episode_id: String(field(data, 'episode_id') || ''),
+    adopted: adopted && typeof adopted === 'object' ? adopted as ImageSummary['adopted'] : {},
+    counts: counts && typeof counts === 'object' ? counts as ImageSummary['counts'] : {},
+    count_note: String(field(data, 'count_note') || ''),
+    plan_items: field(data, 'plan_items') as ImagePlanItem[],
+    unmatched: field(data, 'unmatched') as ImageSummary['unmatched'],
+    waiting_items: field(data, 'waiting_items') as ImageSummary['waiting_items'],
+    reused_items: field(data, 'reused_items') as ImageSummary['reused_items'],
+  }
+}
+async function runImageSummaryLoad(owner: string): Promise<void> {
+  const token = ++imageSummaryToken
+  imageSummaryState.value = 'loading'
+  imageSummaryError.value = ''
+  try {
+    const result = await props.api('/drama/episodes/' + owner + '/image-summary')
+    if (token !== imageSummaryToken || owner !== episodeId.value) return
+    const data = result && typeof result === 'object' && 'data' in result ? (result as Row).data : result
+    if (!isImageSummaryPayload(data)) {
+      imageSummary.value = null
+      imageSummaryError.value = '图片汇总返回格式不符合契约（应为包含 counts 与四类明细数组的对象）'
+      imageSummaryState.value = 'error'
+      return
+    }
+    imageSummary.value = normalizeImageSummary(data)
+    imageSummaryState.value = 'loaded'
+  } catch (caught) {
+    if (token !== imageSummaryToken || owner !== episodeId.value) return
+    imageSummary.value = null
+    imageSummaryError.value = caught instanceof Error ? caught.message : String(caught || '')
+    const status = Number((caught as Row)?.status ?? (caught as Row)?.statusCode ?? 0)
+    imageSummaryState.value = status === 404 || status === 405 ? 'unsupported' : 'error'
+  }
+}
+/**
+ * 按集图片汇总单独三态：只有 404/405 判接口不支持，其余异常一律加载失败；
+ * 同一集加载中复用当前请求，focus 与 visibilitychange 同发时只读一次。
+ */
+function loadImageSummary(): Promise<void> {
+  const owner = episodeId.value
+  if (!owner) {
+    imageSummary.value = null
+    imageSummaryState.value = 'idle'
+    imageSummaryError.value = ''
+    imageSummaryPending = null
+    return Promise.resolve()
+  }
+  if (imageSummaryPending && imageSummaryPending.owner === owner) return imageSummaryPending.promise
+  const promise = runImageSummaryLoad(owner).finally(() => {
+    if (imageSummaryPending && imageSummaryPending.owner === owner) imageSummaryPending = null
+  })
+  imageSummaryPending = { owner, promise }
+  return promise
+}
+async function refreshTimelineResources() {
+  await Promise.all([loadImageRequests(), loadImageSummary(), loadEpisodePrompts(), loadRepairOpinions()])
+}
+function imageSubmitItems(rows: ImageRequestRow[]) {
+  return rows.map(request => ({ request_id: request.request_id, revision: requestRevision(request) }))
+}
+function idsFromResult(value: unknown, keys: string[]) {
+  const rows = Array.isArray(value) ? value : []
+  const ids = new Set<string>()
+  for (const row of rows) {
+    if (typeof row === 'string') { ids.add(row); continue }
+    if (!row || typeof row !== 'object') continue
+    for (const key of keys) {
+      const found = (row as Row)[key]
+      if (typeof found === 'string' && found) ids.add(found)
+      if (found && typeof found === 'object' && typeof found.request_id === 'string') ids.add(found.request_id)
+      if (found && typeof found === 'object' && typeof found.id === 'string') ids.add(found.id)
+    }
+    for (const key of ['request_id', 'prompt_id', 'id']) {
+      if (typeof (row as Row)[key] === 'string') ids.add((row as Row)[key])
+    }
+  }
+  return ids
+}
+async function submitImageRows(rows: ImageRequestRow[], label: string) {
+  if (!episodeId.value || !rows.length || imageSubmitting.value) return
+  imageSubmitting.value = true
+  try {
+    /* 提交前按最新回读复核一遍：勾选后需求可能已改版、上游母版可能刚好就绪或被替换，
+       前端先撤销变化项，后台受理时还会再校验一次修订和依赖。 */
+    await loadImageRequests()
+    const fresh = new Map((imageRequests.value || []).map(row => [String(row.request_id || ''), row]))
+    const stale = rows.filter(row => {
+      const current = fresh.get(String(row.request_id || ''))
+      if (!current || current.selectable === false) return true
+      return requestRevision(current) !== requestRevision(row)
+    })
+    const validRows = rows.filter(row => !stale.includes(row))
+    if (stale.length) {
+      notice.value = `有 ${stale.length} 张图片需求在勾选后已变化（${stale.slice(0, 3)
+        .map(item => item.image_no || item.request_id).join('、')}），本次未提交；请按最新状态重新勾选。`
+      pruneImageSelection()
+      if (!validRows.length) return
+    }
+    const result = await call('/episodes/' + episodeId.value + '/image-requests/batch-submit', 'POST',
+      { items: imageSubmitItems(validRows), engine: 'comfyui' })
+    if (!result) return
+    const acceptedIds = idsFromResult(result.tasks, ['request']).size
+      ? new Set([...idsFromResult(result.tasks, ['request']), ...idsFromResult(result.reused, ['request'])])
+      : idsFromResult(result.accepted_items || result.items || result.accepted, ['request'])
+    const skipped = (result.skipped || []) as Row[]
+    const deferred = (result.deferred || []) as Row[]
+    if (acceptedIds.size || result.accepted !== undefined) {
+      const next = { ...imageSelection.value }
+      for (const id of acceptedIds) delete next[id]
+      if (!acceptedIds.size && !skipped.length && !deferred.length) {
+        for (const request of rows) delete next[requestKey(request)]
+      }
+      imageSelection.value = next
+    }
+    const summary = `${label}：共 ${result.total ?? rows.length} 张，已受理 ${result.accepted ?? acceptedIds.size} 张，` +
+      `复用 ${(result.reused || []).length} 张` +
+      (skipped.length ? `，跳过 ${skipped.length} 张（${skipped.slice(0, 3).map(item =>
+        String(item.reason || item.request_id || '原因未说明')).join('；')}）` : '') +
+      (deferred.length ? `，延后 ${deferred.length} 张` : '') +
+      '；生成完成即按生效处理，无需再确认'
+    await Promise.all([loadImageRequests(), loadImageSummary(), loadEpisodePrompts(), loadQueue()])
+    notice.value = summary
+  } finally { imageSubmitting.value = false }
+}
+async function submitSelectedImages() {
+  await submitImageRows(selectedImageRows.value, '提交生成图片')
+}
+async function submitMissingImages() {
+  const rows = missingImageRows.value
+  if (!rows.length) { notice.value = '当前没有可执行的缺图。'; return }
+  await submitImageRows(rows, '一键生成缺图')
+}
+function toggleVideoSelectionAll(checked: boolean) {
+  const next: Record<string, boolean> = { ...videoSelection.value }
+  for (const item of allVideoPromptItems.value) {
+    if (!item.selectable) continue
+    const id = String(item.prompt.id || '')
+    if (!id) continue
+    if (checked) next[id] = true
+    else delete next[id]
+  }
+  videoSelection.value = next
+}
+async function openVideoSubmit() {
+  pruneVideoSelection()
+  if (!selectedVideoPrompts.value.length) { notice.value = '请先勾选要生成视频的分镜段提示词。'; return }
+  videoEngine.value = 'tela'
+  videoDialogOpen.value = true
+}
+function videoTaskIds(result: Row) {
+  const submitted = result.submitted || result.tasks || result.accepted_items || result.items || []
+  return idsFromResult(submitted, ['prompt', 'prompt_id'])
+}
+async function confirmVideoSubmit() {
+  if (!episodeId.value || videoSubmitting.value) return
+  const items = selectedVideoPrompts.value
+  if (!items.length) { notice.value = '没有可提交的视频提示词。'; return }
+  videoSubmitting.value = true
+  try {
+    const result = await call('/episodes/' + episodeId.value + '/generate-batch', 'POST', {
+      prompt_ids: items.map(item => item.prompt.id),
+      engine: videoEngine.value,
+      source: 'page',
+    })
+    if (!result) return
+    const accepted = videoTaskIds(result)
+    const ids = accepted.size ? accepted : new Set(items.map(item => String(item.prompt.id)))
+    const next = { ...videoSelection.value }
+    for (const id of ids) delete next[id]
+    videoSelection.value = next
+    videoDialogOpen.value = false
+    const skipped = (result.skipped || []) as Row[]
+    await Promise.all([loadEpisodePrompts(), loadQueue()])
+    notice.value = `已提交 ${result.submitted?.length ?? accepted.size ?? items.length} 条视频（${videoEngine.value === 'tela' ? 'Tela' : 'ComfyUI'}）` +
+      (skipped.length ? `，跳过 ${skipped.length} 条：` + skipped.slice(0, 3).map(item =>
+        String(item.reason || item.prompt_id || '原因未说明')).join('；') : '') +
+      '。可在右下角“视频生成队列”按需查看。'
+  } finally { videoSubmitting.value = false }
+}
+async function openQueueDialog() {
+  await loadQueue()
+  queueDialogOpen.value = true
+}
+function onQueueRefreshed(value: Row | null) { queue.value = value }
+
+/** 浮窗定位：优先在卡片下方，放不下翻到上方，左右和上下都留 8px，不遮出屏幕。 */
+function popoverPosition(bounds: DOMRect, width: number, height: number) {
+  const margin = 8
+  const popWidth = width || 320
+  let left = Math.min(bounds.left, window.innerWidth - popWidth - margin)
+  left = Math.max(margin, left)
+  let top = bounds.bottom + 6
+  if (height && top + height > window.innerHeight - margin) {
+    top = Math.max(margin, bounds.top - height - 6)
+  }
+  return { left, top }
+}
+async function showRequestPopover(event: Event, request: ImageRequestRow) {
+  const target = event.currentTarget as HTMLElement | null
+  if (!target) return
+  const bounds = target.getBoundingClientRect()
+  hoverReference.value = null
+  const initial = popoverPosition(bounds, 340, 0)
+  hoverRequest.value = { request, left: initial.left, top: initial.top, flip: false }
+  await nextTick()
+  const pop = hoverRequestPop.value
+  const current = hoverRequest.value
+  if (!pop || !current || current.request !== request) return
+  const rect = pop.getBoundingClientRect()
+  const placed = popoverPosition(bounds, rect.width, rect.height)
+  hoverRequest.value = { ...current, left: placed.left, top: placed.top }
+}
+function hideRequestPopover() { hoverRequest.value = null }
+/** 参考图片行浮窗：名称、用途、状态、来源需求与出图后去向；成品图和占位卡共用。 */
+async function showReferencePopover(event: Event,
+  content: { name: string; purpose: string; status: string; source: string
+    order?: string; usage?: string; reason?: string; hint?: string }) {
+  const target = event.currentTarget as HTMLElement | null
+  if (!target) return
+  const bounds = target.getBoundingClientRect()
+  hoverRequest.value = null
+  const initial = popoverPosition(bounds, 300, 0)
+  const shown: ReferenceHover = { ...content, hint: content.hint ?? '出图后自动挂到关键帧',
+    left: initial.left, top: initial.top }
+  hoverReference.value = shown
+  await nextTick()
+  const pop = hoverReferencePop.value
+  if (!pop || hoverReference.value !== shown) return
+  const rect = pop.getBoundingClientRect()
+  const placed = popoverPosition(bounds, rect.width, rect.height)
+  hoverReference.value = { ...shown, left: placed.left, top: placed.top }
+}
+function hideReferencePopover() { hoverReference.value = null }
+function showKeyframePopover(event: Event, frame: SegmentKeyframe, requests: ImageRequestRow[]) {
+  const request = requests.find(row => sameRequestFrame(row, frame))
+  if (request) return showRequestPopover(event, request)
+  return showReferencePopover(event, {
+    name: frameTileLabel(frame),
+    purpose: '关键帧',
+    status: keyframeStatusLabels[frame.status] || '已生效',
+    source: frame.reference_images?.length ? '参考图：' + frame.reference_images.map(image => image.name).join('、') : '需求未记录参考图',
+    hint: '',
+  })
+}
+/** 成品参考图的状态按后台返修反馈、是否已用于视频和新生成标记显示。 */
+function finishedReferenceStatus(image: FrameReference) {
+  const feedback = String(image.feedback?.status || '')
+  if (feedback === 'changes_requested') return '待返修'
+  if (feedback === 'in_progress') return '返修中'
+  if (image.newly_generated) return '新生成'
+  if (image.used_in_video) return '已用于视频生成'
+  return '已生效'
+}
+/** 成品图浮窗里的来源需求：在本镜头图片需求的参考项里找同一素材，不猜。 */
+function finishedReferenceSource(image: FrameReference, requests: ImageRequestRow[]) {
+  const matched = requests.find(request => (request.references || []).some(reference =>
+    (reference.asset_id && reference.asset_id === image.asset_id) ||
+    (!reference.asset_id && reference.name && reference.name === image.name)))
+  if (!matched) return '来源需求未记录'
+  return '来源需求 ' + String(matched.image_no || matched.request_id || '未编号')
+}
+function showFinishedReferencePopover(event: Event, image: FrameReference, requests: ImageRequestRow[]) {
+  return showReferencePopover(event, {
+    name: image.name || '参考图',
+    purpose: image.purpose || '',
+    status: finishedReferenceStatus(image),
+    source: finishedReferenceSource(image, requests),
+  })
+}
+function showPlaceholderReferencePopover(event: Event, placeholder: ReferencePlaceholder) {
+  return showReferencePopover(event, {
+    name: placeholder.name,
+    purpose: placeholder.purpose,
+    status: placeholder.statusText,
+    source: placeholder.requestLabel ? '来源需求 ' + placeholder.requestLabel : '来源需求未记录',
+    order: placeholder.orderText,
+    usage: placeholder.usageText,
+    reason: placeholder.reason,
+  })
+}
+/** 打开需求时先选中它所属的分镜段，详情区展示的就是这张图的位置；不按首段/同镜第一张猜。 */
+async function openRequestDetail(request: ImageRequestRow) {
+  const current = (imageRequests.value || []).find(row => String(row.request_id || '') === String(request.request_id || '')) || request
+  const ownerRow = (segments.value || []).find(row =>
+    (current.segment_ids || []).map(String).includes(String(row.id)))
+  if (ownerRow && ownerRow.id !== segment.value?.id) await selectSegment(ownerRow)
+  requestDetail.value = current
+  planDetail.value = null
+  shotDetail.value = null
+  requestActionMode.value = ''
+  requestActionError.value = ''
+  requestActionAffected.value = []
+  requestActionDraft.value = {
+    position: String(current.actual?.position || current.actual?.asset_id || current.shot || ''),
+    baseRevision: String(current.revision ?? ''),
+    restoreRevision: String(current.history?.[0]?.revision ?? current.history?.[0]?.v ?? ''),
+    mode: 'simple',
+    note: '',
+  }
+  const target = requestOpinionTarget.value
+  if (target) {
+    noteOpinionSwitch(target)
+    void loadOpinionsForTarget(target)
+  }
+  void loadRepairOpinions()
+}
+/** 规划占位详情复用段详情区：显示规划编号、镜号、帧序与缺料/待备图，并可在原位提意见。 */
+async function openPlanDetail(plan: ImagePlanCard) {
+  const ownerId = plan.segmentIds[0] || ''
+  const ownerRow = (segments.value || []).find(row => String(row.id || '') === ownerId)
+  if (ownerRow && ownerRow.id !== segment.value?.id) await selectSegment(ownerRow)
+  requestDetail.value = null
+  shotDetail.value = null
+  planDetail.value = plan
+  const target = planOpinionTarget.value
+  if (target) {
+    noteOpinionSwitch(target)
+    void loadOpinionsForTarget(target)
+  }
+  void loadRepairOpinions()
+}
+/** 只有镜头时也能提意见：复用镜头按钮与段详情区，不新增页面或侧栏。 */
+async function openShotDetail(row: Row, shot: string) {
+  if (segment.value?.id !== row.id) await selectSegment(row)
+  requestDetail.value = null
+  planDetail.value = null
+  shotDetail.value = { segment: row, shot }
+  const target = shotOpinionTarget.value
+  if (target) {
+    noteOpinionSwitch(target)
+    void loadOpinionsForTarget(target)
+  }
+  void loadRepairOpinions()
+}
+function openSegmentPlanDetail(row: Row) {
+  const group = timelineSegments.value.find(item => String(item.row.id || '') === String(row.id || ''))
+  const plan = group?.planSummary?.[0]
+  if (plan) void openPlanDetail(plan)
+}
+function startRequestAction(mode: 'replace' | 'restore') {
+  if (!requestDetail.value) return
+  requestActionMode.value = mode
+  requestActionError.value = ''
+  requestActionAffected.value = []
+  if (mode === 'replace') {
+    const target = requestDetail.value
+    requestActionDraft.value = {
+      ...requestActionDraft.value,
+      position: String(target.actual?.position || target.actual?.asset_id || target.shot || ''),
+      baseRevision: String(target.revision ?? ''),
+      note: '',
+    }
+  }
+}
+async function confirmReplaceRequest() {
+  const target = requestDetail.value
+  if (!target || requestActionBusy.value) return
+  const draft = requestActionDraft.value
+  if (!draft.position.trim()) { requestActionError.value = '请填写要替换的旧位置或旧图标识。'; return }
+  if (!draft.baseRevision.trim()) { requestActionError.value = '请填写基准版本。'; return }
+  requestActionBusy.value = true
+  requestActionError.value = ''
+  try {
+    const result = await call('/image-requests/' + target.request_id + '/replace', 'POST', {
+      revision: target.revision,
+      base_revision: draft.baseRevision.trim(),
+      position: draft.position.trim(),
+      shot: target.shot,
+      frame: target.frame,
+      note: draft.note.trim() || undefined,
+    })
+    if (!result) { requestActionError.value = error.value || '替换失败，旧图与原因已保留。'; error.value = ''; return }
+    notice.value = '已提交替换：旧图进入历史，当前位置显示待生成占位；失败会保留旧图并给出原因。'
+    requestActionMode.value = ''
+    requestDetail.value = { ...target, ...result }
+    await refreshTimelineResources()
+  } finally { requestActionBusy.value = false }
+}
+async function confirmRestoreRequest() {
+  const target = requestDetail.value
+  if (!target || requestActionBusy.value) return
+  const draft = requestActionDraft.value
+  if (!draft.restoreRevision.trim()) { requestActionError.value = '请选择要恢复的历史版本。'; return }
+  requestActionBusy.value = true
+  requestActionError.value = ''
+  requestActionAffected.value = []
+  try {
+    const result = await call('/image-requests/' + target.request_id + '/restore', 'POST', {
+      revision: target.revision,
+      history_revision: draft.restoreRevision.trim(),
+      mode: draft.mode,
+    })
+    if (!result) { requestActionError.value = error.value || '恢复失败，原因未说明。'; error.value = ''; return }
+    if (draft.mode === 'complex') {
+      requestActionAffected.value = (result.affected_tasks || result.affected || result.tasks || []) as Row[]
+      notice.value = '复杂恢复已交给 Agent 评估，请确认受影响任务清单后再执行。'
+    } else {
+      notice.value = '已恢复旧图：当前生效版本已切换，原图保留在历史。'
+      requestActionMode.value = ''
+    }
+    requestDetail.value = { ...target, ...result }
+    await refreshTimelineResources()
+  } finally { requestActionBusy.value = false }
+}
+/* ---------- 返修意见：位置、目标与输入状态 ---------- */
+function opinionScopeLabel(scope: string | undefined) {
+  if (scope === 'shared') return '修改共享来源'
+  if (scope === 'shot' || scope === 'local') return '仅改本镜'
+  return ''
+}
+function opinionFrameText(frame: number | null | undefined) {
+  return frame ? '第 ' + frame + ' 帧' : ''
+}
+/** 意见位置统一含镜号/图号/帧序；参考图额外写明仅改本镜或修改共享来源。 */
+function opinionLocationText(target: OpinionTarget) {
+  const parts: string[] = []
+  if (target.target_type === 'shot') return '镜头 ' + (target.shot || '未记录')
+  if (target.target_type === 'reference') {
+    parts.push('参考图 ' + (target.reference_name || target.reference_asset_id || '未命名'))
+    if (target.image_no) parts.push(target.image_no)
+    if (target.shot && !String(target.image_no || '').includes(target.shot)) parts.push(target.shot)
+    if (opinionFrameText(target.frame)) parts.push(opinionFrameText(target.frame))
+    const scope = opinionScopeLabel(target.reference_scope)
+    if (scope) parts.push(scope)
+    return parts.join(' · ')
+  }
+  if (target.target_type === 'keyframe') {
+    parts.push('关键帧')
+    if (target.shot) parts.push(target.shot)
+    if (opinionFrameText(target.frame)) parts.push(opinionFrameText(target.frame))
+    if (target.image_no) parts.push('· 图位 ' + target.image_no)
+    else if (target.request_id) parts.push('· 需求 ' + target.request_id)
+    return parts.join(' ')
+  }
+  if (target.target_type === 'plan') {
+    parts.push('规划 ' + (target.image_no || target.plan_key || '未编号'))
+  } else {
+    parts.push(target.image_no || target.request_id || '图位未记录')
+  }
+  if (target.shot && !String(target.image_no || '').includes(target.shot)) parts.push(target.shot)
+  if (opinionFrameText(target.frame)) parts.push(opinionFrameText(target.frame))
+  return parts.join(' · ')
+}
+function buildRequestOpinionTarget(request: ImageRequestRow): OpinionTarget {
+  return {
+    key: 'request:' + String(request.request_id || ''),
+    target_type: 'request',
+    request_id: String(request.request_id || ''),
+    image_no: String(request.image_no || ''),
+    shot: String(request.shot || ''),
+    frame: request.frame === null || request.frame === undefined ? null : Number(request.frame),
+    segment_ids: (request.segment_ids || []).map(String),
+    base_revision: request.revision ?? null,
+  }
+}
+function planAdoptedRevision() {
+  return imageSummary.value?.adopted?.image_plan?.revision ?? null
+}
+function buildPlanOpinionTarget(plan: ImagePlanCard): OpinionTarget {
+  const raw = plan.raw as Row
+  const revision = raw.revision ?? raw.version ?? planAdoptedRevision()
+  return {
+    key: 'plan:' + plan.key,
+    target_type: 'plan',
+    plan_key: String(raw.plan_key || plan.key || ''),
+    image_no: String(raw.image_no || ''),
+    shot: plan.shot || String(raw.shot || ''),
+    frame: plan.frame || (Number(raw.frame) || null),
+    purpose: plan.purpose || String(raw.purpose || ''),
+    segment_ids: plan.segmentIds.length ? plan.segmentIds : (segment.value ? [String(segment.value.id)] : []),
+    base_revision: revision ?? null,
+  }
+}
+function buildShotOpinionTarget(row: Row, shot: string): OpinionTarget {
+  return {
+    key: 'shot:' + String(row.id || '') + ':' + shot,
+    target_type: 'shot',
+    shot,
+    segment_ids: [String(row.id || '')],
+  }
+}
+/** 关键帧同镜同帧的图片需求；后台按生成段定位，没有段归属的旧需求不参与关键帧关联。 */
+function keyframeRequestCandidates(frame: SegmentKeyframe) {
+  return (imageRequests.value || []).filter(request =>
+    Number(request.frame || 0) === Number(frame.frame || 0) &&
+    String(request.shot || '') === String(frame.shot || '') &&
+    (request.segment_ids || []).map(String).includes(String(frame.segment_id || '')))
+}
+function keyframeRequestChoiceFor(frame: SegmentKeyframe) {
+  const chosen = keyframeRequestChoice.value[String(frame.id || '')] || ''
+  if (!chosen) return ''
+  /* 刷新后原选择已不在候选里时按未选择处理，避免界面仍显示已选或带着失效编号提交。 */
+  return keyframeRequestCandidates(frame).some(request => String(request.request_id || '') === chosen) ? chosen : ''
+}
+/** 唯一需求或用户已选图位时才带 request_id/image_no；同帧多图不自动取第一张，也不按状态猜图。 */
+function requestForKeyframe(frame: SegmentKeyframe) {
+  const candidates = keyframeRequestCandidates(frame)
+  if (candidates.length === 1) return candidates[0]
+  if (candidates.length > 1) {
+    const chosen = keyframeRequestChoiceFor(frame)
+    return candidates.find(request => String(request.request_id || '') === chosen) || null
+  }
+  return null
+}
+function selectKeyframeRequest(frame: SegmentKeyframe, requestId: string) {
+  const frameId = String(frame.id || '')
+  const chosen = String(requestId || '')
+  if (!frameId || !chosen) return
+  const candidates = keyframeRequestCandidates(frame)
+  if (!candidates.some(request => String(request.request_id || '') === chosen)) return
+  keyframeRequestChoice.value = { ...keyframeRequestChoice.value, [frameId]: chosen }
+  const target = keyframeOpinionTargetFor(frame)
+  updateOpinionState(target.key, {
+    error: '', message: '已选择图位 ' + opinionLocationText(target) + '，请核对后提交；原文已保留。',
+    lastAttempt: undefined, result: null,
+  })
+}
+function keyframeOpinionTargetFor(frame: SegmentKeyframe): OpinionTarget {
+  const matched = requestForKeyframe(frame)
+  return {
+    key: 'keyframe:' + String(frame.id || ''),
+    target_type: 'keyframe',
+    keyframe_id: String(frame.id || ''),
+    shot: String(frame.shot || ''),
+    frame: frame.frame === null || frame.frame === undefined ? null : Number(frame.frame),
+    segment_ids: [String(frame.segment_id || '')],
+    request_id: matched ? String(matched.request_id || '') : '',
+    image_no: matched ? String(matched.image_no || '') : '',
+    base_revision: matched?.revision ?? null,
+  }
+}
+function keyframeOpinionComposerFor(frame: SegmentKeyframe): OpinionComposer {
+  return opinionComposerFor(keyframeOpinionTargetFor(frame))
+}
+/**
+ * 参考图目标：keyframe_id 锁定本次看到的位置；仅当同镜同帧能唯一对应一张需求时
+ * 才带 request_id/image_no，避免共享参考或同镜多图时把意见串到别的图位。
+ */
+function buildReferenceOpinionTarget(): OpinionTarget | null {
+  const context = timelineReference.value
+  if (!context) return null
+  const { frame, image } = context
+  const rows = referenceUsageRowsFor(frame, image)
+  const currentShotRows = rows.filter(row => String(row.request.shot || '') === String(frame.shot || ''))
+  const currentFrameRows = currentShotRows.filter(row => Number(row.request.frame || 0) === Number(frame.frame || 0))
+  const currentSegmentRows = rows.filter(row => (row.request.segment_ids || []).map(String).includes(String(frame.segment_id || '')))
+  const primaryRow = currentFrameRows[0] || currentShotRows[0] || currentSegmentRows[0] || rows[0] || null
+  const candidates = currentFrameRows.length ? currentFrameRows
+    : currentShotRows.length ? currentShotRows : currentSegmentRows
+  const unambiguous = new Set(candidates.map(row => String(row.request.request_id || ''))).size === 1
+  const primary = unambiguous ? primaryRow?.request || null : null
+  const shared = rows.length > 1
+  const version = referenceVersionForImage(image, rows)
+  return {
+    key: 'reference:' + String(frame.id || '') + ':' + String(image.asset_id || image.media_key || image.name || '') +
+      ':' + (primary ? String(primary.request_id || '') : ''),
+    target_type: 'reference',
+    request_id: primary ? String(primary.request_id || '') : '',
+    image_no: primary ? String(primary.image_no || '') : '',
+    shot: String(frame.shot || ''),
+    frame: frame.frame === null || frame.frame === undefined ? null : Number(frame.frame),
+    segment_ids: primary?.segment_ids?.length ? primary.segment_ids.map(String) : [String(frame.segment_id || '')],
+    keyframe_id: String(frame.id || ''),
+    reference_asset_id: String(image.asset_id || ''),
+    reference_media_key: String(image.media_key || ''),
+    reference_name: String(image.name || ''),
+    reference_order: primaryRow?.usage.order ?? null,
+    reference_scope: shared ? referenceScope.value : 'shot',
+    reference_source_request_id: primaryRow ? String(primaryRow.request.request_id || '') : '',
+    reference_usages: rows.map(row => referenceUsageText(row.usage)),
+    reference_version: version ?? null,
+    base_revision: version ?? null,
+  }
+}
+function opinionState(key: string): OpinionComposer {
+  return opinionStates.value[key] || EMPTY_OPINION_COMPOSER
+}
+function opinionComposerFor(target: OpinionTarget | null | undefined): OpinionComposer {
+  return target ? opinionState(target.key) : EMPTY_OPINION_COMPOSER
+}
+function updateOpinionState(key: string, patch: Partial<OpinionComposer>) {
+  if (!key) return
+  const current = opinionState(key)
+  opinionStates.value = { ...opinionStates.value, [key]: { ...current, ...patch } }
+}
+function opinionTargetSignature(target: OpinionTarget) {
+  return JSON.stringify({
+    key: target.key, type: target.target_type, request: target.request_id || '', plan: target.plan_key || '',
+    shot: target.shot || '', frame: target.frame ?? null, segments: target.segment_ids,
+    keyframe: target.keyframe_id || '', asset: target.reference_asset_id || '', media: target.reference_media_key || '',
+    scope: target.reference_scope || '', revision: target.base_revision ?? null,
+    version: target.reference_version ?? target.asset_version ?? null,
+  })
+}
+/** 切到另一个目标时提示核对；草稿留在原目标，不把上一张图的意见带过来。 */
+function noteOpinionSwitch(target: OpinionTarget | null | undefined) {
+  if (!target) return
+  const previousKey = activeOpinionKey.value
+  activeOpinionKey.value = target.key
+  if (!previousKey || previousKey === target.key) return
+  const previous = opinionState(previousKey)
+  updateOpinionState(target.key, {
+    switchNotice: previous.text.trim()
+      ? '已切换到' + opinionLocationText(target) + '；上一处未提交的意见没有带过来，请核对当前目标后再填写。'
+      : '',
+  })
+}
+function setOpinionText(target: OpinionTarget | null | undefined, text: string) {
+  if (!target) return
+  noteOpinionSwitch(target)
+  const state = opinionState(target.key)
+  const patch: Partial<OpinionComposer> = { text, error: '', message: '', switchNotice: state.switchNotice }
+  if (state.lastAttempt && state.lastAttempt.text !== text) patch.lastAttempt = undefined
+  if (state.result && state.result.text !== text) patch.result = null
+  updateOpinionState(target.key, patch)
+}
+/** 切换“仅改本镜/修改共享来源”会改变意见归属；保留原文，但要求重新核对后再提交。 */
+function setReferenceScope(scope: OpinionScope) {
+  referenceScope.value = scope
+  const target = referenceOpinionTarget.value
+  if (!target) return
+  /* 作用范围决定意见归属：无论是否已填写，都提示重新核对；旧回执与请求编号不沿用。 */
+  updateOpinionState(target.key, {
+    result: null, lastAttempt: undefined, error: '',
+    message: '已切换为“' + opinionScopeLabel(scope) + '”，请核对本次意见位置后再提交；原文已保留。',
+  })
+  noteOpinionSwitch(target)
+}
+let opinionClientSequence = 0
+function newOpinionClientId() {
+  const uuid = (globalThis as Row).crypto?.randomUUID?.()
+  if (typeof uuid === 'string' && uuid) return 'ui-' + uuid
+  opinionClientSequence += 1
+  return 'ui-' + Date.now().toString(36) + '-' + opinionClientSequence
+}
+function opinionTargetPayload(target: OpinionTarget): Row {
+  const payload: Row = {}
+  const assign = (key: string, value: unknown) => {
+    if (value === undefined || value === null || value === '') return
+    if (Array.isArray(value) && !value.length) return
+    payload[key] = value
+  }
+  if (target.target_type === 'shot') {
+    assign('shot', target.shot)
+    assign('segment_ids', target.segment_ids)
+  } else if (target.target_type === 'request') {
+    assign('request_id', target.request_id); assign('image_no', target.image_no); assign('shot', target.shot)
+    assign('frame', target.frame); assign('segment_ids', target.segment_ids)
+  } else if (target.target_type === 'plan') {
+    assign('plan_key', target.plan_key); assign('image_no', target.image_no); assign('shot', target.shot)
+    assign('frame', target.frame); assign('purpose', target.purpose); assign('segment_ids', target.segment_ids)
+  } else if (target.target_type === 'keyframe') {
+    assign('keyframe_id', target.keyframe_id); assign('segment_ids', target.segment_ids); assign('shot', target.shot)
+    assign('frame', target.frame); assign('request_id', target.request_id); assign('image_no', target.image_no)
+    assign('asset_version', target.asset_version)
+  } else {
+    assign('reference_asset_id', target.reference_asset_id); assign('reference_version', target.reference_version)
+    assign('reference_media_key', target.reference_media_key); assign('reference_scope', target.reference_scope || 'shot')
+    assign('keyframe_id', target.keyframe_id); assign('request_id', target.request_id)
+    assign('segment_ids', target.segment_ids); assign('shot', target.shot); assign('frame', target.frame)
+    assign('image_no', target.image_no)
+  }
+  return payload
+}
+function buildOpinionPayload(target: OpinionTarget, text: string, clientId: string): Row {
+  const body: Row = {
+    project_id: String(project.value?.id || ''),
+    episode_id: String(episodeId.value || ''),
+    target_type: target.target_type,
+    target: opinionTargetPayload(target),
+    text,
+    client_request_id: clientId,
+  }
+  if (target.base_revision !== undefined && target.base_revision !== null && target.base_revision !== '') {
+    body.base_revision = target.base_revision
+  }
+  if (target.target_type === 'keyframe' || target.target_type === 'reference') body.reject = true
+  return body
+}
+/* ---------- 返修意见：读取、保存与回读核对 ---------- */
+type OpinionApiFailure = {
+  status: number; message: string; code: string; current: Row | null; opinionCode: string; raw: Row
+}
+type OpinionApiResult = { ok: true; data: any } | ({ ok: false } & OpinionApiFailure)
+function tryParseOpinionJson(value: unknown): unknown {
+  if (typeof value !== 'string') return value
+  const text = value.trim()
+  if (!text || !/^[[{]/.test(text)) return value
+  try { return JSON.parse(text) } catch { return value }
+}
+/** 现有 HTTP 客户端对非 2xx 只保证错误信息与状态码；这里兼容结构化错误，拿不到时只按可读信息处理。 */
+function opinionFailureFromError(caught: unknown): OpinionApiFailure {
+  const record = (caught && typeof caught === 'object' ? caught : {}) as Row
+  const rawMessage = caught instanceof Error ? caught.message
+    : typeof caught === 'string' ? caught : String(record.message || '')
+  const sources: Row[] = []
+  const pushSource = (value: unknown) => {
+    const parsed = tryParseOpinionJson(value)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return
+    sources.push(parsed as Row)
+    if ((parsed as Row).detail && typeof (parsed as Row).detail === 'object') sources.push((parsed as Row).detail as Row)
+    if ((parsed as Row).error && typeof (parsed as Row).error === 'object') sources.push((parsed as Row).error as Row)
+  }
+  pushSource(rawMessage); pushSource(record.detail); pushSource(record.body); pushSource(record.data)
+  pushSource(record.error); pushSource(record.response)
+  const holders = sources.map(source => source.error && typeof source.error === 'object' ? source.error as Row : source)
+  const detail = holders.find(source => source.code || source.message || source.current || source.opinion_code) || {}
+  const status = Number(record.status ?? record.statusCode ?? detail.status ?? 0) || 0
+  const code = String(record.code || detail.code || record.error_code || '').trim()
+  let message = String(detail.message || detail.reason || '').trim()
+  if (!message) {
+    const parsedMessage = tryParseOpinionJson(rawMessage)
+    message = typeof parsedMessage === 'string' ? rawMessage
+      : parsedMessage && typeof parsedMessage === 'object' ? String((parsedMessage as Row).message || '') : rawMessage
+  }
+  const currentRaw = detail.current ?? detail.current_target ?? record.current
+  const current = currentRaw && typeof currentRaw === 'object' && !Array.isArray(currentRaw)
+    ? currentRaw as Row : null
+  const opinionCode = String(detail.opinion_code || record.opinion_code
+    || (code.startsWith('OP-') ? code : '') || '').trim()
+  return { status, message: message || rawMessage || '后台未说明原因', code, current, opinionCode, raw: { ...record, ...detail } }
+}
+async function opinionApi(path: string, method = 'GET', data?: any): Promise<OpinionApiResult> {
+  try {
+    const result = await props.api('/drama' + path, method, data)
+    const payload = result && typeof result === 'object' && 'data' in result ? (result as Row).data : result
+    return { ok: true, data: payload }
+  } catch (caught) {
+    return { ok: false, ...opinionFailureFromError(caught) }
+  }
+}
+function opinionQueryPath(params: Record<string, unknown>) {
+  const query = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === '') continue
+    query.set(key, String(value))
+  }
+  const text = query.toString()
+  return '/repair-opinions' + (text ? '?' + text : '')
+}
+function currentOpinionOwner() {
+  return String(project.value?.id || '') + ':' + String(episodeId.value || '')
+}
+function pickRowText(...values: unknown[]) {
+  for (const value of values) {
+    if (value === undefined || value === null || typeof value === 'object') continue
+    const text = String(value).trim()
+    if (text) return text
+  }
+  return ''
+}
+function uniqueTexts(values: unknown[]) {
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const value of values) {
+    if (value === undefined || value === null || typeof value === 'object') continue
+    const text = String(value).trim()
+    if (!text || seen.has(text)) continue
+    seen.add(text); result.push(text)
+  }
+  return result
+}
+function normalizeOpinionBoolean(value: unknown): boolean | null {
+  if (value === true || value === false) return value
+  if (typeof value === 'string') {
+    if (/^(true|1|yes|已回退|是)$/i.test(value.trim())) return true
+    if (/^(false|0|no|未回退|否)$/i.test(value.trim())) return false
+  }
+  return null
+}
+function isLegacyOpinionSource(source: string) {
+  return /note|rejection|legacy/i.test(String(source || ''))
+}
+const OPINION_STATUS_LABELS: Record<string, string> = {
+  open: '待处理', pending: '待处理', new: '待处理', todo: '待处理', queued: '待处理', submitted: '待处理',
+  rework: '待返修', in_progress: '待返修', processing: '待返修', changes_requested: '待返修',
+  rework_required: '待返修', pending_rework: '待返修',
+  resolved: '已处理', done: '已处理', completed: '已处理', fixed: '已处理', closed: '已处理', handled: '已处理',
+  confirmed: '已确认', accepted: '已确认', adopted: '已确认', effective: '已确认',
+  rejected: '已驳回', invalid: '已关闭', dismissed: '已关闭', cancelled: '已关闭', canceled: '已关闭',
+}
+function opinionStatusLabel(code: unknown, explicit?: unknown) {
+  const explicitText = String(explicit || '').trim()
+  if (explicitText) return explicitText
+  const raw = String(code || '').trim()
+  if (!raw) return '状态未说明'
+  if (/[\u4e00-\u9fa5]/.test(raw)) return raw
+  return OPINION_STATUS_LABELS[raw.toLowerCase()] || '状态未说明'
+}
+function normalizeOpinionTargetType(raw: unknown, fields: Row): OpinionTargetType | '' {
+  const text = String(raw || '').toLowerCase()
+  if (/keyframe|关键帧/.test(text)) return 'keyframe'
+  if (/reference|参考/.test(text)) return 'reference'
+  if (/plan|规划/.test(text)) return 'plan'
+  if (/request|需求/.test(text)) return 'request'
+  if (/shot|镜头/.test(text)) return 'shot'
+  if (fields.reference_asset_id || fields.reference_media_key || fields.asset_id) return 'reference'
+  if (fields.keyframe_id) return 'keyframe'
+  if (fields.plan_key) return 'plan'
+  if (fields.request_id) return 'request'
+  if (fields.shot) return 'shot'
+  return ''
+}
+function opinionReferenceSourceText(raw: unknown) {
+  if (!raw) return ''
+  if (typeof raw === 'string') return raw
+  if (typeof raw !== 'object' || Array.isArray(raw)) return ''
+  const row = raw as Row
+  const asset = row.asset_id || row.reference_asset_id || ''
+  const name = row.name || row.reference_name || ''
+  const version = row.version ?? row.reference_version ?? ''
+  const currentVersion = row.current_version ?? row.currentVersion ?? ''
+  const parts: string[] = []
+  if (name) parts.push(String(name))
+  if (asset && !name) parts.push('素材 ' + asset)
+  if (version !== '' && version !== null && version !== undefined) parts.push('版本 ' + version)
+  else if (currentVersion !== '' && currentVersion !== null && currentVersion !== undefined) parts.push('当前版本 ' + currentVersion)
+  if (row.current === false || row.is_current === false || row.is_stale === true) parts.push('已不是当前版本')
+  if (row.source_request_id || row.request_id) parts.push('来源需求 ' + String(row.source_request_id || row.request_id))
+  return parts.join(' · ') || '来源信息未记录'
+}
+function opinionReferenceLocationsText(raw: unknown) {
+  const list = Array.isArray(raw) ? raw : raw ? [raw] : []
+  return list.map(item => {
+    if (typeof item === 'string') return item
+    if (!item || typeof item !== 'object') return ''
+    const row = item as Row
+    return [
+      row.image_no || row.request_id || '', row.shot || '',
+      row.frame ? '第 ' + row.frame + ' 帧' : '',
+      row.keyframe_id ? '关键帧 ' + row.keyframe_id : '',
+      row.purpose || '',
+    ].filter(Boolean).join(' · ')
+  }).filter(Boolean).join('；')
+}
+function unwrapOpinionRecord(raw: unknown): Row {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const row = raw as Row
+  for (const key of ['opinion', 'item', 'record']) {
+    const nested = row[key]
+    if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
+      const inner = nested as Row
+      if (inner.opinion_id || inner.opinion_code || inner.id || inner.text) {
+        return { ...row, ...inner, target: inner.target ?? row.target, position: inner.position ?? row.position }
+      }
+    }
+  }
+  return row
+}
+function extractOpinionRows(data: unknown): Row[] {
+  if (Array.isArray(data)) return data as Row[]
+  if (!data || typeof data !== 'object') return []
+  const row = data as Row
+  for (const key of ['items', 'opinions', 'records', 'list', 'results']) {
+    if (Array.isArray(row[key])) return row[key] as Row[]
+  }
+  if (row.opinion && typeof row.opinion === 'object') return [row.opinion as Row]
+  if (row.opinion_id || row.opinion_code || row.text) return [row]
+  return []
+}
+function opinionRowLocationText(row: RepairOpinionRow) {
+  if (!row.target_type) return [row.image_no, row.shot, row.plan_key, row.request_id].filter(Boolean).join(' · ') || '位置未记录'
+  return opinionLocationText({
+    key: row.key, target_type: row.target_type, request_id: row.request_id, image_no: row.image_no,
+    shot: row.shot, frame: row.frame, segment_ids: row.segment_ids, plan_key: row.plan_key,
+    keyframe_id: row.keyframe_id, reference_asset_id: row.reference_asset_id,
+    reference_media_key: row.reference_media_key,
+    reference_name: String(row.raw.reference_name || row.raw.name ||
+      (row.raw.reference_source && typeof row.raw.reference_source === 'object'
+        ? (row.raw.reference_source as Row).name || '' : '') || ''),
+    reference_scope: row.reference_scope || undefined, base_revision: null, reference_version: null,
+  }) || '位置未记录'
+}
+function normalizeOpinionRow(rawLike: unknown): RepairOpinionRow | null {
+  const row = unwrapOpinionRecord(rawLike)
+  if (!row || !Object.keys(row).length) return null
+  const target = row.target && typeof row.target === 'object' && !Array.isArray(row.target) ? row.target as Row : {}
+  const position = row.position && typeof row.position === 'object' && !Array.isArray(row.position) ? row.position as Row : {}
+  const location = row.location && typeof row.location === 'object' && !Array.isArray(row.location) ? row.location as Row : {}
+  const merged: Row = { ...target, ...location, ...position, ...row }
+  const opinionId = pickRowText(row.opinion_id, target.opinion_id, position.opinion_id)
+  const opinionCode = pickRowText(row.opinion_code, row.code, target.opinion_code, position.opinion_code)
+  const legacyId = pickRowText(row.id, row.note_id, row.legacy_id, row.source_id, row.keyframe_note_id,
+    row.reference_note_id, row.request_rejection_id, target.note_id, position.note_id)
+  const id = opinionId || legacyId || opinionCode
+  if (!id) return null
+  const code = opinionCode || opinionId || legacyId
+  const source = pickRowText(row.source, target.source, position.source) || 'opinion'
+  const targetType = normalizeOpinionTargetType(pickRowText(row.target_type, target.target_type, position.target_type), merged)
+  const rawStatus = pickRowText(row.status, row.status_code, target.status, position.status)
+  const rawState = pickRowText(row.state, target.state, position.state)
+  const rawNotes = Array.isArray(row.notes) ? row.notes as Row[]
+    : Array.isArray(target.notes) ? target.notes as Row[] : []
+  const firstNote = rawNotes[0] || {}
+  const segmentsRaw = (Array.isArray(row.segment_ids) && row.segment_ids.length ? row.segment_ids : null)
+    ?? (Array.isArray(target.segment_ids) && target.segment_ids.length ? target.segment_ids : null)
+    ?? (Array.isArray(position.segment_ids) && position.segment_ids.length ? position.segment_ids : null)
+    ?? position.segment_id ?? target.segment_id ?? row.segment_id ?? []
+  const segmentIds = Array.isArray(segmentsRaw) ? segmentsRaw.map(String) : [String(segmentsRaw)]
+  const frameRaw = pickRowText(row.frame, target.frame, position.frame)
+  const frameNumber = frameRaw === '' ? null : Number(frameRaw)
+  const scopeRaw = pickRowText(row.reference_scope, target.reference_scope, position.reference_scope, row.scope)
+  const scope: OpinionScope | '' = scopeRaw === 'shared' ? 'shared'
+    : (scopeRaw === 'shot' || scopeRaw === 'local') ? 'shot' : ''
+  const legacyIds = uniqueTexts([
+    row.note_id, row.legacy_id, row.source_id, row.keyframe_note_id, row.reference_note_id,
+    row.request_rejection_id, target.note_id, position.note_id, ...rawNotes.map(note => note.id),
+  ]).filter(value => value !== opinionId && value !== opinionCode)
+  /* 后台以 rolled_back 表示“打回是否已回退”；纯意见不展示这一项，存量打回与本次打回才展示。 */
+  const legacySource = isLegacyOpinionSource(source)
+  const reject = normalizeOpinionBoolean(row.reject ?? target.reject) === true
+  const explicitRollback = row.reverted ?? row.returned ?? row.rollback ?? row.reverted_to_previous
+    ?? row.is_reverted ?? row.reverted_to ?? firstNote.reverted ?? firstNote.returned
+  const rollback = explicitRollback !== undefined && explicitRollback !== null
+    ? explicitRollback : ((reject || legacySource) ? row.rolled_back : undefined)
+  const result: RepairOpinionRow = {
+    key: id,
+    opinion_id: opinionId || id,
+    opinion_code: code,
+    client_request_id: pickRowText(row.client_request_id, target.client_request_id, position.client_request_id),
+    target_type: targetType,
+    source,
+    legacy_ids: legacyIds,
+    text: pickRowText(row.text, row.original_text, row.content, row.note, target.text),
+    status: rawStatus,
+    status_label: opinionStatusLabel(rawStatus || rawState, pickRowText(row.status_label, row.status_text, target.status_label, position.status_label)),
+    state: rawState,
+    created: pickRowText(row.submitted_at, row.created_at, row.created, row.submitted_time, row.time, target.submitted_at),
+    operator: pickRowText(row.operator, row.submitted_by, row.rejected_by, row.by, target.operator),
+    reverted: normalizeOpinionBoolean(rollback),
+    reject,
+    request_id: pickRowText(merged.request_id, target.request_id, position.request_id),
+    image_no: pickRowText(merged.image_no, target.image_no, position.image_no),
+    shot: pickRowText(merged.shot, target.shot, position.shot),
+    frame: Number.isFinite(frameNumber) ? frameNumber : null,
+    segment_ids: segmentIds,
+    plan_key: pickRowText(merged.plan_key, target.plan_key, position.plan_key),
+    keyframe_id: pickRowText(merged.keyframe_id, target.keyframe_id, position.keyframe_id),
+    reference_asset_id: pickRowText(merged.reference_asset_id, merged.asset_id, target.reference_asset_id, target.asset_id, position.reference_asset_id),
+    reference_media_key: pickRowText(merged.reference_media_key, target.reference_media_key, position.reference_media_key),
+    reference_name: pickRowText(merged.reference_name, target.reference_name, position.reference_name,
+      row.reference_source && typeof row.reference_source === 'object' ? (row.reference_source as Row).name : ''),
+    reference_scope: scope,
+    reference_source_request_id: pickRowText(merged.reference_source_request_id, target.reference_source_request_id,
+      position.reference_source_request_id, row.reference_source && typeof row.reference_source === 'object' ? (row.reference_source as Row).request_id : ''),
+    reference_source_text: opinionReferenceSourceText(row.reference_source ?? target.reference_source ?? position.reference_source),
+    reference_locations_text: opinionReferenceLocationsText(row.reference_locations ?? target.reference_locations ?? position.reference_locations),
+    revision: pickRowText(row.base_revision, row.revision, target.base_revision, target.revision,
+      position.base_revision, position.revision, merged.base_revision, merged.revision),
+    location_text: '',
+    raw: { ...row, target, position },
+  }
+  result.location_text = pickRowText(row.location_text, row.position_text, row.location_label)
+    || opinionRowLocationText(result)
+  return result
+}
+function opinionRowMapKey(row: RepairOpinionRow) {
+  return row.opinion_id || row.opinion_code || row.key
+}
+function sortOpinionRows(rows: RepairOpinionRow[]) {
+  return [...rows].sort((left, right) => {
+    const leftTime = String(left.created || '')
+    const rightTime = String(right.created || '')
+    if (leftTime !== rightTime) return rightTime.localeCompare(leftTime)
+    return String(right.opinion_code || '').localeCompare(String(left.opinion_code || ''))
+  })
+}
+function dedupeOpinionRows(rows: RepairOpinionRow[]) {
+  const seenIds = new Set<string>()
+  const seenLegacy = new Set<string>()
+  const result: RepairOpinionRow[] = []
+  for (const row of rows) {
+    const ids = [row.opinion_id, row.opinion_code].filter(Boolean)
+    if (ids.some(id => seenIds.has(id))) continue
+    if (row.legacy_ids.some(id => seenLegacy.has(id))) continue
+    ids.forEach(id => seenIds.add(id))
+    row.legacy_ids.forEach(id => seenLegacy.add(id))
+    result.push(row)
+  }
+  return result
+}
+function mergeOpinionRows(incoming: RepairOpinionRow[]) {
+  if (!incoming.length) return
+  repairOpinionsMutationSeq += 1
+  const map = new Map<string, RepairOpinionRow>()
+  for (const row of repairOpinions.value) map.set(opinionRowMapKey(row), row)
+  for (const row of incoming) {
+    const mapKey = opinionRowMapKey(row)
+    const existing = map.get(mapKey)
+    map.set(mapKey, existing
+      ? { ...existing, ...row, legacy_ids: uniqueTexts([...existing.legacy_ids, ...row.legacy_ids]) }
+      : row)
+  }
+  repairOpinions.value = sortOpinionRows(dedupeOpinionRows([...map.values()]))
+}
+function replaceOpinionRows(rows: RepairOpinionRow[]) {
+  repairOpinions.value = sortOpinionRows(dedupeOpinionRows(rows))
+}
+function opinionMatchingSegments(left: string[], right: string[]) {
+  return !left.length || !right.length || left.some(id => right.includes(id))
+}
+/** 读回的意见是否属于当前目标：按类型、目标编号与本次位置核对；共享参考按提出位置归属，不串图。 */
+function opinionMatchesTarget(opinion: RepairOpinionRow, target: OpinionTarget) {
+  if (opinion.target_type && opinion.target_type !== target.target_type) return false
+  if (target.target_type === 'request') {
+    if (target.request_id && opinion.request_id) return target.request_id === opinion.request_id
+    if (target.image_no && opinion.image_no) {
+      return target.image_no === opinion.image_no && (!target.shot || !opinion.shot || target.shot === opinion.shot)
+    }
+    return false
+  }
+  if (target.target_type === 'plan') {
+    if (target.plan_key && opinion.plan_key) return target.plan_key === opinion.plan_key
+    if (target.image_no && opinion.image_no) return target.image_no === opinion.image_no
+    return Boolean(target.shot && opinion.shot === target.shot && target.frame !== null && opinion.frame === target.frame)
+  }
+  if (target.target_type === 'shot') {
+    return Boolean(target.shot && opinion.shot === target.shot &&
+      opinionMatchingSegments(opinion.segment_ids, target.segment_ids))
+  }
+  if (target.target_type === 'keyframe') {
+    if (target.keyframe_id && opinion.keyframe_id) return target.keyframe_id === opinion.keyframe_id
+    return Boolean(target.shot && opinion.shot === target.shot && target.frame !== null &&
+      opinion.frame === target.frame && opinionMatchingSegments(opinion.segment_ids, target.segment_ids))
+  }
+  /* reference：共享参考保留本次提出意见的位置，必须按关键帧/需求定位，不按素材在所有引用位置重复显示。
+     范围（仅改本镜/修改共享来源）是每条意见自己的属性，只用于展示与提交，不因当前单选切换而隐藏已有意见。 */
+  if (target.reference_asset_id && opinion.reference_asset_id && target.reference_asset_id !== opinion.reference_asset_id) return false
+  if (target.reference_media_key && opinion.reference_media_key && target.reference_media_key !== opinion.reference_media_key) return false
+  if (!opinion.reference_asset_id && !opinion.reference_media_key) return false
+  if (target.keyframe_id && opinion.keyframe_id) {
+    /* 两边都有位置时按关键帧严格归属：旧关键帧上的共享意见不在新关键帧重复出现。 */
+    return target.keyframe_id === opinion.keyframe_id
+  }
+  if (target.request_id && opinion.request_id) return target.request_id === opinion.request_id
+  return Boolean(target.shot && opinion.shot === target.shot &&
+    (target.frame === null || opinion.frame === null || target.frame === opinion.frame) &&
+    opinionMatchingSegments(opinion.segment_ids, target.segment_ids))
+}
+/**
+ * 参考图意见按关键帧提交时，后台位置以关键帧为准；若当前打开位置能唯一对应到一张需求，
+ * 列表位置补齐图号，但范围文字仍用该条意见自己的“仅改本镜/修改共享来源”，不随当前选择变化。
+ */
+function opinionLocationForTarget(row: RepairOpinionRow, target: OpinionTarget | null | undefined) {
+  if (!target || target.target_type !== 'reference' || row.target_type !== 'reference') return row.location_text
+  if (!row.keyframe_id || row.keyframe_id !== target.keyframe_id) return row.location_text
+  if (target.reference_asset_id && row.reference_asset_id && target.reference_asset_id !== row.reference_asset_id) {
+    return row.location_text
+  }
+  return opinionLocationText({
+    key: row.key, target_type: 'reference',
+    reference_asset_id: row.reference_asset_id || target.reference_asset_id,
+    reference_media_key: row.reference_media_key || target.reference_media_key,
+    reference_name: row.reference_name || target.reference_name,
+    reference_scope: row.reference_scope || target.reference_scope || 'shot',
+    request_id: row.request_id || target.request_id,
+    image_no: row.image_no || target.image_no,
+    shot: row.shot || target.shot,
+    frame: row.frame ?? target.frame,
+    segment_ids: row.segment_ids.length ? row.segment_ids : target.segment_ids,
+  })
+}
+function opinionsForTarget(target: OpinionTarget | null | undefined) {
+  if (!target) return []
+  return repairOpinions.value.filter(opinion => opinionMatchesTarget(opinion, target))
+}
+/**
+ * 旧打回记录与统一意见合并显示：同一意见编号只显示一次；存量记录按来源和原文精确配对去重，
+ * 不做模糊合并，避免把同文本的两条独立意见误并。
+ */
+function visibleLegacyNotes(notes: ReviewNote[] | undefined, target: OpinionTarget | null | undefined) {
+  const list = notes || []
+  if (!target) return list
+  const opinions = opinionsForTarget(target)
+  const ids = new Set<string>()
+  for (const opinion of opinions) {
+    if (opinion.opinion_id) ids.add(opinion.opinion_id)
+    if (opinion.opinion_code) ids.add(opinion.opinion_code)
+    for (const id of opinion.legacy_ids) ids.add(id)
+  }
+  const legacyTextCounts = new Map<string, number>()
+  for (const opinion of opinions) {
+    if (!isLegacyOpinionSource(opinion.source)) continue
+    const text = opinion.text.trim()
+    if (!text) continue
+    legacyTextCounts.set(text, (legacyTextCounts.get(text) || 0) + 1)
+  }
+  const result: ReviewNote[] = []
+  for (const note of list) {
+    const record = note as Row
+    const noteIds = [record.id, record.opinion_id, record.opinion_code, record.note_id]
+      .map(value => String(value || '')).filter(Boolean)
+    if (noteIds.some(id => ids.has(id))) continue
+    const text = reviewNoteText(note)
+    const remaining = legacyTextCounts.get(text) || 0
+    if (remaining > 0) {
+      legacyTextCounts.set(text, remaining - 1)
+      continue
+    }
+    result.push(note)
+  }
+  return result
+}
+function opinionRowMeta(row: RepairOpinionRow) {
+  const parts: string[] = []
+  if (row.operator) parts.push('操作人：' + row.operator)
+  if (row.reverted !== null) parts.push('是否回退：' + (row.reverted ? '已回退' : '未回退'))
+  else if (row.reject) parts.push('是否回退：未记录')
+  return parts.join(' · ')
+}
+async function fetchOpinionList(params: Record<string, unknown>) {
+  const result = await opinionApi(opinionQueryPath(params))
+  if (!result.ok) {
+    return { ok: false as const, rows: [] as RepairOpinionRow[], error: result.message || '意见读取失败', status: result.status }
+  }
+  const rows = extractOpinionRows(result.data).map(normalizeOpinionRow)
+    .filter((row): row is RepairOpinionRow => Boolean(row))
+  return { ok: true as const, rows: dedupeOpinionRows(rows), error: '', status: 200 }
+}
+function loadRepairOpinions(): Promise<RepairOpinionRow[]> {
+  const projectId = String(project.value?.id || '')
+  const episode = String(episodeId.value || '')
+  if (!projectId || !episode) {
+    replaceOpinionRows([])
+    repairOpinionsState.value = 'idle'; repairOpinionsError.value = ''
+    return Promise.resolve([])
+  }
+  const owner = currentOpinionOwner()
+  if (repairOpinionsPending && repairOpinionsPending.owner === owner) return repairOpinionsPending.promise
+  const token = ++repairOpinionsToken
+  const mutationSeq = repairOpinionsMutationSeq
+  if (!repairOpinions.value.length) repairOpinionsState.value = 'loading'
+  repairOpinionsError.value = ''
+  const promise = (async () => {
+    const result = await fetchOpinionList({ project_id: projectId, episode_id: episode, limit: 500 })
+    if (token !== repairOpinionsToken || owner !== currentOpinionOwner()) return []
+    if (!result.ok) {
+      repairOpinionsError.value = result.error
+      repairOpinionsState.value = 'error'
+      return repairOpinions.value
+    }
+    if (mutationSeq !== repairOpinionsMutationSeq) mergeOpinionRows(result.rows)
+    else replaceOpinionRows(result.rows)
+    repairOpinionsState.value = 'loaded'
+    repairOpinionsError.value = ''
+    return repairOpinions.value
+  })().finally(() => {
+    if (repairOpinionsPending?.token === token) repairOpinionsPending = null
+  })
+  repairOpinionsPending = { owner, token, promise }
+  return promise
+}
+function opinionTargetQuery(target: OpinionTarget): Record<string, unknown> {
+  if (target.target_type === 'request') {
+    if (target.request_id) return { request_id: target.request_id }
+    if (target.image_no) return { image_no: target.image_no, ...(target.shot ? { shot: target.shot } : {}) }
+    return {}
+  }
+  if (target.target_type === 'plan') {
+    if (target.plan_key) return { plan_key: target.plan_key }
+    if (target.image_no) return { image_no: target.image_no }
+    return target.shot ? { shot: target.shot, ...(target.frame ? { frame: target.frame } : {}) } : {}
+  }
+  if (target.target_type === 'shot') {
+    return { shot: target.shot || '', ...(target.segment_ids[0] ? { segment_id: target.segment_ids[0] } : {}) }
+  }
+  if (target.target_type === 'keyframe') {
+    if (target.keyframe_id) return { keyframe_id: target.keyframe_id }
+    return target.shot ? { shot: target.shot, ...(target.frame ? { frame: target.frame } : {}) } : {}
+  }
+  return target.reference_asset_id ? { reference_asset_id: target.reference_asset_id } : {}
+}
+/** 打开一个位置时按目标补读意见：不受全量列表分页影响，也不会把其他位置的意见带过来。 */
+async function loadOpinionsForTarget(target: OpinionTarget | null | undefined) {
+  if (!target) return
+  const projectId = String(project.value?.id || '')
+  const episode = String(episodeId.value || '')
+  if (!projectId || !episode) return
+  const owner = currentOpinionOwner()
+  const params = opinionTargetQuery(target)
+  if (!Object.keys(params).length) return
+  const result = await fetchOpinionList({ project_id: projectId, episode_id: episode, ...params, limit: 200 })
+  if (owner !== currentOpinionOwner()) return
+  if (!result.ok) {
+    targetOpinionErrors.value = { ...targetOpinionErrors.value, [target.key]: result.error || '意见读取失败' }
+    return
+  }
+  const nextErrors = { ...targetOpinionErrors.value }
+  delete nextErrors[target.key]
+  targetOpinionErrors.value = nextErrors
+  mergeOpinionRows(result.rows)
+  if (repairOpinionsState.value === 'idle' || repairOpinionsState.value === 'loading') repairOpinionsState.value = 'loaded'
+  if (repairOpinionsState.value === 'error' && !repairOpinionsError.value) repairOpinionsState.value = 'loaded'
+}
+function targetOpinionErrorFor(target: OpinionTarget | null | undefined) {
+  return target ? targetOpinionErrors.value[target.key] || '' : ''
+}
+function currentTargetForKey(key: string): OpinionTarget | null {
+  if (requestOpinionTarget.value?.key === key) return requestOpinionTarget.value
+  if (planOpinionTarget.value?.key === key) return planOpinionTarget.value
+  if (shotOpinionTarget.value?.key === key) return shotOpinionTarget.value
+  if (referenceOpinionTarget.value?.key === key) return referenceOpinionTarget.value
+  if (key.startsWith('keyframe:')) {
+    const frame = keyframes.value.find(item => 'keyframe:' + String(item.id || '') === key)
+    return frame ? keyframeOpinionTargetFor(frame) : null
+  }
+  return null
+}
+async function refreshEpisodeKeyframes(): Promise<boolean> {
+  const owner = episodeId.value
+  if (!owner) return false
+  try {
+    const result = await props.api('/drama/episodes/' + owner + '/keyframes')
+    const data = result && typeof result === 'object' && 'data' in result ? (result as Row).data : result
+    if (owner !== episodeId.value || !Array.isArray(data)) return false
+    keyframes.value = data as SegmentKeyframe[]
+    return true
+  } catch { return false }
+}
+function refreshTimelineReferenceFromKeyframes() {
+  const context = timelineReference.value
+  if (!context) return
+  const frame = keyframes.value.find(item => item.id === context.frame.id)
+  const image = frame?.reference_images?.find(item =>
+    (context.image.asset_id && item.asset_id === context.image.asset_id) ||
+    (context.image.media_key && item.media_key === context.image.media_key))
+  if (frame && image) timelineReference.value = { frame, image }
+}
+async function refreshTargetAfterConflict(target: OpinionTarget) {
+  const owner = currentOpinionOwner()
+  if (target.target_type === 'request' || target.target_type === 'plan') {
+    await Promise.all([loadImageRequests(), loadImageSummary()])
+    if (owner !== currentOpinionOwner()) return
+    if (requestDetail.value) {
+      const updated = (imageRequests.value || []).find(row =>
+        String(row.request_id || '') === String(requestDetail.value?.request_id || ''))
+      if (updated) requestDetail.value = { ...requestDetail.value, ...updated }
+    }
+    if (planDetail.value) {
+      /* 规划条目已撤出时保留原详情与原文，让冲突原因和已填内容仍在输入处可见；不能静默把输入区关掉。 */
+      const updated = imagePlanCards().find(card => card.key === planDetail.value?.key)
+      if (updated) planDetail.value = updated
+    }
+  } else if (target.target_type === 'keyframe' || target.target_type === 'reference') {
+    const previousFrame = target.target_type === 'keyframe'
+      ? keyframes.value.find(item => item.id === target.keyframe_id) || null : null
+    const [refreshed] = await Promise.all([refreshEpisodeKeyframes(), loadImageRequests()])
+    if (refreshed) {
+      refreshTimelineReferenceFromKeyframes()
+      if (target.target_type === 'keyframe') {
+        const stillCurrent = keyframes.value.some(item => item.id === target.keyframe_id && item.current)
+        if (stillCurrent) staleKeyframe.value = null
+        else staleKeyframe.value = previousFrame || staleKeyframe.value
+      }
+    }
+  }
+  await loadOpinionsForTarget(currentTargetForKey(target.key) || target)
+}
+function verifyOpinionReadback(row: RepairOpinionRow, target: OpinionTarget, text: string, responseRow: RepairOpinionRow | null) {
+  if (responseRow) {
+    const matchesId = Boolean(
+      (responseRow.opinion_id && (row.opinion_id === responseRow.opinion_id || row.opinion_code === responseRow.opinion_id)) ||
+      (responseRow.opinion_code && (row.opinion_code === responseRow.opinion_code || row.opinion_id === responseRow.opinion_code)),
+    )
+    if (!matchesId) return '回读意见编号与本次返回不一致'
+  }
+  if (row.text.trim() !== text.trim()) return '回读原文与本次提交不一致'
+  if (!opinionMatchesTarget(row, target)) return '回读位置与当前提交目标不一致'
+  if (target.target_type === 'reference' && target.reference_scope && row.reference_scope
+    && target.reference_scope !== row.reference_scope) {
+    return '回读的参考图作用范围与本次选择不一致'
+  }
+  const readRevision = String(row.revision || '').trim()
+  const targetRevision = String(target.base_revision ?? '').trim()
+  if (readRevision && targetRevision && readRevision !== targetRevision) {
+    return '回读版本（' + readRevision + '）与本次提交版本（' + targetRevision + '）不一致'
+  }
+  return ''
+}
+function opinionMismatchDetail(row: RepairOpinionRow, target: OpinionTarget) {
+  const rowRevision = row.revision ? '（修订 ' + row.revision + '）' : ''
+  const targetRevision = target.base_revision !== undefined && target.base_revision !== null && target.base_revision !== ''
+    ? '（修订 ' + target.base_revision + '）' : ''
+  return '回读意见 ' + (row.opinion_code || row.opinion_id) + ' 在 ' + row.location_text + rowRevision +
+    '；当前选择 ' + opinionLocationText(target) + targetRevision
+}
+type OpinionReadbackResult = { outcome: 'verified' | 'mismatch' | 'missing' | 'error'; row: RepairOpinionRow | null; error: string; detail: string }
+async function readBackSubmittedOpinion(target: OpinionTarget, text: string, clientId: string,
+  responseRow: RepairOpinionRow | null): Promise<OpinionReadbackResult> {
+  const projectId = String(project.value?.id || '')
+  const episode = String(episodeId.value || '')
+  const queries: Array<{ params: Record<string, unknown>; match: (row: RepairOpinionRow) => boolean }> = []
+  /* 先按对外意见编号回读（与用户看到的编号一致），再按内部编号和请求编号兜底。 */
+  if (responseRow?.opinion_code) {
+    const wanted = responseRow.opinion_code
+    queries.push({ params: { project_id: projectId, episode_id: episode, opinion_code: wanted },
+      match: row => row.opinion_code === wanted || row.opinion_id === wanted })
+  }
+  if (responseRow?.opinion_id) {
+    const wanted = responseRow.opinion_id
+    queries.push({ params: { project_id: projectId, episode_id: episode, opinion_id: wanted },
+      match: row => row.opinion_id === wanted || row.opinion_code === wanted })
+  }
+  queries.push({ params: { project_id: projectId, client_request_id: clientId },
+    match: row => row.client_request_id === clientId })
+  let lastError = ''
+  let sawOk = false
+  for (const query of queries) {
+    const result = await fetchOpinionList(query.params)
+    if (!result.ok) { lastError = result.error; continue }
+    sawOk = true
+    const matched = result.rows.find(query.match)
+    if (!matched) continue
+    const mismatch = verifyOpinionReadback(matched, target, text, responseRow)
+    if (mismatch) return { outcome: 'mismatch', row: matched, error: '', detail: mismatch + '；' + opinionMismatchDetail(matched, target) }
+    return { outcome: 'verified', row: matched, error: '', detail: '' }
+  }
+  if (!sawOk && lastError) return { outcome: 'error', row: null, error: lastError, detail: '' }
+  return { outcome: 'missing', row: null, error: lastError, detail: '' }
+}
+async function refreshKeyframesAfterOpinion(target: OpinionTarget) {
+  if (target.target_type !== 'keyframe' && target.target_type !== 'reference') return
+  const refreshed = await refreshEpisodeKeyframes()
+  if (refreshed) {
+    refreshTimelineReferenceFromKeyframes()
+    await loadOpinionsForTarget(currentTargetForKey(target.key) || target)
+    return
+  }
+  const state = opinionState(target.key)
+  updateOpinionState(target.key, {
+    message: [state.message, '意见已保存；关键帧/参考图状态暂未刷新，请稍后刷新核对。'].filter(Boolean).join(' '),
+  })
+}
+function applyOpinionSuccess(target: OpinionTarget, row: RepairOpinionRow, options: { reused?: boolean; verified?: boolean; message?: string }) {
+  mergeOpinionRows([row])
+  const previous = opinionState(target.key)
+  const reused = options.reused !== undefined ? options.reused : Boolean(row.raw.reused || row.raw.created === false)
+  const result: OpinionResultView = {
+    code: row.opinion_code || row.opinion_id || '编号未返回',
+    /* 参考图名称来自当前打开位置；回读已核对为同一目标，结果行优先显示带名称的位置。 */
+    location: target.target_type === 'reference' && target.reference_name
+      ? opinionLocationText(target) : (row.location_text || opinionLocationText(target)),
+    status: row.status_label || row.status || '状态未记录',
+    text: row.text || previous.text.trim(),
+    created: row.created,
+    verified: options.verified !== false,
+    reused,
+    note: options.message || '',
+  }
+  updateOpinionState(target.key, {
+    submitting: false,
+    text: options.verified === false ? previous.text : '',
+    lastAttempt: options.verified === false ? previous.lastAttempt : undefined,
+    error: '',
+    message: options.message || (reused ? '本次未重复保存，已按原意见编号回读。' : ''),
+    switchNotice: '',
+    result,
+  })
+  if (target.target_type === 'keyframe' || target.target_type === 'reference') {
+    void refreshKeyframesAfterOpinion(target)
+  }
+}
+async function handleOpinionConflict(target: OpinionTarget, failure: OpinionApiFailure) {
+  const oldText = opinionLocationText(target) +
+    (target.base_revision !== undefined && target.base_revision !== null && target.base_revision !== ''
+      ? '（修订 ' + target.base_revision + '）' : '')
+  updateOpinionState(target.key, { submitting: true, error: '', message: '目标或版本有变化，正在刷新当前目标位置…' })
+  await refreshTargetAfterConflict(target)
+  const currentTarget = currentTargetForKey(target.key)
+  const currentText = currentTarget ? opinionLocationText(currentTarget) + (
+    currentTarget.base_revision !== undefined && currentTarget.base_revision !== null && currentTarget.base_revision !== ''
+      ? '（修订 ' + currentTarget.base_revision + '）' : '') : ''
+  const parts = ['意见未提交：' + (failure.message || '后台未说明原因')]
+  parts.push('提交时位置：' + oldText)
+  if (currentText && currentText !== oldText) parts.push('刷新后位置：' + currentText)
+  parts.push('请核对当前目标与版本后再提交；原文已保留，不会自动转给其他图位')
+  if (target.target_type === 'keyframe') {
+    const frame = keyframes.value.find(item => item.id === target.keyframe_id)
+    const candidates = frame && frame.current ? keyframeRequestCandidates(frame) : []
+    if (frame && frame.current && candidates.length > 1 && !keyframeRequestChoiceFor(frame)) {
+      parts.push('请在该关键帧的图位列明确选择本次意见的图位后重新提交，不会自动取第一张')
+    }
+  }
+  updateOpinionState(target.key, {
+    submitting: false, error: parts.join('；'), message: '', lastAttempt: undefined,
+  })
+}
+/**
+ * 统一提交：每个目标独立草稿与请求编号；失败保留原文与目标；响应不确定先回读；
+ * 成功后按意见编号回读校验目标、版本、原文，再清空输入并显示编号/位置/状态。
+ */
+async function submitOpinion(target: OpinionTarget | null | undefined): Promise<RepairOpinionRow | null> {
+  if (!target) return null
+  const key = target.key
+  const state = opinionState(key)
+  if (state.submitting) return null
+  const projectId = String(project.value?.id || '')
+  const episode = String(episodeId.value || '')
+  if (!projectId || !episode) {
+    updateOpinionState(key, { error: '未选定项目和集，意见未提交。', message: '' })
+    return null
+  }
+  const text = state.text.trim()
+  if (!text) {
+    updateOpinionState(key, { error: '请先填写意见原文。', message: '' })
+    return null
+  }
+  const sig = opinionTargetSignature(target)
+  const reuseAttempt = Boolean(state.lastAttempt && state.lastAttempt.text === text && state.lastAttempt.targetSig === sig)
+  const clientId = reuseAttempt ? state.lastAttempt!.clientId : newOpinionClientId()
+  noteOpinionSwitch(target)
+  updateOpinionState(key, {
+    submitting: true, error: '', message: '正在提交意见…', switchNotice: '',
+    lastAttempt: { clientId, text, targetSig: sig },
+  })
+  const posted = await opinionApi('/repair-opinions', 'POST', buildOpinionPayload(target, text, clientId))
+  if (posted.ok) {
+    const responseRow = normalizeOpinionRow(posted.data)
+    const readback = await readBackSubmittedOpinion(target, text, clientId, responseRow)
+    if (readback.outcome === 'verified' && readback.row) {
+      applyOpinionSuccess(target, readback.row, { verified: true, reused: Boolean(responseRow?.raw?.reused || responseRow?.raw?.created === false) })
+      return readback.row
+    }
+    if (readback.outcome === 'mismatch') {
+      if (readback.row) mergeOpinionRows([readback.row])
+      updateOpinionState(key, {
+        submitting: false, message: '',
+        error: '意见已保存，但回读核对与本次提交不一致：' + readback.detail +
+          '。原文已保留，请不要直接重复提交；请刷新页面核对该意见的位置与原文。',
+      })
+      return null
+    }
+    const code = responseRow?.opinion_code || responseRow?.opinion_id || ''
+    if (responseRow) mergeOpinionRows([responseRow])
+    updateOpinionState(key, {
+      submitting: false, error: '',
+      message: (code
+        ? '意见已保存（编号 ' + code + '），但回读校验未完成'
+        : '提交已发出，但后台未返回意见编号，回读也未查到该意见') +
+        '；原文已保留，请稍后点击“提交意见”重试或刷新核对（会复用同一请求编号，不会重复保存）。',
+      result: code ? {
+        code, location: responseRow?.location_text || opinionLocationText(target),
+        status: responseRow?.status_label || responseRow?.status || '状态未确认',
+        text: responseRow?.text || text, created: responseRow?.created || '',
+        verified: false, reused: false, note: '',
+      } : null,
+    })
+    return null
+  }
+  const status = posted.status
+  const failureMessage = posted.message || '后台未说明原因'
+  const uncertain = status === 0 || status === 408 || status === 429 || status >= 500
+  if (uncertain) {
+    updateOpinionState(key, { message: '提交结果尚未确认，正在按请求编号回读…' })
+    const readback = await readBackSubmittedOpinion(target, text, clientId, null)
+    if (readback.outcome === 'verified' && readback.row) {
+      const unverified = /可能已保存|回读核对未确认|OPINION_UNVERIFIED/i.test(failureMessage)
+      applyOpinionSuccess(target, readback.row, {
+        verified: true, reused: true,
+        message: unverified
+          ? '后台未确认保存结果，已按请求编号回读确认保存成功，未重复提交。'
+          : '提交时连接中断，已按请求编号回读确认保存成功，未重复提交。',
+      })
+      return readback.row
+    }
+    if (readback.outcome === 'mismatch') {
+      if (readback.row) mergeOpinionRows([readback.row])
+      updateOpinionState(key, {
+        submitting: false, message: '',
+        error: '提交时连接中断；按请求编号读回的意见与本次提交不一致：' + readback.detail +
+          '。原文已保留，请刷新核对后再决定是否重试。',
+      })
+      return null
+    }
+    const readbackNote = readback.outcome === 'error' ? '；按请求编号回读也失败：' + readback.error : ''
+    const saveFailed = Boolean(posted.code === 'OPINION_SAVE_FAILED'
+      || /保存失败|未保存|未写入|已回滚|OPINION_SAVE_FAILED/i.test(failureMessage))
+    if (saveFailed) {
+      updateOpinionState(key, {
+        submitting: false, error: (failureMessage.startsWith('意见保存失败') ? failureMessage : '意见保存失败：' + failureMessage) +
+          readbackNote + '；原文已保留，请重试（会复用同一请求编号，不会重复保存）。', message: '',
+      })
+    } else {
+      updateOpinionState(key, {
+        submitting: false, error: '',
+        message: '提交结果尚未确认：' + failureMessage + readbackNote +
+          '；原文已保留，请稍后点击“提交意见”重试或刷新核对（会复用同一请求编号，不会重复保存）。',
+      })
+    }
+    return null
+  }
+  if (status === 409 && /已用于另一条意见|IDEMPOTENCY_CONFLICT|请求编号.*已用于/i.test(failureMessage)) {
+    /* 请求编号已绑定到另一条意见：不是目标变了，不引导用户改位置重提；先核对已有意见，再决定是否换编号。 */
+    const oldText = opinionLocationText(target) +
+      (target.base_revision !== undefined && target.base_revision !== null && target.base_revision !== ''
+        ? '（修订 ' + target.base_revision + '）' : '')
+    updateOpinionState(key, {
+      submitting: false, message: '', lastAttempt: undefined,
+      error: '意见未提交：' + failureMessage + '；提交时位置：' + oldText +
+        '；原文已保留。请先按已有意见编号核对，确认不是重复后再提交（重试会使用新的请求编号，不会覆盖原意见）。',
+    })
+    return null
+  }
+  if (status === 409) {
+    await handleOpinionConflict(target, posted)
+    return null
+  }
+  if (status === 404) await refreshTargetAfterConflict(target)
+  updateOpinionState(key, {
+    submitting: false, error: '意见未提交：' + failureMessage + '；原文已保留，请核对后重试。',
+    message: '', lastAttempt: undefined,
+  })
+  return null
+}
+async function submitRequestFeedback() {
+  await submitOpinion(requestOpinionTarget.value)
+}
+function startTrackPan(event: PointerEvent) {
+  if (event.button !== 0) return
+  const target = event.target as HTMLElement
+  if (target.closest('button, input, label, a, textarea, select')) return
+  const viewport = timelineViewport.value
+  if (!viewport) return
+  trackPan = { startX: event.clientX, startScroll: viewport.scrollLeft }
+  ;(event.currentTarget as HTMLElement)?.setPointerCapture?.(event.pointerId)
+}
+function moveTrackPan(event: PointerEvent) {
+  if (!trackPan) return
+  const viewport = timelineViewport.value
+  if (!viewport) return
+  viewport.scrollLeft = trackPan.startScroll - (event.clientX - trackPan.startX)
+}
+function endTrackPan() { trackPan = null }
+
+/* ---------- 素材库三维模型预览（v1.6.2 §3.4） ---------- */
+function isModelAsset(row: Row) {
+  const type = String(field(row, 'type') || '')
+  return /模型/.test(type) || Boolean(field(row, 'model') || field(row, 'model_files') ||
+    field(row, 'is_model') || field(row, 'model_preview'))
+}
+function openModelPreview(row: Row) {
+  modelPreviewAsset.value = row
+}
+function chooseModelUploadFile(event: Event) {
+  modelUploadFile.value = (event.target as HTMLInputElement).files?.[0] || null
+}
+function chooseModelRelatedFiles(event: Event) {
+  modelUploadRelated.value = Array.from((event.target as HTMLInputElement).files || [])
+}
+async function uploadModelAsset() {
+  if (!project.value || modelUploadBusy.value) return
+  if (!modelUploadFile.value) { modelUploadError.value = '请先选择要上传的模型文件。'; return }
+  if (!/\.(glb|gltf|obj|stl|fbx)$/i.test(modelUploadFile.value.name)) {
+    modelUploadError.value = '支持 glb、gltf、obj、stl、fbx 等三维模型文件，请重新选择。'
+    return
+  }
+  const form = new FormData()
+  form.append('file', modelUploadFile.value)
+  for (const related of modelUploadRelated.value) form.append('related_files', related)
+  modelUploadBusy.value = true
+  modelUploadError.value = ''
+  try {
+    const result = await call('/projects/' + project.value.id + '/model-assets', 'POST', form)
+    if (!result) { modelUploadError.value = error.value || '上传失败，原因未说明。'; error.value = ''; return }
+    notice.value = '三维模型已上传并保存关联资源，可在素材卡片上打开预览。'
+    modelUploadOpen.value = false
+    modelUploadFile.value = null
+    modelUploadRelated.value = []
+    await loadProjectExtras()
+  } finally { modelUploadBusy.value = false }
+}
+
 function keyframeUrl(frame: SegmentKeyframe) {
   return '/api/drama/segments/' + frame.segment_id + '/keyframes/' + frame.id + '/file'
 }
@@ -1452,38 +4384,41 @@ async function inspectTimelineFrame(frame: SegmentKeyframe, image?: FrameReferen
   const row = segments.value.find(item => item.id === frame.segment_id)
   if (!row) return
   if (segment.value?.id !== row.id) await selectSegment(row)
+  staleKeyframe.value = null
   timelineFrameId.value = image ? '' : frame.id
+  referenceScope.value = 'shot'
   timelineReference.value = image ? { frame, image } : null
-  timelineReferenceNote.value = ''
+  if (image) {
+    const target = referenceOpinionTarget.value
+    if (target) {
+      noteOpinionSwitch(target)
+      void loadOpinionsForTarget(target)
+    }
+  }
+  void loadRepairOpinions()
 }
 async function inspectTimelineSegment(row: Row) {
   await selectSegment(row)
   const prompt = selectedPrompt.value || prompts.value[0]
   if (prompt) await editPrompt(prompt)
 }
+function dismissStaleKeyframe() {
+  const id = staleKeyframe.value?.id || ''
+  staleKeyframe.value = null
+  if (id && timelineFrameId.value === id) timelineFrameId.value = ''
+}
 async function reviewTimelineReference() {
-  const target = timelineReference.value
-  const note = timelineReferenceNote.value.trim()
-  if (!target || !note) return
-  const { frame, image } = target
-  const feedback = await call('/segments/' + frame.segment_id + '/keyframes/review', 'POST', {
-    keyframe_id: frame.id, reference_id: image.asset_id, status: 'changes_requested', note,
-  })
-  if (!feedback) return
-  keyframes.value = keyframes.value.map(item => ({ ...item, reference_images: item.reference_images?.map(reference =>
-    reference.asset_id === image.asset_id && reference.media_key === image.media_key
-      ? { ...reference, feedback } : reference) }))
-  if (timelineReference.value === target) {
-    timelineReference.value = { frame, image: { ...image, feedback } }
-    timelineReferenceNote.value = ''
-  }
+  await submitOpinion(referenceOpinionTarget.value)
 }
 async function reviewKeyframe(frame: SegmentKeyframe, status: string) {
+  if (status === 'changes_requested') {
+    await submitOpinion(keyframeOpinionTargetFor(frame))
+    return
+  }
   const result = await call('/segments/' + frame.segment_id + '/keyframes/review', 'POST', {
-    keyframe_id: frame.id, status, note: keyframeNotes.value[frame.id]?.trim(),
+    keyframe_id: frame.id, status, note: '',
   })
   if (!result) return
-  delete keyframeNotes.value[frame.id]
   keyframes.value = keyframes.value.map(item => item.id === frame.id ? { ...item, ...result } : item)
   if (status === 'confirmed' && segment.value?.id === frame.segment_id) {
     prompts.value = await call('/segments/' + frame.segment_id + '/prompts') || []
@@ -1492,14 +4427,20 @@ async function reviewKeyframe(frame: SegmentKeyframe, status: string) {
 async function selectSegment(row: Row) {
   timelineFrameId.value = ''
   timelineReference.value = null
+  staleKeyframe.value = null
+  keyframeRequestChoice.value = {}
+  planDetail.value = null
+  shotDetail.value = null
   segment.value = row
   prompts.value = await call('/segments/' + row.id + '/prompts') || []
+  episodePrompts.value = { ...episodePrompts.value, [row.id]: prompts.value }
   requests.value = await call('/segments/' + row.id + '/asset-requests') || []
   const owner = episodeId.value
   if (owner) {
     const frames = await call('/episodes/' + owner + '/keyframes') || []
     if (owner === episodeId.value) keyframes.value = frames
   }
+  pruneVideoSelection()
 }
 
 async function refreshAll() {
@@ -1798,7 +4739,7 @@ async function loadSoundPlan() {
 async function editDoc(row: Row) {
   editingDoc.value = row
   docDraft.value = field(row, 'draft') || ''
-  docView.value = 'preview'
+  docView.value = parseDocContent(docDraft.value).kind === 'json' ? 'structured' : 'preview'
   docVersions.value = []
   docScopeEdit.value = docScopeOf(row)
   docScopeEpisodeEdit.value = field(row, 'episode_id') || episodeId.value || ''
@@ -2153,7 +5094,7 @@ async function restoreKnowledge(version: Row) {
   const result = await call('/knowledge/' + row.id + '/restore', 'POST',
     { version: row.version, v: version.v })
   if (result) {
-    knowledge.value = await call('/knowledge') || []
+    knowledge.value = await call('/knowledge?include_disabled=1') || []
     const fresh = knowledge.value.find(item => item.id === row.id) || result
     await openKnowledge(fresh)
     notice.value = `已恢复到 v${version.v}`
@@ -2167,7 +5108,7 @@ async function deleteKnowledge() {
   const result = await call('/knowledge/' + row.id, 'DELETE', { version: row.version })
   if (result) {
     editingKnowledge.value = null
-    knowledge.value = await call('/knowledge') || []
+    knowledge.value = await call('/knowledge?include_disabled=1') || []
     notice.value = '知识条目已删除'
   }
 }
@@ -2212,7 +5153,7 @@ async function saveKnowledge() {
   }
   const result = await call('/knowledge/' + row.id, 'PUT', payload)
   if (result) {
-    knowledge.value = await call('/knowledge') || []
+    knowledge.value = await call('/knowledge?include_disabled=1') || []
     editingKnowledge.value = null
     notice.value = '知识条目已保存并生成历史版本'
   }
@@ -2606,7 +5547,7 @@ async function createKnowledgeFull() {
     knowledgeStageScope.value = []; knowledgeLine.value = 'both'; knowledgeKeywords.value = ''
     knowledgeReviewStages.value = []
     resetKnowledgeFiles()
-    knowledge.value = await call('/knowledge') || []
+    knowledge.value = await call('/knowledge?include_disabled=1') || []
     notice.value = '知识条目已创建'
   }
 }
@@ -2620,7 +5561,7 @@ async function toggleBinding(row: Row) {
     await call('/projects/' + project.value.id + '/bindings', 'POST', { knowledge_id: row.id })
     notice.value = '已绑定到当前项目'
   }
-  const bound = await call('/knowledge?project_id=' + project.value.id) || []
+  const bound = await call('/knowledge?include_disabled=1&project_id=' + project.value.id) || []
   boundKnowledgeIds.value = bound.map((item: Row) => item.id)
 }
 
@@ -2909,6 +5850,32 @@ onMounted(async () => {
   await loadProjects(); await loadQueue(); await loadReference()
   if (props.view !== 'projects') await applyView(props.view)
 })
+/* 回到页面时按需刷新图片汇总与需求依赖，不新增定时轮询；只在确实停留在分镜台时读取。 */
+function inStoryboardView() {
+  return module.value === 'projects' && projectView.value === 'storyboard' && Boolean(episodeId.value)
+}
+function refreshStoryboardImagesOnFocus() {
+  if (!inStoryboardView()) return
+  /* 依赖、占位、返修意见和关键帧状态可能已在别处变化：事件触发时重读正式需求（含依赖）、按集汇总与意见。 */
+  void loadImageRequests()
+  void loadImageSummary()
+  void loadRepairOpinions()
+  void refreshEpisodeKeyframes().then(refreshed => {
+    if (refreshed) refreshTimelineReferenceFromKeyframes()
+  })
+}
+function refreshStoryboardImagesOnVisible() {
+  if (typeof document === 'undefined' || document.visibilityState !== 'visible') return
+  refreshStoryboardImagesOnFocus()
+}
+onMounted(() => {
+  if (typeof window !== 'undefined') window.addEventListener('focus', refreshStoryboardImagesOnFocus)
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', refreshStoryboardImagesOnVisible)
+})
+onUnmounted(() => {
+  if (typeof window !== 'undefined') window.removeEventListener('focus', refreshStoryboardImagesOnFocus)
+  if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', refreshStoryboardImagesOnVisible)
+})
 watch(() => props.view, (next) => { void applyView(next) })
 watch(respondOpen, (open) => { if (!open) clearRespondPreview() })
 watch(knowledgeType, (value) => {
@@ -2981,7 +5948,7 @@ watch(ruleTypeFilter, () => {
       <button class="quiet" @click="backToProjects">← 全部项目</button>
       <div class="drama-heading">
         <div><h1>{{ project.name }}</h1><p class="muted">{{ project.format }} · 目标单集 2～3 分钟 · {{ project.style || project.desc }}</p></div>
-        <div class="drama-actions"><button v-if="pendingProjectRequests.length" @click="openRequestList">响应需求 {{ pendingProjectRequests.length }}</button><button @click="docCreateOpen=true">新建文档</button><button @click="projectSettingsOpen=true">项目设置</button><button class="primary" @click="openStoryboard">进入分镜</button></div>
+        <div class="drama-actions"><button v-if="pendingProjectRequests.length" @click="openRequestList">响应需求 {{ pendingProjectRequests.length }}</button><button @click="jumpKnowledge()">项目资源</button><button @click="docCreateOpen=true">新建文档</button><button @click="projectSettingsOpen=true">项目设置</button><button class="primary" @click="openStoryboard">进入分镜</button></div>
       </div>
       <section class="drama-panel sourcebar">
         <div class="drama-cardhead">
@@ -3072,7 +6039,7 @@ watch(ruleTypeFilter, () => {
                 </span>
               </div>
               <template v-if="card.doc">
-                <div class="md-preview compact flush" v-html="renderMarkdown(short(field(card.doc, 'draft'), 200) || '还没有正文')"></div>
+                <div class="md-preview compact flush" v-html="docPreviewHtml(field(card.doc, 'draft') || '还没有正文', 200)"></div>
                 <div class="drama-actions" style="margin-top:8px">
                   <button class="quiet" @click="editDoc(card.doc)">编辑</button>
                   <button class="quiet" @click="editDoc(card.doc)">历史</button>
@@ -3087,105 +6054,112 @@ watch(ruleTypeFilter, () => {
           </div>
         </section>
       </div>
-      <section class="drama-panel pad" style="margin-top:16px">
-        <div class="drama-cardhead">
-          <div><h2>文档中心</h2><span class="muted">项目自己的资料，不进入共享知识库</span></div>
-          <div class="drama-actions">
-            <div class="drama-chips" style="margin:0">
-              <button class="chip" :class="{ active: docCenterView === 'all' }"
-                      @click="docCenterView = 'all'">全部项目</button>
-              <button class="chip" :class="{ active: docCenterView === 'episode' }"
-                      @click="docCenterView = 'episode'">某一集</button>
+      <ProjectKnowledge ref="projectKnowledgeView" :key="project.id" :project-id="project.id" :call="call" :error="error"
+          :roles="roles" :projects="projects" :episodes="episodes" :assets="assets" :documents="allProjectDocs" :sources="sources"
+          @role="openRole" @document="editDoc" @asset="openKnowledgeAsset" @jump="jumpKnowledge" @changed="loadProjectExtras">
+        <template #documents="{showGraph}">
+          <div class="drama-cardhead">
+            <b>项目文档</b>
+            <div class="drama-actions">
+              <div class="drama-chips" style="margin:0">
+                <button class="chip" :class="{ active: docCenterView === 'all' }"
+                        @click="docCenterView = 'all'">全部项目</button>
+                <button class="chip" :class="{ active: docCenterView === 'episode' }"
+                        @click="docCenterView = 'episode'">某一集</button>
+              </div>
+              <select v-if="docCenterView === 'episode'" :value="docCenterEpisode"
+                      @change="changeDocCenterEpisode(($event.target as HTMLSelectElement).value)">
+                <option value="">选择集</option>
+                <option v-for="item in episodes" :key="item.id" :value="item.id">
+                  第{{ String(item.no || 0).padStart(2, '0') }}集 · {{ item.title }}
+                </option>
+              </select>
+              <input v-model="projectDocSearch" placeholder="搜索标题或正文" style="width:200px">
+              <button @click="openDocCreate">新建文档</button>
             </div>
-            <select v-if="docCenterView === 'episode'" :value="docCenterEpisode"
-                    @change="changeDocCenterEpisode(($event.target as HTMLSelectElement).value)">
-              <option value="">选择集</option>
-              <option v-for="item in episodes" :key="item.id" :value="item.id">
-                第{{ String(item.no || 0).padStart(2, '0') }}集 · {{ item.title }}
-              </option>
-            </select>
-            <input v-model="projectDocSearch" placeholder="搜索标题或正文" style="width:200px">
-            <button @click="openDocCreate">新建文档</button>
           </div>
-        </div>
-        <div class="drama-chips" style="margin:10px 0">
-          <button v-for="tag in docCenterTags" :key="tag.value" class="chip"
-                  :class="{ active: projectDocType === tag.value }"
-                  @click="projectDocType = tag.value">{{ tag.label }}</button>
-        </div>
-        <template v-if="docCenterView === 'all'">
-          <div v-for="group in docCenterGroups" :key="group.key" style="margin-bottom:14px">
+          <div class="drama-chips" style="margin:10px 0">
+            <button v-for="tag in docCenterTags" :key="tag.value" class="chip"
+                    :class="{ active: projectDocType === tag.value }"
+                    @click="projectDocType = tag.value">{{ tag.label }}</button>
+          </div>
+          <template v-if="docCenterView === 'all'">
+            <div v-for="group in docCenterGroups" :key="group.key" style="margin-bottom:14px">
+              <div class="drama-inline" style="margin:6px 0 8px">
+                <b>{{ group.label }}</b><span class="muted">{{ group.docs.length }} 份</span>
+              </div>
+              <div class="drama-cards">
+                <article v-for="d in group.docs" :key="d.id" class="drama-card" :class="{ disabled: field(d, 'enabled') === false }" @click="editDoc(d)">
+                  <div class="drama-cardhead">
+                    <div>
+                      <h3>{{ d.title }}</h3>
+                      <span class="muted">{{ typeLabel(field(d, 'type')) }} · {{ (d.versions || []).length }} 个历史版本<template v-if="formatRefTime(d.updated)"> · {{ formatRefTime(d.updated) }}</template></span>
+                    </div>
+                    <span class="drama-tag" :class="{ good: docScopeOf(d) === 'project' }">{{ docScopeLabel(d) }}</span>
+                  </div>
+                  <div class="md-preview compact flush" v-html="docPreviewHtml(field(d, 'draft') || '还没有正文', 90)"></div>
+                  <div class="drama-actions" style="margin-top:10px">
+                    <span class="drama-tag" :class="{ good: field(d, 'enabled') !== false }">{{ field(d, 'enabled') === false ? '已停用' : '启用' }}</span>
+                    <button v-if="!STAGE_DOC_TYPES.includes(field(d, 'type'))" class="quiet"
+                            @click.stop="toggleDoc(d)">{{ field(d, 'enabled') === false ? '启用' : '停用' }}</button>
+                    <button class="quiet" @click.stop="showGraph(d.id)">关系图</button>
+                    <button class="quiet" @click.stop="editDoc(d)">编辑</button>
+                  </div>
+                </article>
+              </div>
+            </div>
+            <div v-if="!docCenterGroups.length" class="drama-empty">没有匹配的文档。</div>
+          </template>
+          <template v-else>
             <div class="drama-inline" style="margin:6px 0 8px">
-              <b>{{ group.label }}</b><span class="muted">{{ group.docs.length }} 份</span>
+              <b>{{ docCenterEpisode ? '本集文档' : '还没有选择集' }}</b>
+              <span class="muted">{{ episodeDocFiltered.length }} 份</span>
             </div>
             <div class="drama-cards">
-              <article v-for="d in group.docs" :key="d.id" class="drama-card" :class="{ disabled: field(d, 'enabled') === false }" @click="editDoc(d)">
+              <article v-for="d in episodeDocFiltered" :key="d.id" class="drama-card" :class="{ disabled: field(d, 'enabled') === false }" @click="editDoc(d)">
                 <div class="drama-cardhead">
                   <div>
                     <h3>{{ d.title }}</h3>
                     <span class="muted">{{ typeLabel(field(d, 'type')) }} · {{ (d.versions || []).length }} 个历史版本<template v-if="formatRefTime(d.updated)"> · {{ formatRefTime(d.updated) }}</template></span>
                   </div>
-                  <span class="drama-tag" :class="{ good: docScopeOf(d) === 'project' }">{{ docScopeLabel(d) }}</span>
+                  <span class="drama-tag">{{ docScopeLabel(d) }}</span>
                 </div>
-                <div class="md-preview compact flush" v-html="renderMarkdown(short(field(d, 'draft'), 90) || '还没有正文')"></div>
+                <div class="md-preview compact flush" v-html="docPreviewHtml(field(d, 'draft') || '还没有正文', 90)"></div>
                 <div class="drama-actions" style="margin-top:10px">
                   <span class="drama-tag" :class="{ good: field(d, 'enabled') !== false }">{{ field(d, 'enabled') === false ? '已停用' : '启用' }}</span>
                   <button v-if="!STAGE_DOC_TYPES.includes(field(d, 'type'))" class="quiet"
                           @click.stop="toggleDoc(d)">{{ field(d, 'enabled') === false ? '启用' : '停用' }}</button>
-                  <button class="quiet" @click.stop="editDoc(d)">编辑</button>
+                  <button class="quiet" @click.stop="showGraph(d.id)">关系图</button>
+                    <button class="quiet" @click.stop="editDoc(d)">编辑</button>
                 </div>
               </article>
             </div>
-          </div>
-          <div v-if="!docCenterGroups.length" class="drama-empty">没有匹配的文档。</div>
-        </template>
-        <template v-else>
-          <div class="drama-inline" style="margin:6px 0 8px">
-            <b>{{ docCenterEpisode ? '本集文档' : '还没有选择集' }}</b>
-            <span class="muted">{{ episodeDocFiltered.length }} 份</span>
-          </div>
-          <div class="drama-cards">
-            <article v-for="d in episodeDocFiltered" :key="d.id" class="drama-card" :class="{ disabled: field(d, 'enabled') === false }" @click="editDoc(d)">
-              <div class="drama-cardhead">
-                <div>
-                  <h3>{{ d.title }}</h3>
-                  <span class="muted">{{ typeLabel(field(d, 'type')) }} · {{ (d.versions || []).length }} 个历史版本<template v-if="formatRefTime(d.updated)"> · {{ formatRefTime(d.updated) }}</template></span>
+            <div v-if="!episodeDocFiltered.length" class="drama-empty">
+              {{ docCenterEpisode ? '这一集还没有文档。' : '请先选择一集。' }}
+            </div>
+            <div class="drama-inline" style="margin:16px 0 8px">
+              <b>项目全局资料</b><span class="muted">只读展示，所有集通用</span>
+            </div>
+            <div class="drama-cards">
+              <article v-for="d in globalDocReadonly" :key="d.id" class="drama-card" :class="{ disabled: field(d, 'enabled') === false }">
+                <div class="drama-cardhead">
+                  <div><h3>{{ d.title }}</h3>
+                    <span class="muted">{{ typeLabel(field(d, 'type')) }} · {{ (d.versions || []).length }} 个历史版本<template v-if="formatRefTime(d.updated)"> · {{ formatRefTime(d.updated) }}</template></span>
+                  </div>
+                  <span class="drama-tag good">项目全局</span>
                 </div>
-                <span class="drama-tag">{{ docScopeLabel(d) }}</span>
-              </div>
-              <div class="md-preview compact flush" v-html="renderMarkdown(short(field(d, 'draft'), 90) || '还没有正文')"></div>
-              <div class="drama-actions" style="margin-top:10px">
-                <span class="drama-tag" :class="{ good: field(d, 'enabled') !== false }">{{ field(d, 'enabled') === false ? '已停用' : '启用' }}</span>
-                <button v-if="!STAGE_DOC_TYPES.includes(field(d, 'type'))" class="quiet"
-                        @click.stop="toggleDoc(d)">{{ field(d, 'enabled') === false ? '启用' : '停用' }}</button>
-                <button class="quiet" @click.stop="editDoc(d)">编辑</button>
-              </div>
-            </article>
-          </div>
-          <div v-if="!episodeDocFiltered.length" class="drama-empty">
-            {{ docCenterEpisode ? '这一集还没有文档。' : '请先选择一集。' }}
-          </div>
-          <div class="drama-inline" style="margin:16px 0 8px">
-            <b>项目全局资料</b><span class="muted">只读展示，所有集通用</span>
-          </div>
-          <div class="drama-cards">
-            <article v-for="d in globalDocReadonly" :key="d.id" class="drama-card" :class="{ disabled: field(d, 'enabled') === false }">
-              <div class="drama-cardhead">
-                <div><h3>{{ d.title }}</h3>
-                  <span class="muted">{{ typeLabel(field(d, 'type')) }} · {{ (d.versions || []).length }} 个历史版本<template v-if="formatRefTime(d.updated)"> · {{ formatRefTime(d.updated) }}</template></span>
+                <div class="md-preview compact flush" v-html="docPreviewHtml(field(d, 'draft') || '还没有正文', 90)"></div>
+                <div class="drama-actions" style="margin-top:10px">
+                  <span class="drama-tag" :class="{ good: field(d, 'enabled') !== false }">{{ field(d, 'enabled') === false ? '已停用' : '启用' }}</span>
+                  <button class="quiet" @click.stop="showGraph(d.id)">关系图</button>
+                    <button class="quiet" @click.stop="editDoc(d)">编辑</button>
                 </div>
-                <span class="drama-tag good">项目全局</span>
-              </div>
-              <div class="md-preview compact flush" v-html="renderMarkdown(short(field(d, 'draft'), 90) || '还没有正文')"></div>
-              <div class="drama-actions" style="margin-top:10px">
-                <span class="drama-tag" :class="{ good: field(d, 'enabled') !== false }">{{ field(d, 'enabled') === false ? '已停用' : '启用' }}</span>
-                <button class="quiet" @click.stop="editDoc(d)">编辑</button>
-              </div>
-            </article>
-          </div>
-          <div v-if="!globalDocReadonly.length" class="drama-empty">没有项目全局资料。</div>
+              </article>
+            </div>
+            <div v-if="!globalDocReadonly.length" class="drama-empty">没有项目全局资料。</div>
+          </template>
         </template>
-      </section>
+      </ProjectKnowledge>
     </template>
 
     <template v-else-if="module==='projects' && projectView==='storyboard' && !currentEpisode">
@@ -3199,14 +6173,42 @@ watch(ruleTypeFilter, () => {
     <template v-else-if="module==='projects' && projectView==='storyboard' && project && currentEpisode">
       <div class="drama-actions"><button class="quiet" @click="backToProject">← 返回项目</button><button class="quiet" @click="backToProjects">全部项目</button></div>
       <div class="drama-heading">
-        <div><h1>第{{ String(currentEpisode?.no || 0).padStart(2, '0') }}集 · {{ currentEpisode?.title }}</h1><p class="muted">{{ segments.length }} 个分镜段 · 每条提示词只生成一个视频</p></div>
-        <div class="drama-actions"><span class="drama-tag">MiniMax 一采二采</span><button :disabled="busy" @click="openBatch('generate')">批量生成</button><button class="primary" :disabled="busy" @click="openBatch('second')">批量二采</button></div>
+        <div><h1>第{{ String(currentEpisode?.no || 0).padStart(2, '0') }}集 · {{ currentEpisode?.title }}</h1><p class="muted">{{ segments.length }} 个分镜段 · 每条提示词只生成一个视频 · 勾选分镜段生成视频，勾选关键帧生成图片</p></div>
+        <div class="drama-actions">
+          <span class="drama-tag">MiniMax 一采二采</span>
+          <button :disabled="busy || !missingImageRows.length || imageSubmitting" @click="submitMissingImages">一键生成缺图</button>
+          <button class="primary" :disabled="busy || !selectedImageCount || imageSubmitting" @click="submitSelectedImages">
+            提交生成图片（{{ selectedImageCount }} 张）
+          </button>
+          <button class="primary" :disabled="busy || !selectedVideoPrompts.length" @click="openVideoSubmit">
+            提交生成视频（{{ selectedVideoPrompts.length }} 条）
+          </button>
+          <button :disabled="busy" @click="openBatch('generate')">批量生成</button>
+          <button :disabled="busy" @click="openBatch('second')">批量二采</button>
+        </div>
       </div>
       <section v-if="timelineSegments.length" class="drama-panel storyboard-timeline" aria-label="分镜台时间轴">
         <div class="drama-cardhead">
           <div class="drama-inline">
             <b>分镜台时间轴</b>
-            <span class="muted">已确认 {{ timelineSummary.confirmed }} 镜 · 待生成 {{ timelineSummary.missing }} 镜 · 待确认 {{ timelineSummary.pending }} 镜 · 有意见 {{ timelineSummary.issues }} 镜</span>
+            <span class="muted">已生效 {{ timelineSummary.confirmed }} 镜 · 待生成 {{ timelineSummary.missing + timelineSummary.pending }} 镜 · 有意见 {{ timelineSummary.issues }} 镜</span>
+            <template v-if="imageSummaryState === 'loaded' && imageSummary">
+              <span class="muted">规划 {{ imageSummaryCounts.planned }} 项 · 已登记 {{ imageSummaryCounts.registered }} 项 · 复用 {{ imageSummaryCounts.reused }} 项 · 待补料 {{ imageSummaryCounts.waiting }} 项 · 可生成 {{ imageSummaryCounts.ready }} 项</span>
+              <span class="storyboard-count-note">{{ imageSummaryCountNote }}</span>
+            </template>
+            <span v-else-if="imageSummaryState === 'unsupported'" class="muted">按集图片汇总接口不支持，规划占位暂不可用；已登记的正式图片需求仍按原方式显示。</span>
+            <span v-else-if="imageSummaryState === 'error'" class="storyboard-warning">
+              图片汇总加载失败：{{ imageSummaryError || '网络或后台异常，未读到数据' }}
+              <button class="quiet" @click="loadImageSummary">重试</button>
+            </span>
+            <span v-else class="muted">正在读取按集图片汇总…</span>
+            <span v-if="imageSummaryState !== 'loaded' && imageRequestsState === 'loaded' && imageRequests" class="muted">图片需求 {{ imageRequestCounts.total }} 张 · 可生成 {{ imageRequestCounts.ready }} 张 · 已生效 {{ imageRequestCounts.effective }} 张</span>
+            <span v-else-if="imageRequestsState === 'error'" class="storyboard-warning">
+              正式图片需求读取失败：{{ imageRequestsError || '网络或后台异常，未读到数据' }}
+              <button class="quiet" @click="loadImageRequests">重试</button>
+            </span>
+            <span v-else-if="imageRequestsState === 'unsupported'" class="muted">当前后台未提供图片需求校验接口：只显示关键帧与参考图，不显示占位与缺图原因。</span>
+            <span v-else-if="imageRequestsState !== 'loaded'" class="muted">正在读取正式图片需求…</span>
           </div>
           <div class="drama-actions">
             <label>缩放 <input type="range" min="6" max="132" step="1" :value="timelineZoom"
@@ -3214,45 +6216,196 @@ watch(ruleTypeFilter, () => {
             <button class="quiet" @click="fitTimeline">适屏</button>
           </div>
         </div>
+        <p v-if="imageRequestsLoading" class="muted">正在读取图片需求与依赖…</p>
+        <p v-if="imageCycleText" class="storyboard-warning">循环引用：{{ imageCycleText }}。涉及的图片不能开工，请先解除引用。</p>
+        <p v-else-if="(imageDependencies?.blocked || []).length" class="storyboard-warning">
+          上游未就绪：{{ (imageDependencies?.blocked || []).map((item: any) =>
+            [item.image_no || item.request_id, item.reason || item.selectable_reason].filter(Boolean).join(' ')).join('；') }}
+        </p>
+        <p v-if="imageRequests && !imageRequests.length && imageSummaryState === 'loaded'" class="muted">
+          {{ visiblePlanCount
+            ? '本集还没有正式图片需求，当前只显示规划占位。'
+            : '本集还没有规划占位，也没有正式图片需求。' }}
+        </p>
+        <p v-if="unmatchedTimelineItems.length" class="storyboard-unmatched" aria-label="待关联项">
+          待关联 {{ unmatchedTimelineItems.length }} 项：
+          <span v-for="item in unmatchedTimelineItems" :key="item.key">{{ item.label }}（{{ item.kind }} · {{ item.reason }}）</span>
+        </p>
+        <details v-if="imageSummaryState === 'loaded' && (imageSummaryWaitingItems.length || imageSummaryReusedItems.length)"
+          class="storyboard-summary-details" aria-label="待补料与复用来源明细">
+          <summary>待补料 {{ imageSummaryWaitingItems.length }} 项 · 复用来源 {{ imageSummaryReusedItems.length }} 项</summary>
+          <p v-for="item in imageSummaryWaitingItems" :key="'wait:' + item.key">
+            <b>{{ item.label }}</b>：{{ item.reason }}
+          </p>
+          <p v-for="item in imageSummaryReusedItems" :key="'reuse:' + item.key">
+            <b>复用来源</b>：{{ item.label }} · 镜头 {{ item.shots }}
+          </p>
+        </details>
         <div class="storyboard-tracks">
           <div class="storyboard-track-labels" aria-hidden="true">
             <span>分镜段</span><span>镜头</span><span>参考图片</span><span>关键帧</span><span>备注</span>
           </div>
           <div ref="timelineViewport" class="storyboard-track-scroll" @scroll="updateTimelineScroll"
-            @wheel.prevent="wheelTimeline">
+            @wheel.prevent="wheelTimeline" @pointerdown="startTrackPan" @pointermove="moveTrackPan"
+            @pointerup="endTrackPan" @pointercancel="endTrackPan" @lostpointercapture="endTrackPan">
             <div class="storyboard-track-content">
               <div v-for="group in timelineSegments" :key="group.row.id" class="storyboard-track-group">
-                <button class="storyboard-track-segment" :class="{ active: segment?.id === group.row.id }"
-                  @click="inspectTimelineSegment(group.row)">
-                  第{{ group.row.order ?? group.row.no }}段 · {{ group.row.duration }} 秒
-                </button>
+                <div class="storyboard-track-segments">
+                  <button class="storyboard-track-segment" :class="{ active: segment?.id === group.row.id }"
+                    @click="inspectTimelineSegment(group.row)">
+                    第{{ group.row.order ?? group.row.no }}段 · {{ group.row.duration }} 秒
+                  </button>
+                  <div v-if="group.promptItems.length" class="storyboard-prompt-picks">
+                    <label v-for="item in group.promptItems" :key="item.prompt.id"
+                      class="storyboard-prompt-pick" :class="{ blocked: !item.selectable }"
+                      :title="item.reason || '勾选这条提示词生成视频'">
+                      <input type="checkbox" :checked="item.checked" :disabled="!item.selectable"
+                        :aria-label="'选择第' + (group.row.order ?? group.row.no) + '段提示词' + (field(item.prompt, 'pid') || '') + '生成视频'"
+                        @click.stop @change="toggleVideoPrompt(item)">
+                      <span>视频 · {{ field(item.prompt, 'pid') || '提示词' }}</span>
+                      <small v-if="item.reason">{{ item.reason }}</small>
+                    </label>
+                  </div>
+                  <p v-else class="storyboard-prompt-empty">这段还没有已写好的视频提示词</p>
+                  <p v-if="group.planSummary.length" class="storyboard-plan-summary storyboard-plan-summary-link"
+                    role="button" tabindex="0"
+                    :title="group.planSummaryTitle + '（点击查看规划占位详情并提意见）'"
+                    @click="openSegmentPlanDetail(group.row)"
+                    @keydown.enter.prevent="openSegmentPlanDetail(group.row)"
+                    @keydown.space.prevent="openSegmentPlanDetail(group.row)">
+                    规划 {{ group.planSummary.length }} 项 · {{ group.planSummaryText }} · {{ group.planSummaryDetail }} · 生成选择不可用
+                  </p>
+                </div>
                 <div class="storyboard-track-row">
                   <button v-for="shot in group.shots" :key="shot.shot" class="storyboard-track-shot"
-                    :class="shot.status" :style="{ width: shot.width + 'px' }" @click="selectSegment(group.row)">
+                    :class="shot.status" :style="{ width: shot.width + 'px' }"
+                    :title="shot.shot ? '查看镜头 ' + shot.shot + ' 详情并提意见' : '查看本段详情'"
+                    @click="shot.shot ? openShotDetail(group.row, shot.shot) : selectSegment(group.row)">
                     {{ shot.shot || '分镜段' }}
                   </button>
                 </div>
-                <div class="storyboard-track-row">
+                <div class="storyboard-track-row storyboard-track-references">
                   <div v-for="shot in group.shots" :key="shot.shot" class="storyboard-track-pictures"
                     :style="{ width: shot.width + 'px' }">
-                    <button v-for="reference in shot.references" :key="reference.image.asset_id + ':' + reference.image.media_key"
-                      class="storyboard-picture" :title="reference.image.name + ' · ' + reference.image.purpose"
-                      @click="inspectTimelineFrame(reference.frame, reference.image)">
-                      <img :src="timelineReferenceUrl(reference.frame, reference.image)" :alt="reference.image.name" loading="lazy">
-                      <small v-if="reference.image.used_in_video">已用于视频生成</small>
-                      <small v-else-if="reference.image.newly_generated">新生成</small>
+                    <div v-for="reference in shot.references" :key="reference.image.asset_id + ':' + reference.image.media_key"
+                      class="storyboard-image-card storyboard-linked-image"
+                      :class="{ 'image-selected': selectedTimelineImage === finishedReferenceKey(reference.frame, reference.image) }"
+                      @mouseleave="hideReferencePopover">
+                      <button type="button" class="storyboard-picture" :title="reference.image.name + ' · ' + reference.image.purpose"
+                        @mouseenter="showFinishedReferencePopover($event, reference.image, shot.imageRequests)"
+                        :aria-pressed="selectedTimelineImage === finishedReferenceKey(reference.frame, reference.image)"
+                        @focus="showFinishedReferencePopover($event, reference.image, shot.imageRequests)" @blur="hideReferencePopover"
+                        @click="chooseTimelineImage(finishedReferenceKey(reference.frame, reference.image)); inspectTimelineFrame(reference.frame, reference.image)">
+                        <img :src="keyframeThumbnail(reference.frame, reference.image)" :alt="reference.image.name" loading="lazy">
+                        <small v-if="reference.image.used_in_video">已用于视频生成</small>
+                        <small v-else-if="reference.image.newly_generated">新生成</small>
+                      </button>
+                      <button type="button" class="storyboard-zoom-button" title="放大图片"
+                        :aria-label="'放大图片：' + reference.image.name"
+                        @click="openTimelineZoom(timelineReferenceUrl(reference.frame, reference.image), reference.image.name)">⤢</button>
+                    </div>
+                    <div v-for="placeholder in shot.referencePlaceholders" :key="'ref-placeholder:' + placeholder.key"
+                      class="storyboard-image-card storyboard-reference-card"
+                      :class="{ 'image-selected': selectedTimelineImage === 'ref:' + group.row.id + ':' + shot.shot + ':' + placeholder.key }"
+                      @mouseleave="hideReferencePopover">
+                    <button type="button" @mouseenter="showPlaceholderReferencePopover($event, placeholder)"
+                      class="storyboard-reference-plan"
+                      :class="[placeholder.statusClass, { 'storyboard-file-tile': placeholder.previewUrl }]"
+                      :aria-label="(placeholder.previewUrl ? '参考图片 ' : '参考图占位 ') + placeholder.name + ' · ' + placeholder.statusText"
+                      :aria-pressed="placeholder.previewUrl ? selectedTimelineImage === 'ref:' + group.row.id + ':' + shot.shot + ':' + placeholder.key : undefined"
+                      @focusin="showPlaceholderReferencePopover($event, placeholder)" @focusout="hideReferencePopover"
+                      @click="chooseTimelineImage('ref:' + group.row.id + ':' + shot.shot + ':' + placeholder.key); openReferencePlaceholder(placeholder)">
+                      <template v-if="placeholder.previewUrl">
+                        <img v-if="!failedTimelinePreviews.has(placeholder.previewUrl)" :key="placeholder.previewUrl"
+                          :src="smallTimelineImage(placeholder.previewUrl)" :alt="placeholder.name" loading="lazy" decoding="async"
+                          @error="failedTimelinePreviews.add(placeholder.previewUrl)">
+                        <span v-else class="storyboard-preview-missing">预览不可用</span>
+                        <span class="storyboard-file-caption">{{ placeholder.name }} · {{ placeholder.statusText }}</span>
+                      </template>
+                      <template v-else>
+                        <span class="storyboard-reference-slot-badge">参考</span>
+                        <span class="storyboard-reference-slot-status">{{ placeholder.statusText }}</span>
+                        <span class="storyboard-reference-slot-name">{{ placeholder.name }}</span>
+                      </template>
                     </button>
+                    <button v-if="placeholder.previewUrl" type="button" class="storyboard-zoom-button" title="放大图片"
+                      :aria-label="'放大图片：' + placeholder.name"
+                      @click="openTimelineZoom(placeholder.previewUrl, placeholder.name)">⤢</button>
+                    </div>
                   </div>
                 </div>
-                <div class="storyboard-track-row">
+                <div class="storyboard-track-row storyboard-track-keyframes">
                   <div v-for="(shot, shotIndex) in group.shots" :key="shot.shot" class="storyboard-track-pictures"
                     :style="{ width: shot.width + 'px' }">
                     <template v-for="frame in shot.frames" :key="frame.id">
-                      <button v-if="frame.shot || shotIndex === 0" class="storyboard-picture" :class="shot.status"
-                        :title="frame.shot ? frame.shot + ' 第' + frame.frame + '帧' : '分镜参考图'"
-                        @click="inspectTimelineFrame(frame)">
-                        <img :src="keyframeUrl(frame)" :alt="frame.shot || '分镜参考图'" loading="lazy">
-                      </button>
+                      <div v-if="frame.shot || shotIndex === 0" class="storyboard-image-card storyboard-linked-image"
+                        :class="{ 'image-selected': selectedTimelineImage === 'frame:' + frame.id }"
+                        @mouseenter="showKeyframePopover($event, frame, shot.imageRequests)"
+                        @mouseleave="hideReferencePopover(); hideRequestPopover()">
+                        <button type="button" class="storyboard-picture" :class="shot.status"
+                          :aria-label="frameTileLabel(frame)" :aria-pressed="selectedTimelineImage === 'frame:' + frame.id"
+                          @focus="showKeyframePopover($event, frame, shot.imageRequests)" @blur="hideReferencePopover(); hideRequestPopover()"
+                          @click="chooseTimelineImage('frame:' + frame.id); inspectTimelineFrame(frame)">
+                          <img :src="keyframeThumbnail(frame)" :alt="frame.shot || '分镜参考图'" loading="lazy">
+                        </button>
+                        <button type="button" class="storyboard-zoom-button" title="放大图片"
+                          :aria-label="'放大图片：' + frameTileLabel(frame)"
+                          @click="openTimelineZoom(keyframeUrl(frame), frameTileLabel(frame))">⤢</button>
+                      </div>
+                    </template>
+                    <div v-for="plan in shot.planItems" :key="'plan:' + plan.key"
+                      class="storyboard-request storyboard-plan storyboard-plan-request"
+                      :class="plan.statusClass" role="button" tabindex="0" :data-plan-key="plan.key"
+                      :aria-label="'规划占位 ' + plan.label + ' · ' + plan.statusLabel + '，点击查看详情并提意见'"
+                      :title="plan.title + '（点击查看详情并提意见）'"
+                      @click="openPlanDetail(plan)"
+                      @keydown.enter.prevent="openPlanDetail(plan)"
+                      @keydown.space.prevent="openPlanDetail(plan)">
+                      <input type="checkbox" disabled :aria-label="'规划占位不可生成：' + plan.label"
+                        :title="plan.reasonText" @click.stop>
+                      <span class="storyboard-request-picklabel">规划</span>
+                      <span class="storyboard-request-no">{{ plan.label }}</span>
+                      <small class="storyboard-plan-status">{{ plan.statusLabel }}</small>
+                      <span v-if="plan.purpose" class="storyboard-plan-purpose">{{ plan.purpose }}</span>
+                      <span v-if="plan.sourceText" class="storyboard-plan-source">{{ plan.sourceText }}</span>
+                      <span v-if="plan.missingText" class="storyboard-request-missing">{{ plan.missingText }}</span>
+                      <span v-else class="storyboard-plan-reason">{{ plan.reasonText }}</span>
+                    </div>
+                    <template v-for="request in shot.imageRequests" :key="'req:' + request.key">
+                     <div v-if="request.previewUrl" class="storyboard-image-card storyboard-result-card"
+                      :class="{ 'image-selected': selectedTimelineImage === 'req:' + request.key }"
+                      @mouseenter="showRequestPopover($event, request)" @mouseleave="hideRequestPopover">
+                     <button type="button" class="storyboard-file-tile storyboard-request-result"
+                      :aria-label="'查看图片 ' + (request.image_no || request.key) + ' · ' + requestStatusText(request)"
+                      :aria-pressed="selectedTimelineImage === 'req:' + request.key"
+                      @focus="showRequestPopover($event, request)" @blur="hideRequestPopover"
+                      @click="chooseTimelineImage('req:' + request.key); openRequestDetail(request)">
+                      <img v-if="!failedTimelinePreviews.has(request.previewUrl)" :key="request.previewUrl"
+                        :src="smallTimelineImage(request.previewUrl)" :alt="request.image_no || '当前图片'" loading="lazy" decoding="async"
+                        @error="failedTimelinePreviews.add(request.previewUrl)">
+                      <span v-else class="storyboard-preview-missing">预览不可用</span>
+                      <span class="storyboard-file-caption">{{ request.image_no || '图位' }} · {{ requestStatusText(request) }}</span>
+                     </button>
+                     <button type="button" class="storyboard-zoom-button" title="放大图片"
+                       :aria-label="'放大图片：' + (request.image_no || request.key)"
+                       @click="openTimelineZoom(request.previewUrl, request.image_no || request.key)">⤢</button>
+                     </div>
+                     <div v-else class="storyboard-request" :class="[request.selectable ? 'ready' : 'blocked', { checked: request.checked }]"
+                      role="group" :aria-label="'图片需求 ' + (request.image_no || request.key)"
+                      @mouseenter="showRequestPopover($event, request)" @mouseleave="hideRequestPopover"
+                      @focusin="showRequestPopover($event, request)" @focusout="hideRequestPopover"
+                      @click="openRequestDetail(request)">
+                      <input type="checkbox" :checked="request.checked" :disabled="!request.selectable"
+                        :aria-label="'选择 ' + (request.image_no || request.key) + ' 生成图片'"
+                        @click.stop @change="toggleImageRequest(request, ($event.target as HTMLInputElement).checked)">
+                      <span class="storyboard-request-picklabel">生图</span>
+                      <span class="storyboard-request-no">{{ request.image_no || '图位' }}</span>
+                      <small>{{ request.shortStatus }}</small>
+                      <span v-if="request.level" class="storyboard-request-level">第 {{ request.level }} 层</span>
+                      <span v-if="request.reuseText" class="drama-tag">复用 {{ request.reuseText }}</span>
+                      <span v-if="request.missingText" class="storyboard-request-missing">{{ request.missingText }}</span>
+                      <span v-if="request.planningText" class="storyboard-plan-reason">{{ request.planningText }}</span>
+                     </div>
                     </template>
                   </div>
                 </div>
@@ -3307,7 +6460,7 @@ watch(ruleTypeFilter, () => {
             <div><h2>第{{ String(segment.order ?? segment.no).padStart(2, '0') }}段 · {{ segment.duration }} 秒</h2><span class="muted">{{ selectedPrompt ? '当前选中：提示词 ' + field(selectedPrompt, 'pid') + '（' + (field(selectedPrompt, 'video_status') || '未生成') + '）' : '还没有选中提示词' }}</span></div>
             <div class="drama-actions"><button @click="(selectedPrompt || prompts[0]) && editPrompt(selectedPrompt || prompts[0])">查看引用素材</button><button class="primary" @click="promptCreateOpen=true">＋ 加一段提示词</button></div>
           </div>
-          <section v-if="timelineReference" class="drama-sub">
+          <section v-if="timelineReference" class="drama-sub storyboard-reference-detail">
             <div class="drama-inline">
               <b>{{ timelineReference.image.name }}</b>
               <span class="muted">{{ timelineReference.image.purpose }}</span>
@@ -3315,37 +6468,410 @@ watch(ruleTypeFilter, () => {
               <span v-else-if="timelineReference.image.newly_generated" class="drama-tag">新生成</span>
             </div>
             <a :href="timelineReferenceUrl(timelineReference.frame, timelineReference.image)" target="_blank" rel="noopener">
-              <img :src="timelineReferenceUrl(timelineReference.frame, timelineReference.image)"
+              <img :src="keyframeThumbnail(timelineReference.frame, timelineReference.image)"
                 :alt="timelineReference.image.name" class="storyboard-reference-preview">
             </a>
             <a v-if="timelineReference.frame.changed_references.includes(timelineReference.image.asset_id)"
               :href="assetFileUrl(timelineReference.image.replacement_asset_id || timelineReference.image.asset_id)"
               target="_blank" rel="noopener">查看重出的参考图</a>
-            <p v-for="note in timelineReference.image.feedback?.notes || []" :key="note.id">{{ note.text }}</p>
-            <label>参考图意见 <textarea v-model="timelineReferenceNote" rows="2" /></label>
-            <div class="drama-actions"><button :disabled="busy || !timelineReferenceNote.trim()"
+            <div class="storyboard-reference-context">
+              <p data-reference-position><b>本次意见位置：</b>{{ referenceOpinionTarget ? opinionLocationText(referenceOpinionTarget) : '参考图位置未记录' }}</p>
+              <template v-if="timelineReferenceShared">
+                <p class="muted">这张参考图同时用于以下 {{ timelineReferenceUsages.length }} 个位置：{{ timelineReferenceUsages.map(referenceUsageText).join('；') }}</p>
+                <div class="storyboard-opinion-scope" role="group" aria-label="参考图意见作用范围">
+                  <label><input type="radio" name="reference-opinion-scope" value="shot"
+                    :checked="referenceScope === 'shot'" @change="setReferenceScope('shot')"> 仅改本镜</label>
+                  <label><input type="radio" name="reference-opinion-scope" value="shared"
+                    :checked="referenceScope === 'shared'" @change="setReferenceScope('shared')"> 修改共享来源</label>
+                  <span class="muted">仅改本镜只影响当前图位；修改共享来源会影响这张图及其全部使用位置。</span>
+                </div>
+              </template>
+              <p v-else class="muted">这张参考图只用于当前图位，意见按“仅改本镜”记录；不会改动其他图位。</p>
+            </div>
+            <p v-for="note in visibleLegacyNotes(timelineReference.image.feedback?.notes || [], referenceOpinionTarget)"
+              :key="note.id">{{ reviewNoteDetail(note) }}</p>
+            <label>参考图意见
+              <textarea :value="referenceOpinionComposer.text" rows="2" maxlength="4000" data-opinion-input="reference"
+                :placeholder="timelineReferenceShared ? '写清哪里不行；可只改本镜，也可修改共享来源' : '写清哪里不行，提交后这张参考图转为待返修'"
+                @input="setOpinionText(referenceOpinionTarget, ($event.target as HTMLTextAreaElement).value)"></textarea>
+            </label>
+            <p v-if="referenceOpinionComposer.switchNotice" class="storyboard-opinion-switch" data-opinion-switch>{{ referenceOpinionComposer.switchNotice }}</p>
+            <p v-if="targetOpinionErrorFor(referenceOpinionTarget)" class="storyboard-opinion-message">
+              该参考图已有意见读取失败：{{ targetOpinionErrorFor(referenceOpinionTarget) }}
+              <button class="quiet" @click="loadOpinionsForTarget(referenceOpinionTarget)">重试</button>
+            </p>
+            <p v-else-if="repairOpinionsState === 'error'" class="storyboard-opinion-message">
+              已有意见读取失败：{{ repairOpinionsError }}
+              <button class="quiet" @click="loadRepairOpinions()">重试</button>
+            </p>
+            <div class="drama-actions"><button :disabled="referenceOpinionComposer.submitting || !referenceOpinionComposer.text.trim()"
               @click="reviewTimelineReference">提交意见</button></div>
+            <p v-if="referenceOpinionComposer.error" class="drama-error" data-opinion-error>{{ referenceOpinionComposer.error }}</p>
+            <p v-if="referenceOpinionComposer.message" class="storyboard-opinion-message" data-opinion-message>{{ referenceOpinionComposer.message }}</p>
+            <div v-if="referenceOpinionComposer.result" class="storyboard-opinion-result" data-opinion-result>
+              <b>{{ referenceOpinionComposer.result.reused ? '已回读原意见' : '已提交意见' }} {{ referenceOpinionComposer.result.code }}</b>
+              · 位置：{{ referenceOpinionComposer.result.location }}
+              · 处理状态：{{ referenceOpinionComposer.result.status }}
+              · 提交时间：{{ referenceOpinionComposer.result.created || '未返回' }}
+              <template v-if="!referenceOpinionComposer.result.verified"> · 回读校验未完成</template>
+              <p>原文：{{ referenceOpinionComposer.result.text }}</p>
+            </div>
+            <div v-if="opinionsForTarget(referenceOpinionTarget).length" class="storyboard-opinion-list" data-opinion-list>
+              <b>该参考图已有意见（{{ opinionsForTarget(referenceOpinionTarget).length }} 条）</b>
+              <article v-for="opinion in opinionsForTarget(referenceOpinionTarget)" :key="opinion.key"
+                class="storyboard-opinion-item" data-opinion-item>
+                <div class="storyboard-opinion-meta">
+                  <b>{{ opinion.opinion_code }}</b>
+                  <span class="drama-tag">{{ opinion.status_label }}</span>
+                  <span class="muted">{{ opinionLocationForTarget(opinion, referenceOpinionTarget) }}</span>
+                  <span v-if="opinion.created" class="muted">提交时间：{{ opinion.created }}</span>
+                  <span v-else class="muted">提交时间未记录</span>
+                </div>
+                <p>{{ opinion.text || '原文未记录' }}</p>
+                <p v-if="opinion.reference_source_text" class="muted">共享来源：{{ opinion.reference_source_text }}</p>
+                <p v-if="opinion.reference_locations_text" class="muted">引用位置：{{ opinion.reference_locations_text }}</p>
+                <p v-if="opinionRowMeta(opinion)" class="muted">{{ opinionRowMeta(opinion) }}</p>
+              </article>
+            </div>
+          </section>
+          <section v-if="requestDetail" class="drama-sub storyboard-request-detail">
+            <div class="drama-cardhead">
+              <div>
+                <h4>{{ requestDetail.image_no || requestDetail.request_id }} · {{ requestDetail.shot || '镜头待定' }}
+                  <template v-if="requestDetail.frame"> 第 {{ requestDetail.frame }} 帧</template>
+                </h4>
+                <span class="muted">{{ requestStatusText(requestDetail) }} · 修订 {{ requestDetail.revision ?? '未提供' }}
+                  <template v-if="requestDetail.level"> · 第 {{ requestDetail.level }} 层</template>
+                  <template v-if="requestDetail.selectable === false"> · 不可生成</template>
+                </span>
+              </div>
+              <button class="quiet" @click="requestDetail = null">关闭详情</button>
+            </div>
+            <div v-if="requestPromptBlocks(requestDetail).length" class="storyboard-detail-prompt">
+              <div v-for="block in requestPromptBlocks(requestDetail)" :key="'detail-prompt:' + block.label">
+                <b>{{ block.label }}</b>
+                <pre v-if="block.code" class="storyboard-pop-code">{{ block.text }}</pre>
+                <p v-else class="storyboard-detail-text">{{ block.text }}</p>
+              </div>
+            </div>
+            <p class="muted">参考：{{ requestReferencesText(requestDetail) || '需求未记录参考图' }}</p>
+            <div v-if="requestMissingRows(requestDetail).length" class="storyboard-detail-missing">
+              <b>待补（缺料）</b>
+              <p v-for="(item, index) in requestMissingRows(requestDetail)" :key="'detail-missing:' + index">
+                {{ missingItemText(item) }}
+              </p>
+            </div>
+            <p v-if="requestDetail.selectable === false" class="muted">
+              不可生成原因：{{ effectiveText(String(requestDetail.selectable_reason || '原因未说明')) }}
+            </p>
+            <p v-if="requestFailureText(requestDetail)" class="drama-error">{{ requestFailureText(requestDetail) }}</p>
+            <p v-if="requestReuseText(requestDetail)" class="muted">复用来源：{{ requestReuseText(requestDetail) }}（同一需求只生成一次）</p>
+            <a v-if="requestPreviewUrl(requestDetail)" :href="requestPreviewUrl(requestDetail)"
+              target="_blank" rel="noopener">查看原图</a>
+            <p v-if="requestDetail.actual" class="muted">
+              当前生效：{{ requestDetail.actual.image_no || requestDetail.actual.asset_id || requestDetail.actual.request_id || '已记录' }}
+              <template v-if="requestDetail.actual.revision"> · 基准版本 {{ requestDetail.actual.revision }}</template>
+              <template v-if="requestDetail.actual.used_in_video"> · 已用于视频生成</template>
+            </p>
+            <p v-for="note in visibleLegacyNotes(requestDetail.notes, requestOpinionTarget)" :key="note.id || note.text">{{ reviewNoteDetail(note) }}</p>
+            <p v-if="requestPlanningText(requestDetail)" class="muted">{{ requestPlanningText(requestDetail) }}</p>
+            <div class="drama-actions">
+              <button :disabled="requestActionBusy" @click="startRequestAction('replace')">替换旧图…</button>
+              <button :disabled="requestActionBusy || !(requestDetail.history || []).length" @click="startRequestAction('restore')">
+                恢复旧图…{{ (requestDetail.history || []).length ? '（' + (requestDetail.history || []).length + ' 个历史版本）' : '（暂无历史版本）' }}
+              </button>
+            </div>
+            <div v-if="requestActionMode" class="storyboard-request-action">
+              <p v-if="requestActionError" class="drama-error">{{ requestActionError }}</p>
+              <template v-if="requestActionMode === 'replace'">
+                <p class="muted">替换必须指定旧位置和基准版本：旧图会转入历史，主位置立即改为待生成占位；失败保留旧图和本次原因。</p>
+                <label>旧位置 / 旧图标识
+                  <input v-model="requestActionDraft.position" placeholder="例如 S03 K2 或旧图编号">
+                </label>
+                <label>基准版本 <input v-model="requestActionDraft.baseRevision" placeholder="当前需求的修订号"></label>
+                <label>替换说明 <textarea v-model="requestActionDraft.note" rows="2" placeholder="为什么替换、需要保留什么"></textarea></label>
+                <div class="drama-actions">
+                  <button :disabled="requestActionBusy" @click="requestActionMode = ''">取消</button>
+                  <button class="primary" :disabled="requestActionBusy" @click="confirmReplaceRequest">确认替换</button>
+                </div>
+              </template>
+              <template v-else>
+                <p class="muted">简单恢复只切换生效版本并重算可选状态；涉及改段、改镜、共用图或已生成下游时按复杂恢复交给 Agent 评估。</p>
+                <label>恢复的历史版本
+                  <select v-model="requestActionDraft.restoreRevision">
+                    <option v-for="item in requestDetail.history || []" :key="String(item.revision ?? item.v ?? item.version ?? item.id)"
+                      :value="String(item.revision ?? item.v ?? item.version ?? item.id)">
+                      {{ item.label || ('版本 ' + (item.revision ?? item.v ?? item.version ?? item.id)) }}
+                      <template v-if="item.created"> · {{ item.created }}</template>
+                    </option>
+                  </select>
+                </label>
+                <label>恢复方式
+                  <select v-model="requestActionDraft.mode">
+                    <option value="simple">简单恢复：直接切换生效版本</option>
+                    <option value="complex">复杂恢复：交给 Agent 评估影响</option>
+                  </select>
+                </label>
+                <div class="drama-actions">
+                  <button :disabled="requestActionBusy" @click="requestActionMode = ''">取消</button>
+                  <button class="primary" :disabled="requestActionBusy" @click="confirmRestoreRequest">确认恢复</button>
+                </div>
+                <div v-if="requestActionAffected.length" class="storyboard-request-affected">
+                  <b>受影响任务</b>
+                  <p v-for="item in requestActionAffected" :key="String(item.id || item.request_id || item.task_id)">
+                    {{ item.title || item.name || item.image_no || item.request_id || item.id }} · {{ item.status || '状态未提供' }}
+                    <template v-if="item.reason"> · {{ item.reason }}</template>
+                  </p>
+                </div>
+              </template>
+            </div>
+            <div class="storyboard-opinion-composer" data-opinion-target="request">
+              <label>图片需求意见
+                <textarea :value="requestOpinionComposer.text" rows="2" maxlength="4000" data-opinion-input="request"
+                  placeholder="对这张图提意见，当前成品和失败原因都会保留"
+                  @input="setOpinionText(requestOpinionTarget, ($event.target as HTMLTextAreaElement).value)"></textarea>
+              </label>
+              <p v-if="requestOpinionComposer.switchNotice" class="storyboard-opinion-switch" data-opinion-switch>{{ requestOpinionComposer.switchNotice }}</p>
+              <p v-if="targetOpinionErrorFor(requestOpinionTarget)" class="storyboard-opinion-message">
+                该需求已有意见读取失败：{{ targetOpinionErrorFor(requestOpinionTarget) }}
+                <button class="quiet" @click="loadOpinionsForTarget(requestOpinionTarget)">重试</button>
+              </p>
+              <p v-else-if="repairOpinionsState === 'error'" class="storyboard-opinion-message">
+                已有意见读取失败：{{ repairOpinionsError }}
+                <button class="quiet" @click="loadRepairOpinions()">重试</button>
+              </p>
+              <div class="drama-actions">
+                <button :disabled="requestOpinionComposer.submitting || !requestOpinionComposer.text.trim()"
+                  @click="submitRequestFeedback">提交意见</button>
+              </div>
+              <p v-if="requestOpinionComposer.error" class="drama-error" data-opinion-error>{{ requestOpinionComposer.error }}</p>
+              <p v-if="requestOpinionComposer.message" class="storyboard-opinion-message" data-opinion-message>{{ requestOpinionComposer.message }}</p>
+              <div v-if="requestOpinionComposer.result" class="storyboard-opinion-result" data-opinion-result>
+                <b>{{ requestOpinionComposer.result.reused ? '已回读原意见' : '已提交意见' }} {{ requestOpinionComposer.result.code }}</b>
+                · 位置：{{ requestOpinionComposer.result.location }}
+                · 处理状态：{{ requestOpinionComposer.result.status }}
+                · 提交时间：{{ requestOpinionComposer.result.created || '未返回' }}
+                <template v-if="!requestOpinionComposer.result.verified"> · 回读校验未完成</template>
+                <p>原文：{{ requestOpinionComposer.result.text }}</p>
+              </div>
+              <div v-if="opinionsForTarget(requestOpinionTarget).length" class="storyboard-opinion-list" data-opinion-list>
+                <b>该需求已有意见（{{ opinionsForTarget(requestOpinionTarget).length }} 条）</b>
+                <article v-for="opinion in opinionsForTarget(requestOpinionTarget)" :key="opinion.key"
+                  class="storyboard-opinion-item" data-opinion-item>
+                  <div class="storyboard-opinion-meta">
+                    <b>{{ opinion.opinion_code }}</b>
+                    <span class="drama-tag">{{ opinion.status_label }}</span>
+                    <span class="muted">{{ opinion.location_text }}</span>
+                    <span v-if="opinion.created" class="muted">提交时间：{{ opinion.created }}</span>
+                    <span v-else class="muted">提交时间未记录</span>
+                  </div>
+                  <p>{{ opinion.text || '原文未记录' }}</p>
+                  <p v-if="opinionRowMeta(opinion)" class="muted">{{ opinionRowMeta(opinion) }}</p>
+                </article>
+              </div>
+            </div>
+          </section>
+          <section v-else-if="planDetail" class="drama-sub storyboard-plan-detail" data-plan-detail>
+            <div class="drama-cardhead">
+              <div>
+                <h4>规划占位 {{ planDetail.label }}
+                  <template v-if="planDetail.shot"> · 镜头 {{ planDetail.shot }}</template>
+                  <template v-if="planDetail.frame"> · 第 {{ planDetail.frame }} 帧</template>
+                </h4>
+                <span class="muted">规划编号：{{ planDetail.raw.plan_key || planDetail.key }}
+                  · 状态：{{ planDetail.statusLabel }}
+                  <template v-if="planDetail.missingText"> · 缺料：{{ planDetail.missingText }}</template>
+                  <template v-else-if="planDetail.kind === 'to_prepare' && !planDetail.statusLabel.includes('待备图')"> · 待备图</template>
+                  <template v-if="planDetail.sourceText"> · {{ planDetail.sourceText }}</template>
+                </span>
+              </div>
+              <button class="quiet" @click="planDetail = null">关闭详情</button>
+            </div>
+            <p v-if="planDetail.purpose" class="muted">用途：{{ planDetail.purpose }}</p>
+            <p class="muted">规划占位不能勾选生成；{{ planDetail.reasonText || '生成选择不可用。' }}</p>
+            <div class="storyboard-opinion-composer" data-opinion-target="plan">
+              <label>规划意见
+                <textarea :value="planOpinionComposer.text" rows="2" maxlength="4000" data-opinion-input="plan"
+                  placeholder="对规划占位提意见，例如缺什么料、需要补什么图；不会自动开始生成"
+                  @input="setOpinionText(planOpinionTarget, ($event.target as HTMLTextAreaElement).value)"></textarea>
+              </label>
+              <p v-if="planOpinionComposer.switchNotice" class="storyboard-opinion-switch" data-opinion-switch>{{ planOpinionComposer.switchNotice }}</p>
+              <p v-if="targetOpinionErrorFor(planOpinionTarget)" class="storyboard-opinion-message">
+                该规划占位已有意见读取失败：{{ targetOpinionErrorFor(planOpinionTarget) }}
+                <button class="quiet" @click="loadOpinionsForTarget(planOpinionTarget)">重试</button>
+              </p>
+              <p v-else-if="repairOpinionsState === 'error'" class="storyboard-opinion-message">
+                已有意见读取失败：{{ repairOpinionsError }}
+                <button class="quiet" @click="loadRepairOpinions()">重试</button>
+              </p>
+              <div class="drama-actions">
+                <button :disabled="planOpinionComposer.submitting || !planOpinionComposer.text.trim()"
+                  @click="submitOpinion(planOpinionTarget)">提交意见</button>
+              </div>
+              <p v-if="planOpinionComposer.error" class="drama-error" data-opinion-error>{{ planOpinionComposer.error }}</p>
+              <p v-if="planOpinionComposer.message" class="storyboard-opinion-message" data-opinion-message>{{ planOpinionComposer.message }}</p>
+              <div v-if="planOpinionComposer.result" class="storyboard-opinion-result" data-opinion-result>
+                <b>{{ planOpinionComposer.result.reused ? '已回读原意见' : '已提交意见' }} {{ planOpinionComposer.result.code }}</b>
+                · 位置：{{ planOpinionComposer.result.location }}
+                · 处理状态：{{ planOpinionComposer.result.status }}
+                · 提交时间：{{ planOpinionComposer.result.created || '未返回' }}
+                <template v-if="!planOpinionComposer.result.verified"> · 回读校验未完成</template>
+                <p>原文：{{ planOpinionComposer.result.text }}</p>
+              </div>
+              <div v-if="opinionsForTarget(planOpinionTarget).length" class="storyboard-opinion-list" data-opinion-list>
+                <b>该规划占位已有意见（{{ opinionsForTarget(planOpinionTarget).length }} 条）</b>
+                <article v-for="opinion in opinionsForTarget(planOpinionTarget)" :key="opinion.key"
+                  class="storyboard-opinion-item" data-opinion-item>
+                  <div class="storyboard-opinion-meta">
+                    <b>{{ opinion.opinion_code }}</b>
+                    <span class="drama-tag">{{ opinion.status_label }}</span>
+                    <span class="muted">{{ opinion.location_text }}</span>
+                    <span v-if="opinion.created" class="muted">提交时间：{{ opinion.created }}</span>
+                    <span v-else class="muted">提交时间未记录</span>
+                  </div>
+                  <p>{{ opinion.text || '原文未记录' }}</p>
+                  <p v-if="opinionRowMeta(opinion)" class="muted">{{ opinionRowMeta(opinion) }}</p>
+                </article>
+              </div>
+            </div>
+          </section>
+          <section v-else-if="shotDetail" class="drama-sub storyboard-shot-detail" data-shot-detail>
+            <div class="drama-cardhead">
+              <div>
+                <h4>镜头 {{ shotDetail.shot }} · 第{{ String(shotDetail.segment.order ?? shotDetail.segment.no).padStart(2, '0') }}段</h4>
+                <span class="muted">只有镜头也可以提意见：只绑定当前镜头与分镜段，不创建关键帧，也不触发生成。</span>
+              </div>
+              <button class="quiet" @click="shotDetail = null">关闭详情</button>
+            </div>
+            <div class="storyboard-opinion-composer" data-opinion-target="shot">
+              <label>镜头意见
+                <textarea :value="shotOpinionComposer.text" rows="2" maxlength="4000" data-opinion-input="shot"
+                  placeholder="写清这个镜头哪里需要调整，例如镜头顺序、动作或节奏"
+                  @input="setOpinionText(shotOpinionTarget, ($event.target as HTMLTextAreaElement).value)"></textarea>
+              </label>
+              <p v-if="shotOpinionComposer.switchNotice" class="storyboard-opinion-switch" data-opinion-switch>{{ shotOpinionComposer.switchNotice }}</p>
+              <p v-if="targetOpinionErrorFor(shotOpinionTarget)" class="storyboard-opinion-message">
+                该镜头已有意见读取失败：{{ targetOpinionErrorFor(shotOpinionTarget) }}
+                <button class="quiet" @click="loadOpinionsForTarget(shotOpinionTarget)">重试</button>
+              </p>
+              <p v-else-if="repairOpinionsState === 'error'" class="storyboard-opinion-message">
+                已有意见读取失败：{{ repairOpinionsError }}
+                <button class="quiet" @click="loadRepairOpinions()">重试</button>
+              </p>
+              <div class="drama-actions">
+                <button :disabled="shotOpinionComposer.submitting || !shotOpinionComposer.text.trim()"
+                  @click="submitOpinion(shotOpinionTarget)">提交意见</button>
+              </div>
+              <p v-if="shotOpinionComposer.error" class="drama-error" data-opinion-error>{{ shotOpinionComposer.error }}</p>
+              <p v-if="shotOpinionComposer.message" class="storyboard-opinion-message" data-opinion-message>{{ shotOpinionComposer.message }}</p>
+              <div v-if="shotOpinionComposer.result" class="storyboard-opinion-result" data-opinion-result>
+                <b>{{ shotOpinionComposer.result.reused ? '已回读原意见' : '已提交意见' }} {{ shotOpinionComposer.result.code }}</b>
+                · 位置：{{ shotOpinionComposer.result.location }}
+                · 处理状态：{{ shotOpinionComposer.result.status }}
+                · 提交时间：{{ shotOpinionComposer.result.created || '未返回' }}
+                <template v-if="!shotOpinionComposer.result.verified"> · 回读校验未完成</template>
+                <p>原文：{{ shotOpinionComposer.result.text }}</p>
+              </div>
+              <div v-if="opinionsForTarget(shotOpinionTarget).length" class="storyboard-opinion-list" data-opinion-list>
+                <b>该镜头已有意见（{{ opinionsForTarget(shotOpinionTarget).length }} 条）</b>
+                <article v-for="opinion in opinionsForTarget(shotOpinionTarget)" :key="opinion.key"
+                  class="storyboard-opinion-item" data-opinion-item>
+                  <div class="storyboard-opinion-meta">
+                    <b>{{ opinion.opinion_code }}</b>
+                    <span class="drama-tag">{{ opinion.status_label }}</span>
+                    <span class="muted">{{ opinion.location_text }}</span>
+                    <span v-if="opinion.created" class="muted">提交时间：{{ opinion.created }}</span>
+                    <span v-else class="muted">提交时间未记录</span>
+                  </div>
+                  <p>{{ opinion.text || '原文未记录' }}</p>
+                  <p v-if="opinionRowMeta(opinion)" class="muted">{{ opinionRowMeta(opinion) }}</p>
+                </article>
+              </div>
+            </div>
           </section>
           <section v-if="displayedKeyframes.length" class="drama-sub">
             <div class="drama-cardhead"><h4>关键帧</h4><button v-if="timelineFrameId" class="quiet"
               @click="timelineFrameId = ''">查看全部关键帧</button></div>
-            <article v-for="frame in displayedKeyframes" :key="frame.id" class="readbox">
+            <article v-for="frame in displayedKeyframes" :key="frame.id" class="readbox"
+              :class="{ 'stale-keyframe-detail': staleKeyframe && frame.id === staleKeyframe.id }">
               <div class="drama-inline">
                 <b>{{ frame.shot ? frame.shot + ' · 第 ' + frame.frame + ' 帧' : '分镜参考图' }}</b>
                 <span class="drama-tag">{{ keyframeStatusLabels[frame.status] }}</span>
+                <span v-if="staleKeyframe && frame.id === staleKeyframe.id" class="drama-tag">旧版本</span>
+                <button v-if="staleKeyframe && frame.id === staleKeyframe.id" class="quiet"
+                  @click="dismissStaleKeyframe">关闭旧版本</button>
                 <span v-if="frame.changed_references.length" class="drama-tag">参考图已重新生成</span>
               </div>
-              <a :href="keyframeUrl(frame)" target="_blank" rel="noopener"><img :src="keyframeUrl(frame)" alt="关键帧" style="max-width:100%;max-height:360px"></a>
+              <p v-if="staleKeyframe && frame.id === staleKeyframe.id" class="storyboard-opinion-message">
+                这张关键帧已不是当前版本：可核对下方失败原因并复制原文，再选择当前关键帧重新提交；原文不会自动转给新关键帧。
+              </p>
+              <a :href="keyframeUrl(frame)" target="_blank" rel="noopener"><img :src="keyframeThumbnail(frame)" alt="关键帧" style="max-width:100%;max-height:360px"></a>
               <ul v-if="frame.grid">
                 <li v-for="cell in frame.grid.cells" :key="cell.row + '-' + cell.column">
                   第 {{ cell.row }} 行第 {{ cell.column }} 列 · {{ cell.shot }} · {{ cell.purpose }}
                 </li>
               </ul>
-              <p v-for="note in frame.notes" :key="note.id">{{ note.text }}</p>
-              <label>图片意见 <textarea v-model="keyframeNotes[frame.id]" rows="2" /></label>
-              <div class="drama-actions">
-                <button :disabled="busy || !keyframeNotes[frame.id]?.trim()" @click="reviewKeyframe(frame, 'changes_requested')">提交意见</button>
-                <button :disabled="busy || frame.status === 'confirmed'" @click="reviewKeyframe(frame, 'confirmed')">确认图片</button>
+              <p v-for="note in visibleLegacyNotes(frame.notes, keyframeOpinionTargetFor(frame))"
+                :key="note.id">{{ reviewNoteDetail(note) }}</p>
+              <div class="storyboard-opinion-composer" :data-opinion-key="'keyframe:' + frame.id" data-opinion-target="keyframe">
+                <label>图片意见
+                  <textarea :value="keyframeOpinionComposerFor(frame).text" rows="2" maxlength="4000" data-opinion-input="keyframe"
+                    placeholder="写清哪里不行，提交后这张图转为待返修"
+                    @input="setOpinionText(keyframeOpinionTargetFor(frame), ($event.target as HTMLTextAreaElement).value)"></textarea>
+                </label>
+                <div v-if="!(staleKeyframe && frame.id === staleKeyframe.id) && keyframeRequestCandidates(frame).length > 1"
+                  class="storyboard-opinion-scope" data-keyframe-request-choice role="group" aria-label="选择关键帧对应的图片需求">
+                  <span class="muted">这一帧对应多张图片需求，请先选择本次意见的图位：</span>
+                  <label v-for="candidate in keyframeRequestCandidates(frame)" :key="'kf-choice-' + candidate.request_id">
+                    <input type="radio" :name="'keyframe-request-' + frame.id" :value="candidate.request_id"
+                      :checked="keyframeRequestChoiceFor(frame) === String(candidate.request_id)"
+                      @change="selectKeyframeRequest(frame, String(candidate.request_id))">
+                    {{ candidate.image_no || '未编号' }}（{{ candidate.request_id }}）
+                  </label>
+                  <span class="muted">不选时由后台按当前画面核对，无法唯一确定时不会自动取第一张。</span>
+                </div>
+                <p v-else-if="!(staleKeyframe && frame.id === staleKeyframe.id) && keyframeRequestCandidates(frame).length === 1"
+                  class="muted" data-keyframe-request-hint>
+                  本次意见图位：{{ keyframeRequestCandidates(frame)[0].image_no || '未编号' }}（{{ keyframeRequestCandidates(frame)[0].request_id }}）
+                </p>
+                <p v-if="keyframeOpinionComposerFor(frame).switchNotice" class="storyboard-opinion-switch" data-opinion-switch>{{ keyframeOpinionComposerFor(frame).switchNotice }}</p>
+                <p v-if="targetOpinionErrorFor(keyframeOpinionTargetFor(frame))" class="storyboard-opinion-message">
+                  该关键帧已有意见读取失败：{{ targetOpinionErrorFor(keyframeOpinionTargetFor(frame)) }}
+                  <button class="quiet" @click="loadOpinionsForTarget(keyframeOpinionTargetFor(frame))">重试</button>
+                </p>
+                <p v-else-if="repairOpinionsState === 'error'" class="storyboard-opinion-message">
+                  已有意见读取失败：{{ repairOpinionsError }}
+                  <button class="quiet" @click="loadRepairOpinions()">重试</button>
+                </p>
+                <div class="drama-actions">
+                  <button :disabled="keyframeOpinionComposerFor(frame).submitting || !keyframeOpinionComposerFor(frame).text.trim()"
+                    @click="reviewKeyframe(frame, 'changes_requested')">提交意见</button>
+                </div>
+                <p v-if="keyframeOpinionComposerFor(frame).error" class="drama-error" data-opinion-error>{{ keyframeOpinionComposerFor(frame).error }}</p>
+                <p v-if="keyframeOpinionComposerFor(frame).message" class="storyboard-opinion-message" data-opinion-message>{{ keyframeOpinionComposerFor(frame).message }}</p>
+                <div v-if="keyframeOpinionComposerFor(frame).result" class="storyboard-opinion-result" data-opinion-result>
+                  <b>{{ keyframeOpinionComposerFor(frame).result?.reused ? '已回读原意见' : '已提交意见' }} {{ keyframeOpinionComposerFor(frame).result?.code }}</b>
+                  · 位置：{{ keyframeOpinionComposerFor(frame).result?.location }}
+                  · 处理状态：{{ keyframeOpinionComposerFor(frame).result?.status }}
+                  · 提交时间：{{ keyframeOpinionComposerFor(frame).result?.created || '未返回' }}
+                  <template v-if="!keyframeOpinionComposerFor(frame).result?.verified"> · 回读校验未完成</template>
+                  <p>原文：{{ keyframeOpinionComposerFor(frame).result?.text }}</p>
+                </div>
+                <div v-if="opinionsForTarget(keyframeOpinionTargetFor(frame)).length" class="storyboard-opinion-list" data-opinion-list>
+                  <b>该关键帧已有意见（{{ opinionsForTarget(keyframeOpinionTargetFor(frame)).length }} 条）</b>
+                  <article v-for="opinion in opinionsForTarget(keyframeOpinionTargetFor(frame))" :key="opinion.key"
+                    class="storyboard-opinion-item" data-opinion-item>
+                    <div class="storyboard-opinion-meta">
+                      <b>{{ opinion.opinion_code }}</b>
+                      <span class="drama-tag">{{ opinion.status_label }}</span>
+                      <span class="muted">{{ opinion.location_text }}</span>
+                      <span v-if="opinion.created" class="muted">提交时间：{{ opinion.created }}</span>
+                      <span v-else class="muted">提交时间未记录</span>
+                    </div>
+                    <p>{{ opinion.text || '原文未记录' }}</p>
+                    <p v-if="opinionRowMeta(opinion)" class="muted">{{ opinionRowMeta(opinion) }}</p>
+                  </article>
+                </div>
               </div>
             </article>
           </section>
@@ -3463,6 +6989,7 @@ watch(ruleTypeFilter, () => {
           <div><h1>短剧素材库</h1><p class="muted">人物参考按项目角色同步；场景只用可编辑的大类；道具和声音按角色归属。</p></div>
           <div class="drama-actions">
             <button @click="assetFilterType = '需求'">素材需求 {{ pendingProjectRequests.length }}</button>
+            <button @click="modelUploadOpen = true">上传三维模型</button>
             <button class="primary" @click="assetCreateOpen=true">＋ 新建素材</button>
           </div>
         </div>
@@ -3470,14 +6997,14 @@ watch(ruleTypeFilter, () => {
         <div v-if="assetFilterType !== '需求'" class="drama-inline">
           <input v-model="assetSearch" placeholder="搜索名称、说明或归属" style="width:280px">
           <div class="drama-chips">
-            <button v-for="t in ['全部', '人物参考', '场景', '道具', '声音', '需求']" :key="t"
+            <button v-for="t in ['全部', '人物参考', '场景', '道具', '声音', '三维模型', '需求']" :key="t"
                     class="chip" :class="{ active: (assetFilterType || '全部') === t }"
                     @click="assetFilterType = t === '全部' ? '' : t; assetFilterCat = ''; assetFilterOwner = ''">{{ t }}</button>
           </div>
         </div>
         <div v-else class="drama-inline">
           <div class="drama-chips">
-            <button v-for="t in ['全部', '人物参考', '场景', '道具', '声音', '需求']" :key="t"
+            <button v-for="t in ['全部', '人物参考', '场景', '道具', '声音', '三维模型', '需求']" :key="t"
                     class="chip" :class="{ active: (assetFilterType || '全部') === t }"
                     @click="assetFilterType = t === '全部' ? '' : t; assetFilterCat = ''; assetFilterOwner = ''">{{ t }}</button>
           </div>
@@ -3520,6 +7047,9 @@ watch(ruleTypeFilter, () => {
             <div class="drama-asset-thumb">
               <img v-if="a.has_file && ['人物参考', '场景', '道具'].includes(a.type)" :src="assetFileUrl(a.id)" alt="素材">
               <audio v-else-if="a.type === '声音' && a.has_file" :src="assetFileUrl(a.id)" controls></audio>
+              <span v-else-if="isModelAsset(a)" class="storyboard-model-thumb">三维模型
+                <button class="primary" @click.stop="openModelPreview(a)">预览模型</button>
+              </span>
               <span v-else>{{ a.type }}</span>
             </div>
             <div class="drama-cardhead">
@@ -3642,7 +7172,7 @@ watch(ruleTypeFilter, () => {
           </div>
           <div v-if="knowledgeType==='review'" class="drama-inline">
             <strong>适用任务（可多选）</strong>
-            <label v-for="stage in STAGE_OPTIONS" :key="stage" class="check muted">
+            <label v-for="stage in REVIEW_STAGE_OPTIONS" :key="stage" class="check muted">
               <input type="checkbox" :value="stage" v-model="knowledgeReviewStages"> {{ stage }}
             </label>
           </div>
@@ -3981,7 +7511,7 @@ watch(ruleTypeFilter, () => {
 
     <div v-if="editingDoc" class="drama-modal">
       <div class="drama-modal-card drama-modal-doc">
-        <header><div><small>{{ editingDoc.type }}</small><h2>{{ editingDoc.title }}</h2></div><button @click="editingDoc=null">✕</button></header>
+        <header><div><small>{{ typeLabel(field(editingDoc, 'type')) }}</small><h2>{{ editingDoc.title }}</h2></div><button @click="editingDoc=null">✕</button></header>
         <div class="modal-scroll">
         <div class="readbox" style="margin-bottom:10px">
           <div class="drama-inline" style="flex-wrap:wrap;margin-bottom:8px">
@@ -4016,16 +7546,29 @@ watch(ruleTypeFilter, () => {
         <div class="drama-split">
           <div class="doc-pane">
             <div class="drama-tabs doc-tabs">
-              <button :class="{active:docView==='preview'}" @click="docView='preview'">预览</button>
-              <button :class="{active:docView==='edit'}" @click="docView='edit'">编辑</button>
+              <template v-if="docStructured">
+                <button :class="{active:docView==='structured'}" @click="docView='structured'">结构化预览</button>
+                <button :class="{active:docView==='json'}" @click="docView='json'">JSON 源文</button>
+                <button :class="{active:docView==='edit'}" @click="docView='edit'">编辑</button>
+              </template>
+              <template v-else>
+                <button :class="{active:docView==='preview'}" @click="docView='preview'">预览</button>
+                <button :class="{active:docView==='edit'}" @click="docView='edit'">编辑</button>
+              </template>
             </div>
-            <div v-if="docView==='preview'" class="md-preview" v-html="renderMarkdown(docDraft)"></div>
+            <div v-if="docView==='structured' && docStructured" class="doc-structured">
+              <div v-if="docParsed.prefix" class="doc-wrapper-note">{{ docParsed.prefix }}</div>
+              <StructuredDoc :data="docParsed.data" :doc-type="field(editingDoc, 'type')" />
+              <div v-if="docParsed.suffix" class="doc-wrapper-note">{{ docParsed.suffix }}</div>
+            </div>
+            <pre v-else-if="docView==='json' && docStructured" class="json-source">{{ docJsonText }}</pre>
+            <div v-else-if="docView==='preview'" class="md-preview" v-html="renderMarkdown(docDraft)"></div>
             <label v-else>当前草稿<textarea v-model="docDraft" rows="12"></textarea></label>
           </div>
           <div class="version-pane">
             <h4>历史版本</h4>
             <div v-for="v in docVersions" :key="v.v" class="drama-row">
-              <span><strong>v{{ v.v }}</strong><small>{{ versionDate(v.time) }} · {{ short(v.body, 40) || '空' }}</small></span>
+              <span><strong>v{{ v.v }}</strong><small>{{ versionDate(v.time) }} · {{ v.body ? docSummary(v.body, 40) : '空' }}</small></span>
               <button class="quiet" :disabled="busy" @click="restoreDoc(v)">恢复</button>
             </div>
             <div v-if="!docVersions.length" class="muted">还没有历史版本</div>
@@ -4099,7 +7642,7 @@ watch(ruleTypeFilter, () => {
           <label>优先级<input v-model.number="knowledgeEdit.priority" type="number" min="1" max="5"></label>
         <div v-if="knowledgeEditType==='review'" class="drama-inline">
           <strong>适用任务（可多选）</strong>
-          <label v-for="stage in STAGE_OPTIONS" :key="stage" class="check muted">
+          <label v-for="stage in REVIEW_STAGE_OPTIONS" :key="stage" class="check muted">
             <input type="checkbox" :value="stage" v-model="knowledgeEdit.review_stages"> {{ stage }}
           </label>
         </div>
@@ -4226,6 +7769,10 @@ watch(ruleTypeFilter, () => {
       <div class="drama-modal-card">
         <header><div><small>素材 · {{ editingAsset.type }}</small><h2>{{ editingAsset.name }}</h2></div><button @click="editingAsset=null">✕</button></header>
         <div class="readbox" style="margin-bottom:12px">
+          <div v-if="editingAsset.knowledge_references?.length" class="drama-actions">
+            <b>项目资源</b><button v-for="r in editingAsset.knowledge_references" :key="r.state_id+r.code"
+              type="button" class="quiet" @click="jumpKnowledge(r)">{{r.name}} · {{r.purpose}} · {{r.episode_id?'第 '+episodes.find(e=>e.id===r.episode_id)?.no+' 集末':'初始'}}</button>
+          </div>
           <div class="muted">当前文件：{{ editingAsset.input_name || (editingAsset.has_file ? '已上传' : '还没有文件') }}</div>
           <img v-if="editingAsset.has_file && !editingAssetIsAudio" :src="editingAssetFileUrl"
                alt="素材预览" style="max-width:320px;max-height:240px;border-radius:8px">
@@ -4402,7 +7949,7 @@ watch(ruleTypeFilter, () => {
         </div>
         <div v-if="knowledgeType==='review'" class="drama-inline">
           <strong>适用任务（可多选）</strong>
-          <label v-for="stage in STAGE_OPTIONS" :key="stage" class="check muted">
+          <label v-for="stage in REVIEW_STAGE_OPTIONS" :key="stage" class="check muted">
             <input type="checkbox" :value="stage" v-model="knowledgeReviewStages"> {{ stage }}
           </label>
           <span v-if="!knowledgeReviewStages.length" class="drama-error">最后检查规则至少选择一个适用任务</span>
@@ -4799,6 +8346,109 @@ watch(ruleTypeFilter, () => {
         </footer>
       </div>
     </div>
+    <dialog ref="timelineZoomDialog" class="storyboard-zoom-dialog" aria-label="查看原图"
+      @cancel.prevent="closeTimelineZoom" @close="closeTimelineZoom" @click.self="closeTimelineZoom">
+      <div v-if="timelineZoomImage" class="storyboard-zoom-panel">
+        <header><strong>{{ timelineZoomImage.label }}</strong>
+          <button type="button" aria-label="关闭原图" autofocus @click="closeTimelineZoom">✕</button>
+        </header>
+        <img v-if="!timelineZoomFailed" :src="timelineZoomImage.url" :alt="timelineZoomImage.label"
+          @error="timelineZoomFailed = true">
+        <p v-else role="status">原图暂不可用</p>
+      </div>
+    </dialog>
+    <div v-if="hoverRequest" ref="hoverRequestPop" class="storyboard-request-pop" role="tooltip"
+      :style="{ left: hoverRequest.left + 'px', top: hoverRequest.top + 'px' }">
+      <b>{{ hoverRequest.request.image_no || hoverRequest.request.request_id }} · {{ hoverRequest.request.shot || '镜头待定' }}
+        <template v-if="hoverRequest.request.frame"> 第 {{ hoverRequest.request.frame }} 帧</template>
+      </b>
+      <p>{{ requestStatusText(hoverRequest.request) }}
+        <template v-if="hoverRequest.request.level"> · 第 {{ hoverRequest.request.level }} 层</template>
+        <template v-if="hoverRequest.request.selectable === false"> · 勾选禁用</template>
+      </p>
+      <div v-for="block in requestPromptBlocks(hoverRequest.request)" :key="'pop-prompt:' + block.label"
+        class="storyboard-pop-block">
+        <b>{{ block.label }}</b>
+        <pre v-if="block.code" class="storyboard-pop-code">{{ block.text }}</pre>
+        <p v-else class="storyboard-pop-text">{{ block.text }}</p>
+      </div>
+      <p class="muted">参考图：{{ requestReferencesText(hoverRequest.request) || '需求未记录参考图' }}</p>
+      <div v-if="requestMissingRows(hoverRequest.request).length" class="storyboard-pop-missing">
+        <b>待补（缺料）</b>
+        <p v-for="(item, index) in requestMissingRows(hoverRequest.request)" :key="'pop-missing:' + index">
+          {{ missingItemText(item) }}
+        </p>
+      </div>
+      <p v-if="hoverRequest.request.selectable === false && !requestFailureText(hoverRequest.request)" class="muted">
+        不可生成原因：{{ effectiveText(String(hoverRequest.request.selectable_reason || '原因未说明')) }}
+      </p>
+      <p v-if="requestFailureText(hoverRequest.request)" class="drama-error">{{ requestFailureText(hoverRequest.request) }}</p>
+      <p v-if="requestPlanningText(hoverRequest.request)" class="muted">{{ requestPlanningText(hoverRequest.request) }}</p>
+      <p v-if="requestReuseText(hoverRequest.request)" class="muted">复用来源：{{ requestReuseText(hoverRequest.request) }}</p>
+      <p v-if="hoverRequest.request.references?.length" class="muted">
+        {{ requestVideoUsage(hoverRequest.request) }}（按段首关键帧与提示词实际引用核对）
+      </p>
+    </div>
+    <div v-if="hoverReference" ref="hoverReferencePop" class="storyboard-request-pop storyboard-reference-pop"
+      role="tooltip" :style="{ left: hoverReference.left + 'px', top: hoverReference.top + 'px' }">
+      <b>{{ hoverReference.name }}</b>
+      <p v-if="hoverReference.purpose" class="muted">用途：{{ hoverReference.purpose }}</p>
+      <p v-if="hoverReference.order" class="muted">位置：{{ hoverReference.order }}</p>
+      <p>状态：{{ hoverReference.status }}</p>
+      <p class="muted">{{ hoverReference.source }}</p>
+      <p v-if="hoverReference.usage" class="muted">使用位置：{{ hoverReference.usage }}</p>
+      <p v-if="hoverReference.reason" class="muted">说明：{{ hoverReference.reason }}</p>
+      <p v-if="hoverReference.hint" class="storyboard-reference-hint">{{ hoverReference.hint }}</p>
+    </div>
+
+    <div v-if="videoDialogOpen" class="drama-modal" role="dialog" aria-modal="true" aria-label="提交生成视频">
+      <div class="drama-modal-card">
+        <header>
+          <div><small>视频提交确认</small><h2>提交生成视频（{{ selectedVideoPrompts.length }} 条）</h2></div>
+          <button aria-label="取消视频提交" @click="videoDialogOpen = false">✕</button>
+        </header>
+        <p class="muted">只读选择快照：{{ allVideoPromptItems.filter(item => item.checked).map(item =>
+          '第' + (item.segment.order ?? item.segment.no) + '段 ' + (field(item.prompt, 'pid') || '提示词')).join('、') }}</p>
+        <p><b>视频引擎</b></p>
+        <div class="drama-chips">
+          <button class="chip" :class="{ active: videoEngine === 'tela' }" @click="videoEngine = 'tela'">Tela</button>
+          <button class="chip" :class="{ active: videoEngine === 'comfyui' }" @click="videoEngine = 'comfyui'">ComfyUI</button>
+        </div>
+        <p class="muted">{{ videoEngine === 'tela'
+          ? 'Reference to Video · Turbo 8 步 · 768P · 一次生成，串行调度，展示计划时长与实际成片时长。'
+          : '按项目配置执行一采、二采，保留现有工作流与成品选择。' }}</p>
+        <p class="muted">切换只对当前批次生效，已排队任务保持原引擎。取消返回原选择；提交后不会自动打开队列。</p>
+        <footer>
+          <button @click="videoDialogOpen = false">取消</button>
+          <button class="primary" :disabled="videoSubmitting || !selectedVideoPrompts.length" @click="confirmVideoSubmit">
+            提交生成 {{ selectedVideoPrompts.length }} 条
+          </button>
+        </footer>
+      </div>
+    </div>
+
+    <div v-if="modelUploadOpen" class="drama-modal" role="dialog" aria-modal="true" aria-label="上传三维模型">
+      <div class="drama-modal-card">
+        <header><div><small>短剧素材库</small><h2>上传三维模型</h2></div><button aria-label="关闭上传三维模型" @click="modelUploadOpen = false">✕</button></header>
+        <p class="muted">模型文件保存为可读取的素材引用，关联贴图作为附属文件一并保存；上传成功后在素材卡片上打开预览。</p>
+        <p v-if="modelUploadError" class="drama-error">{{ modelUploadError }}</p>
+        <label>模型文件<input type="file" accept=".glb,.gltf,.obj,.stl,.fbx" @change="chooseModelUploadFile"></label>
+        <p v-if="modelUploadFile" class="muted">已选择：{{ modelUploadFile.name }}</p>
+        <label>关联文件（贴图等，可多选）<input type="file" multiple @change="chooseModelRelatedFiles"></label>
+        <p v-if="modelUploadRelated.length" class="muted">关联文件 {{ modelUploadRelated.length }} 个</p>
+        <footer>
+          <button @click="modelUploadOpen = false">取消</button>
+          <button class="primary" :disabled="modelUploadBusy || !modelUploadFile" @click="uploadModelAsset">上传并保存</button>
+        </footer>
+      </div>
+    </div>
+
+    <VideoQueueDialog v-if="queueDialogOpen" :api="api" :snapshot="queue"
+      @close="queueDialogOpen = false" @refreshed="onQueueRefreshed" />
+    <ModelPreview v-if="modelPreviewAsset" :api="api" :asset-id="modelPreviewAsset.id"
+      :name="modelPreviewAsset.name" @close="modelPreviewAsset = null" />
+    <button v-if="module === 'projects' && projectView === 'storyboard' && currentEpisode"
+      class="storyboard-queue-trigger" @click="openQueueDialog">视频生成队列</button>
   </div>
 </template>
 
@@ -4832,7 +8482,7 @@ watch(ruleTypeFilter, () => {
 .drama-storyboard{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:start}
 .storyboard-timeline{padding:12px;margin-bottom:14px;min-width:0}
 .storyboard-tracks{display:grid;grid-template-columns:76px minmax(0,1fr);margin-top:10px}
-.storyboard-track-labels{display:grid;grid-template-rows:32px 32px 72px 72px 30px}
+.storyboard-track-labels{display:grid;grid-template-rows:80px 32px 72px 88px 30px}
 .storyboard-track-labels span{display:flex;align-items:center;font-size:12px}
 .storyboard-track-scroll{overflow-x:auto;overscroll-behavior-x:contain}
 .storyboard-track-content{display:flex;width:max-content}
@@ -4967,9 +8617,13 @@ watch(ruleTypeFilter, () => {
 .skill-files-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .skill-file-editor{display:grid;gap:8px;border-top:1px dashed #e0e8e8;padding-top:10px}
 .skill-file-editor textarea{flex:none;min-height:160px;height:auto;resize:vertical}
-.doc-pane{display:flex;flex-direction:column;min-height:0;flex:1}
+.doc-pane{display:flex;flex-direction:column;min-height:0;min-width:0;flex:1}
 .doc-pane>label{display:flex;flex-direction:column;min-height:0;flex:1}
 .doc-pane .md-preview{flex:1;min-height:320px}
+.doc-structured{display:flex;flex-direction:column;gap:8px;flex:1;min-height:320px;min-width:0}
+.doc-wrapper-note{flex:0 0 auto;white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.6;color:#6f8589;background:#fbfcfc;border:1px solid #edf3f2;border-radius:8px;padding:6px 10px;max-height:120px;overflow:auto}
+.json-source{flex:1;min-height:320px;margin:0;overflow:auto;background:#f7faf9;border:1px solid #e6edec;border-radius:8px;padding:12px;font-family:Consolas,monospace;font-size:12px;line-height:1.6;white-space:pre;color:#304b4f}
+.doc-structured-summary{margin:0;color:#557074}
 .doc-tabs{margin:0 0 8px;border-bottom:1px solid #e0e8e8;flex-shrink:0}
 .doc-tabs button{padding:7px 12px}
 .md-preview{color:#304b4f;font-size:13px;line-height:1.75;overflow:auto;min-height:0}
@@ -5099,4 +8753,166 @@ watch(ruleTypeFilter, () => {
 @media(max-width:900px){.ref-form{grid-template-columns:1fr}.ref-secret{min-width:100%}}
 @media(max-width:1200px){.flowdocs{grid-template-columns:1fr}.review-grid{grid-template-columns:1fr}}
 @media(max-width:900px){.drama-grid,.drama-split{grid-template-columns:1fr}.drama-row small{max-width:220px}.drama-modal-card.drama-modal-doc{width:calc(100vw - 32px);height:80vh}}
+
+/* v1.6.2 分镜台图片需求、视频勾选、队列与模型预览 */
+.storyboard-warning{margin:6px 0;padding:7px 10px;border:1px solid #f0d9b5;background:#fff8ec;color:#8a5a1a;border-radius:7px;font-size:12px}
+.storyboard-track-segments{height:80px;box-sizing:border-box;padding:4px 5px;border-bottom:1px solid var(--border,#d8dee6);overflow:hidden}
+.storyboard-track-segment{height:24px;line-height:24px}
+.storyboard-prompt-picks{display:flex;flex-wrap:wrap;gap:3px;margin-top:3px}
+.storyboard-prompt-pick{display:inline-flex;align-items:center;gap:3px;font-size:10px;background:#eef7f3;border:1px solid #cfe5db;border-radius:5px;padding:1px 5px;cursor:pointer;max-width:100%}
+.storyboard-prompt-pick.blocked{background:#fbf2e0;border-color:#ecd9b0;color:#916530;cursor:not-allowed}
+.storyboard-prompt-pick span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.storyboard-prompt-pick small{color:#a35f18;font-size:9px;white-space:nowrap}
+.storyboard-prompt-empty{margin:4px 0 0;font-size:10px;color:#93a5a7}
+.storyboard-track-keyframes .storyboard-track-pictures{height:88px}
+.storyboard-request{position:relative;display:flex;flex-direction:column;gap:1px;min-width:64px;max-width:132px;border:1px dashed #9fb6b3;border-radius:6px;background:#fbfcfc;padding:2px 4px;font-size:10px;cursor:pointer;overflow:hidden}
+.storyboard-request.checked{background:#ddf2e9;border-color:#197a70}
+.storyboard-request.blocked{background:#fbf2e0;border-style:solid;border-color:#e7cfa4;color:#8a5a1a}
+.storyboard-request input{width:13px;height:13px;margin:0}
+.storyboard-request-no{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.storyboard-request small{color:#7d8f92;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.storyboard-request-level,.storyboard-request-missing{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#9a6417;font-size:9px}
+.storyboard-request-pop{position:fixed;z-index:70;width:max-content;max-width:min(380px,calc(100vw - 16px));
+  max-height:70vh;overflow:auto;background:#fff;border:1px solid #dbe5e3;border-radius:10px;
+  box-shadow:0 12px 32px #122e3b26;padding:10px;font-size:12px;overflow-wrap:anywhere;word-break:break-word}
+.storyboard-request-pop b{color:#1f5f56}
+.storyboard-request-pop p{margin:4px 0;line-height:1.6}
+.storyboard-request-detail{background:#f7fbfa;border:1px solid #e2ecea;border-radius:10px;padding:12px}
+.storyboard-request-action{border:1px dashed #cfe0dc;border-radius:8px;padding:9px;margin-top:8px;background:#fbfefd;display:grid;gap:7px}
+.storyboard-request-action label{display:grid;gap:3px;font-size:12px;color:#5d7378}
+.storyboard-request-action input,.storyboard-request-action select,.storyboard-request-action textarea{width:100%}
+.storyboard-request-affected{border-top:1px dashed #dfe9e7;padding-top:6px;font-size:12px;color:#5d7378}
+.storyboard-queue-trigger{position:fixed;right:24px;bottom:24px;z-index:11;box-shadow:0 6px 18px #122e3b2e}
+.storyboard-model-thumb{display:flex;flex-direction:column;gap:6px;align-items:center;justify-content:center;color:#d8efe7}
+.storyboard-request-picklabel{font-size:9px;color:#197a70;background:#e3f3ed;border-radius:3px;padding:0 3px}
+.storyboard-request.blocked .storyboard-request-picklabel{color:#8a5a1a;background:#f6e7c8}
+/* 规划占位：与正式需求卡同一时间轴位置，样式沿用 .storyboard-request，只补状态外观 */
+.storyboard-plan{cursor:pointer;border-style:dashed;background:#f4f7fb;border-color:#aebfd4;color:#3f5a6b}
+.storyboard-plan:hover,.storyboard-plan:focus-visible{border-color:#7fa6c8;box-shadow:0 0 0 2px #cfe3f4;outline:none}
+.storyboard-plan.waiting-plan{background:#f4f7fb;border-color:#aebfd4}
+.storyboard-plan.pending-plan{background:#f6f9fc;border-color:#c3d2e2}
+.storyboard-plan.blocked{background:#fbf2e0;border-color:#e7cfa4;color:#8a5a1a}
+.storyboard-plan.reused{background:#eef7f3;border-color:#9dcbb9;color:#286a58}
+.storyboard-plan.adopted-plan,.storyboard-plan.generated-plan{background:#eef7f3;border-color:#7fb8a2;color:#286a58}
+.storyboard-plan .storyboard-request-picklabel{color:#3f6a86;background:#e6eef7}
+.storyboard-plan.blocked .storyboard-request-picklabel{color:#8a5a1a;background:#f6e7c8}
+.storyboard-plan.reused .storyboard-request-picklabel,
+.storyboard-plan.adopted-plan .storyboard-request-picklabel,
+.storyboard-plan.generated-plan .storyboard-request-picklabel{color:#286a58;background:#e3f3ed}
+.storyboard-plan input[type="checkbox"]{cursor:not-allowed;opacity:.65}
+.storyboard-plan-status{font-size:9px;color:#3f6a86;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.storyboard-plan.blocked .storyboard-plan-status{color:#8a5a1a}
+.storyboard-plan.reused .storyboard-plan-status,
+.storyboard-plan.adopted-plan .storyboard-plan-status,
+.storyboard-plan.generated-plan .storyboard-plan-status{color:#286a58}
+.storyboard-plan-purpose,.storyboard-plan-source,.storyboard-plan-reason{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:9px;color:#5d7378}
+.storyboard-plan-reason{color:#9a6417}
+.storyboard-plan-summary{margin:2px 0 0;font-size:10px;color:#5d7378;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.storyboard-plan-summary-link{cursor:pointer;border-radius:4px}
+.storyboard-plan-summary-link:hover,.storyboard-plan-summary-link:focus-visible{color:#1f5f56;background:#eef7f5;outline:none}
+/* 返修意见：位置在原有详情区内，用与需求详情一致的浅底；结果与已提交意见紧贴输入处 */
+.storyboard-reference-context{margin:6px 0;font-size:12px;line-height:1.7;color:#5d7378}
+.storyboard-reference-context p{margin:3px 0}
+.storyboard-reference-context b{color:#1f5f56}
+.storyboard-plan-detail,.storyboard-shot-detail{background:#f7fbfa;border:1px solid #e2ecea;border-radius:10px;padding:12px}
+.storyboard-opinion-scope{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:6px 0;padding:7px 9px;
+  border:1px dashed #cfe0dc;border-radius:8px;background:#fbfefd;font-size:12px;line-height:1.6}
+.storyboard-opinion-scope label{display:inline-flex;align-items:center;gap:4px;color:#1f5f56;cursor:pointer}
+.storyboard-opinion-composer{display:grid;gap:7px;margin-top:8px}
+.storyboard-opinion-composer label{display:grid;gap:4px;font-size:12px;color:#5d7378}
+.storyboard-opinion-composer textarea{width:100%;box-sizing:border-box;font:inherit;line-height:1.6;
+  border:1px solid #d5e2df;border-radius:6px;padding:6px 8px;resize:vertical;min-height:58px;background:#fff}
+.storyboard-opinion-switch{margin:0;padding:5px 8px;border-left:3px solid #d9a441;background:#fffaf0;
+  color:#8a5a1a;font-size:12px;line-height:1.6;border-radius:4px}
+.storyboard-opinion-message{margin:0;font-size:12px;line-height:1.6;color:#5d7378}
+.storyboard-opinion-result{padding:8px 10px;border:1px solid #bfe0d6;border-radius:8px;background:#f2fbf8;
+  font-size:12px;line-height:1.7;color:#286a58;overflow-wrap:anywhere}
+.storyboard-opinion-result p{margin:4px 0 0;color:#315e57}
+.storyboard-opinion-list{margin-top:4px;padding-top:7px;border-top:1px dashed #dfe9e7;display:grid;gap:7px;font-size:12px}
+.storyboard-opinion-item{padding:7px 9px;border:1px solid #e2ecea;border-radius:8px;background:#fff}
+.storyboard-opinion-item p{margin:4px 0 0;line-height:1.6;overflow-wrap:anywhere}
+.storyboard-opinion-meta{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;color:#5d7378}
+.storyboard-opinion-meta b{color:#1f5f56}
+.storyboard-count-note{font-size:10px;color:#93a5a7}
+.storyboard-unmatched{margin:6px 0;padding:7px 10px;border:1px dashed #d8c3a0;background:#fffbf3;color:#8a5a1a;border-radius:7px;font-size:12px;line-height:1.7}
+.storyboard-unmatched span{margin-right:10px}
+.storyboard-summary-details{margin:6px 0;padding:6px 10px;border:1px solid #e2ecea;border-radius:7px;background:#fbfefd;font-size:12px;color:#5d7378}
+.storyboard-summary-details summary{cursor:pointer;color:#1f5f56}
+.storyboard-summary-details p{margin:5px 0;line-height:1.6;word-break:break-all}
+.storyboard-summary-details b{color:#1f5f56}
+/* 规划项多时关键帧行自身横向滚动，避免卡片被裁掉；占位卡不压缩 */
+.storyboard-track-keyframes .storyboard-track-pictures{height:88px;overflow-x:auto;overflow-y:hidden}
+.storyboard-track-keyframes .storyboard-request{flex:0 0 auto}
+.storyboard-image-card{position:relative;min-width:0;height:64px;display:flex}
+.storyboard-image-card>button:first-child{width:100%}
+.storyboard-image-card.image-selected>button:first-child{box-shadow:inset 0 0 0 2px #197a70}
+.storyboard-linked-image{flex:1 0 55px}
+.storyboard-reference-card{flex:0 0 104px}
+.storyboard-result-card{flex:0 0 clamp(52px, 88%, 108px)}
+.storyboard-zoom-button{position:absolute;top:4px;right:4px;z-index:1;width:24px;height:24px;padding:0;
+  display:grid;place-items:center;border:1px solid #b6ceca;border-radius:5px;background:#ffffffed;
+  color:#164c44;line-height:1;font-size:16px;cursor:zoom-in;opacity:0;pointer-events:none}
+.storyboard-image-card:hover .storyboard-zoom-button,.storyboard-image-card:focus-within .storyboard-zoom-button,
+.storyboard-image-card.image-selected .storyboard-zoom-button{opacity:1;pointer-events:auto}
+@media (hover:none){.storyboard-zoom-button{opacity:1;pointer-events:auto}}
+.storyboard-zoom-dialog{padding:0;max-width:92vw;max-height:90vh;border:0;border-radius:12px;background:var(--surface,#fff);color:inherit}
+.storyboard-zoom-dialog::backdrop{background:#0f2429b3}
+.storyboard-zoom-panel{display:flex;flex-direction:column;gap:8px;padding:10px;max-height:90vh;box-sizing:border-box}
+.storyboard-zoom-panel header{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.storyboard-zoom-panel header button{width:32px;height:32px;border:1px solid #b6ceca;border-radius:6px;background:#fff;cursor:pointer}
+.storyboard-zoom-panel img{width:auto;height:auto;max-width:calc(92vw - 20px);max-height:calc(90vh - 65px);object-fit:contain}
+.storyboard-file-tile{flex:1 1 auto;height:64px;min-width:0;display:grid;
+  grid-template-rows:minmax(0,1fr) auto;gap:2px;padding:2px;box-sizing:border-box;
+  background:var(--surface,#fff);border:1px solid #9dcbb9;border-radius:6px;overflow:hidden;cursor:pointer}
+.storyboard-file-tile img{width:100%;height:100%;object-fit:contain;background:#f0f5f4;border-radius:3px}
+.storyboard-file-tile:focus-visible{outline:2px solid #197a70;outline-offset:-2px}
+.storyboard-file-caption,.storyboard-preview-missing{display:block;min-width:0;max-width:100%;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap;font-size:10px;line-height:1.2;text-align:center}
+.storyboard-preview-missing{align-self:center;color:#5d7378}
+.storyboard-track-references .storyboard-reference-plan.storyboard-file-tile{display:grid;align-items:stretch;
+  justify-content:stretch;justify-items:stretch;padding:2px;gap:2px}
+/* 参考图片行：成品参考后追加需求里的参考占位；占位做成空白图框，详细信息看悬浮浮窗 */
+.storyboard-track-references .storyboard-track-pictures{overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
+.storyboard-track-references .storyboard-track-pictures::-webkit-scrollbar{height:6px}
+.storyboard-reference-plan{position:relative;flex:0 0 auto;width:104px;height:64px;display:flex;
+  flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:4px;box-sizing:border-box;
+  border:1px dashed #aebfd4;border-radius:6px;background:#f4f7fb;color:#3f5a6b;font-family:inherit;
+  font-size:10px;cursor:pointer;overflow:hidden;appearance:none;text-align:center}
+.storyboard-reference-plan.pending-plan{background:#f6f9fc;border-color:#c3d2e2}
+.storyboard-reference-plan.blocked{background:#fbf2e0;border-color:#e7cfa4;color:#8a5a1a}
+.storyboard-reference-plan.reused{background:#eef7f3;border-color:#9dcbb9;color:#286a58}
+.storyboard-reference-slot-badge{position:absolute;right:3px;top:2px;font-size:9px;color:#3f6a86;
+  background:#e6eef7;border-radius:3px;padding:0 3px;line-height:1.3}
+.storyboard-reference-plan.blocked .storyboard-reference-slot-badge{color:#8a5a1a;background:#f6e7c8}
+.storyboard-reference-plan.reused .storyboard-reference-slot-badge{color:#286a58;background:#e3f3ed}
+.storyboard-reference-slot-status{max-width:100%;font-size:11px;font-weight:600;line-height:1.25;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.storyboard-reference-slot-name{max-width:100%;font-size:9px;line-height:1.25;color:#5d7378;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.storyboard-reference-plan.blocked .storyboard-reference-slot-name,
+.storyboard-reference-plan.blocked .storyboard-reference-slot-status{color:#8a5a1a}
+.storyboard-reference-plan.reused .storyboard-reference-slot-name,
+.storyboard-reference-plan.reused .storyboard-reference-slot-status{color:#286a58}
+/* 参考图浮窗：与图片需求浮窗共用外观，内容自适应宽高 */
+.storyboard-reference-pop p{margin:4px 0}
+.storyboard-reference-hint{color:#197a70}
+/* 浮窗里的结构化内容：正文保留换行，未知结构用等宽字体 JSON，过长时可滚动 */
+.storyboard-pop-block{margin:6px 0}
+.storyboard-pop-block>b{display:block;margin-bottom:2px}
+.storyboard-pop-text{margin:0;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+.storyboard-pop-code{margin:2px 0 0;padding:6px 8px;background:#f6f9f8;border:1px solid #e2ecea;
+  border-radius:6px;font-family:ui-monospace,Consolas,monospace;font-size:11px;line-height:1.5;
+  white-space:pre-wrap;overflow-wrap:anywhere;max-height:32vh;overflow:auto}
+/* 缺料按待补提示，不用错误红；只有真正的失败才标红 */
+.storyboard-pop-missing{margin:6px 0;padding:6px 8px;border:1px solid #ecdcbb;border-radius:6px;
+  background:#fffaf0;color:#8a6417}
+.storyboard-pop-missing>b{display:block;margin-bottom:2px;color:#8a6417}
+.storyboard-pop-missing p{margin:2px 0;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+.storyboard-detail-prompt{margin:6px 0}
+.storyboard-detail-prompt>b,.storyboard-detail-prompt>div>b{display:block;margin-bottom:2px}
+.storyboard-detail-text{margin:0;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+.storyboard-detail-missing{margin:6px 0;padding:6px 8px;border:1px solid #ecdcbb;border-radius:6px;
+  background:#fffaf0;color:#8a6417}
+.storyboard-detail-missing>b{display:block;margin-bottom:2px;color:#8a6417}
+.storyboard-detail-missing p{margin:2px 0;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
 </style>

@@ -253,7 +253,7 @@ def test_batch_respond_rejects_duplicate_codes(client):
 def test_stdio_declares_suggestion_tool():
     from backend.drama.mcp_stdio import SUGGESTION_SCHEMA, TOOLS
     names = [tool['name'] for tool in TOOLS]
-    assert names == ['skill', 'query_drama', 'write_drama', 'suggestion']
+    assert names == ['skill', 'query_drama', 'write_drama', 'suggestion', 'admin']
     assert SUGGESTION_SCHEMA['properties']['action']['enum'] == [
         'query', 'respond', 'batch_respond', 'confirm']
     assert SUGGESTION_SCHEMA['properties']['stage']['enum'] == [

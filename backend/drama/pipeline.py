@@ -88,6 +88,12 @@ class ProductionExecution(PipelineModel):
     revision_batch_size: int = Field(default=12, ge=1)
 
 
+class DispatchPolicy(PipelineModel):
+    """派发粒度：分镜按场段或整集写，审核按规则分段或整份一次审。"""
+    storyboard: Literal['per_scene', 'whole_episode'] = 'per_scene'
+    review: Literal['per_segment', 'full'] = 'per_segment'
+
+
 class Pipeline(PipelineModel):
     version: Text
     review: ReviewPolicy
@@ -99,6 +105,7 @@ class Pipeline(PipelineModel):
                      ProductionExecution] = Field(default_factory=dict)
     chain: list[Literal['script', 'director', 'world', 'storyboard', 'image_plan', 'image_prepare', 'image',
                         'image_review', 'keyframe_confirm', 'video_prompt']] = Field(default_factory=list)
+    dispatch: DispatchPolicy = Field(default_factory=DispatchPolicy)
 
     @model_validator(mode='after')
     def validate_dependencies(self):

@@ -132,3 +132,10 @@ def validate_design(result):
             or any(not isinstance(unit, dict) or not isinstance(unit.get('单元编号'), str)
                    or not unit['单元编号'].strip() for unit in scene['设计单元']) for scene in scenes)):
         invalid('正式导演稿须交可定位的场段和设计单元')
+    seen = set()
+    for scene in scenes:
+        for unit in scene['设计单元']:
+            ref = (scene['场段'].strip(), unit['单元编号'].strip())
+            if ref in seen:
+                invalid(f'导演稿同一场段内的单元编号重复：{ref[0]} / {ref[1]}，请按实际单元定位')
+            seen.add(ref)

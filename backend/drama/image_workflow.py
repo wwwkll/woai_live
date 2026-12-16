@@ -4,9 +4,12 @@
 """
 import copy
 import hashlib
+import io
 import json
 import secrets
+from functools import lru_cache
 from pathlib import Path
+from types import SimpleNamespace
 
 IMAGE_ASPECT = '16:9 (Widescreen)'
 IMAGE_MEGAPIXELS = 2.0
@@ -18,9 +21,117 @@ class ImageWorkflowError(ValueError):
     """生图工作流缺失、结构变化或参数不合法。"""
 
 
+@lru_cache(maxsize=1)
+def _standard_image_config():
+    path = Path(__file__).resolve().parents[2] / 'config/drama-image-workflows.json'
+    return json.loads(path.read_text('utf-8'))
+
+
+def standard_image_workflow_rows():
+    """内置模板使用稳定编号；不向数据库自动写入或改写历史记录。"""
+    return [SimpleNamespace(id=item['id'], kind='drama_image_workflow',
+                            status='active', version=item['version'],
+                            data={**copy.deepcopy(item), 'built_in': True})
+            for item in _standard_image_config()['workflows']]
+
+
+def standard_image_workflow(workflow_id):
+    if not isinstance(workflow_id, str) or not workflow_id.startswith('v162-'):
+        return None
+    return next((row for row in standard_image_workflow_rows() if row.id == workflow_id), None)
+
+
+def planned_image_workflow(mode, category, asset_category, references):
+    """只按已明确登记的路线选模板；不从提示词猜，不在未知路线中取第一条。"""
+    route = 'character' if asset_category == '角色定妆' else category
+    rows = [row for row in standard_image_workflow_rows()
+            if row.data['gen_mode'] == mode and route in row.data['routes']]
+    if route == 'A' and references:
+        # 默认深度图在图 1；不能把后续普通参考当深度底图。
+        depth = '深度' in str((references[0] or {}).get('purpose') or '')
+        rows = [row for row in rows
+                if (row.data['workflow'].get('variant') == 'depth') == depth]
+    return rows[0] if len(rows) == 1 else None
+
+
+def image_output_size(workflow, width=None, height=None):
+    """显式提交的尺寸优先；固定配方不得覆盖，其他按工作流的默认尺寸。"""
+    if width is not None or height is not None:
+        if any(type(value) is not int or not 1 <= value <= 16384 for value in (width, height)):
+            raise ImageWorkflowError('生图宽高必须一起填写为正整数')
+    fixed = workflow.get('fixed_size')
+    if fixed and width is not None and (width, height) != tuple(fixed):
+        raise ImageWorkflowError(f'所选生图工作流要求 {fixed[0]}×{fixed[1]}')
+    return tuple(fixed or ((width, height) if width is not None else
+                           workflow.get('default_size') or (None, None)))
+
+
+def image_repaint_base_slot(workflow, references):
+    """返回需做像素加噪的单一图位；不能把人物辅助图当作场景底图。"""
+    policy = workflow.get('repaint_base_policy')
+    if not policy or not references:
+        return None
+    if policy == 'first':
+        if any(ref.get('repaint_base') is True for ref in references[1:]) or references[0].get('repaint_base') is False:
+            raise ImageWorkflowError('所选工作流要求第 1 张参考图是重绘底图')
+        return 0
+    if policy == 'marked':
+        marked = [i for i, ref in enumerate(references) if ref.get('repaint_base') is True]
+        if len(marked) == 1:
+            return marked[0]
+        if not marked and len(references) == 1 and 'repaint_base' not in references[0]:
+            return 0
+        if not marked and all(ref.get('repaint_base') is False for ref in references):
+            return None
+        raise ImageWorkflowError('参考生图请选择一张重绘底图；仅借风格时明确标记每张参考图不作为底图')
+    raise ImageWorkflowError('无法识别工作流的重绘底图规则')
+
+
+def check_image_reference_count(data, count):
+    min_refs, max_refs = data.get('min_references'), data.get('max_references')
+    if (min_refs is not None and count < min_refs
+            or max_refs is not None and count > max_refs):
+        if min_refs == max_refs:
+            expected = str(min_refs)
+        elif max_refs is None:
+            expected = f'至少 {min_refs}'
+        else:
+            expected = f'{min_refs}–{max_refs}'
+        raise ImageWorkflowError(f'工作流「{data.get("name")}」需要 {expected} 张参考图；本次有 {count} 张')
+
+
+def image_workflow_choices(rows):
+    fields = ('id', 'name', 'gen_mode', 'family', 'routes', 'min_references', 'max_references')
+    return [{key: row.get(key) for key in fields} for row in rows
+            if row.get('status') == 'active' and not image_workflow_retired(row)]
+
+
+def workflow_accepts_route(workflow, category, asset_category):
+    actual = 'character' if asset_category == '角色定妆' else category
+    routes = workflow.get('routes') or []
+    return not actual or not routes or actual in routes
+
+
+def image_workflow_retired(data):
+    """v1.6.2 停用 Flux.3 Klein；旧任务的历史档案仍可读取。"""
+    meta = data.get('workflow') or {}
+    models = (data.get('model_overrides') or {}).get('UNETLoader') or {}
+    identifiers = (data.get('name'), meta.get('source_path'), meta.get('media_key'),
+                   meta.get('family'), models.get('unet_name'))
+    return any('flux3' in ''.join(ch for ch in str(value).lower() if ch.isalnum())
+               for value in identifiers if value)
+
+
 def load_workflow(meta, store, source_root=''):
     """读取生图画布 JSON，返回工作流和校验和。"""
     meta = meta or {}
+    standard = standard_image_workflow(meta.get('template_key'))
+    if standard is not None:
+        format_ = standard.data['workflow']['format']
+        graph = copy.deepcopy(_standard_image_config()['graphs'][format_])
+        raw = json.dumps({'graph': graph, 'workflow': standard.data['workflow']},
+                         sort_keys=True, ensure_ascii=False).encode('utf-8')
+        return graph, hashlib.sha256(raw).hexdigest()
     key = meta.get('media_key')
     if key:
         try:
@@ -45,11 +156,13 @@ def load_workflow(meta, store, source_root=''):
     return workflow, hashlib.sha256(raw).hexdigest()
 
 
-def h3_image_node_types(workflow, has_references, *, width=None, height=None):
+def h3_image_node_types(workflow, has_references, *, width=None, height=None, variant=None):
     graph = workflow.get('prompt', workflow)
     types = {node.get('class_type') for node in graph.values() if isinstance(node, dict)}
     if has_references:
         types.add('LoadImage')
+    if variant in ('depth', 'background'):
+        types.update(('ImageScale', 'VAEEncode'))
     if any(size and size % H3_LATENT_STRIDE for size in (width, height)):
         types.add('ImageCrop')
     if None in types or not all(isinstance(kind, str) and kind.isidentifier() for kind in types):
@@ -57,7 +170,7 @@ def h3_image_node_types(workflow, has_references, *, width=None, height=None):
     return sorted(types)
 
 
-def h3_api_image(workflow, info, prompt, filenames, *, width=None, height=None, overrides=None):
+def h3_api_image(workflow, info, prompt, filenames, *, width=None, height=None, overrides=None, variant=None):
     """将文档中的 H3 API 图填上实际模型输入，原样保留上传文件的子目录。"""
     graph = copy.deepcopy(workflow.get('prompt', workflow))
     condition = [key for key, node in graph.items() if isinstance(node, dict)
@@ -75,7 +188,7 @@ def h3_api_image(workflow, info, prompt, filenames, *, width=None, height=None, 
                 node['inputs'][key] = value
     inputs = graph[condition[0]]['inputs']
     for key in list(inputs):
-        if key.startswith('images.image_'):
+        if key == 'images' or key.startswith('images.image_'):
             del inputs[key]
     inputs['prompt'] = prompt
     crop = None
@@ -100,15 +213,105 @@ def h3_api_image(workflow, info, prompt, filenames, *, width=None, height=None, 
         key = str(first_id + index)
         graph[key] = {'class_type': 'LoadImage', 'inputs': {'image': filename}}
         inputs[f'images.image_{index}'] = [key, 0]
+    next_id = first_id + len(filenames)
+    if variant in ('depth', 'background'):
+        samplers = [node['inputs'] for node in graph.values() if node['class_type'] == 'KSampler']
+        if (not filenames or len(samplers) != 1 or 'vae' not in inputs
+                or not {'ImageScale', 'VAEEncode'} <= info.keys()):
+            raise ImageWorkflowError('H3 底图工作流缺少底图或编码节点')
+        base = str(next_id)
+        latent = str(next_id + 1)
+        graph[base] = {'class_type': 'ImageScale', 'inputs': {
+            'image': [str(first_id), 0], 'width': inputs['width'], 'height': inputs['height'],
+            'upscale_method': 'lanczos', 'crop': 'disabled'}}
+        graph[latent] = {'class_type': 'VAEEncode', 'inputs': {
+            'pixels': [base, 0], 'vae': inputs['vae']}}
+        samplers[0].update(latent_image=[latent, 0], denoise=0.9 if variant == 'depth' else 1.0)
+        next_id += 2
     if crop:
         output = graph[outputs[0]]['inputs']
         source = output.get('images')
         if 'ImageCrop' not in info or not isinstance(source, list) or len(source) != 2:
             raise ImageWorkflowError('H3 工作流缺少成品裁边节点或可裁切的图像输出')
-        key = str(first_id + len(filenames))
+        key = str(next_id)
         graph[key] = {'class_type': 'ImageCrop', 'inputs': {**crop, 'image': source}}
         output['images'] = [key, 0]
+    check_api_image_models(graph, info)
     return {'graph': graph, 'output_node': outputs[0]}
+
+
+def api_image_graph_nodes(workflow, *, resize=False):
+    graph = workflow.get('prompt', workflow)
+    kinds = {node.get('class_type') for node in graph.values() if isinstance(node, dict)}
+    if not graph or any(not isinstance(kind, str) or not kind.isidentifier() for kind in kinds):
+        raise ImageWorkflowError('生图 API 图节点格式无效')
+    return sorted(kinds | ({'ImageScale'} if resize else set()))
+
+
+def check_api_image_models(graph, info):
+    """检查实际机器的加载器枚举；本地不推理，也不静默更换模型。"""
+    for node in graph.values():
+        kind = node['class_type']
+        if kind not in ('UNETLoader', 'CLIPLoader', 'VAELoader', 'LoraLoaderModelOnly'):
+            continue
+        required = info.get(kind, {}).get('input', {}).get('required', {})
+        for field in ('unet_name', 'clip_name', 'vae_name', 'lora_name'):
+            if field not in node['inputs'] or field not in required:
+                continue
+            value, options = node['inputs'][field], required[field][0]
+            if isinstance(options, list) and value not in options:
+                raise ImageWorkflowError(f'{kind} 未安装本工作流指定的模型：{value}')
+
+
+def qwen_api_image(workflow, info, prompt, filenames, *, width=None, height=None, overrides=None):
+    graph = copy.deepcopy(workflow.get('prompt', workflow))
+    if (len(filenames) != 1 or any(not isinstance(node, dict) or node.get('class_type') not in info
+                                  or not isinstance(node.get('inputs'), dict)
+                                  for node in graph.values())):
+        raise ImageWorkflowError('千问改机位需要一张底图，且目标 ComfyUI 须安装该工作流的全部节点')
+    by_kind = {kind: [k for k, v in graph.items() if v['class_type'] == kind]
+               for kind in ('LoadImage', 'TextEncodeQwenImage21', 'SaveImage', 'ImageScaleToTotalPixels')}
+    if any(len(by_kind[k]) != 1 for k in ('LoadImage', 'TextEncodeQwenImage21', 'SaveImage')):
+        raise ImageWorkflowError('千问改机位模板的底图、文字编码或结果节点不唯一')
+    for node in graph.values():
+        for key, value in (overrides or {}).get(node['class_type'], {}).items():
+            if key in node['inputs']:
+                node['inputs'][key] = value
+    graph[by_kind['LoadImage'][0]]['inputs']['image'] = filenames[0]
+    graph[by_kind['TextEncodeQwenImage21'][0]]['inputs'].update(prompt=prompt, negative_prompt='')
+    output_id = by_kind['SaveImage'][0]
+    if width is not None or height is not None:
+        if ('ImageScale' not in info or any(type(v) is not int or v < 1 for v in (width, height))):
+            raise ImageWorkflowError('千问工作流无法按指定尺寸输出')
+        if len(by_kind['ImageScaleToTotalPixels']) == 1:
+            graph[by_kind['ImageScaleToTotalPixels'][0]]['inputs']['megapixels'] = round(width * height / 1e6, 4)
+        key = str(max((int(k) for k in graph if k.isdigit()), default=0) + 1)
+        output = graph[output_id]['inputs']
+        graph[key] = {'class_type': 'ImageScale', 'inputs': {
+            'image': output['images'], 'width': width, 'height': height,
+            'upscale_method': 'lanczos', 'crop': 'center'}}
+        output['images'] = [key, 0]
+    check_api_image_models(graph, info)
+    return {'graph': graph, 'output_node': output_id}
+
+
+def h3_background_upload(source, seed):
+    """用场种子生成 σ=6 的轻噪声底图，原素材不变；同一输入也走参考条件。"""
+    import numpy as np
+    from PIL import Image, ImageOps
+    with Image.open(source) as im:
+        image = ImageOps.exif_transpose(im).convert('RGB')
+    rng = np.random.default_rng(seed)
+    for top in range(0, image.height, 128):
+        box = (0, top, image.width, min(top + 128, image.height))
+        px = np.asarray(image.crop(box), dtype=np.float32)
+        noise = rng.standard_normal(px.shape, dtype=np.float32) * 6.0
+        pixels = np.clip(np.rint(px + noise), 0, 255).astype(np.uint8)
+        image.paste(Image.fromarray(pixels), (0, top))
+    out = io.BytesIO()
+    image.save(out, format='PNG')
+    out.seek(0)
+    return out
 
 
 def _instance_value(node, index):
